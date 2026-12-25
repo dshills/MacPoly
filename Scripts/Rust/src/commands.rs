@@ -1804,6 +1804,8 @@ pub struct CharacterAddFields<'a> {
     pub width: Option<f64>,
     /// lowPoly, medium, high, highest
     pub detail: Option<&'a str>,
+    /// natural, anime
+    pub face_style: Option<&'a str>,
     pub skin: Option<Color>,
     pub hair: Option<Color>,
     pub top: Option<Color>,
@@ -1838,6 +1840,7 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("legs", &self.legs);
         out.optional("width", &self.width);
         out.optional("detail", &self.detail);
+        out.optional("faceStyle", &self.face_style);
         out.optional("skin", &self.skin);
         out.optional("hair", &self.hair);
         out.optional("top", &self.top);
@@ -1934,6 +1937,48 @@ impl FromJson for CharacterHairResult {
         Some(CharacterHairResult {
             id: needed(json, "id")?,
             triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
+/// The fields of character.face.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterFaceFields<'a> {
+    pub id: &'a str,
+    /// classic, fighter, gentle
+    pub preset: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+    /// calm, smirk, fierce
+    pub look: Option<&'a str>,
+    pub amount: Option<f64>,
+    pub reset: Option<bool>,
+}
+
+impl Fields for CharacterFaceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("preset", &self.preset);
+        out.optional("settings", &self.settings);
+        out.optional("look", &self.look);
+        out.optional("amount", &self.amount);
+        out.optional("reset", &self.reset);
+    }
+}
+
+/// What character.face returns.
+#[derive(Clone, Debug)]
+pub struct CharacterFaceResult {
+    pub id: String,
+    pub look: String,
+    pub settings: Json,
+}
+
+impl FromJson for CharacterFaceResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterFaceResult {
+            id: needed(json, "id")?,
+            look: needed(json, "look")?,
+            settings: needed(json, "settings")?,
         })
     }
 }
@@ -2875,6 +2920,38 @@ impl FromJson for TexturesBakeLightResult {
     }
 }
 
+/// The fields of textures.bakePointLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakePointLightFields<'a> {
+    pub ids: &'a [&'a str],
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakePointLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bakePointLight returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakePointLightResult {
+    pub ids: Vec<String>,
+    pub points: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakePointLightResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakePointLightResult {
+            ids: needed(json, "ids")?,
+            points: needed(json, "points")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of textures.removeLight.
 #[derive(Clone, Copy, Default)]
 pub struct TexturesRemoveLightFields<'a> {
@@ -3434,7 +3511,7 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
@@ -3442,6 +3519,11 @@ impl Scene {
     /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
+    }
+
+    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
+    pub fn character_face(&self, fields: CharacterFaceFields) -> Result<CharacterFaceResult> {
+        self.command("character.face", &fields)
     }
 
     /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
@@ -3579,12 +3661,12 @@ impl Scene {
         self.command("palette.edit", &fields)
     }
 
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
     pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
         self.command("textures.combine", &fields)
     }
 
-    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
     pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
         self.command("textures.bake", &fields)
     }
@@ -3594,7 +3676,12 @@ impl Scene {
         self.command("textures.bakeLight", &fields)
     }
 
-    /// Takes baked light and its UV map away again.
+    /// Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+    pub fn textures_bake_point_light(&self, fields: TexturesBakePointLightFields) -> Result<TexturesBakePointLightResult> {
+        self.command("textures.bakePointLight", &fields)
+    }
+
+    /// Takes baked light away again, from images with their UV map and from points.
     pub fn textures_remove_light(&self, fields: TexturesRemoveLightFields) -> Result<()> {
         self.command("textures.removeLight", &fields).map(|_: Json| ())
     }

@@ -337,6 +337,19 @@ enum WaitBenchmark {
         }
         report.timings["tracedFirstPicture"] = .init(samples: first)
 
+        // What a person sees first after a single change: the picture at half size.
+        canvas.renderer.adaptsToMotion = true
+        var looks: [Double] = []
+        for i in 1...(quick ? 3 : 10) {
+            Thread.sleep(forTimeInterval: 0.3)
+            looks.append(try milliseconds {
+                packet = evaluator.reproject(packet, cameraOverride: path(Double(i) / 40 + 0.005))
+                try canvas.draw(packet)
+            })
+            try canvas.settle(1)
+        }
+        report.timings["tracedFirstLook"] = .init(samples: looks)
+
         // A hand on the mouse changes the camera more often than this view can draw.
         canvas.renderer.adaptsToMotion = true
         var moving: [Double] = []

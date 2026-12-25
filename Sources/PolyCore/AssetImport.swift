@@ -91,7 +91,7 @@ public struct AssetImport: Sendable {
         }
         var before = destination, notes = [String]()
         if method == .link, let index = destination.libraryLinks.firstIndex(where: { $0.sourceID == source.documentID && $0.asset == target }) {
-            let link = destination.libraryLinks[index], extract = try AssetExtract(target, from: source)
+            let link = destination.libraryLinks[index], extract = try AssetExtract(target, from: source, leaving: link.figuresWithoutCarrier())
             if target.kind == .material, destination.materials[link.localID(MaterialID(target.id))] != nil {
                 let id = link.localID(MaterialID(target.id))
                 var after = destination, notes = [String]()
@@ -206,6 +206,13 @@ public struct AssetImport: Sendable {
         root.parentID = nil
         (root.locked, root.viewportVisible, root.renderVisible) = (false, true, true)
         after.objects[root.id] = root
+        // Clothes that stand on their own in the list go under the copy, which is placed next.
+        let into = outcome.snapshot.worldMatrix(objectID: root.id).inverse, new = Set(outcome.createdObjectIDs)
+        for id in outcome.createdObjectIDs where id != root.id {
+            guard let object = after.objects[id], !object.isAttachedToBone, object.parentID.map(new.contains) != true else { continue }
+            after.objects[id]?.transform = try Transform.decompose(matrix: into * outcome.snapshot.worldMatrix(objectID: id))
+            after.objects[id]?.parentID = root.id
+        }
         after.revision = document.revision
         try self.init(before: document, after: after, label: "Add “\(name)”", object: root.id, material: nil,
                       placement: placement, start: start, slot: nil, notes: [])

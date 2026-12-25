@@ -304,13 +304,17 @@ class Commands:
         """Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."""
         return self.command('rig.driveShape', **{"skeletonID": skeleton_id, "id": id, "shapeKeyID": shape_key_id, "boneID": bone_id, "rotation": rotation, "falloffDegrees": falloff_degrees, "value": value, "enabled": enabled})
 
-    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, lips: Color | None = None, belt: Color | None = None, eye_whites: Color | None = None, pupils: Color | None = None, brows: Color | None = None, mouth: Color | None = None, expressions: bool | None = None, blinks: bool | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
-        """Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear."""
-        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "detail": detail, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "lips": lips, "belt": belt, "eyeWhites": eye_whites, "pupils": pupils, "brows": brows, "mouth": mouth, "expressions": expressions, "blinks": blinks, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
+    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, face_style: Literal["natural", "anime"] | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, lips: Color | None = None, belt: Color | None = None, eye_whites: Color | None = None, pupils: Color | None = None, brows: Color | None = None, mouth: Color | None = None, expressions: bool | None = None, blinks: bool | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
+        """Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear."""
+        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "detail": detail, "faceStyle": face_style, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "lips": lips, "belt": belt, "eyeWhites": eye_whites, "pupils": pupils, "brows": brows, "mouth": mouth, "expressions": expressions, "blinks": blinks, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
 
     def character_hair(self, *, id: str, skeleton_id: str, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, volume: float | None = None, parting: float | None = None, curl: float | None = None, mess: float | None = None, density: float | None = None, seed: int | None = None, color: Color | None = None) -> dict:
         """Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."""
         return self.command('character.hair', **{"id": id, "skeletonID": skeleton_id, "style": style, "finish": finish, "length": length, "volume": volume, "parting": parting, "curl": curl, "mess": mess, "density": density, "seed": seed, "color": color})
+
+    def character_face(self, *, id: str, preset: Literal["classic", "fighter", "gentle"] | None = None, settings: Mapping[str, Any] | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, amount: float | None = None, reset: bool | None = None) -> dict:
+        """Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1."""
+        return self.command('character.face', **{"id": id, "preset": preset, "settings": settings, "look": look, "amount": amount, "reset": reset})
 
     def character_blink(self, *, id: str, enabled: bool | None = None) -> dict:
         """Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."""
@@ -421,19 +425,23 @@ class Commands:
         return self.command('palette.edit', **{"collect": collect, "swatches": swatches, "looks": looks, "look": look, "links": links, "fills": fills, "remove": remove})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object."""
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        """Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
     def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
         return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
 
+    def textures_bake_point_light(self, *, ids: Sequence[str], settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces."""
+        return self.command('textures.bakePointLight', **{"ids": ids, "settings": settings})
+
     def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
-        """Takes baked light and its UV map away again."""
+        """Takes baked light away again, from images with their UV map and from points."""
         return self.command('textures.removeLight', **{"ids": ids})
 
     def modifiers_list(self, *, id: str) -> dict:

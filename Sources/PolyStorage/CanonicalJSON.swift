@@ -266,6 +266,23 @@ public enum CanonicalJSONParser {
     }
 }
 
+/// One step down into a JSON value. Messages spell the whole way out, such as `$.objects[3].name`.
+private enum JSONStep {
+    case key(String)
+    case index(Int)
+}
+
+extension [JSONStep] {
+    fileprivate var path: String {
+        reduce(into: "$") { text, step in
+            switch step {
+            case .key(let key): text += "." + key
+            case .index(let index): text += "[\(index)]"
+            }
+        }
+    }
+}
+
 private struct ByteJSONParser {
     let bytes: [UInt8]
     let count: Int
@@ -273,6 +290,9 @@ private struct ByteJSONParser {
     let maxDepth: Int
     var index: Int = 0
     var depth: Int = 0
+    var trail: [JSONStep] = []
+    /// Only errors read this. A big scene has a million values, so none of them carries its own path.
+    var path: String { trail.path }
 
     init(bytes: [UInt8], memberName: String, maxDepth: Int) {
         self.bytes = bytes
@@ -286,7 +306,7 @@ private struct ByteJSONParser {
         guard index < count else {
             throw StorageError.malformedJSON(member: memberName, detail: "Empty JSON input.")
         }
-        let value = try parseValue(path: "$")
+        let value = try parseValue()
         skipWhitespace()
         if index < count {
             throw StorageError.malformedJSON(member: memberName, detail: "Unexpected trailing byte at offset \(index).")
@@ -305,29 +325,29 @@ private struct ByteJSONParser {
         }
     }
 
-    private mutating func parseValue(path: String) throws -> CanonicalJSONValue {
+    private mutating func parseValue() throws -> CanonicalJSONValue {
         skipWhitespace()
         guard index < count else {
             throw StorageError.malformedJSON(member: memberName, detail: "Unexpected end of JSON at \(path).")
         }
         switch bytes[index] {
         case 0x7B: // '{'
-            return try parseObject(path: path)
+            return try parseObject()
         case 0x5B: // '['
-            return try parseArray(path: path)
+            return try parseArray()
         case 0x22: // '"'
-            return .string(try parseString(path: path))
+            return .string(try parseString())
         case 0x74: // 't'
-            try consumeLiteral([0x74, 0x72, 0x75, 0x65], name: "true", path: path)
+            try consumeLiteral([0x74, 0x72, 0x75, 0x65], name: "true")
             return .bool(true)
         case 0x66: // 'f'
-            try consumeLiteral([0x66, 0x61, 0x6C, 0x73, 0x65], name: "false", path: path)
+            try consumeLiteral([0x66, 0x61, 0x6C, 0x73, 0x65], name: "false")
             return .bool(false)
         case 0x6E: // 'n'
-            try consumeLiteral([0x6E, 0x75, 0x6C, 0x6C], name: "null", path: path)
+            try consumeLiteral([0x6E, 0x75, 0x6C, 0x6C], name: "null")
             return .null
         case 0x2D, 0x30...0x39:
-            return try parseNumber(path: path)
+            return try parseNumber()
         default:
             throw StorageError.malformedJSON(
                 member: memberName,
@@ -336,7 +356,7 @@ private struct ByteJSONParser {
         }
     }
 
-    private mutating func parseObject(path: String) throws -> CanonicalJSONValue {
+    private mutating func parseObject() throws -> CanonicalJSONValue {
         depth += 1
         if depth > maxDepth {
             throw StorageError.limitExceeded(
@@ -362,7 +382,7 @@ private struct ByteJSONParser {
             guard index < count && bytes[index] == 0x22 else {
                 throw StorageError.malformedJSON(member: memberName, detail: "Expected string key in object at \(path).")
             }
-            let key = try parseString(path: path)
+            let key = try parseString()
             if dict[key] != nil {
                 throw StorageError.duplicateJSONKey(member: memberName, key: key, path: path)
             }
@@ -373,8 +393,9 @@ private struct ByteJSONParser {
             }
             index += 1
 
-            let childPath = "\(path).\(key)"
-            let value = try parseValue(path: childPath)
+            trail.append(.key(key))
+            let value = try parseValue()
+            trail.removeLast()
             dict[key] = value
 
             skipWhitespace()
@@ -393,7 +414,7 @@ private struct ByteJSONParser {
         }
     }
 
-    private mutating func parseArray(path: String) throws -> CanonicalJSONValue {
+    private mutating func parseArray() throws -> CanonicalJSONValue {
         depth += 1
         if depth > maxDepth {
             throw StorageError.limitExceeded(
@@ -416,7 +437,9 @@ private struct ByteJSONParser {
 
         var elementIndex = 0
         while true {
-            let value = try parseValue(path: "\(path)[\(elementIndex)]")
+            trail.append(.index(elementIndex))
+            let value = try parseValue()
+            trail.removeLast()
             elements.append(value)
             elementIndex += 1
 
@@ -436,7 +459,7 @@ private struct ByteJSONParser {
         }
     }
 
-    private mutating func parseString(path: String) throws -> String {
+    private mutating func parseString() throws -> String {
         index += 1 // consume '"'
         let start = index
 
@@ -490,7 +513,7 @@ private struct ByteJSONParser {
                 case 0x72: outBytes.append(0x0D) // \r
                 case 0x74: outBytes.append(0x09) // \t
                 case 0x75: // \uXXXX
-                    let codeUnit = try parseHex4(path: path)
+                    let codeUnit = try parseHex4()
                     let scalarValue: UInt32
                     if codeUnit >= 0xD800 && codeUnit <= 0xDBFF {
                         // High surrogate must be followed by \uXXXX low surrogate
@@ -500,7 +523,7 @@ private struct ByteJSONParser {
                             throw StorageError.malformedJSON(member: memberName, detail: "Lone UTF-16 high surrogate in string at \(path).")
                         }
                         index += 2
-                        let lowUnit = try parseHex4(path: path)
+                        let lowUnit = try parseHex4()
                         guard lowUnit >= 0xDC00 && lowUnit <= 0xDFFF else {
                             throw StorageError.malformedJSON(member: memberName, detail: "Invalid UTF-16 surrogate pair in string at \(path).")
                         }
@@ -530,7 +553,7 @@ private struct ByteJSONParser {
         throw StorageError.malformedJSON(member: memberName, detail: "Unterminated string literal at \(path).")
     }
 
-    private mutating func parseHex4(path: String) throws -> UInt16 {
+    private mutating func parseHex4() throws -> UInt16 {
         guard index + 4 <= count else {
             throw StorageError.malformedJSON(member: memberName, detail: "Truncated \\uXXXX escape at \(path).")
         }
@@ -553,7 +576,7 @@ private struct ByteJSONParser {
         return value
     }
 
-    private mutating func consumeLiteral(_ expected: [UInt8], name: String, path: String) throws {
+    private mutating func consumeLiteral(_ expected: [UInt8], name: String) throws {
         guard index + expected.count <= count else {
             throw StorageError.malformedJSON(member: memberName, detail: "Truncated literal '\(name)' at \(path).")
         }
@@ -565,7 +588,7 @@ private struct ByteJSONParser {
         index += expected.count
     }
 
-    private mutating func parseNumber(path: String) throws -> CanonicalJSONValue {
+    private mutating func parseNumber() throws -> CanonicalJSONValue {
         let start = index
         var isNegative = false
         var isFloat = false
@@ -654,7 +677,8 @@ public enum CanonicalJSONEncoder {
     ) throws -> Data {
         var buffer: [UInt8] = []
         buffer.reserveCapacity(1024)
-        try writeValue(value, to: &buffer, memberName: memberName, path: "$", depth: 0, maxDepth: limits.maxJSONNestingDepth)
+        var trail: [JSONStep] = []
+        try writeValue(value, to: &buffer, memberName: memberName, trail: &trail, depth: 0, maxDepth: limits.maxJSONNestingDepth)
         if buffer.count > limits.maxJSONMemberBytes {
             throw StorageError.limitExceeded(
                 kind: "jsonMemberBytes",
@@ -670,7 +694,7 @@ public enum CanonicalJSONEncoder {
         _ value: CanonicalJSONValue,
         to out: inout [UInt8],
         memberName: String,
-        path: String,
+        trail: inout [JSONStep],
         depth: Int,
         maxDepth: Int
     ) throws {
@@ -689,7 +713,7 @@ public enum CanonicalJSONEncoder {
             out.append(contentsOf: String(u).utf8)
         case .double(let d):
             guard d.isFinite else {
-                throw StorageError.nonFiniteNumber(member: memberName, path: path)
+                throw StorageError.nonFiniteNumber(member: memberName, path: trail.path)
             }
             let normalized = (d == 0.0) ? 0.0 : d
             out.append(contentsOf: formatFiniteDouble(normalized).utf8)
@@ -708,7 +732,9 @@ public enum CanonicalJSONEncoder {
             out.append(0x5B) // '['
             for (idx, elem) in elements.enumerated() {
                 if idx > 0 { out.append(0x2C) } // ','
-                try writeValue(elem, to: &out, memberName: memberName, path: "\(path)[\(idx)]", depth: nextDepth, maxDepth: maxDepth)
+                trail.append(.index(idx))
+                try writeValue(elem, to: &out, memberName: memberName, trail: &trail, depth: nextDepth, maxDepth: maxDepth)
+                trail.removeLast()
             }
             out.append(0x5D) // ']'
         case .object(let dict):
@@ -727,7 +753,9 @@ public enum CanonicalJSONEncoder {
                 if idx > 0 { out.append(0x2C) } // ','
                 writeString(key, to: &out)
                 out.append(0x3A) // ':'
-                try writeValue(dict[key]!, to: &out, memberName: memberName, path: "\(path).\(key)", depth: nextDepth, maxDepth: maxDepth)
+                trail.append(.key(key))
+                try writeValue(dict[key]!, to: &out, memberName: memberName, trail: &trail, depth: nextDepth, maxDepth: maxDepth)
+                trail.removeLast()
             }
             out.append(0x7D) // '}'
         }

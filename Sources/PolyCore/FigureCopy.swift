@@ -4,8 +4,8 @@ import simd
 // A second figure from the first one.
 //
 // Two figures on one armature cannot stand apart, so a copy of an object that carries its armature gets an armature of its own,
-// with the moves and the goals of hands and feet. Other objects on the same bones, such as clothes, share them on purpose:
-// copied alone they stay on the armature they had, and copied together with the figure they go to the new one.
+// with the moves and the goals of hands and feet, and with everything that the figure wears and holds.
+// Other objects on the same bones, such as clothes, share them on purpose: copied alone they stay on the armature they had.
 struct FigureCopies {
     struct Rig {
         var id: SkeletonID
@@ -47,16 +47,49 @@ struct FigureCopies {
 }
 
 extension DocumentSnapshot {
-    /// The armatures whose own figure is among the chosen objects, and the goals and the hair below those figures.
-    func figures(among chosen: Set<ObjectID>) -> (rigs: [SkeletonID: ObjectID], goals: [ObjectID]) {
-        var rigs = [SkeletonID: ObjectID](), goals = Set<ObjectID>()
-        for (id, rig) in skeletons {
-            guard let figure = rig.carrier?.objectID, chosen.contains(figure), objects[figure]?.kind.meshData?.skinBinding?.skeletonID == id else { continue }
-            rigs[id] = figure
-            goals.formUnion(hair(on: figure).filter { objects[$0]?.parentID == figure })
-            goals.formUnion((rig.ikConstraints.flatMap(\.objectIDs) + rig.relations.compactMap(\.kind.objectID)).filter { objects[$0]?.parentID == figure })
+    /// The armatures whose own figure is among the chosen objects.
+    func figures(among chosen: Set<ObjectID>) -> [SkeletonID: ObjectID] {
+        skeletons.compactMapValues { rig in
+            rig.carrier.map(\.objectID).flatMap { chosen.contains($0) && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig.id ? $0 : nil }
         }
-        return (rigs, objectOrder.filter(goals.contains))
+    }
+
+    /// What goes along when these objects are copied, and which of them it belongs to: all that hangs from a figure, all that
+    /// bends with its bones, such as clothes and hair, and what is attached to them, such as a sword or a rider with a sword.
+    /// What also goes to the hand of somebody who is not copied stays with both.
+    func companions(of chosen: [ObjectID]) -> [ObjectID: ObjectID] {
+        var leaders = Dictionary(chosen.filter { objects[$0] != nil }.map { ($0, $0) }) { a, _ in a }
+        guard !figures(among: Set(leaders.keys)).isEmpty else { return [:] }
+        var children = [ObjectID: [ObjectID]](), skins = [SkeletonID: [ObjectID]](), held = [(id: ObjectID, by: Set<ObjectID>)]()
+        for id in objectOrder {
+            guard let object = objects[id] else { continue }
+            if let parent = object.parentID { children[parent, default: []].append(id) }
+            if let rig = object.kind.meshData?.skinBinding?.skeletonID { skins[rig, default: []].append(id) }
+            let holders = object.constraints.compactMap(\.kind.attachment).map { $0.bone.characterID ?? skeletons[$0.bone.skeletonID]?.carrier?.objectID }
+            if !holders.isEmpty, !holders.contains(nil) { held.append((id, Set(holders.compactMap { $0 }))) }
+        }
+        let rigs = figures(among: Set(objects.keys)).reduce(into: [ObjectID: SkeletonID]()) { $0[$1.value] = $1.key }
+        var open = chosen.filter { rigs[$0] != nil }
+        func add(_ id: ObjectID, _ leader: ObjectID?) {
+            guard leaders[id] == nil, let leader else { return }
+            leaders[id] = leader
+            open.append(id)
+        }
+        while true {
+            while let id = open.popLast() {
+                for child in children[id] ?? [] { add(child, leaders[id]) }
+                for skin in rigs[id].flatMap({ skins[$0] }) ?? [] { add(skin, leaders[id]) }
+            }
+            for thing in held where thing.by.allSatisfy({ leaders[$0] != nil }) { add(thing.id, thing.by.min().flatMap { leaders[$0] }) }
+            if open.isEmpty { break }
+        }
+        return leaders.filter { $0.key != $0.value }
+    }
+
+    /// The chosen objects, and after them what goes along with the figures among them.
+    public func withCompanions(_ chosen: [ObjectID]) -> [ObjectID] {
+        let more = companions(of: chosen)
+        return more.isEmpty ? chosen : chosen + objectOrder.filter { more[$0] != nil }
     }
 
     /// Adds the armature of a copied figure, whose objects are already here. `ns` knows every old and new identity,

@@ -182,7 +182,7 @@ public enum GLBImporter {
         )
 
         // 9. Parse & validate embedded images (reject external URIs, check PNG/JPEG headers & <= 8192px & <= 1 GiB)
-        let (imageIDsByIndex, imagesByID) = try parseImages(
+        var (imageIDsByIndex, imagesByID) = try parseImages(
             root: root,
             bufferViews: parsedBufferViews,
             binData: binChunk ?? Data()
@@ -197,7 +197,7 @@ public enum GLBImporter {
         )
 
         // 11. Parse materials
-        let (materialIDsByIndex, materialsByID, uvMoves) = try parseMaterials(
+        var (materialIDsByIndex, materialsByID, uvMoves) = try parseMaterials(
             root: root,
             textures: textures,
             imageIDsByIndex: imageIDsByIndex,
@@ -214,6 +214,7 @@ public enum GLBImporter {
         var importedMeshes: [Int: ImportedMeshInfo] = [:]
         var meshesByID: [MeshID: MeshHandle] = [:]
         var meshNamesByID: [MeshID: String] = [:]
+        var reliefVotes: [MaterialID: Double] = [:]
 
         for (meshIdx, item) in rawMeshes.enumerated() {
             try Task.checkCancellation()
@@ -269,6 +270,7 @@ public enum GLBImporter {
                 allowSkinsAndMorphs: options.allowSkinsAndMorphs,
                 allowPartialPreview: options.allowPartialPreview,
                 isPartialPreview: &isPartialPreview,
+                reliefVotes: &reliefVotes,
                 warnings: &warnings,
                 errors: &errors
             )
@@ -278,6 +280,15 @@ public enum GLBImporter {
                 meshNamesByID[built.meshID] = meshName
             }
         }
+
+        // glTF points green up the picture. Files whose tangents run the other way, as ours once did, stay as they are.
+        var relief = ReliefTurner()
+        for id in materialIDsByIndex where reliefVotes[id, default: 0] <= 0 {
+            guard let binding = materialsByID[id]?.normalTexture else { continue }
+            materialsByID[id]?.normalTexture = relief.turned(binding, in: &imagesByID)
+        }
+        relief.finish(materialsByID.values, in: &imagesByID)
+        for name in relief.unreadable { warnings.append(DiagnosticItem(code: "GLB_RELIEF_UNREADABLE", severity: .warning, message: ReliefTurner.unreadable(name))) }
 
         // 14. Parse scene graph nodes (validate DAG, hierarchy depth <= 256, decomposable matrices, reject shear)
         let rawNodes = root["nodes"] as? [Any] ?? []
@@ -315,6 +326,12 @@ public enum GLBImporter {
         func note(_ code: String, _ text: String) { warnings.append(DiagnosticItem(code: code, severity: .warning, message: text)) }
         for text in rigs.notes { note("GLB_SKELETON", text) }
 
+        // Files for game engines, ours too, hold collision and lower detail levels beside the mesh that shows.
+        let standIns = findStandIns(rawNodes, parsedNodes)
+        if !standIns.isEmpty {
+            note("GLB_STAND_INS_SKIPPED", "Lower detail levels and collision meshes were left out: \(FBXImporter.list(standIns.sorted().map { parsedNodes[$0].name })).")
+        }
+
         // Determine which joint nodes have no non-joint payload (mesh/camera/light) so pure joint nodes live only in SkeletonResource
         var hasNonJointPayloadMemo: [Int: Bool] = [:]
         func nodeHasNonJointPayload(_ idx: Int) -> Bool {
@@ -349,6 +366,7 @@ public enum GLBImporter {
 
         var rejectedInfluences = 0
         func emitNode(nodeIdx: Int, parentObjID: ObjectID?, siblingOrder: Int) {
+            if standIns.contains(nodeIdx) { return }
             if rigs.taken.contains(nodeIdx) && !nodeHasNonJointPayload(nodeIdx) {
                 return
             }
@@ -517,6 +535,14 @@ public enum GLBImporter {
             isPartialPreview: &isPartialPreview,
             warnings: &warnings
         )
+
+        if !standIns.isEmpty {
+            let shown = Set(objects.values.compactMap { $0.kind.meshData?.meshID })
+            for index in Set(standIns.compactMap { parsedNodes[$0].meshIndex }).union(collisionMeshes(of: standIns, rawNodes, root)) {
+                guard let id = importedMeshes[index]?.meshID, !shown.contains(id) else { continue }
+                (meshesByID[id], meshNamesByID[id]) = (nil, nil)
+            }
+        }
 
         // 17. Assemble fresh isolated DocumentSnapshot & compute world bounds
         let rootCollection = CollectionNode(
@@ -1643,6 +1669,20 @@ public enum GLBImporter {
         let shapeKeys: [ShapeKey]
     }
 
+    /// Above zero when most triangles have written tangents whose second direction runs down the picture.
+    private static func downwardShare(_ positions: [SIMD3<Double>], _ uv: [SIMD2<Double>], _ tangents: [SIMD4<Double>], _ normals: [SIMD3<Double>], _ indices: [UInt32]) -> Double {
+        var share = 0.0
+        for i in stride(from: 0, to: indices.count - 2, by: 3) {
+            let a = Int(indices[i]), b = Int(indices[i + 1]), c = Int(indices[i + 2])
+            let u = uv[b] - uv[a], v = uv[c] - uv[a], area = u.x * v.y - u.y * v.x
+            guard area != 0, area.isFinite else { continue }
+            let down = ((positions[c] - positions[a]) * u.x - (positions[b] - positions[a]) * v.x) * (area < 0 ? -1 : 1)
+            let t = tangents[a], second = simd_cross(normals[a], SIMD3(t.x, t.y, t.z)) * t.w, way = simd_dot(second, down)
+            if way.isFinite, way != 0 { share += way > 0 ? 1 : -1 }
+        }
+        return share
+    }
+
     private static func buildMeshFromPrimitives(
         meshIndex: Int,
         meshName: String,
@@ -1656,6 +1696,7 @@ public enum GLBImporter {
         allowSkinsAndMorphs: Bool,
         allowPartialPreview: Bool,
         isPartialPreview: inout Bool,
+        reliefVotes: inout [MaterialID: Double],
         warnings: inout [DiagnosticItem],
         errors: inout [DiagnosticItem]
     ) throws -> ImportedMeshInfo? {
@@ -1898,6 +1939,13 @@ public enum GLBImporter {
             if let matID, let material = materialsByID[matID] {
                 for binding in material.allTextureBindings where Int(binding.uvLayerID ?? 0) >= uvSets.count {
                     throw ExchangeError.invalidInput("Primitive \(primIdx) does not supply TEXCOORD_\(binding.uvLayerID ?? 0) for its material.")
+                }
+            }
+            if let matID, let binding = materialsByID[matID]?.normalTexture, let tangents = intValue(attributes["TANGENT"]), let normals = intValue(attributes["NORMAL"]) {
+                let set = Int(binding.uvLayerID ?? 0)
+                let uv = try reader.readVec2(accessorIndex: uvSets[set]), t = try reader.readVec4(accessorIndex: tangents), n = try reader.readVec3(accessorIndex: normals)
+                if uv.count == vertCount, t.count == vertCount, n.count == vertCount {
+                    reliefVotes[matID, default: 0] += downwardShare(positions, uv, t, n, indices)
                 }
             }
             let placed = matID.flatMap { uvMoves[$0] } ?? [:]
@@ -2370,6 +2418,32 @@ public enum GLBImporter {
             }
         }
         return result
+    }
+
+    /// Nodes that stand in for another mesh in physics or at a distance. Nothing counts when no other mesh would remain.
+    private static func findStandIns(_ rawNodes: [Any], _ nodes: [ParsedNode]) -> Set<Int> {
+        let names = Set(nodes.map(\.name))
+        let found = Set(nodes.indices.filter { index in
+            let node = nodes[index]
+            guard node.cameraIndex == nil, node.lightIndex == nil, GameAssetNaming.standsIn(node.name, among: names) else { return false }
+            // The physics records of glTF need no mesh on the node.
+            let extensions = (rawNodes[index] as? [String: Any])?["extensions"] as? [String: Any]
+            return node.meshIndex != nil || extensions?[OMIPhysics.bodyExtension] != nil
+        })
+        return nodes.indices.contains { nodes[$0].meshIndex != nil && !found.contains($0) } ? found : []
+    }
+
+    /// The meshes that only the physics shapes of these nodes name. In plain glTF the node itself has no mesh.
+    private static func collisionMeshes(of nodes: Set<Int>, _ rawNodes: [Any], _ root: [String: Any]) -> Set<Int> {
+        let physics = (root["extensions"] as? [String: Any])?[OMIPhysics.shapeExtension] as? [String: Any]
+        guard let shapes = physics?["shapes"] as? [Any] else { return [] }
+        return Set(nodes.flatMap { node -> [Int] in
+            let extensions = (rawNodes[node] as? [String: Any])?["extensions"] as? [String: Any]
+            guard let body = extensions?[OMIPhysics.bodyExtension] as? [String: Any],
+                  let index = intValue((body["collider"] as? [String: Any])?["shape"]), shapes.indices.contains(index),
+                  let shape = shapes[index] as? [String: Any] else { return [] }
+            return ["convex", "trimesh"].compactMap { intValue((shape[$0] as? [String: Any])?["mesh"]) }
+        })
     }
 
     private static func resolveSceneRoots(root: [String: Any], parsedNodes: [ParsedNode]) throws -> [Int] {

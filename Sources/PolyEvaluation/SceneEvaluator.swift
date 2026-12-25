@@ -282,6 +282,7 @@ public final class SceneEvaluator: Sendable {
     private let scheduler: MeshBranchScheduler
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
     private let meshMotions = MeshMotionPlayback()
+    private let roundedMeshes = RoundedMeshes()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
                 maxConcurrentBranches: Int = 8, resourceBroker: ResourceBroker = .shared,
@@ -537,7 +538,7 @@ public final class SceneEvaluator: Sendable {
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
                 evaluatedTick: tick, clipID: clipID, quality: quality, cameraPositionWorld: camera.position,
-                activeCamera: camera, lights: [], environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces, meshes: [:],
+                activeCamera: camera, lights: [], environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces, meshes: [:],
                 instances: [], pickIDToObjectID: [:], materials: snapshot.materials, images: snapshot.images,
                 sceneBounds: .empty, hasBlockingErrors: true, diagnostics: diagnostics,
                 stats: EvaluationStats(lastEvaluationMilliseconds: (CFAbsoluteTimeGetCurrent() - startTime) * 1000),
@@ -1137,7 +1138,7 @@ public final class SceneEvaluator: Sendable {
             cameraPositionWorld: cameraPosWorld,
             activeCamera: activeCamera,
             lights: lights,
-            environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces,
+            environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces,
             meshes: packetMeshes,
             instances: instances,
             pickIDToObjectID: pickIDToObjectID,
@@ -1269,7 +1270,13 @@ public final class SceneEvaluator: Sendable {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData?.skippingMissingTargets(in: snapshot),
               let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
         let sculpt = snapshot.sculpts[meshData.meshID]
-        let baseMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
+        let ownMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
+        // Drawn cloth and skin take shadow as round shapes, however few faces they have.
+        func slots(_ fits: (AnimeLook) -> Bool) -> Set<UInt32> {
+            Set(meshData.materialSlots.enumerated().compactMap { slot, id in id.flatMap { snapshot.materials[$0]?.anime }.map(fits) == true ? UInt32(slot) : nil })
+        }
+        let round = slots(\.roundFaces)
+        let baseMesh = round.isEmpty ? ownMesh : roundedMeshes.mesh(ownMesh, slots: round, marked: slots(\.sharpLines))
 
         // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
         let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }
@@ -1330,7 +1337,7 @@ public final class SceneEvaluator: Sendable {
             }
         } else {
             effectiveBaseMesh = baseMesh
-            if meshData.modifiers.isEmpty, meshData.geometryGraph == nil, snapshot.grooms[oid] == nil { positionKey = motionKeys[oid] }
+            if meshData.modifiers.isEmpty, meshData.geometryGraph == nil, snapshot.grooms[oid] == nil { positionKey = motionKeys[oid].map { baseMesh === ownMesh ? $0 : $0 + ":round" } }
         }
 
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
@@ -1380,9 +1387,12 @@ public final class SceneEvaluator: Sendable {
         let stackKey = contentKey + ":limit=" + String(maxTriangles)
         let slot = scope + stackKey
         let lease = "stack:" + slot
-        if !reference { acquire(lease) }
-        defer { if !reference { release(lease) } }
-        let stackLookup = reference ? nil : lookupStackCache(key: slot)
+        // Many objects can share one result, such as hundreds of rock columns. Only the first has to wait for it to be made.
+        let ready = reference ? nil : lookupStackCache(key: slot)
+        let makes = !reference && ready == nil
+        if makes { acquire(lease) }
+        defer { if makes { release(lease) } }
+        let stackLookup = makes ? lookupStackCache(key: slot) : ready
         let stackResult: EvaluatedStackResult
         let evaluatedMeshHash: String
         let localBounds: BoundingBox3d
@@ -1629,14 +1639,12 @@ public final class SceneEvaluator: Sendable {
 
 
     private func lookupStackCache(key: String) -> (result: EvaluatedStackResult, evaluatedMeshHash: String, localBounds: BoundingBox3d)? {
-        let trace = Self.geometryTrace
-        let interval = trace.beginInterval("CacheLookup", id: trace.makeSignpostID())
-        defer { trace.endInterval("CacheLookup", interval) }
-        return state.withLock { s in
-            guard var entry = s.stackCache[key] else { return nil }
+        // No signposts here. A scene asks once per object, and writing them took longer than the lookup itself.
+        state.withLock { s in
+            guard let place = s.stackCache.index(forKey: key) else { return nil }
             s.accessClock &+= 1
-            entry.lastAccess = s.accessClock
-            s.stackCache[key] = entry
+            s.stackCache.values[place].lastAccess = s.accessClock
+            let entry = s.stackCache.values[place]
             return (entry.result, entry.evaluatedMeshHash, entry.localBounds)
         }
     }
@@ -1691,16 +1699,24 @@ public final class SceneEvaluator: Sendable {
         displayCacheHits: inout Int,
         diagnostics: inout [DiagnosticItem]
     ) -> (displayMesh: DisplayMeshHandle, triangleCount: Int)? {
-        let lease = "display:" + meshHash
-        if !reference { acquire(lease) }
-        defer { if !reference { release(lease) } }
-        let cached: DisplayCacheEntry? = reference ? nil : state.withLock { s in
-            guard var entry = s.displayCache[meshHash] else { return nil }
-            s.accessClock &+= 1
-            entry.lastAccess = s.accessClock
-            s.displayCache[meshHash] = entry
-            return entry
+        func ready() -> DisplayCacheEntry? {
+            state.withLock { s in
+                guard var entry = s.displayCache[meshHash] else { return nil }
+                s.accessClock &+= 1
+                entry.lastAccess = s.accessClock
+                s.displayCache[meshHash] = entry
+                return entry
+            }
         }
+        // As with stacks, only a missing result is worth waiting for.
+        let lease = "display:" + meshHash
+        var cached = reference ? nil : ready()
+        let makes = !reference && cached == nil
+        if makes {
+            acquire(lease)
+            cached = ready()
+        }
+        defer { if makes { release(lease) } }
         if let hit = cached {
             displayCacheHits += 1
             diagnostics.append(contentsOf: hit.diagnostics)
@@ -1977,10 +1993,18 @@ public final class SceneEvaluator: Sendable {
                 Float(worldPos.z - cameraPositionWorld.z)
             )
             // Lights shine along local -Z (matching cameras and glTF KHR_lights_punctual).
-            let worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
+            var worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
             let worldRight = worldMat.transformDirection(SIMD3<Double>(1, 0, 0)).normalized() ?? SIMD3<Double>(1, 0, 0)
             let worldUp = worldMat.transformDirection(SIMD3<Double>(0, 1, 0)).normalized() ?? SIMD3<Double>(0, 1, 0)
-            let intensity = pose.lightIntensities[oid] ?? lightData.intensity
+            let authored = pose.lightIntensities[oid] ?? lightData.intensity
+            var intensity = lightData.shaping.exposureStops == 0 ? authored : authored * lightData.shaping.gain
+            var color = lightData.effectiveColor
+            if let sky = snapshot.environment.sunSky, sky.sunLightID == oid, case .directional = lightData.kind {
+                let toSun = sky.directionToSun, sunlight = ScatteredSky.sunlight(toSun: toSun, haze: sky.haze)
+                worldDir = -toSun
+                color *= sunlight
+                if sunlight == .zero { intensity = 0 }
+            }
 
             let innerCos: Double
             let outerCos: Double
@@ -2011,7 +2035,7 @@ public final class SceneEvaluator: Sendable {
                 worldDirection: worldDir,
                 worldRight: worldRight,
                 worldUp: worldUp,
-                linearColor: lightData.color,
+                linearColor: color,
                 intensity: intensity,
                 range: lightData.range,
                 innerCosine: innerCos,
@@ -2021,7 +2045,8 @@ public final class SceneEvaluator: Sendable {
                 castsShadows: lightData.castsShadows,
                 // The lights of the scene keep shining on isolated objects.
                 viewportVisible: snapshot.viewportVisibleIgnoringIsolation(objectID: oid),
-                renderVisible: snapshot.effectiveRenderVisible(objectID: oid)
+                renderVisible: snapshot.effectiveRenderVisible(objectID: oid),
+                shaping: lightData.shaping
             ))
         }
         return result

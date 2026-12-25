@@ -7,13 +7,15 @@ Give a mesh detail levels and collision shapes, then deliver them with its mater
 Select a mesh and open **Game Asset** in the Object inspector.
 
 - **Levels of Detail.** LOD0 is the object itself. A generated level reduces the evaluated mesh to a share of its triangles. A level can also use another mesh you modeled. **Below** is the share of the screen height under which the level replaces the previous one. **Hide below** removes the object at small sizes. **Make Editable** turns a generated level into a mesh beside the object.
-- **Collision.** Fit a box, sphere, capsule or convex hull to the evaluated mesh, use the mesh itself, or take the convex hull of another object.
-- **Keep Openings Free**, at the top of the collision menu, is for hollow props. It splits the mesh into up to 16 convex hulls that follow it, so that a character can walk through an arch, enter a hut or sit on a chair. It replaces the other shapes. The hulls keep their form when the mesh changes, so press the round arrow to fit them again.
+- **Collision.** Fit a box, sphere, capsule or convex hull to the evaluated mesh, use the mesh itself, or take the convex hull of another object. A fitted box, sphere or capsule follows the mesh when you change it later. **Set by Hand** keeps its present size so that you can type your own, and the round arrow makes it follow the mesh again.
+- **Keep Openings Free**, at the top of the collision menu, is for hollow props. It splits the mesh into up to 16 convex hulls that follow it, so that a character can walk through an arch, enter a hut or sit on a chair. It replaces the other shapes. The hulls keep their form when the mesh changes. The section then says **Out of date**, and the round arrow fits them again.
 - Select the object to see its collision as fine lines on the canvas. **Show physics shapes, joints and pins** in the view options hides them.
+
+- **Textures** shows how much graphics memory the images take, compressed and with their smaller copies. **Closest on screen** is how many pixels the longest side of the object covers when the player is closest to it. It starts at 1080. Images with more points than that are listed as **Too big for its size on screen**, and **Fit to Size** brings them down. See [Texture size](#texture-size).
 
 An authored level is placed as if its origin were the owner's origin, so it can stand beside the owner in the scene. A collision object counts where it stands relative to the owner. Meshes used as levels or collision are not exported a second time on their own.
 
-The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Fitted hulls add `hollow-collision.v1`, which needs 1.17. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
+The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Fitted hulls add `hollow-collision.v1`, and shapes that follow their mesh add `following-collision.v1`. Both need 1.17. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
 
 From the command line, write a new package and export it. For an arch, a hut or a chair, use `--collision hollow`. AI agents use `game_asset_hollow`.
 
@@ -56,7 +58,20 @@ FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with e
 - Cameras carry their whole [lens](COMPATIBILITY.md) and its motion. Lights and the environment are omitted with loss codes. GLB carries lights.
 - An unselected parent is written as an empty transform.
 
-[Importing FBX](OPEN_MORE_FILES.md) reads the hierarchy, materials, skeletons, shape keys and clips. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import reads lights, skins and motion but ignores the detail level and physics records.
+[Importing FBX](OPEN_MORE_FILES.md) reads the hierarchy, materials, skeletons, shape keys and clips. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import does the same, and also reads lights, skins and motion.
+
+## Texture size
+
+An image with more points than the screen can show costs memory and looks no better. A mug that never gets taller than 200 pixels does not need an image of 2048 points.
+
+- **What it measures.** For each material on the object it compares the points of the image on the surface with the pixels on screen. Repeats and shared sheets count as they are, because it looks at the map and not at the image alone. It measures the parts of the surface that get the fewest points, and only a tenth of the surface may have fewer.
+- **When it speaks.** An image is too big when half of it would still give every pixel a point of its own. So an image that fits is never made blurry.
+- **Shared images** stay as large as the object that needs most. An object without its own setting counts with 1080 pixels.
+- **Fit to Size** halves the images as often as it can, in one undo step. Colors are mixed as light, directions in normal maps keep their length, and cutouts keep their outline. The smaller images are saved as PNG.
+- **Left alone:** painted layers, shader nodes, materials with a real size in meters, images in several UDIM tiles, baked light, the sky, HDR images, an image that serves as color and as normal map at once, and images from a linked library. Each side stays at 16 points or more.
+- It evaluates every object that shows the images, so the numbers follow a moment after an edit.
+
+Agents set the pixels with `screenPixels` in `game_asset_set`, see `textureMB` and `tooBig` in `game_asset_check`, and bring the images down with `game_asset_textures`. The setting is saved under the `screen-size.v1` feature.
 
 ### Roughness, metal and occlusion
 
@@ -70,6 +85,21 @@ These pictures go into a folder beside the FBX file, packed the way the chosen e
 
 When occlusion uses another UV map than roughness, it gets a picture of its own, ending in `_Occlusion`. The export window and `game_asset_export` name the step. This follows the documentation of the engines and has not been tried in them yet. GLB carries all of it without a step.
 
+## Far-away pictures
+
+A tree at the end of the road covers a few pixels. **Add > Far-Away Picture** draws the object from several sides onto flat cards and uses them as the last detail level. Other programs call them impostors or billboards. The cards are an ordinary mesh with ordinary images, so they travel wherever detail levels do, without a special shader.
+
+- **Two upright cards** cross each other, with a picture for each of their four sides. That makes 8 triangles. One card suits a sign or a fence, three suit a round tree. **Card From Above** adds one for a camera that looks down.
+- **What the pictures hold:** color, outline, roughness, metal, small bumps, the shade of baked corners, and glow. They hold no light, so a game lights the cards like the object. Baked light is left out.
+- **Outlines** are cut at half coverage. The cut moves a little so that thin railings and twigs keep the area they really cover. See-through surfaces are drawn as a fine pattern that averages out.
+- **Size:** the pictures have as many points as the object covers pixels at the size where the cards take over, on a screen of 1080 lines. Points left over in the image make them sharper.
+- **Out of date** appears when the shape, a material, an image, the scale or the way up changes, or when the cards take over at a much larger size. The round arrow draws them again and keeps the same object, mesh and material.
+- The cards stand beside the object, hidden in renders. A flat side, such as the edge of a sign, gets no card.
+- **Godot** builds its own detail levels on import and shows only LOD0 of a file, so it does not use the cards by itself. Export the card object on its own, and set Visibility Range on both nodes in Godot.
+- **Limits:** cards show steps when a camera circles the object closely, so keep them small on screen. Parts that hang below an object as separate objects are not drawn. Join them first. A pose is not drawn either, only the object at rest. Patterns with a real size in meters become one color. Glass is drawn as if it were half there.
+
+Agents and scripts use `game_asset_far_picture`. `game_asset_check` lists `farPicture` under `outOfDate`. How the cards were drawn is saved under the `far-pictures.v1` feature.
+
 ## Join plain colors into one material
 
 A game draws an object once for every material on it. A low-poly figure with nine plain colors takes nine draw calls. **Join plain colors into one material** in the export window puts the colors into one small picture, points the texture coordinates at them and writes one material. It is off by default, and the window says what it would save. Only the file changes.
@@ -81,7 +111,7 @@ A game draws an object once for every material on it. A low-poly figure with nin
 - A picture holds 256 colors. More colors get another picture and material.
 - Swatches are as large as the number of colors allows and every corner points to the middle of one. GLB and glTF ask for nearest sampling without smaller copies. In an engine that makes them anyway, colors stay pure down to 4 pixels for up to 16 colors, and 16 pixels for 256.
 
-From the command line, add `--join-colors` to `exchange preflight` or `exchange export`. Agents and scripts pass `joinColors` to `game_asset_export`, and `game_asset_check` with an engine or format tells the saving. To share one material inside the project itself, use `game_asset_palette` or [shared textures](TEXTURE_SETS.md).
+From the command line, add `--join-colors` to `exchange preflight` or `exchange export`. There, `--unlit` gives objects with [light in their points](BAKED_LIGHT.md) unlit materials in GLB and glTF files, as `unlit` does for `game_asset_export`. Agents and scripts pass `joinColors` to `game_asset_export`, and `game_asset_check` with an engine or format tells the saving. To share one material inside the project itself, use `game_asset_palette` or [shared textures](TEXTURE_SETS.md).
 
 ## Lights in GLB
 

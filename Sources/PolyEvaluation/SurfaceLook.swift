@@ -8,6 +8,11 @@ struct SurfacePoint {
     let corner: (Int, Int, Int)
     let weight: SIMD3<Double>
 
+    init(corner: (Int, Int, Int), weight: SIMD3<Double>) {
+        self.corner = corner
+        self.weight = weight
+    }
+
     init(_ texel: PGWearTexel) {
         corner = (Int(texel.corner.0), Int(texel.corner.1), Int(texel.corner.2))
         weight = SIMD3(Double(texel.weight.0), Double(texel.weight.1), Double(texel.weight.2))
@@ -78,6 +83,8 @@ final class SurfaceShape: @unchecked Sendable {
     let usedSlots: [Int]
     let tint: [SIMD4<Float>]?
     private let triangles: [UInt32]
+    /// Three corners for each triangle.
+    var triangleCorners: [UInt32] { triangles }
     private var tangents = [UInt32: [SIMD4<Float>]]()
     private var coordinates = [UInt32: [SIMD2<Float>]]()
 
@@ -131,6 +138,30 @@ final class SurfaceShape: @unchecked Sendable {
             map += abs(u.x * v.y - u.y * v.x) / 2
         }
         return (surface, map)
+    }
+
+    /// How much of the map a square meter gets where it gets little. A tenth of the surface may have less.
+    func mapShare(slot: Int, layer: UInt32, world: simd_double4x4) throws -> Double {
+        let uv = try uv(layer), m = simd_double3x3(SIMD3(world.columns.0.x, world.columns.0.y, world.columns.0.z),
+                                                  SIMD3(world.columns.1.x, world.columns.1.y, world.columns.1.z),
+                                                  SIMD3(world.columns.2.x, world.columns.2.y, world.columns.2.z))
+        var parts = [(share: Double, surface: Double)](), total = 0.0
+        for i in stride(from: 0, to: triangles.count - 2, by: 3) {
+            let a = Int(triangles[i]), b = Int(triangles[i + 1]), c = Int(triangles[i + 2])
+            guard slots[a] == slot else { continue }
+            let p = SIMD3<Double>(positions[a])
+            let surface = simd_length(simd_cross(m * (SIMD3<Double>(positions[b]) - p), m * (SIMD3<Double>(positions[c]) - p))) / 2
+            guard surface > 1e-18 else { continue }
+            let u = SIMD2<Double>(uv[b] - uv[a]), v = SIMD2<Double>(uv[c] - uv[a])
+            parts.append((abs(u.x * v.y - u.y * v.x) / 2 / surface, surface))
+            total += surface
+        }
+        var left = total * 0.1
+        for part in parts.sorted(by: { $0.share < $1.share }) {
+            left -= part.surface
+            if left < 0 { return part.share }
+        }
+        return 0
     }
 }
 

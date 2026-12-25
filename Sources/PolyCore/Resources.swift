@@ -580,6 +580,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var emissiveTexture: TextureBinding?
     /// Light and shadow for games. Only the view of baked light and exports use it.
     public var bakedLight: BakedLight?
+    /// What the images were drawn from, when they came from detailed models.
+    public var detailBake: BakeRecord?
 
     /// Extended PBR 2.0 properties (optional/backward-compatible with MacPoly 1.0 schema)
     public var clearcoatFactor: Double
@@ -610,6 +612,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var hairRoughness: Double
     /// Lay the pictures over the object at their true size. Nil follows the UV map.
     public var realSize: RealSize?
+    /// Drawn with clean tones and ink lines instead of realistic light.
+    public var anime: AnimeLook?
     /// The color is a shade of that of another material. Nil is a color of its own.
     public var colorLink: ColorLink?
     /// Optional procedural shader node graph (V1.6 / Track C).
@@ -693,10 +697,10 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, baseColorFactor, metallicFactor, roughnessFactor
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
-        case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight
+        case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight, detailBake
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, tintDepth, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
-        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, colorLink
+        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, anime, colorLink
     }
 
     public init(from decoder: any Decoder) throws {
@@ -717,6 +721,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         occlusionTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .occlusionTexture)
         emissiveTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .emissiveTexture)
         bakedLight = try c.decodeIfPresent(BakedLight.self, forKey: .bakedLight)
+        detailBake = try c.decodeIfPresent(BakeRecord.self, forKey: .detailBake)
         clearcoatFactor = try c.decodeIfPresent(Double.self, forKey: .clearcoatFactor) ?? 0.0
         clearcoatRoughness = try c.decodeIfPresent(Double.self, forKey: .clearcoatRoughness) ?? 0.0
         sheenColor = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .sheenColor) ?? .zero
@@ -736,6 +741,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         hairRoughness = try c.decodeIfPresent(Double.self, forKey: .hairRoughness) ?? 0
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
         realSize = try c.decodeIfPresent(RealSize.self, forKey: .realSize)
+        anime = try c.decodeIfPresent(AnimeLook.self, forKey: .anime)
         colorLink = try c.decodeIfPresent(ColorLink.self, forKey: .colorLink)
     }
 

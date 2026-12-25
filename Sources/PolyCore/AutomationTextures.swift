@@ -6,6 +6,7 @@ enum AutomationTextures {
         "textures.combine": ["ids", "name", "settings"],
         "textures.bake": ["pairs", "maps", "name", "settings"],
         "textures.bakeLight": ["ids", "name", "settings"],
+        "textures.bakePointLight": ["ids", "settings"],
         "textures.removeLight": ["ids"]
     ]
 
@@ -15,12 +16,23 @@ enum AutomationTextures {
     }
 
     private static func light(_ a: AutomationRegistry.Action, scene: DocumentSnapshot, services: AutomationServices) throws -> AutomationAuthoring.Outcome? {
-        guard a.op == "textures.bakeLight" || a.op == "textures.removeLight" else { return nil }
+        guard a.op == "textures.bakeLight" || a.op == "textures.bakePointLight" || a.op == "textures.removeLight" else { return nil }
         guard let ids = a.ids, !ids.isEmpty, Set(ids).count == ids.count else { throw AutomationError("\(a.op): 'ids' must list mesh objects once each.") }
         var outcome = AutomationAuthoring.Outcome()
         if a.op == "textures.removeLight" {
             guard let remove = services.removeLight else { throw AutomationError("textures.removeLight: this client cannot do that.") }
             outcome.command = try remove(ids, scene)
+            return outcome
+        }
+        if a.op == "textures.bakePointLight" {
+            guard let bake = services.bakePointLight else { throw AutomationError("textures.bakePointLight: this client cannot trace light.") }
+            var settings = AutomationSettings(a.settings, context: a.op), light = LightBakeSettings()
+            light.samples = try settings.integer("samples", light.samples, in: LightBakeSettings.sampleCounts)
+            light.bounces = try settings.integer("bounces", light.bounces, in: LightBakeSettings.bounceCounts)
+            try settings.finish()
+            let result = try bake(ids, light, scene)
+            outcome.command = result.command
+            outcome.output = ["ids": result.objectIDs.map(\.uuidString), "points": result.points, "notes": result.notes]
             return outcome
         }
         guard let bake = services.bakeLight else { throw AutomationError("textures.bakeLight: this client cannot trace light.") }
@@ -86,6 +98,7 @@ enum AutomationTextures {
         outcome.output = ["materialID": result.materialID.uuidString, "images": result.images.mapValues(\.uuidString), "notes": result.notes,
                           "sets": result.sets.map { ["materialID": $0.materialID.uuidString, "name": $0.name, "images": $0.images.mapValues(\.uuidString),
                                                      "ids": $0.objectIDs.map(\.uuidString), "width": $0.width, "height": $0.height] as [String: Any] }]
+        if !result.overlapping.isEmpty { outcome.output["overlapping"] = result.overlapping.map(\.uuidString) }
         return outcome
     }
 }

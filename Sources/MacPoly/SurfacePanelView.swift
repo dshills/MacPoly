@@ -221,11 +221,17 @@ struct SurfacePanelView: View {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
 
+        AnimeLookSection(material: mat, drawFigure: editorState.selection.selectedObjectIDs.isEmpty ? nil : editorState.drawChosenFigure) { _ = editorState.commit(.updateMaterial(material: $0)) }
+
         RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
 
         shapeSections
 
-        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
+        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) {
+            ReliefSign(material: mat, editor: editorState)
+        } content: {
+            imageControls(mat)
+        }
 
         StudioSection("Coat, Glass and Pattern", systemImage: "sparkles") {
             AdvancedPBRMaterialSectionView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
@@ -266,6 +272,7 @@ struct SurfacePanelView: View {
         textureSlotPicker("Bumps", binding: mat.normalTexture, images: images) { new in update(mat) { $0.normalTexture = new } }
             .help("A normal map")
             .disabled(paint != nil)
+        ReliefHint(material: mat, editor: editorState)
         if mat.normalTexture != nil {
             slider("Bump strength", mat.normalScale, range: 0...2) { value in update(mat) { $0.normalScale = value } }
         }

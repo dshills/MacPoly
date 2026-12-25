@@ -9,7 +9,16 @@ import simd
 enum PointColors {
     /// The layer that also goes into game files. Nil when every corner is plain white.
     static func stream(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
-        guard let colors = values(mesh) else { return nil }
+        values(mesh).map(packed)
+    }
+
+    /// Baked light on the corners. Only the view that shows what a game shows reads it.
+    static func light(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
+        guard let light = mesh.meshHandle.pointLight, light.count == mesh.displayMesh.vertexCount else { return nil }
+        return packed(light.map { SIMD4($0, 1) })
+    }
+
+    private static func packed(_ colors: [SIMD4<Float>]) -> [SIMD2<Float>] {
         var packed = [SIMD2<Float>]()
         packed.reserveCapacity(colors.count * 2)
         for color in colors {
@@ -17,6 +26,12 @@ enum PointColors {
             packed.append(color.highHalf)
         }
         return packed
+    }
+
+    /// How heavy ink lines are at each corner.
+    static func pens(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
+        guard let weights = mesh.meshHandle.lineWeights, weights.count == mesh.displayMesh.vertexCount else { return nil }
+        return weights.map { SIMD2($0, 0) }
     }
 
     static func values(_ mesh: EvaluatedRenderMesh) -> [SIMD4<Float>]? {
@@ -30,26 +45,29 @@ enum PointColors {
 typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
                               cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
 
-/// The surface shaders compiled with point colors, made the first time a scene has some.
+/// The surface shaders compiled with point colors, with the anime look, or both, made the first time a scene has some.
 final class PointColorPipelines: @unchecked Sendable {
     private let library: any MTLLibrary
     private let lock = NSLock()
-    private var made: [Bool: SurfacePipelines] = [:]
+    private struct Kind: Hashable { let stage, colors, drawn: Bool }
+    private var made: [Kind: SurfacePipelines] = [:]
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func pipelines(stage: Bool) throws -> SurfacePipelines {
+    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false) throws -> SurfacePipelines {
         lock.lock()
         defer { lock.unlock() }
-        if let ready = made[stage] { return ready }
-        func pipeline(cutout: Bool, blended: Bool = false) throws -> any MTLRenderPipelineState {
+        let kind = Kind(stage: stage, colors: colors, drawn: drawn)
+        if let ready = made[kind] { return ready }
+        func pipeline(cutout: Bool, blended: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, colors = true
+            var cutout = cutout, stage = stage, colors = colors, drawn = drawn
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&colors, type: .bool, index: 2)
+            constants.setConstantValue(&drawn, type: .bool, index: 8)
             let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.label = "MacPoly.PBR.PointColors"
+            descriptor.label = drawn ? "MacPoly.PBR.Anime" : "MacPoly.PBR.PointColors"
             descriptor.vertexFunction = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: constants)
             descriptor.fragmentFunction = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
             descriptor.depthAttachmentPixelFormat = .depth32Float
@@ -62,11 +80,12 @@ final class PointColorPipelines: @unchecked Sendable {
                 target.sourceAlphaBlendFactor = .one
                 target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             }
-            return try library.device.makeRenderPipelineState(descriptor: descriptor)
+            return PendingPipeline(library.device, descriptor)
         }
-        let opaque = try pipeline(cutout: false)
-        let ready: SurfacePipelines = (opaque, opaque, try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
-        made[stage] = ready
+        let started = (try pipeline(cutout: false), try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
+        let opaque = try started.0.value()
+        let ready: SurfacePipelines = (opaque, opaque, try started.1.value(), try started.2.value())
+        made[kind] = ready
         return ready
     }
 }

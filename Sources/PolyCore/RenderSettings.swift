@@ -102,19 +102,59 @@ public struct LightData: Sendable, Hashable, Codable {
     /// Optional finite attenuation range in meters for punctual lights.
     public var range: Double?
     public var castsShadows: Bool
+    /// Kept outside the light, because the editing code holds many temporary copies of objects on small stacks.
+    /// Nil is the standard shaping, so that equal lights are always stored alike.
+    private var shapingStore: Outside<LightShaping>?
+    public var shaping: LightShaping {
+        get { shapingStore?.value ?? .standard }
+        set { shapingStore = newValue == .standard ? nil : Outside(value: newValue) }
+    }
+
+    private final class Outside<Value: Sendable & Hashable>: Sendable, Hashable {
+        let value: Value
+        init(value: Value) { self.value = value }
+        static func == (a: Outside, b: Outside) -> Bool { a === b || a.value == b.value }
+        func hash(into hasher: inout Hasher) { hasher.combine(value) }
+    }
 
     public init(
         kind: LightKind = .directional,
         color: SIMD3<Double> = SIMD3<Double>(1, 1, 1),
         intensity: Double = 5.0,
         range: Double? = nil,
-        castsShadows: Bool = true
+        castsShadows: Bool = true,
+        shaping: LightShaping = .standard
     ) {
         self.kind = kind
         self.color = color
         self.intensity = intensity
         self.range = range
         self.castsShadows = castsShadows
+        self.shaping = shaping
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, color, intensity, range, castsShadows, shaping
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(LightKind.self, forKey: .kind)
+        color = try c.decode(SIMD3<Double>.self, forKey: .color)
+        intensity = try c.decode(Double.self, forKey: .intensity)
+        range = try c.decodeIfPresent(Double.self, forKey: .range)
+        castsShadows = try c.decode(Bool.self, forKey: .castsShadows)
+        shaping = try c.decodeIfPresent(LightShaping.self, forKey: .shaping) ?? .standard
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(color, forKey: .color)
+        try c.encode(intensity, forKey: .intensity)
+        try c.encodeIfPresent(range, forKey: .range)
+        try c.encode(castsShadows, forKey: .castsShadows)
+        if shaping != .standard { try c.encode(shaping, forKey: .shaping) }
     }
 }
 
@@ -202,6 +242,8 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
     case moonlightTeal
     /// V6.0 Golden Hour luxury editorial grade (champagne-gold highlights, honey midtones, soft violet shadows).
     case goldenHour
+    /// Quiet colors on cream paper, for drawn pictures.
+    case storybook
 
     public var shaderCode: UInt32 {
         switch self {
@@ -213,6 +255,7 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .fujiVelvia: return 5
         case .moonlightTeal: return 6
         case .goldenHour: return 7
+        case .storybook: return 8
         }
     }
 
@@ -226,6 +269,7 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .fujiVelvia: return "Fuji Velvia 50"
         case .moonlightTeal: return "Moonlight Teal"
         case .goldenHour: return "Golden Hour"
+        case .storybook: return "Storybook"
         }
     }
 }
@@ -236,9 +280,14 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var ssaoEnabled: Bool
     public var ssaoIntensity: Double
     public var ssaoRadius: Double
+    /// Darkened corners take only light of the surroundings. Sun, lamps and glow stay bright. Off darkens all light alike, as projects
+    /// did that were saved with the effect on before this existed.
+    public var ssaoSurroundingsOnly: Bool
     public var bloomEnabled: Bool
     public var bloomThreshold: Double
     public var bloomIntensity: Double
+    /// How far the glow reaches, as a share of the picture's height. 0 is a narrow glow of a few pixels.
+    public var bloomSpread: Double
     public var fxaaEnabled: Bool
     public var vignetteIntensity: Double
     /// V4.2 Active cinema view transform (default `.aces`).
@@ -256,9 +305,11 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         ssaoEnabled: Bool = false,
         ssaoIntensity: Double = 0.65,
         ssaoRadius: Double = 0.45,
+        ssaoSurroundingsOnly: Bool = true,
         bloomEnabled: Bool = false,
         bloomThreshold: Double = 1.0,
         bloomIntensity: Double = 0.28,
+        bloomSpread: Double = 0.0,
         fxaaEnabled: Bool = false,
         vignetteIntensity: Double = 0.0,
         toneMapper: ToneMapperMode = .aces,
@@ -270,9 +321,11 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         self.ssaoEnabled = ssaoEnabled
         self.ssaoIntensity = max(0.0, min(2.0, ssaoIntensity))
         self.ssaoRadius = max(0.05, min(4.0, ssaoRadius))
+        self.ssaoSurroundingsOnly = ssaoSurroundingsOnly
         self.bloomEnabled = bloomEnabled
         self.bloomThreshold = max(0.1, min(10.0, bloomThreshold))
         self.bloomIntensity = max(0.0, min(2.0, bloomIntensity))
+        self.bloomSpread = max(0.0, min(0.5, bloomSpread))
         self.fxaaEnabled = fxaaEnabled
         self.vignetteIntensity = max(0.0, min(1.0, vignetteIntensity))
         self.toneMapper = toneMapper
@@ -283,7 +336,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity
+        case ssaoEnabled, ssaoIntensity, ssaoRadius, ssaoSurroundingsOnly, bloomEnabled, bloomThreshold, bloomIntensity, bloomSpread
         case fxaaEnabled, vignetteIntensity, toneMapper, anamorphicGlare, chromaticAberration
         case colorLook, filmGrain
     }
@@ -293,9 +346,11 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         ssaoEnabled = try c.decodeIfPresent(Bool.self, forKey: .ssaoEnabled) ?? false
         ssaoIntensity = try c.decodeIfPresent(Double.self, forKey: .ssaoIntensity) ?? 0.65
         ssaoRadius = try c.decodeIfPresent(Double.self, forKey: .ssaoRadius) ?? 0.45
+        ssaoSurroundingsOnly = try c.decodeIfPresent(Bool.self, forKey: .ssaoSurroundingsOnly) ?? !ssaoEnabled
         bloomEnabled = try c.decodeIfPresent(Bool.self, forKey: .bloomEnabled) ?? false
         bloomThreshold = try c.decodeIfPresent(Double.self, forKey: .bloomThreshold) ?? 1.0
         bloomIntensity = try c.decodeIfPresent(Double.self, forKey: .bloomIntensity) ?? 0.28
+        bloomSpread = max(0.0, min(0.5, try c.decodeIfPresent(Double.self, forKey: .bloomSpread) ?? 0.0))
         fxaaEnabled = try c.decodeIfPresent(Bool.self, forKey: .fxaaEnabled) ?? false
         vignetteIntensity = try c.decodeIfPresent(Double.self, forKey: .vignetteIntensity) ?? 0.0
         toneMapper = try c.decodeIfPresent(ToneMapperMode.self, forKey: .toneMapper) ?? .aces
@@ -413,6 +468,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var postProcess: PostProcessSettings
     /// Physically-based analytical height fog & atmospheric haze (V2.9).
     public var atmosphere: AtmosphereSettings
+    /// A calculated sky with its sun. Replaces the preset and the picture while it is set.
+    public var sunSky: SunSky?
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -425,8 +482,10 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriBackgroundBlur: Double = 0.15,
         hdriVisibleInBackground: Bool = false,
         postProcess: PostProcessSettings = PostProcessSettings(),
-        atmosphere: AtmosphereSettings = AtmosphereSettings()
+        atmosphere: AtmosphereSettings = AtmosphereSettings(),
+        sunSky: SunSky? = nil
     ) {
+        self.sunSky = sunSky
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -443,7 +502,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere
+        case postProcess, atmosphere, sunSky
     }
 
     public init(from decoder: any Decoder) throws {
@@ -459,6 +518,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriVisibleInBackground = try c.decodeIfPresent(Bool.self, forKey: .hdriVisibleInBackground) ?? false
         postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
         atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
+        sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -478,6 +538,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         if atmosphere != AtmosphereSettings() {
             try c.encode(atmosphere, forKey: .atmosphere)
         }
+        try c.encodeIfPresent(sunSky, forKey: .sunSky)
     }
 }
 
@@ -602,6 +663,9 @@ public struct RenderSettings: Sendable, Hashable, Codable {
     public var activeClipID: ClipID?
     /// Saved Realistic settings. Nil in projects that never changed them.
     public var realistic: PathTracerSettings?
+    /// Whether the app renders a scene without lights of its own in the light of the view. Nil in projects that never chose.
+    /// The command line and agents name a light themselves.
+    public var viewLight: Bool?
 
     public init(
         width: Int = 1920,
@@ -610,7 +674,8 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         transparentBackground: Bool = false,
         activeCameraID: ObjectID? = nil,
         activeClipID: ClipID? = nil,
-        realistic: PathTracerSettings? = nil
+        realistic: PathTracerSettings? = nil,
+        viewLight: Bool? = nil
     ) {
         self.width = width
         self.height = height
@@ -619,6 +684,7 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         self.activeCameraID = activeCameraID
         self.activeClipID = activeClipID
         self.realistic = realistic
+        self.viewLight = viewLight
     }
 
     /// The settings a Realistic picture uses when the caller chooses only some of them.

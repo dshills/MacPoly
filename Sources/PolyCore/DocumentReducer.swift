@@ -250,6 +250,7 @@ public indirect enum DocumentCommand: Sendable {
     /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
     case setHairStyle(objectID: ObjectID, HairStyle?)
     case setGarment(objectID: ObjectID, Garment?)
+    case setFigure(objectID: ObjectID, FigureShape?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -393,6 +394,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
         case .setGarment(_, let garment): return garment == nil ? "Keep Clothes as Mesh" : "Edit Clothes"
+        case .setFigure(_, let figure): return figure == nil ? "Keep Figure as Mesh" : "Shape Face"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -529,6 +531,7 @@ public enum DocumentReducer {
             }
         }
         next.settleLinkedColors(since: snapshot)
+        next.bringBackSkin(since: snapshot)
         next.revision = nextRevision ?? (snapshot.revision + 1)
         let inverse = InversePatch(label: label, previousSnapshot: snapshot, previousSelection: selection,
                                    affectedObjectIDs: orderedUnique(affected))
@@ -606,10 +609,10 @@ public enum DocumentReducer {
                 for oid in chosen {
                     guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
                 }
-                // A figure that carries its armature is copied whole: with bones, moves and goals of its own.
-                let figures = snapshot.figures(among: Set(chosen))
-                let uniqueOrdered = orderedUnique(chosen + figures.goals)
-                let newRigs = figures.rigs.mapValues { _ in SkeletonID() }
+                // A figure that carries its armature is copied whole: with bones, moves and goals of its own, and all it wears and holds.
+                let companions = snapshot.companions(of: chosen), uniqueOrdered = chosen + snapshot.objectOrder.filter { companions[$0] != nil }
+                let figures = snapshot.figures(among: Set(uniqueOrdered))
+                let newRigs = figures.mapValues { _ in SkeletonID() }
 
                 var oldToNewObject: [ObjectID: ObjectID] = [:]
                 for oid in uniqueOrdered {
@@ -665,7 +668,14 @@ public enum DocumentReducer {
 
                     var newTransform = src.transform
                     if mappedParent == src.parentID || mappedParent == nil {
-                        newTransform.translation += offset
+                        var way = offset
+                        // What goes along steps as far as its figure, whatever it hangs from itself.
+                        if offset != .zero, let figure = companions[oid].flatMap({ snapshot.objects[$0] }), figure.parentID != src.parentID {
+                            if let parent = figure.parentID { way = snapshot.worldMatrix(objectID: parent).transformDirection(way) }
+                            if let parent = src.parentID { way = snapshot.worldMatrix(objectID: parent).inverse.transformDirection(way) }
+                            if !way.isFinite { way = offset }
+                        }
+                        newTransform.translation += way
                     }
 
                     let constraints = src.constraints.map { original -> ObjectConstraint in
@@ -702,7 +712,9 @@ public enum DocumentReducer {
                         particles: src.particles?.remapping(oldToNewObject),
                         forceField: src.forceField,
                         hair: src.hair,
-                        garment: src.garment
+                        garment: src.garment,
+                        importSource: src.importSource,
+                        figure: src.figure
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -717,11 +729,11 @@ public enum DocumentReducer {
                 for (old, new) in oldToNewObject { ns.chosen[old.rawValue] = new.rawValue }
                 for (old, new) in newRigs { ns.chosen[old.rawValue] = new.rawValue }
                 // Shapes that are driven by bones: those of the figure count if another copy has the same.
-                let skins = Set(figures.rigs.values)
+                let skins = Set(figures.values)
                 for oid in uniqueOrdered.filter({ !skins.contains($0) }) + uniqueOrdered.filter(skins.contains) {
                     for (old, new) in newShapes[oid] ?? [:] { ns.chosen[old.rawValue] = new.rawValue }
                 }
-                for (rig, figure) in figures.rigs.sorted(by: { $0.key < $1.key }) {
+                for (rig, figure) in figures.sorted(by: { $0.key < $1.key }) {
                     figureCopies.rigs[rig] = try next.copyRig(rig, of: figure, through: ns, from: snapshot)
                 }
                 next.copyMoves(of: &figureCopies, objects: oldToNewObject, from: snapshot)
@@ -748,7 +760,7 @@ public enum DocumentReducer {
                 nextSelection.selectedObjectIDs = chosen.compactMap { oldToNewObject[$0] }
                 nextSelection.activeObjectID = nextSelection.selectedObjectIDs.last
                 nextSelection.clearComponentSelection()
-                affectedObjectIDs = createdObjectIDs
+                affectedObjectIDs = createdObjectIDs + next.copyLightReach(oldToNewObject).filter { !createdObjectIDs.contains($0) }
             }
 
             func makeMeshUnique(_ objectID: ObjectID, _ newMeshID: MeshID = MeshID(), _ sharedWith: [ObjectID] = []) throws {
@@ -958,6 +970,7 @@ public enum DocumentReducer {
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
                     }
+                    dependents += next.removeFromLightReach(toDelete)
                     // Cameras that focused on a deleted object keep their focus distance
                     for (id, object) in next.objects {
                         guard case .camera(var camera) = object.kind, let target = camera.optics.focus?.objectID,
@@ -1770,6 +1783,10 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Object \(obj.name) is not a light.")
                     }
                     try validateLight(light)
+                    if let picture = light.shaping.pattern?.pictureID, next.images[picture] == nil { throw PolyCoreError.imageNotFound(picture) }
+                    if let missing = light.shaping.reach.objects.first(where: { next.objects[$0] == nil }) {
+                        throw PolyCoreError.objectNotFound(missing)
+                    }
                     obj.kind = .light(light)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -1777,6 +1794,19 @@ public enum DocumentReducer {
                 case .updateEnvironment(let env):
                     guard env.backgroundColor.isFinite, env.exposureStops.isFinite, env.ambientIntensity.isFinite, env.ambientIntensity >= 0 else {
                         throw PolyCoreError.invalidOperation("Environment settings contain invalid or non-finite values.")
+                    }
+                    var env = env
+                    // Choosing a preset or a picture puts the calculated sky away.
+                    if env.sunSky == next.environment.sunSky, env.preset != next.environment.preset || (env.hdriImageID != nil && env.hdriImageID != next.environment.hdriImageID) {
+                        env.sunSky = nil
+                    }
+                    if let sky = env.sunSky {
+                        try sky.validate()
+                        if let sun = sky.sunLightID {
+                            guard case .directional? = next.objects[sun]?.kind.lightData?.kind else {
+                                throw PolyCoreError.invalidOperation("Choose a sun light from the scene to follow the sky.")
+                            }
+                        }
                     }
                     next.environment = env
 
@@ -2338,6 +2368,13 @@ public enum DocumentReducer {
                 next.objects[objectID]?.garment = garment
                 affectedObjectIDs = [objectID]
 
+            case .setFigure(let objectID, let figure):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A figure needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = figure?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.figure = figure
+                affectedObjectIDs = [objectID]
+
             case .setObjectPhysics(let settings):
                 for (id, physics) in settings {
                     guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
@@ -2570,9 +2607,11 @@ public enum DocumentReducer {
                 if followed != animation { next.propertyAnimation = followed }
             }
             try next.propertyAnimation?.validate(in: next)
+            try next.protectCADParts(from: snapshot)
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)
             if !isPart { next.settleLinkedColors(since: snapshot) }
+            if !isPart { next.bringBackSkin(since: snapshot) }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
@@ -2771,6 +2810,7 @@ public enum DocumentReducer {
         guard light.color.isFinite, light.intensity.isFinite, light.intensity >= 0.0 else {
             throw PolyCoreError.invalidOperation("Light color must be finite and intensity >= 0.")
         }
+        try light.shaping.validate()
         if let r = light.range, !(r.isFinite && r > 0.0) {
             throw PolyCoreError.invalidOperation("Light range must be finite and positive.")
         }
