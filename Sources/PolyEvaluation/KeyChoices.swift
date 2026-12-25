@@ -103,7 +103,7 @@ public extension DocumentSnapshot {
         case .scale: return try chosen({ .jointScale($0.id, $1.id) }, { .objectScale($0) }, goals: false, nothing: "")
         case .wholePose:
             guard let rig = rig(for: selection) else { throw refuse("Whole Pose needs a character. Select one, or start posing its bones.") }
-            return poseTargets(of: rig, bones: Set(rig.joints.map(\.id)))
+            return poseTargets(of: rig, bones: Set(rig.joints.map(\.id)).subtracting(swingingBones(of: rig.id, clipID: clipID)))
         case .face:
             let found = faces(for: selection)
             guard !found.isEmpty else { throw refuse("Face needs an object with shape keys. Select one first.") }
@@ -115,7 +115,7 @@ public extension DocumentSnapshot {
                 owners = []
                 wanted = Set(poseTargets(of: posed, bones: selection.bones.isEmpty ? Set(posed.joints.map(\.id)) : selection.bones))
             } else if let rig = rig(for: selection) { wanted = Set(poseTargets(of: rig, bones: Set(rig.joints.map(\.id)))) }
-            let keyed = (clipID.flatMap { clips[$0] }?.tracks ?? []).filter { !$0.keyframes.isEmpty }.compactMap { slot == nil ? $0.target : slot?.remap($0.target) }
+            let keyed = (clipID.flatMap { clips[$0] }?.tracks ?? []).filter { !$0.keyframes.isEmpty && !$0.isSwing }.compactMap { slot == nil ? $0.target : slot?.remap($0.target) }
             let found = keyed.filter { target in
                 guard holds(target) else { return false }
                 switch target {

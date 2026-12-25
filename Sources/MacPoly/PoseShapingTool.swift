@@ -41,7 +41,7 @@ extension RigTool {
             guard amount != 0 else { backToStart(Self.shapeLabel, editor); return }
             let place = try shapingPlace(editor)
             let command = try editor.committedSnapshot.poseShapingCommand(clipID: place.clipID, tick: place.tick, targets: keyedTargets(rig), amount: amount, current: shapeStart)
-            if case .failure(let error) = editor.history.updatePreview(command: command) { throw error }
+            try show(command, editor)
         }
     }
 

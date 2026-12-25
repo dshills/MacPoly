@@ -4,14 +4,34 @@ import simd
 /// Pushing a pose away from its neighbours, relaxing it toward them, and carrying it forward.
 /// All of it works on the keys of `targets`, like the in-between.
 public extension DocumentSnapshot {
+    /// Hair and cloth that swing have a key on every frame. Those are worked out anew from the pose, so they are no poses to compare with.
     private func keyed(_ clipID: ClipID, _ targets: Set<TrackTarget>) -> [AnimationTrack] {
-        clips[clipID]?.tracks.filter { targets.contains($0.target) && !$0.keyframes.isEmpty } ?? []
+        clips[clipID]?.tracks.filter { targets.contains($0.target) && !$0.keyframes.isEmpty && !$0.isSwing } ?? []
+    }
+
+    /// What to say when `keyed` finds nothing.
+    private func nothingKeyed(_ clipID: ClipID, _ targets: Set<TrackTarget>) -> String {
+        clips[clipID]?.tracks.contains { targets.contains($0.target) && !$0.keyframes.isEmpty } == true
+            ? "These bones swing by themselves and follow every pose. Choose the bones of the body instead." : "These bones have no keys yet. Key a pose first."
+    }
+
+    /// The bones of hair and cloth that swing by themselves in this animation. Once someone keys one of them by hand, all of them are left to that person.
+    func swingingBones(of rig: SkeletonID, clipID: ClipID?) -> Set<JointID> {
+        let hanging = ((try? hangingParts(on: rig)) ?? []).reduce(into: Set<JointID>()) { $0.formUnion($1.bones) }
+        guard !hanging.isEmpty else { return [] }
+        let isTaken = (clipID.flatMap { clips[$0] }?.tracks ?? []).contains { track in
+            switch track.target {
+            case .jointRotation(rig, let bone), .jointTranslation(rig, let bone), .jointScale(rig, let bone): hanging.contains(bone) && !track.keyframes.isEmpty && !track.isSwing
+            default: false
+            }
+        }
+        return isTaken ? [] : hanging
     }
 
     /// Why Push and Relax have nothing to work with at this moment, or nil.
     func poseShapingRefusal(clipID: ClipID, tick: Int64, targets: Set<TrackTarget>) -> String? {
         let tracks = keyed(clipID, targets)
-        if tracks.isEmpty { return "These bones have no keys yet. Key a pose first." }
+        if tracks.isEmpty { return nothingKeyed(clipID, targets) }
         return tracks.contains { $0.keyframes.contains { $0.tick != tick } } ? nil : "There is no other key to compare this pose with. Key another pose first."
     }
 
@@ -54,7 +74,7 @@ public extension DocumentSnapshot {
     func poseCarry(clipID: ClipID, tick: Int64, targets: Set<TrackTarget>, reach: PoseReach, current: [TrackTarget: KeyframeValue]) throws -> PoseCarry {
         if let reason = keyEditRefusal(clipID: clipID) { throw PolyCoreError.invalidOperation(reason) }
         let tracks = keyed(clipID, targets), later = Set(tracks.flatMap { $0.keyframes.map(\.tick) }.filter { $0 > tick })
-        guard !tracks.isEmpty else { throw PolyCoreError.invalidOperation("These bones have no keys yet. Key a pose first.") }
+        guard !tracks.isEmpty else { throw PolyCoreError.invalidOperation(nothingKeyed(clipID, targets)) }
         guard let next = later.min() else { throw PolyCoreError.invalidOperation("There is no later key of these bones to carry the pose to.") }
         var commands = [DocumentCommand](), ticks = Set<Int64>()
         for track in tracks {

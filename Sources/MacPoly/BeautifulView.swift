@@ -119,7 +119,7 @@ extension DocumentEditorState {
     /// Until a look is chosen the command stays as it is, and scripts always say themselves where a shape goes.
     /// What hangs on something that is deleted lets go in the same step.
     func settled(_ command: DocumentCommand) -> DocumentCommand {
-        let command = releasing(command)
+        let command = HairMotion.settling(releasing(command), in: committedSnapshot)
         guard BeautifulView.shared.look != nil,
               case .addPrimitive(let name, let kind, let transform, let collection, _, let object, let mesh) = command, transform == .identity,
               let shape = try? kind.makeMesh(id: mesh) else { return command }

@@ -358,6 +358,7 @@ public final class DocumentEditorState {
     let shapes = ShapeKeyTool()
     @ObservationIgnored private var showedShapeStage = false
     let boneAttach = BoneAttachTool()
+    let hairDraw = HairDrawTool(), hairShape = HairShapeTool()
     let areas = ModifierAreas()
     let curve = CurveTool()
     let curves = CurveDesk()
@@ -971,7 +972,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !hairDraw.owns(self) && !hairShape.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -1084,7 +1085,7 @@ public final class DocumentEditorState {
         }
         context.selectedBones = rig.owns(self) ? rig.bones : []
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
+            ?? hairDraw.marks(editor: self) ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
         context.hidesFaceDots = modalSession != nil
         rig.trails.add(to: &context.sketch, editor: self)
@@ -1191,7 +1192,7 @@ public final class DocumentEditorState {
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         try execute(label: label, author: author, joiningPrevious: joiningPrevious, action: LastAction(command),
                     shapesMeshes: isGeometryEditingCommand(command)) {
-            history.commit(command: releasing(command), policy: .warn)
+            history.commit(command: HairMotion.settling(releasing(command), in: history.committedSnapshot), policy: .warn)
         }
     }
 

@@ -278,7 +278,8 @@ public extension DocumentSnapshot {
         guard let clip = clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
         guard (0...1).contains(amount) else { throw PolyCoreError.invalidOperation("Set the in-between from 0 to 1.") }
         var commands = [DocumentCommand]()
-        for track in clip.tracks where targets.contains(track.target) {
+        // What swings by itself follows the pose. A key by hand would stop it.
+        for track in clip.tracks where targets.contains(track.target) && !track.isSwing {
             guard let before = track.keyframes.filter({ $0.tick < tick }).max(by: { $0.tick < $1.tick }),
                   let after = track.keyframes.filter({ $0.tick > tick }).min(by: { $0.tick < $1.tick }) else { continue }
             let value: KeyframeValue

@@ -40,8 +40,9 @@ extension MCPToolRegistry {
 
     private func poseToolError(_ message: String, _ next: String? = nil) -> MCPToolError { MCPToolError(code: "POSE_TOOLS", message: message, suggestedAction: next) }
 
-    private func chosenBones(_ args: [String: JSONValue], in rig: SkeletonResource) throws -> Set<JointID> {
-        guard let raw = args["bones"], !raw.isNull else { return Set(rig.joints.map(\.id)) }
+    /// The bones that are named, or all but those of hair and cloth that swing by themselves.
+    private func chosenBones(_ args: [String: JSONValue], in rig: SkeletonResource, of scene: DocumentSnapshot, clip: ClipID?) throws -> Set<JointID> {
+        guard let raw = args["bones"], !raw.isNull else { return Set(rig.joints.map(\.id)).subtracting(scene.swingingBones(of: rig.id, clipID: clip)) }
         let names = raw.arrayValue?.compactMap(\.stringValue) ?? []
         guard !names.isEmpty else { throw poseToolError("'bones' is empty.", "Name the bones, or leave 'bones' out for all of them.") }
         return try Set(names.map { try resolveJoint($0, in: rig).id })
@@ -56,7 +57,7 @@ extension MCPToolRegistry {
         let scene = await host.readSnapshot(), action = try requireString("action", in: args)
         guard ["relax", "push", "carry"].contains(action) else { throw poseToolError("There is no action '\(action)'.", "Use relax, push or carry.") }
         let rig = try resolveSkeleton(try requireString("skeleton", in: args), in: scene), clip = try resolveClip(args["clip"]?.stringValue, in: scene)
-        let tick = try frame("frame", args, in: clip), targets = Set(scene.poseTargets(of: rig, bones: try chosenBones(args, in: rig)))
+        let tick = try frame("frame", args, in: clip), targets = Set(scene.poseTargets(of: rig, bones: try chosenBones(args, in: rig, of: scene, clip: clip.id)))
         let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: tick).pose, current = scene.keyValues(of: targets, in: pose)
         let preview = args["preview"]?.boolValue ?? false
         var reply: [String: JSONValue] = ["skeletonID": .string(rig.id.uuidString), "clip": .string(clip.name)]
@@ -123,7 +124,7 @@ extension MCPToolRegistry {
                     guard selection.objects.isEmpty else { throw poseToolError("Both 'objects' and 'skeleton' are given.", "Give one of them. Nothing was changed.") }
                     let rig = try resolveSkeleton(name, in: scene)
                     selection.rig = rig.id
-                    selection.bones = try chosenBones(args, in: rig)
+                    selection.bones = try chosenBones(args, in: rig, of: scene, clip: scene.clips.isEmpty ? nil : try resolveClip(args["clip"]?.stringValue, in: scene).id)
                 } else if args["bones"]?.isNull == false { throw poseToolError("'bones' needs 'skeleton'.", "Name the armature as well.") }
                 if action == "save" {
                     let name = try requireString("name", in: args), old = scene.keySets.first { $0.name.lowercased() == name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }

@@ -158,7 +158,10 @@ struct CharacterMovesPanel: View {
         guard let rig else { return }
         let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
         let guns = givesGun ? guns : []
-        editor.rig.calculate("Making Moves", editor: editor) { _, _ in try Self.make(settings, guns: guns, for: rig.id, in: scene) } then: { made in
+        editor.rig.calculate("Making Moves", editor: editor) { _, _ in 
+            let made = try Self.make(settings, guns: guns, for: rig.id, in: scene)
+            return (command: try HairMotion.adding(to: made.command, of: rig.id, in: scene), moves: made.moves)
+        } then: { made in
             guard editor.addMoves(made) else { return }
             check()
         }
