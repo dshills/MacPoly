@@ -16,15 +16,13 @@ def build(s):
 
     # ---- Pictures -------------------------------------------------------
     def picture(name, file): s.tool("image_add", name=name, path=str(jpeg(folder / file, 86) if file in solid else folder / file))
-    solid = ("label.png", "plate.png", "cup.png", "crema.png", "garden.png", "weave.png", "weave-bumps.png", "vase-glow.png")
+    solid = ("label.png", "plate.png", "cup.png", "crema.png", "garden.png", "weave.png", "weave-bumps.png")
     tones(folder / "colors.png"); picture("Breakfast Colors", "colors.png")
     weave(folder); picture("Linen Weave", "weave.png"); picture("Linen Threads", "weave-bumps.png")
     stoneware(folder / "plate.png", 640, 3, (233, 224, 205), (150, 104, 66)); picture("Speckled Glaze", "plate.png")
     cup_glaze(folder / "cup.png"); picture("Poured Glaze", "cup.png")
     crema(folder / "crema.png"); picture("Crema", "crema.png")
     garden(folder / "garden.png"); picture("Garden Light", "garden.png")
-    sheen(folder / "sheen.png"); picture("Window in Glass", "sheen.png")
-    vase_glass(folder / "vase.png", folder / "vase-glow.png"); picture("Vase Tint", "vase.png"); picture("Vase Glints", "vase-glow.png")
     vase_light(folder / "vase-light.png"); picture("Light through Water", "vase-light.png")
     steam(folder / "steam.png"); picture("Steam", "steam.png")
     sheer_linen(folder / "curtain.png", 11); picture("Sheer Folds", "curtain.png")
@@ -72,20 +70,20 @@ def build(s):
     mat("Speckled Stoneware", image="Speckled Glaze", shine="Plate Wear Shine", clearcoat=.12, clearcoatRoughness=.25)
     mat("Poured Glaze", image="Poured Glaze", shine="Cup Wear Shine", clearcoat=.18, clearcoatRoughness=.18)
     mat("Coffee", rough=.22, image="Crema", clearcoat=.5, clearcoatRoughness=.06)
-    glass = {"alphaMode": "blend"}
-    mat("Clear Glass", (.97, .985, .98), .01, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
-    mat("Vase Glass", rough=.01, image="Vase Tint", transmission=1.0, ior=1.5, emissive=[1, 1, 1], extra=glass)
-    mat("Water", rough=.01, image="Vase Tint", transmission=1.0, ior=1.33, emissive=[1, 1, 1], extra=glass)
-    steps(*({"op": "material.texture", "materialID": name, "channel": "emissive", "imageID": "Vase Glints"} for name in ("Vase Glass", "Water")))
-    mat("Water Surface", (.86, .96, .92, .42), .01, transmission=1.0, ior=1.33, emissive=[.045, .065, .055], extra=glass)
-    mat("Light on the Table", rough=.9, image="Light through Water", extra=glass)
+    # Opaque, for light passes by transmission: with "blend" the live view does not look through and bend what lies behind.
+    clear = {"alphaMode": "opaque"}
+    mat("Clear Glass", (.97, .985, .98), .01, transmission=1.0, ior=1.5, extra=clear)
+    mat("Vase Glass", (.90, .97, .93), .01, transmission=1.0, ior=1.5, extra=clear)
+    mat("Water", (.90, .97, .94), .01, transmission=1.0, ior=1.33, extra=clear)
+    mat("Water Surface", (.96, .99, .98), .01, transmission=1.0, ior=1.33, extra=clear)
+    mat("Light on the Table", rough=.9, image="Light through Water", extra={"alphaMode": "blend"})
     # The way through the honey gives its color: pale in the thread, amber in the jar (needs tint-depth.v1).
-    mat("Honey", (.86, .40, .03), bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .12, **HONEY_DEPTH}, transmission=.92, ior=1.49)
+    mat("Honey", (.86, .40, .03), bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={**clear, "normalScale": .12, **HONEY_DEPTH}, transmission=.92, ior=1.49)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
     mat("Twine", (.50, .34, .17), .9)
     mat("Brushed Steel", rough=.27, metal=.72, image=C, emissive=[.045, .048, .052])
     mat("Painted Window", (.78, .70, .56), .5)
-    mat("Sheer Curtain", rough=.9, image="Sheer Folds", doubleSided=True, emissive=[.64, .60, .51], extra={"alphaMode": "blend"})
+    mat("Sheer Curtain", rough=.9, image="Sheer Folds", doubleSided=True, emissive=[.74, .68, .56], extra={"alphaMode": "blend"})
     steps({"op": "material.texture", "materialID": "Sheer Curtain", "channel": "emissive", "imageID": "Sheer Folds"})  # the garden shines through
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
     steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
@@ -324,14 +322,18 @@ def knife(put, at, turn, size):
 
 
 WATER = .845
+STEM_SHIFT = 1.0  # how much wider the stems stand under water. 1 = straight: the renderer bends the light. 1.06 = a slight bend in the model
 
 
-def parts_of(path):
-    """The part of a stem under water, drawn a third wider, and the part above."""
+def in_water(path):
+    """The path with STEM_SHIFT under the surface, and how many of its points are under water."""
     k = next(i for i, p in enumerate(path) if p[1] > WATER)
     a, b = path[k - 1], path[k]
-    x, _, z = mix(a, b, (WATER - a[1]) / (b[1] - a[1]))
-    return [(p[0] * 1.32, p[1], p[2] * 1.32) for p in path[:k] if p[1] < WATER - .03] + [(x * 1.32, WATER - .003, z * 1.32)], [(x, WATER - .001, z)] + [p for p in path[k:] if p[1] > WATER + .03]
+    cross_ = mix(a, b, (WATER - a[1]) / (b[1] - a[1]))
+    wide = lambda p: (p[0] * STEM_SHIFT, p[1], p[2] * STEM_SHIFT)
+    wet = [wide(p) for p in path[:k] if p[1] < WATER - .04] + [wide(mix(a, cross_, .8) if cross_[1] - a[1] > .03 else (cross_[0], WATER - .02, cross_[2]))]
+    wet.insert(1, mix(wet[0], wet[1], .02 / length(sub(wet[1], wet[0]))))  # keeps the cut end crisp
+    return wet + [cross_] + [p for p in path[k:] if p[1] > WATER + .03], len(wet)
 
 
 def flowers(s, put, steps, at):
@@ -372,11 +374,17 @@ def flowers(s, put, steps, at):
         before = sub(end, mul(n, .22))
         mid = add(mix(neck, before, .5), (rng.uniform(-.04, .04), .05, rng.uniform(-.04, .04)))
         path = curve([foot, mix(foot, neck, .5), neck, mid, before, end], 3)
-        # Water in a round vase shows what stands in it a third wider, with a break at the surface. Modeled, it also shows live.
-        wet, path = parts_of(path)
+        path, wet = in_water(path)
         thick = {"daisy": .017, "blue": .016, "lace": .019, "yellow": .013, "oat": .010}[kind]
-        pipe(wet, lambda t: thick * 1.45, 4, lambda t, q, k=k: tone("leaf", .30 + .12 * t + .10 * sin(k * 2.3) + .14 * (q > .5)), into=stems)
-        pipe(path, lambda t: thick * (1.10 - .30 * t), 4, lambda t, q, k=k: tone("leaf", .34 + .22 * t + .10 * sin(k * 2.3) + .14 * (q > .5)), into=stems)
+        last, base = len(path) - 1, len(stems.points)
+        dry = lambda t: clamp((t * last - wet) / (last - wet))
+        pipe(path, lambda t: thick * (1.10 - .30 * dry(t) + (.14 if STEM_SHIFT > 1 else 0) * smoothstep(wet + .5, wet - 1.5, t * last)), 4,
+             lambda t, q, k=k: tone("leaf", .34 + .22 * dry(t) + .10 * sin(k * 2.3) + .14 * (q > .5) + .30 * smoothstep(.6, 0, t * last)), into=stems)
+        along, tilt = unit(sub(path[1], path[0])), k * 2.4  # the lower end is cut at a slant
+        for q in range(base + 1, base + 9):
+            out = sub(stems.points[q], path[(q - base - 1) // 4])
+            stems.points[q] = add(stems.points[q], mul(along, 1.5 * (out[0] * cos(tilt) + out[2] * sin(tilt))))
+        path = path[wet:]
         for _ in range({"daisy": 2, "blue": 2, "yellow": 1, "lace": 1}.get(kind, 0)):
             t = rng.uniform(.50, .82)
             i = next(q for q, at_ in enumerate(path) if at_[1] > 1.1) + int((t - .5) * 12)

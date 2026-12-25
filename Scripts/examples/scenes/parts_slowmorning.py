@@ -1161,40 +1161,10 @@ def sheer_linen(path, seed, width=360, height=150):
         lap = d * smoothstep(0, .07, s) * smoothstep(.46, .06, s)  # a quick start and a slow end
         hem = smoothstep(.955, .962, u + .004 * noise(v * 6, 2, seed))
         thread = .011 * up[x] + .005 * over[y]
-        light = 1 - .50 * d * (1 - hump) - .30 * lap - .10 * hem + thread
-        cover = (.27 + .20 * d * (1 - hump) + .30 * lap + .10 * hem + .8 * thread) * smoothstep(1.0, .955, u)
-        return (252 * light, 244 * light, 226 * light, int(255 * clamp(cover, 0, .86)) & ~1)
+        light = 1 - .60 * d * (1 - hump) - .40 * lap - .10 * hem + thread
+        cover = (.29 + .20 * d * (1 - hump) + .32 * lap + .10 * hem + .8 * thread) * smoothstep(1.0, .955, u)
+        return (254 * light, 244 * light, 224 * light, int(255 * clamp(cover, 0, .86)) & ~1)
     png(path, width, height, pixel)
-
-
-def vase_glass(tint, glints, width=384, height=256):
-    """The vase and its water as one picture: the cool green edge, the thick foot and the water line in `tint`,
-    the light that they catch in `glints`. U runs round, with .75 toward the camera. V is the height, 1.24 at the lip."""
-    line = lambda y, at, wide: exp(-((y - at) / wide) ** 2)
-    wavy = [noise(cos(tau * x / width) * 4, sin(tau * x / width) * 4, 6) for x in range(width)]
-    def place(x, y): return ((x + .5) / width - .75 + .5) % 1 - .5, (y + .5) / height * 1.24
-    def light(x, y):
-        a, h = place(x, y)
-        wall = smoothstep(.15, .20, h) * smoothstep(1.18, 1.13, h)
-        front = .72 + .28 * cos(tau * (a + .10))  # brighter where the window is
-        side = (.62 * line(abs(a), .226, .007) + .22 * line(abs(a), .205, .016)) * smoothstep(.02, .06, h) * smoothstep(1.24, 1.20, h)
-        # The window in the glass: two bright panes with a bar between, on the left, and a thin one on the right.
-        pane = smoothstep(-.186, -.180, a) * smoothstep(-.118, -.124, a) * (1 - .85 * line(a, -.150, .004)) * (1 - .85 * line(h, .60, .014)) * smoothstep(.24, .30, h) * smoothstep(1.10, 1.02, h)
-        thin = smoothstep(.150, .156, a) * smoothstep(.176, .170, a) * wall
-        rim = (.95 * line(h, 1.228, .015) + .30 * line(h, 1.186, .006)) * front
-        water = (.85 * line(h, .846, .010) + .25 * line(h, .806, .006)) * front
-        foot = (.80 * line(h, .118, .009) + .62 * line(h, .024, .012) + .30 * smoothstep(.02, .04, h) * smoothstep(.11, .08, h) * smoothstep(.15, .5, wavy[x])) * front
-        return clamp(.46 * pane + .34 * thin + side + rim + water + foot)
-    def glow(x, y):
-        k, h = light(x, y), place(x, y)[1]
-        cool = .035 if h < .85 else .015  # water and glass are never quite colorless
-        return (255 * clamp(k + .5 * cool), 255 * clamp(.99 * k + cool), 255 * clamp(.94 * k + .85 * cool))
-    def body(x, y):
-        a, h = place(x, y)
-        k = .07 + (.09 if h < .85 else 0) + .60 * line(abs(a), .246, .022) + .36 * smoothstep(.13, .10, h) + .45 * line(h, .826, .010) + .45 * line(h, 1.205, .010) + .30 * line(h, .098, .008)
-        return (104, 146, 126, 255 * clamp(max(k, 1.1 * light(x, y)), 0, .94))  # a glint fades with the glass, so the glass is denser there
-    png(tint, width, height, body)
-    png(glints, width, height, glow)
 
 
 def vase_light(path, width=128, height=64):
@@ -1215,20 +1185,6 @@ def behind_jar(p, x, z, eye=(.3, 4.3, 14)):
     t = [(at - e) / (q - e) for at, q, e in ((z, p[2], eye[2]),)][0]
     side, high = eye[0] + (p[0] - eye[0]) * t - x, eye[1] + (p[1] - eye[1]) * t
     return p[2] < z + .47 and abs(side) < .43 and high < .56
-
-
-def sheen(path, width=256, height=128):
-    """What a clear glass shows: a tall window mirrored on its left, a thin one on its right, a bright lip and foot.
-    U runs round the glass, with .75 toward the camera. V = 0 is the lip."""
-    def pixel(x, y):
-        a, v = (x + .5) / width - .75, (y + .5) / height
-        a = (a + .5) % 1 - .5
-        edge = .34 * exp(-((abs(a) - .235) / .016) ** 2)
-        pane = smoothstep(-.178, -.168, a) * smoothstep(-.112, -.122, a) * smoothstep(.16, .20, v) * smoothstep(.80, .74, v) * (1 - .85 * smoothstep(.012, .006, abs(v - .44)))
-        thin = smoothstep(.160, .166, a) * smoothstep(.182, .176, a) * smoothstep(.2, .3, v) * smoothstep(.85, .6, v)
-        lip = max(smoothstep(.030, .012, v), .8 * smoothstep(.955, .985, v))
-        return (255, 255, 250, 255 * clamp(.055 + 1.3 * edge + .58 * pane + .34 * thin + .60 * lip))
-    png(path, width, height, pixel)
 
 
 def crema(path, size=384):
