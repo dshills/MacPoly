@@ -17,6 +17,76 @@ public struct FaceShape: Sendable, Hashable, Codable {
         case noseSize, noseLevel
         case mouthWidth, mouthLevel, lips
         public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .faceLength: "Length"
+            case .faceWidth: "Width"
+            case .eyeWidth: "Width"
+            case .eyeHeight: "Opening"
+            case .eyeTilt: "Tilt"
+            case .eyeSpacing: "Spacing"
+            case .eyeLevel, .noseLevel, .mouthLevel, .browHeight: "Height"
+            case .upperLid: "Heavy Lid"
+            case .iris: "Iris"
+            case .highlight: "Highlights"
+            case .browTilt: "Tilt"
+            case .browThickness: "Thickness"
+            case .noseSize: "Size"
+            case .mouthWidth: "Width"
+            default: rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+            }
+        }
+
+        /// What the two ends do.
+        public var help: String {
+            switch self {
+            case .faceLength: "Shorter and younger, or longer and more grown-up"
+            case .faceWidth: "Narrower or wider at the cheekbones"
+            case .jaw: "A slim jaw, or a broad, strong one"
+            case .chin: "A chin that steps back, or one that comes forward"
+            case .cheeks: "Flatter or fuller cheeks"
+            case .eyeWidth: "Narrower or wider eyes"
+            case .eyeHeight: "Eyes nearly closed, or wide open"
+            case .eyeTilt: "Outer corners lower and gentle, or higher and sharp"
+            case .eyeSpacing: "Eyes closer together, or farther apart"
+            case .eyeLevel: "Eyes lower or higher in the face"
+            case .upperLid: "A light, round upper lid, or a heavy, flat one"
+            case .lashes: "No lashes, or long and thick ones"
+            case .iris: "A smaller or larger iris"
+            case .highlight: "No lights in the eyes, or large ones"
+            case .browHeight: "Brows closer to the eyes, or higher"
+            case .browTilt: "Inner ends up and worried, or down and stern"
+            case .browThickness: "Thinner or stronger brows"
+            case .noseSize: "A smaller or larger nose"
+            case .noseLevel: "The nose lower or higher"
+            case .mouthWidth: "A smaller or wider mouth"
+            case .mouthLevel: "The mouth lower or higher"
+            case .lips: "A thin line, or full lips"
+            }
+        }
+    }
+
+    /// The settings as somebody looks for them.
+    public static let groups: [(title: String, settings: [Setting])] = [
+        ("Face", [.faceLength, .faceWidth, .jaw, .chin, .cheeks]),
+        ("Eyes", [.eyeHeight, .eyeWidth, .eyeTilt, .eyeSpacing, .eyeLevel, .upperLid, .lashes, .iris, .highlight]),
+        ("Brows", [.browHeight, .browTilt, .browThickness]), ("Nose", [.noseSize, .noseLevel]), ("Mouth", [.mouthWidth, .mouthLevel, .lips])
+    ]
+
+    private enum CodingKeys: String, CodingKey { case style, settings }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self), named = try c.decode([String: Double].self, forKey: .settings)
+        self.init(try c.decode(Style.self, forKey: .style))
+        for (name, value) in named {
+            guard let setting = Setting(rawValue: name) else { throw DecodingError.dataCorruptedError(forKey: .settings, in: c, debugDescription: "Unknown face setting \(name).") }
+            self[setting] = value
+        }
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(style, forKey: .style)
+        try c.encode(Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) }), forKey: .settings)
     }
 
     public var style: Style
@@ -103,28 +173,28 @@ extension DetailedBody {
             jaw = go(.jaw, -1, 0, 1)
             chin = go(.chin, -1, 0, 1)
             cheeks = go(.cheeks, -1, 0, 1)
-            let y = 0.440 + long * 0.8 + go(.eyeLevel, -0.030, 0, 0.030), x = go(.eyeSpacing, 0.136, 0.147, 0.162) + wide * 0.4
-            eye = Eye(x: x, y: y, ball: [x - 0.040, y, 0.143], radius: 0.166, wide: go(.eyeWidth, 0.074, 0.093, 0.106), high: go(.eyeHeight, 0.022, 0.036, 0.066) * go(.upperLid, 1.18, 1, 0.68),
-                      low: go(.eyeHeight, 0.014, 0.0225, 0.042), tilt: go(.eyeTilt, -0.008, 0.011, 0.026), topPeak: go(.upperLid, -0.05, -0.12, -0.30), lowPeak: 0.22)
-            iris = go(.iris, 0.036, 0.045, 0.058)
+            let y = 0.432 + long * 0.8 + go(.eyeLevel, -0.030, 0, 0.030), x = go(.eyeSpacing, 0.134, 0.144, 0.160) + wide * 0.4
+            eye = Eye(x: x, y: y, ball: [x - 0.040, y, 0.143], radius: 0.166, wide: go(.eyeWidth, 0.080, 0.101, 0.112), high: go(.eyeHeight, 0.023, 0.041, 0.068) * go(.upperLid, 1.18, 1, 0.68),
+                      low: go(.eyeHeight, 0.015, 0.0255, 0.043), tilt: go(.eyeTilt, -0.008, 0.011, 0.026), topPeak: go(.upperLid, -0.05, -0.12, -0.30), lowPeak: 0.22)
+            iris = go(.iris, 0.039, 0.049, 0.061)
             irisTall = 1.22
             // The parts stay there at the lowest setting, too small to see, so that a face keeps its points while it is shaped.
             lash = go(.lashes, 0.05, 1, 1.9)
             glint = go(.highlight, 0.05, 1, 1.7)
-            let my = 0.160 + long * 0.35 + go(.mouthLevel, -0.018, 0, 0.018)
+            let my = 0.147 + long * 0.35 + go(.mouthLevel, -0.018, 0, 0.018)
             mouth = [go(.mouthWidth, 0.034, 0.046, 0.062), my]
             lipHigh = go(.lips, 0.0030, 0.0042, 0.016)
             lipLow = go(.lips, 0.0032, 0.0046, 0.020)
             noseSize = go(.noseSize, -1, 0, 1)
-            noseY = 0.262 + long * 0.55 + go(.noseLevel, -0.020, 0, 0.020)
+            noseY = 0.247 + long * 0.55 + go(.noseLevel, -0.020, 0, 0.020)
             rows = (0.046, my - 0.050, my, my + 0.052, noseY + 0.012, y - 0.080, y, y + 0.098)
             let by = y + eye.high + 0.050 + go(.browHeight, -0.022, 0, 0.028), lean = go(.browTilt, -0.022, 0.004, 0.030)
             brow = ([0.050, by - lean], 0.010, [0.232, by + lean * 0.6 - 0.006], go(.browThickness, 0.0055, 0.0105, 0.0165))
         }
 
         /// The outline at rest: height, half the width, front and back.
-        private static let outline: [(Double, Double, Double, Double)] = [(0, 0.030, 0.276, 0.180), (0.03, 0.055, 0.291, 0.115), (0.07, 0.092, 0.299, 0.050), (0.12, 0.137, 0.303, -0.010), (0.18, 0.186, 0.308, -0.060),
-                                                                          (0.25, 0.228, 0.315, -0.100), (0.33, 0.260, 0.322, -0.140), (0.42, 0.279, 0.326, -0.160), (0.52, 0.288, 0.338, -0.180), (0.72, 0.270, 0.335, -0.180)]
+        private static let outline: [(Double, Double, Double, Double)] = [(0, 0.038, 0.276, 0.180), (0.03, 0.071, 0.291, 0.115), (0.07, 0.116, 0.299, 0.050), (0.12, 0.164, 0.303, -0.010), (0.18, 0.209, 0.308, -0.060),
+                                                                          (0.25, 0.243, 0.315, -0.100), (0.33, 0.266, 0.322, -0.140), (0.42, 0.279, 0.326, -0.160), (0.52, 0.288, 0.338, -0.180), (0.72, 0.270, 0.335, -0.180)]
         /// A smooth curve through one column of the outline.
         private static func along(_ y: Double, _ column: Int) -> Double {
             let o = outline, last = o.count - 1, i = min(max((o.lastIndex { $0.0 <= y } ?? 0), 0), last - 1)

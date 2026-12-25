@@ -1,6 +1,22 @@
 import Foundation
 import simd
 
+/// Looks that a face takes with one click. Each is a slider beside the face, so that it blends with everything else and can be animated.
+public enum FaceLook: String, Sendable, CaseIterable, Codable, Identifiable {
+    case calm, smirk, fierce
+    public var id: String { rawValue }
+    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+
+    /// How far each expression goes. Left and right are the character's own.
+    var amounts: [(FaceExpression, Double)] {
+        switch self {
+        case .calm: []
+        case .smirk: [(.mouthSmileLeft, 1), (.mouthFrownRight, 0.15), (.eyeSquintLeft, 0.6), (.eyeSquintRight, 0.85), (.browOuterUpLeft, 1), (.browInnerUp, 0.15), (.browDownRight, 0.45)]
+        case .fierce: [(.browDownLeft, 1), (.browDownRight, 1), (.eyeSquintLeft, 0.9), (.eyeSquintRight, 0.9), (.mouthFrownLeft, 0.9), (.mouthFrownRight, 0.9)]
+        }
+    }
+}
+
 /// The expressions a new figure can make at once. The names are those that ARKit gave the parts of a face, which game engines,
 /// face trackers and agents look for. Left and right are those of the figure.
 public enum FaceExpression: String, Sendable, CaseIterable, Codable {
@@ -9,7 +25,7 @@ public enum FaceExpression: String, Sendable, CaseIterable, Codable {
     case eyeLookUpLeft, eyeLookUpRight, eyeLookDownLeft, eyeLookDownRight, eyeLookInLeft, eyeLookInRight, eyeLookOutLeft, eyeLookOutRight
 
     /// Those that every made figure has. A face that can be shaped has all.
-    static let basic: [FaceExpression] = [.eyeBlinkLeft, .eyeBlinkRight, .jawOpen, .mouthSmileLeft, .mouthSmileRight, .browInnerUp, .browOuterUpLeft, .browOuterUpRight, .browDownLeft, .browDownRight]
+    public static let basic: [FaceExpression] = [.eyeBlinkLeft, .eyeBlinkRight, .jawOpen, .mouthSmileLeft, .mouthSmileRight, .browInnerUp, .browOuterUpLeft, .browOuterUpRight, .browDownLeft, .browDownRight]
 
     /// The side that moves: 1 for the figure's left at +X, -1 for its right, nil for both.
     var side: Double? { rawValue.hasSuffix("Left") ? 1 : rawValue.hasSuffix("Right") ? -1 : nil }
@@ -162,7 +178,7 @@ struct FaceExpressions {
             guard region == .skin, q.z > 0.08 else { return .zero }
             let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.02, 0.02, q.x * side)
             let corner = bump(q.x * side - face.mouth.x - 0.004, q.y - face.mouth.y, 0.034, 0.036), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
-            let way = smiles ? V(side * 0.014, 0.024, -0.007) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
+            let way = smiles ? V(side * 0.016, 0.031, -0.008) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
             return way * own
         default:
             let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) : 0
@@ -235,19 +251,26 @@ struct FaceExpressions {
 }
 
 extension CharacterBody {
-    /// The expressions of a made figure as shape keys, and four sliders beside its face that move them.
+    /// The expressions of a made figure as shape keys, and the sliders beside its face that move them. A drawn face also has sliders for the look of the eyes and for ready looks.
     func face(_ made: Made) -> (keys: [ShapeKey], sliders: [FaceControl]) {
         let keys = made.expressions.map { ShapeKey(name: $0.expression.rawValue, vertexDeltas: $0.deltas) }
         let ids = Dictionary(uniqueKeysWithValues: zip(made.expressions.map(\.expression), keys.map(\.id))), u = height * head
         func link(_ expression: FaceExpression, _ direction: FaceControl.Direction) -> FaceControl.Link { .init(ids[expression]!, direction) }
         /// Up moves both sides, sideways only the half on that side as somebody sees it who looks at the face.
         func pad(_ left: FaceExpression, _ right: FaceExpression) -> [FaceControl.Link] { [link(right, .up), link(left, .up), link(right, .left), link(left, .right)] }
-        let sliders: [(String, [FaceControl.Link])] = [
+        var sliders: [(String, [FaceControl.Link])] = [
             ("Brows", [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].map { link($0, .up) } + [.browDownLeft, .browDownRight].map { link($0, .down) }),
             ("Blink", pad(.eyeBlinkLeft, .eyeBlinkRight)), ("Smile", pad(.mouthSmileLeft, .mouthSmileRight)), ("Open Mouth", [link(.jawOpen, .down)])
         ]
+        if ids[.eyeSquintLeft] != nil {
+            sliders[2] = ("Smile", pad(.mouthSmileLeft, .mouthSmileRight) + [link(.mouthFrownLeft, .down), link(.mouthFrownRight, .down)])
+            let ways: [(FaceExpression, FaceControl.Direction)] = [(.eyeLookUpLeft, .up), (.eyeLookUpRight, .up), (.eyeLookDownLeft, .down), (.eyeLookDownRight, .down),
+                                                                   (.eyeLookOutLeft, .right), (.eyeLookInRight, .right), (.eyeLookInLeft, .left), (.eyeLookOutRight, .left)]
+            sliders += [("Look", ways.map { link($0.0, $0.1) }), ("Squint", pad(.eyeSquintLeft, .eyeSquintRight))]
+            sliders += FaceLook.allCases.dropFirst().map { look in (look.title, look.amounts.map { .init(ids[$0.0]!, .up, amount: $0.1) }) }
+        }
         return (keys, sliders.enumerated().map { i, slider in
-            FaceControl(name: slider.0, position: [u * 0.85, height - u * (0.12 + 0.28 * Double(i)), u * 0.2], links: slider.1)
+            FaceControl(name: slider.0, position: [u * (0.85 + 0.32 * Double(i / 4)), height - u * (0.12 + 0.28 * Double(i % 4)), u * 0.2], links: slider.1)
         })
     }
 }

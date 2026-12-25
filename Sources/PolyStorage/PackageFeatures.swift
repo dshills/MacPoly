@@ -76,6 +76,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
+    case faceShapes = "face-shapes.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
     case hairLayers = "hair-layers.v1"
@@ -84,7 +85,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .faceShapes, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -121,6 +122,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .particles: return "Keep particle settings, force fields and the bonds of shattered pieces."
         case .hairStyles: return "Keep hairstyles adjustable."
         case .outfits: return "Keep clothes adjustable."
+        case .faceShapes: return "Keep faces adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .hairLayers: return "Keep hair drawn in layers of locks and braids, and its tones."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
@@ -235,6 +237,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         // A tone lighter than its source came with drawn hair, and can outlast it.
         if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
+        if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
