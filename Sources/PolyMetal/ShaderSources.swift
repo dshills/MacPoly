@@ -1170,6 +1170,9 @@ inline float3 sampleShadowPCF(
     }
     if (visibility > 0.0f && frame.shadowUse.z > 0.5f) {
         passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
+        if (kRippled) {
+            passes *= underWater(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer, worldPos, lightDirToLight, frame);
+        }
     }
     return passes * (visibility / float(taps));
 }
