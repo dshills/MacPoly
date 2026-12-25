@@ -193,7 +193,7 @@
       "summary" : "Insert a non-destructive Realize Instances node before output."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_nodes_catalog",
       "settings" : {
         "properties" : {
@@ -207,7 +207,7 @@
       "summary" : "List every geometry node with its purpose, sockets, settings and the fields it reads, and every field operation."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_nodes_get",
       "settings" : {
         "properties" : {
@@ -414,7 +414,7 @@
       "summary" : "Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_group_list",
       "settings" : {
         "properties" : {
@@ -425,7 +425,7 @@
       "summary" : "List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_group_get",
       "settings" : {
         "properties" : {
@@ -3971,7 +3971,7 @@
       "summary" : "Create bones, IK and weights inside a mesh of a standing person who faces +Z, in one undo step. Markers are guessed from the mesh when omitted. With preview, only the markers are returned."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "motion_trails",
       "settings" : {
         "properties" : {
@@ -4011,7 +4011,7 @@
       "summary" : "Report the path of objects and bones through a clip with key positions. Nothing is added to the document."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "rig_get_weights",
       "settings" : {
         "properties" : {
