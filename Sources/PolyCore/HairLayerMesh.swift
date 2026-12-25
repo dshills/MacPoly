@@ -29,7 +29,7 @@ struct HairCurve {
 
 /// Pointed locks with sharp edges and a ridge, braids and ribbons.
 struct HairLayerMesh {
-    static let hair: UInt32 = 0, ribbon: UInt32 = 1, shine: UInt32 = 3
+    static let hair: UInt32 = 0, ribbon: UInt32 = 1, shine: UInt32 = 3, shade: UInt32 = 4
     var points: [SIMD3<Double>] = [], faces: [[Int]] = [], normals: [[SIMD3<Double>]] = [], uvs: [[SIMD2<Float>]] = [], slots: [UInt32] = []
 
     /// Light falls on drawn hair as on one round head, and below the ears as on a column.
@@ -38,6 +38,7 @@ struct HairLayerMesh {
         return simd_length(out) > 1e-6 ? simd_normalize(out) : [0, 1, 0]
     }
 
+    mutating func quad(_ corners: [(Int, SIMD3<Double>, SIMD2<Float>)], _ slot: UInt32) { face(corners, slot) }
     private mutating func face(_ corners: [(Int, SIMD3<Double>, SIMD2<Float>)], _ slot: UInt32) {
         faces.append(corners.map(\.0)); normals.append(corners.map { simd_normalize($0.1) }); uvs.append(corners.map(\.2)); slots.append(slot)
     }
@@ -45,11 +46,11 @@ struct HairLayerMesh {
     /// The front of a lock from its left edge over the ridge to its right edge: across, out, and the way it faces.
     private static let front: [(Double, Double, SIMD2<Double>)] = [(-1, -0.25, [-0.8, 0.35]), (-0.52, 0.55, [-0.5, 0.85]), (0.06, 1, [0.05, 1]), (0.56, 0.5, [0.55, 0.8]), (1, -0.25, [0.8, 0.35])]
     /// Where the band of light begins and ends on each of those lines, as shares of its height.
-    private static let glint: [(Double, Double)] = [(-0.10, 0.10), (-0.85, 0.45), (-0.45, 1.0), (-0.95, 0.35), (-0.12, 0.12)]
+    private static let glint: [(Double, Double)] = [(0.0, 0.03), (-0.55, 0.35), (-0.3, 1.0), (-1.0, 0.45), (0.05, 0.08)]
 
     /// `width` and `thickness` are those of the widest place, `glow` the middle of the band of light and half its height.
-    mutating func add(_ curve: HairCurve, width: Double, thickness: Double, taper: Double, steps: Int, slot: UInt32 = hair, root: Double = 0.45, glow: (at: Double, half: Double)? = nil,
-                      out own: ((SIMD3<Double>) -> SIMD3<Double>)? = nil, roundness: Double = 0.55) {
+    mutating func add(_ curve: HairCurve, width: Double, thickness: Double, taper: Double, steps: Int, slot: UInt32 = hair, root: Double = 0.45, glow: (at: Double, half: Double)? = nil, twist: Double = 0, dark: Double = 0,
+                      out own: ((SIMD3<Double>) -> SIMD3<Double>)? = nil, roundness: Double = 0.38) {
         let count = Self.front.count, power = 1.25 + 5 * pow(1 - taper, 2)
         func size(_ t: Double) -> Double {
             let grow = min(1, t / 0.3), smooth = grow * grow * (3 - 2 * grow)
@@ -59,6 +60,7 @@ struct HairLayerMesh {
             let at = curve.at(t), way = curve.way(t), raw = own?(at) ?? Self.round(at), k = size(t), line = Self.front[j]
             var out = raw - way * simd_dot(raw, way)
             out = simd_length(out) > 1e-4 ? simd_normalize(out) : simd_normalize(simd_cross(way, [0.31, 0.2, 0.9]))
+            if twist != 0 { out = simd_quatd(angle: twist * 2 * .pi * t * t, axis: way).act(out) }
             let side = simd_cross(way, out)
             points.append(at + side * (width * k * line.0) + out * (thickness * k * line.1))
             let facing = simd_normalize(side * line.2.x + out * line.2.y)
@@ -73,6 +75,14 @@ struct HairLayerMesh {
             lit = rings.firstIndex { $0[0] > glow.at } ?? rings.count
             rings.insert(contentsOf: [Self.glint.map { glow.at + glow.half * $0.0 }, Self.glint.map { glow.at + glow.half * $0.1 }], at: lit)
         }
+        // The darker root ends in points of its own.
+        var deep = -1
+        if slot == Self.hair, dark > 0.02, dark < 0.9, glow.map({ dark < $0.at - $0.half * 1.3 }) ?? true {
+            deep = rings.firstIndex { $0[0] > dark } ?? rings.count
+            rings.insert([0.02, 0.45, 0, 0.6, 0.1].map { dark * (0.72 + $0 * 0.5) }, at: deep)
+            if deep + 1 < rings.count, rings[deep + 1][0] < dark * 1.05, rings[deep + 1][0] == rings[deep + 1][1] { rings.remove(at: deep + 1); if lit > deep { lit -= 1 } }
+            if lit >= deep { lit += 1 }
+        }
         var before: [(Int, SIMD3<Double>, SIMD2<Float>)] = []
         for (i, ring) in rings.enumerated() {
             let row = ring.enumerated().map { spot($1, $0) }
@@ -80,9 +90,9 @@ struct HairLayerMesh {
                 let back = -curve.way(0)
                 face(row.reversed().map { ($0.0, back, $0.2) }, slot)
             } else {
-                for j in 0..<(count - 1) { face([before[j], before[j + 1], row[j + 1], row[j]], i == lit + 1 ? Self.shine : slot) }
+                for j in 0..<(count - 1) { face([before[j], before[j + 1], row[j + 1], row[j]], i == lit + 1 && lit >= 0 ? Self.shine : i <= deep ? Self.shade : slot) }
                 let inner = -Self.round(curve.at(ring[0]))
-                face([before[count - 1], before[0], row[0], row[count - 1]].map { ($0.0, inner, $0.2) }, slot)
+                face([before[count - 1], before[0], row[0], row[count - 1]].map { ($0.0, inner, $0.2) }, slot == Self.hair ? Self.shade : slot)
             }
             before = row
         }
@@ -144,13 +154,14 @@ struct HairLayerGrowth {
     }
 
     /// Where a lock passes the ring of light around the head.
-    private func glow(_ curve: HairCurve, _ layer: HairLayer) -> (at: Double, half: Double)? {
-        guard layer.shine > 0, curve.length > 0.1 else { return nil }
-        let ring = 0.68
+    private mutating func glow(_ curve: HairCurve, _ layer: HairLayer) -> (at: Double, half: Double)? {
+        // Every lock breaks the ring a little, and some do not catch the light.
+        let ring = 0.66 + next() * 0.09, tall = next(0.35...1.25), isDull = next(0...1) < 0.18
+        guard layer.shine > 0, curve.length > 0.1, !isDull else { return nil }
         var last = 1.0
         for i in 0...40 {
             let t = Double(i) / 40, p = curve.at(t), high = simd_normalize(p).y
-            if i > 0, last >= ring, high < ring { return (t, layer.shine * 0.09 / curve.length) }
+            if i > 0, last >= ring, high < ring { return (t, layer.shine * 0.085 * tall / curve.length) }
             last = high
         }
         return nil
@@ -161,38 +172,59 @@ struct HairLayerGrowth {
         for k in 0..<count {
             // The first lock lies in the middle and on top, the others beside it and lower.
             let order = Double((k + 1) / 2) * (k % 2 == 0 ? 1 : -1), place = count > 1 ? order / Double(max(1, count / 2)) : 0
-            let off = place * layer.spread + next() * layer.spread * 0.25 * layer.mess, low = abs(place) * layer.thickness * 0.7
-            let share = 1 - abs(place) * 0.12 - next(0...1) * 0.3 * layer.mess, phase = next(0...(2 * .pi)), sway = next() * layer.mess * 0.03
-            let waves = max(1, middle.length * 1.8), turns = waves * (1 + layer.curl), steps = max(4, Int(middle.length * 6 + turns * layer.curl * 8))
-            let line = (0...max(8, steps * 2)).map { i -> SIMD3<Double> in
-                let t = Double(i) / Double(max(8, steps * 2)), at = middle.at(t * share), way = middle.way(t * share), out = HairLayerMesh.round(at)
-                let flat = out - way * simd_dot(out, way), up = simd_length(flat) > 1e-4 ? simd_normalize(flat) : [0, 0, 1], side = simd_cross(way, up)
-                let close = 1 - layer.bunch * t, turn = phase * layer.curl + t * turns * 2 * .pi, ring = layer.curl * 0.05 * min(1, t * 2)
-                let here = at + side * (off * close * (0.35 + 0.65 * min(1, t * 3)) + ring * sin(turn) + sway * t * t) + up * (ring * 0.8 * (cos(turn) - 1) * -1 - low)
-                return isFree ? here : head.clear(here, by: 0.02 + layer.thickness * 0.3)
+            let off = place * layer.spread + next() * layer.spread * 0.25 * layer.mess, low = abs(place) * layer.thickness * 0.9
+            let share = 1 - abs(place) * 0.12 - next(0...1) * 0.3 * layer.mess, isUnder = abs(place) > 0.5 && next(0...1) < layer.depth
+            lock(middle, layer, off: off, low: low, share: share, wide: layer.width * (1 - abs(place) * 0.25) * next(0.85...1.1), isUnder: isUnder, isFree: isFree)
+            // The tip divides: smaller locks leave the big one on their way and end beside it.
+            for part in 1..<max(2, layer.split) where layer.split > 1 {
+                let way = part % 2 == 0 ? 1.0 : -1, far = Double((part + 1) / 2) / Double(max(1, layer.split / 2))
+                lock(middle, layer, off: off + way * layer.width * 0.45, low: low + layer.thickness * 0.15 * way, share: share * (1 - 0.16 * far - 0.05 * next(0...1)), wide: layer.width * 0.42, away: way * layer.width * (0.75 + 0.5 * far), isUnder: isUnder, isFree: isFree)
             }
-            let curve = HairCurve(line)
-            mesh.add(curve, width: layer.width * (1 - abs(place) * 0.25) * next(0.85...1.1), thickness: layer.thickness, taper: layer.taper, steps: steps, glow: isFree ? nil : glow(curve, layer))
+        }
+        for _ in 0..<max(0, layer.strays) {
+            var fine = layer
+            (fine.bend, fine.taper, fine.thickness, fine.shine, fine.depth) = (layer.bend + 0.5, 0.95, 0.010, 0, 0)
+            lock(middle, fine, off: next() * layer.spread * 1.4, low: -layer.thickness * 0.8, share: next(0.8...1.08), wide: next(0.012...0.019), away: next() * 0.10, lift: next(0.01...0.07), isUnder: false, isFree: isFree)
         }
     }
 
+    /// One lock beside a guide. `away` is how far its tip leaves the guide to the side, and `lift` how far out.
+    private mutating func lock(_ middle: HairCurve, _ layer: HairLayer, off: Double, low: Double, share: Double, wide: Double, away: Double = 0, lift: Double = 0, isUnder: Bool, isFree: Bool) {
+        let phase = next(0...(2 * .pi)), sway = next() * layer.mess * 0.03, hand = next() < 0 ? -1.0 : 1, long = middle.length * share
+        let turns = max(1, long * 1.8) * (1 + layer.curl), steps = max(8, Int(long * 9 + 2 * layer.bend + turns * layer.curl * 8)), fine = steps * 2
+        let line = (0...fine).map { i -> SIMD3<Double> in
+            let t = Double(i) / Double(fine), at = middle.at(t * share), way = middle.way(t * share), out = HairLayerMesh.round(at)
+            let flat = out - way * simd_dot(out, way), up = simd_length(flat) > 1e-4 ? simd_normalize(flat) : [0, 0, 1], side = simd_cross(way, up)
+            let close = 1 - layer.bunch * t, turn = phase + t * turns * 2 * .pi, ring = layer.curl * 0.05 * min(1, t * 2)
+            // Out to one side and back past the middle, more so toward the tip.
+            let swing = hand * layer.bend * 0.11 * long * sin(t * 1.65 * .pi) * (0.35 + t * 0.65)
+            let here = at + side * (off * close * (0.35 + 0.65 * min(1, t * 3)) + ring * sin(turn) + sway * t * t + swing + away * t * t) + up * (ring * 0.8 * (1 - cos(turn)) - low + lift * t)
+            return isFree ? here : head.clear(here, by: 0.02 + layer.thickness * 0.3)
+        }
+        let curve = HairCurve(line)
+        mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 ? 0.7 : 1), taper: layer.taper, steps: steps, slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair,
+                 glow: isFree || isUnder ? nil : glow(curve, layer), twist: hand * layer.twist, dark: isFree || isUnder ? 0 : layer.depth * next(0.12...0.42))
+    }
+
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 8), wide = layer.width
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 14), wide = layer.width
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
             let at = curve.at(t), way = curve.way(t), raw = simd_normalize(SIMD3(at.x, 0, at.z + 0.25)), out = simd_normalize(raw - way * simd_dot(raw, way))
             return (at, simd_cross(way, out), out)
         }
-        func size(_ t: Double) -> Double { (1 - 0.3 * t * layer.taper) * (0.7 + 0.3 * min(1, t * 8)) }
+        func size(_ t: Double) -> Double { 1 - 0.35 * t * layer.taper }
         for k in 0..<3 {
             var line: [SIMD3<Double>] = [], outs = line, sizes: [SIMD2<Double>] = [], fronts: [Double] = []
             for i in 0...steps {
                 let t = Double(i) / Double(steps), q = 2 * .pi * (t * around + Double(k) / 3), (at, side, out) = frame(t), s = size(t)
-                line.append(at + side * (wide * 0.62 * s * sin(q)) + out * (layer.thickness * 0.55 * s * sin(2 * q)))
-                outs.append(out + side * (0.35 * sin(q)))
-                sizes.append([wide * 0.56 * s, layer.thickness * 0.62 * s])
-                fronts.append(sin(2 * q))
+                // In front a strand comes from the edge to the middle, and it is plump there.
+                let front = -sin(2 * q), plump = 0.80 + 0.24 * max(0, front)
+                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.50 * s * front))
+                outs.append(out + side * (0.55 * sin(q)))
+                sizes.append([wide * 0.60 * s * plump, layer.thickness * 0.85 * s * plump])
+                fronts.append(front)
             }
-            mesh.tube(line, outs: outs, sizes: sizes, sides: 7) { i, j in layer.shine > 0 && fronts[i] + fronts[min(i + 1, steps)] > 1.55 && (j == 0 || j == 6) }
+            strand(line, outs: outs, sizes: sizes, fronts: fronts, layer)
         }
         let (end, side, out) = frame(1), way = curve.way(1), thin = size(1)
         if layer.tuft > 0 {
@@ -207,6 +239,29 @@ struct HairLayerGrowth {
         let ring = (0..<10).map { i -> SIMD3<Double> in let a = Double(i) / 10 * 2 * .pi; return end + side * (sin(a) * wide * 0.75 * thin) + out * (cos(a) * layer.thickness * 1.15 * thin) }
         mesh.tube(ring, outs: ring.map { simd_normalize($0 - end) }, sizes: .init(repeating: [wide * 0.22, wide * 0.12], count: 10), sides: 4, slot: HairLayerMesh.ribbon, isLoop: true)
         bow(at: end + out * (layer.thickness * 1.3 * thin), side: side, up: -way, out: out, size: wide * 2.1)
+    }
+
+    /// One strand of a braid. Darker lines run along it, and light catches the plump places in front.
+    private mutating func strand(_ line: [SIMD3<Double>], outs: [SIMD3<Double>], sizes: [SIMD2<Double>], fronts: [Double], _ layer: HairLayer) {
+        let angles = [-86.0, -40, -33, -4, 26, 32, 62, 150, 210], last = line.count - 1
+        var before: [(Int, SIMD3<Double>, SIMD2<Float>)] = []
+        for i in 0...last {
+            let way = simd_normalize(line[min(i + 1, last)] - line[max(i - 1, 0)]), out = simd_normalize(outs[i] - way * simd_dot(outs[i], way)), side = simd_cross(way, out)
+            let row = angles.map { angle -> (Int, SIMD3<Double>, SIMD2<Float>) in
+                let a = angle * .pi / 180
+                mesh.points.append(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)))
+                return (mesh.points.count - 1, simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), [Float((angle + 90) / 360), Float(i) / Float(last)])
+            }
+            if i > 0 {
+                let front = (fronts[i] + fronts[i - 1]) / 2
+                for j in angles.indices {
+                    let n = (j + 1) % angles.count, isLine = layer.depth > 0 && (j == 1 && front > 0.1 || j == 4 && front > 0.35), isLit = layer.shine > 0 && (j == 2 && front > 0.90 || j == 3 && front > 0.72)
+                    mesh.quad([before[j], before[n], row[n], row[j]], isLine || (j >= 6 && layer.depth > 0) ? HairLayerMesh.shade : isLit ? HairLayerMesh.shine : HairLayerMesh.hair)
+                }
+            } else { mesh.quad(row.reversed(), HairLayerMesh.shade) }
+            before = row
+        }
+        mesh.quad(before, HairLayerMesh.shade)
     }
 
     /// Two loops, two ends and a knot.
