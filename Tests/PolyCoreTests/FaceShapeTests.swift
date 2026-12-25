@@ -100,6 +100,18 @@ final class FaceShapeTests: XCTestCase {
         }
     }
 
+    func testTheBlushIsPaintedOnTheCheeksAndStaysWhenTheFaceChanges() throws {
+        let (scene, id) = try figure(), shaped = try apply(scene.faceCommand(.init(.anime, [.jaw: 1]), on: id), scene)
+        for state in [scene, shaped] {
+            let mesh = try XCTUnwrap(state.objects[id]?.kind.meshData.flatMap { state.meshes[$0.meshID] }), colors = try XCTUnwrap(mesh.cornerColors())
+            let painted = colors.filter { $0 != .one }
+            XCTAssertGreaterThan(painted.count, 40)
+            XCTAssertLessThan(painted.count, colors.count / 20)
+            XCTAssertTrue(painted.allSatisfy { $0.x == 1 && $0.w == 1 && $0.y > 0.7 && $0.z > 0.7 })
+        }
+        XCTAssertNil(try CharacterBody(.hero, detail: .medium).make(name: "A").mesh.cornerColors())
+    }
+
     func testLooksAreSliders() throws {
         let (scene, id) = try figure()
         XCTAssertEqual(scene.faceLook(of: id), .calm)

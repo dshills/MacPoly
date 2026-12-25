@@ -40,8 +40,8 @@ final class HairSwingTests: XCTestCase {
 
     func testBonesFollowTheGuidesAndShortHairGetsNone() throws {
         let f = try figure(), chains = f.chains
-        XCTAssertEqual(chains.map(\.bones.count), [5, 5, 2])
-        XCTAssertEqual(Set(chains.flatMap { $0.bones.map(\.name) }).count, 12)
+        XCTAssertEqual(chains.map(\.bones.count), [4, 4, 2])
+        XCTAssertEqual(Set(chains.flatMap { $0.bones.map(\.name) }).count, 10)
         XCTAssertEqual(chains[0].bones[0].name, "Hair Braids 1 1.L")
         XCTAssertEqual(chains[1].bones[0].name, "Hair Braids 1 1.R")
         // The bones stand where the chain says, and point along it.

@@ -82,7 +82,7 @@ extension DetailedBody {
         }
         let skull = { (q: V) in smin(form.head(q), form.throat(q), u * 0.04) }
         func back(_ front: Double, _ rear: Double, _ from: Double = 0.5, _ to: Double = 1.6) -> (Double) -> Double { { mixd(front, rear, ease(from, to, $0)) } }
-        let gullet = row(back(-0.03, 0.16, 0.8, 2.2), form.throat, z: -0.05, [("Neck", 0.5), ("Head", 0.5)])
+        let gullet = row(back(form.face.isAnime ? 0.022 : -0.03, 0.16, 0.8, 2.2), form.throat, z: -0.05, [("Neck", 0.5), ("Head", 0.5)])
         // Under the jaw the surface faces down, so in front these points are found from above.
         let face = form.face, at = face.rows, chin = row(back(at.chin, 0.33, 0.45, 1.7), skull, z: 0)
         let jaw = (0..<16).map { k -> Int in

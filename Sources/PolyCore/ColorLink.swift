@@ -13,7 +13,7 @@ public struct ColorLink: Sendable, Hashable, Codable {
     /// Brows look natural a little darker than the hair, and the roots under fine strands lie in its shadow.
     public static let brows = 0.65, roots = 0.4
     /// Drawn hair has a darker tone for roots, undersides and lower locks, and a band of light.
-    public static let hairShade = 0.68, hairShine = 1.55
+    public static let hairShade = 0.55, hairShine = 1.55
 
     public func validate() throws {
         guard shade.isFinite, (0...2).contains(shade) else { throw PolyCoreError.invalidOperation("The shade of a linked color goes from 0 to 2.") }
