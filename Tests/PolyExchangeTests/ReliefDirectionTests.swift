@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import PolyCore
 import PolyGeometry
 @testable import PolyExchange
@@ -151,6 +153,75 @@ final class ReliefDirectionTests: XCTestCase {
         let picture = try Self.picture(greenUp: true), twice = try picture.turningRelief().turningRelief()
         XCTAssertEqual(ColorService.decodeRGBA8(data: twice.encodedBytes, isSRGB: false)?.bytes, Self.pixels(greenUp: true))
         XCTAssertEqual(twice.name, "Dome")
+    }
+
+    /// Reads or writes a picture with 16 bits per color, without going through 8.
+    private static func finePicture(_ values: [UInt16], alpha: Bool) throws -> PolyCore.ImageResource {
+        let info = CGBitmapInfo(rawValue: (alpha ? CGImageAlphaInfo.last : .noneSkipLast).rawValue | CGBitmapInfo.byteOrder16Little.rawValue)
+        let provider = try XCTUnwrap(CGDataProvider(data: values.withUnsafeBytes { Data($0) } as CFData))
+        let image = try XCTUnwrap(CGImage(width: side, height: side, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: side * 8, space: XCTUnwrap(CGColorSpace(name: CGColorSpace.linearSRGB)),
+                                          bitmapInfo: info, provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let out = NSMutableData(), writer = try XCTUnwrap(CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(writer))
+        return .init(name: "Fine", format: .png, width: side, height: side, encodedBytes: out as Data)
+    }
+
+    private static func fineValues(_ picture: PolyCore.ImageResource) throws -> [[Int]] {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(picture.encodedBytes as CFData, nil)), image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(image.bitsPerComponent, 16)
+        let data = try XCTUnwrap(image.dataProvider?.data as Data?), channels = image.bitsPerPixel / 16, little = image.bitmapInfo.contains(.byteOrder16Little)
+        return (0..<side * side).map { i in
+            (0..<3).map { c in
+                let at = i / side * image.bytesPerRow + (i % side * channels + c) * 2
+                return little ? Int(data[at]) | Int(data[at + 1]) << 8 : Int(data[at]) << 8 | Int(data[at + 1])
+            }
+        }
+    }
+
+    func testFinePicturesStayFine() throws {
+        // Slopes that differ by less than one step of 8 bits.
+        let values = (0..<Self.side * Self.side).flatMap { i -> [UInt16] in [UInt16(32768 + i), UInt16(30000 + i * 3), 65000, .max] }
+        for alpha in [false, true] {
+            let turned = try Self.fineValues(Self.finePicture(values, alpha: alpha).turningRelief())
+            for i in stride(from: 0, to: turned.count, by: 37) {
+                XCTAssertEqual(turned[i], [32768 + i, 65535 - (30000 + i * 3), 65000], "alpha \(alpha), pixel \(i)")
+            }
+        }
+    }
+
+    func testTurningAProjectsBumpsAround() throws {
+        for alsoColor in [false, true] {
+            var doc = try scene(alsoColor: alsoColor)
+            let id = try XCTUnwrap(doc.materials.keys.first), old = try XCTUnwrap(doc.images.keys.first)
+            XCTAssertFalse(doc.reliefInsideOut(try XCTUnwrap(doc.materials[id])))
+            // As an earlier version brought it in.
+            doc.images[old] = PolyCore.ImageResource(id: old, name: "Dome", format: .png, width: Self.side, height: Self.side, encodedBytes: try Self.picture(greenUp: true).encodedBytes)
+            var second = MaterialResource(name: "Same picture", normalTexture: TextureBinding(imageID: old))
+            second.roughnessFactor = 0.2
+            doc.materials[second.id] = second
+            XCTAssertTrue(doc.reliefInsideOut(second))
+
+            let turned = try DocumentReducer.apply(command: doc.turningRelief(of: id), to: doc, selection: .init()).get().snapshot
+            for material in turned.materials.values {
+                XCTAssertFalse(turned.reliefInsideOut(material), "\(material.name) is right, too")
+            }
+            XCTAssertEqual(turned.materials[id]?.normalScale, 0.5)
+            XCTAssertEqual(turned.images.count, alsoColor ? 2 : 1)
+            if alsoColor {
+                XCTAssertEqual(turned.materials[id]?.baseColorTexture?.imageID, old)
+                XCTAssertEqual(turned.images[old], doc.images[old], "The color keeps its picture.")
+            }
+        }
+    }
+
+    func testMaterialsWithoutTheirOwnPictureAreLeftAlone() throws {
+        var doc = try scene()
+        let plain = MaterialResource(name: "Plain")
+        doc.materials[plain.id] = plain
+        XCTAssertFalse(doc.reliefInsideOut(plain))
+        XCTAssertThrowsError(try doc.turningRelief(of: plain.id))
+        XCTAssertThrowsError(try doc.turningRelief(of: MaterialID()))
     }
 }
 

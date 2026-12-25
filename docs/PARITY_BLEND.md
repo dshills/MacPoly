@@ -21,7 +21,11 @@ Color images use sRGB. All others use Non-Color. Separate UV maps, repeat, mirro
 
 MacPoly reads green in a normal map as pointing down the image, which Blender calls DirectX. The writer sets that convention. On import an OpenGL normal map has its green channel inverted, so it looks the same in both programs. Separate roughness and metallic images combine into one PNG on import, and a color image on a scalar input is read by luminance as in Blender. Both changes are reported.
 
-The other formats convert it too. glTF and USD point green up, so MacPoly turns the picture on import and export. A USD file that turns it with a negative scale is read as it is, and so is a GLB whose tangents run down the picture, as in earlier versions of MacPoly. FBX has no rule: MacPoly reads the direction from the relief itself and takes green up when the picture does not show it. FBX files for Unreal point green down, and all others up. A turned picture is saved as an 8-bit PNG, which can be larger than the JPEG it came from.
+The other formats convert it too. glTF and USD point green up, so MacPoly turns the picture on import and export. A USD file that turns it with a negative scale is read as it is, and so is a GLB whose tangents run down the picture, as in earlier versions of MacPoly. FBX has no rule: MacPoly reads the direction from the relief itself and takes green up when the picture does not show it. FBX files for Unreal point green down, and all others up. A turned picture can be larger than the JPEG it came from.
+
+Pictures with 8 or 16 bits per color keep their depth when they are turned. They are saved as PNG, because saving a JPEG again would roughen the relief.
+
+Projects made with earlier versions, and pictures added by hand, may still hold relief that points up. MacPoly never changes them by itself. When a picture clearly shows it, the Bumps controls say “These bumps look inside out.” with a Turn Around button, which can be undone. Agents check and turn bumps with `material_relief`, and `scene_audit_materials` mentions them. Faint, flat or straight grooved relief does not show its direction, so nothing is said there. Materials made with paint layers or nodes are always right.
 
 **File → Save Blender Scene Copy** and `macpoly blend save` embed the encoded PNG or JPEG bytes unchanged and share identical images across materials. Blender and Python are unnecessary for writing. Each unpack path uses the digest and extension relative to the Blender file. The writer never stores the original image path or fetches external data.
 

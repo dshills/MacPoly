@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import simd
 
 /// Which way green points in a relief picture, also called a normal map.
@@ -76,10 +78,12 @@ public enum ReliefDirection: String, Sendable, Codable, CaseIterable {
 
 extension ImageResource {
     /// The same relief with green pointing the other way, as a PNG, because saving a JPEG again would roughen it.
+    /// Pictures with 16 bits keep them, so that gentle slopes do not turn into steps.
     public func turningRelief() throws -> ImageResource {
-        guard format != .hdr, !isMissingOrCorrupt, let found = ColorService.decodeRGBA8(data: encodedBytes, isSRGB: false) else {
-            throw PolyCoreError.invalidOperation("Relink or replace the relief picture ‘\(name)’. It cannot be read.")
-        }
+        let unreadable = PolyCoreError.invalidOperation("Relink or replace the relief picture ‘\(name)’. It cannot be read.")
+        guard format != .hdr, !isMissingOrCorrupt else { throw unreadable }
+        if let fine = try turningFineRelief() { return fine }
+        guard let found = ColorService.decodeRGBA8(data: encodedBytes, isSRGB: false) else { throw unreadable }
         var pixels = found.bytes, isClear = false
         pixels.withUnsafeMutableBufferPointer { p in
             for i in stride(from: 0, to: p.count, by: 4) {
@@ -89,5 +93,86 @@ extension ImageResource {
         }
         let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: found.width, height: found.height, isSRGB: false, preserveAlpha: isClear).get()
         return ImageResource(name: name, format: .png, width: found.width, height: found.height, encodedBytes: png)
+    }
+
+    /// Nil for pictures with 8 bits.
+    private func turningFineRelief() throws -> ImageResource? {
+        guard let source = CGImageSourceCreateWithData(encodedBytes as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.bitsPerComponent == 16, image.colorSpace?.model == .rgb, image.width <= 8192, image.height <= 8192,
+              let raw = image.copy(colorSpace: CGColorSpaceCreateDeviceRGB()) else { return nil }
+        let isClear = ![.none, .noneSkipLast, .noneSkipFirst].contains(image.alphaInfo), width = image.width, height = image.height
+        let info = CGBitmapInfo(rawValue: (isClear ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue | CGBitmapInfo.byteOrder16Little.rawValue)
+        var pixels = [UInt16](repeating: .max, count: width * height * 4)
+        let isDrawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 16, bytesPerRow: width * 8,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info.rawValue) else { return false }
+            context.interpolationQuality = .none
+            context.setBlendMode(.copy)
+            context.draw(raw, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard isDrawn else { return nil }
+        pixels.withUnsafeMutableBufferPointer { p in
+            // Colors are stored times their opacity here, so full green is as large as the opacity.
+            for i in stride(from: 0, to: p.count, by: 4) { p[i + 1] = (isClear ? max(p[i + 3], p[i + 1]) : .max) - p[i + 1] }
+        }
+        let bytes = pixels.withUnsafeBytes { Data($0) }, out = NSMutableData()
+        guard let space = CGColorSpace(name: CGColorSpace.linearSRGB), let provider = CGDataProvider(data: bytes as CFData),
+              let turned = CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: width * 8, space: space, bitmapInfo: info,
+                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let writer = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(writer, turned, nil)
+        guard CGImageDestinationFinalize(writer) else { throw PolyCoreError.invalidOperation("The relief picture ‘\(name)’ could not be saved.") }
+        return ImageResource(name: name, format: .png, width: width, height: height, encodedBytes: out as Data)
+    }
+}
+
+extension DocumentSnapshot {
+    /// Whether the relief of a material is an ordinary picture. Paint layers and nodes make theirs themselves, always the right way round.
+    public func hasOwnRelief(_ material: MaterialResource) -> Bool {
+        material.normalTexture != nil && material.shaderGraph == nil && paintStacks[material.id] == nil
+    }
+
+    /// The relief pictures of a material that show green pointing up, which MacPoly reads as dents.
+    public func reliefInsideOut(_ material: MaterialResource) -> Bool {
+        guard hasOwnRelief(material), let image = material.normalTexture.flatMap({ images[$0.imageID] }) else { return false }
+        return ReliefDirection.shown(by: image) == .up
+    }
+
+    /// Turns the relief of a material around, for every material that uses the same picture as relief.
+    /// Where a picture also serves as something else, that use keeps the original.
+    public func turningRelief(of id: MaterialID) throws -> DocumentCommand {
+        guard let material = materials[id] else { throw PolyCoreError.invalidOperation("The material no longer exists.") }
+        guard hasOwnRelief(material), let binding = material.normalTexture else {
+            throw PolyCoreError.invalidOperation(material.normalTexture == nil ? "‘\(material.name)’ has no bumps to turn around."
+                : "Paint layers or nodes make the bumps of ‘\(material.name)’, so there is no picture to turn around.")
+        }
+        let pictures = Set([binding.imageID] + (binding.udimTiles.map { Array($0.values) } ?? []))
+        func uses(_ m: MaterialResource) -> Set<ImageID> { Set(m.normalTexture.map { [$0.imageID] + ($0.udimTiles.map { Array($0.values) } ?? []) } ?? []) }
+        let owners = materials.values.filter { hasOwnRelief($0) && !uses($0).isDisjoint(with: pictures) }.sorted { $0.id < $1.id }
+        var others = self
+        for owner in owners { others.materials[owner.id]?.normalTexture = nil }
+        let kept = others.referencedImages().union(paintStacks.values.flatMap { $0.original.bindings.map(\.imageID) })
+        var commands = [DocumentCommand](), replaced = [ImageID: ImageID]()
+        for picture in pictures.sorted() {
+            guard let image = images[picture] else { throw PolyCoreError.imageNotFound(picture) }
+            let turned = try image.turningRelief()
+            if kept.contains(picture) {
+                commands.append(.addImage(image: turned))
+                replaced[picture] = turned.id
+            } else {
+                commands.append(.relinkImage(imageID: picture, newImage: turned))
+            }
+        }
+        if !replaced.isEmpty {
+            for var owner in owners {
+                guard var binding = owner.normalTexture else { continue }
+                binding.imageID = replaced[binding.imageID] ?? binding.imageID
+                binding.udimTiles = binding.udimTiles?.mapValues { replaced[$0] ?? $0 }
+                owner.normalTexture = binding
+                commands.append(.updateMaterial(material: owner))
+            }
+        }
+        return .batch(commands: commands, label: "Turn Bumps Around")
     }
 }

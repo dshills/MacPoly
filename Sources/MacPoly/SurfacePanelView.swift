@@ -265,6 +265,7 @@ struct SurfacePanelView: View {
         textureSlotPicker("Bumps", binding: mat.normalTexture, images: images) { new in update(mat) { $0.normalTexture = new } }
             .help("A normal map")
             .disabled(paint != nil)
+        ReliefHint(material: mat, editor: editorState)
         if mat.normalTexture != nil {
             slider("Bump strength", mat.normalScale, range: 0...2) { value in update(mat) { $0.normalScale = value } }
         }
