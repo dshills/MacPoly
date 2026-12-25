@@ -79,6 +79,13 @@ final class PondEdgeTests: XCTestCase {
             // Up over the near bank, then a few rows into the water.
             let first = try XCTUnwrap((0..<size).reversed().first(where: isBank), "No bank in column \(column)")
             let water = try XCTUnwrap((0..<first).reversed().first { !isBank($0) }, "No water in column \(column)")
+            // Ten stripes lie there. More of them would mean that some show twice.
+            let far = (0..<water).reversed().first(where: isBank) ?? 0
+            let bright = (far + 1..<water).map { let p = pixel($0); return p.z > 90 }
+            let stripes = zip(bright, bright.dropFirst()).count { !$0 && $1 }
+            print("POND column \(column): \(stripes) stripes")
+            XCTAssertLessThanOrEqual(stripes, 10, "Column \(column) shows some twice")
+            XCTAssertGreaterThanOrEqual(stripes, 5, "Column \(column) hides most of them")
             let band = (max(water - size / 12, 0)..<water - 1).map(pixel)
             let blue = band.map(\.z), spread = (blue.max() ?? 0) - (blue.min() ?? 0)
             print("POND column \(column): stripes differ by \(spread) in \(band.count) rows at the near bank")
