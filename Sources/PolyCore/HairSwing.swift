@@ -125,18 +125,24 @@ public struct HairSwing: Sendable, Hashable, Codable {
         public init(bone: JointID, a: SIMD3<Double>, b: SIMD3<Double>, radius: Double) { (self.bone, self.a, self.b, self.radius) = (bone, a, b, radius) }
     }
 
-    /// Head, neck, chest, shoulders and upper arms as simple round shapes.
+    /// Head, neck, trunk, shoulders and upper arms as simple round shapes, a little wider than the body, because a braid is thick itself.
     public static func obstacles(_ body: HumanBones, place: simd_double4x4) -> [Obstacle] {
         let worlds = body.skeleton.restWorldMatrices(), size = simd_length(place.transformDirection([0, 1, 0]))
         func at(_ id: JointID) -> SIMD3<Double> { worlds[id]?.transformPoint(.zero) ?? .zero }
         let left = at(body.left.upperArm), right = at(body.right.upperArm), top = (left + right) / 2, wide = simd_distance(left, right), chest = at(body.chest)
         var out = [Obstacle(bone: body.head, a: place.transformPoint([0, 0.08, -0.04]), b: place.transformPoint([0, -0.12, 0.02]), radius: size * 0.33),
                    Obstacle(bone: body.neck ?? body.chest, a: top, b: at(body.head), radius: size * 0.2),
-                   Obstacle(bone: body.chest, a: top - body.up * wide * 0.12, b: chest, radius: wide * 0.32)]
+                   Obstacle(bone: body.chest, a: top - body.up * wide * 0.12, b: chest, radius: wide * 0.40)]
+        // The trunk is broader than deep, so it takes shapes side by side, down to the hips.
+        let hips = at(body.hips), across = (left - right) * 0.22
+        for side in [across, -across] {
+            out.append(Obstacle(bone: body.chest, a: top - body.up * wide * 0.12 + side, b: chest + side, radius: wide * 0.36))
+            out.append(Obstacle(bone: body.hips, a: chest + side, b: hips + side, radius: wide * 0.34))
+        }
         for side in [body.left, body.right] {
             let joint = at(side.upperArm), inner = joint + (top - joint) * 0.7
-            out.append(Obstacle(bone: body.chest, a: inner - body.up * size * 0.05, b: joint - body.up * size * 0.05, radius: size * 0.22))
-            out.append(Obstacle(bone: side.upperArm, a: joint, b: at(side.forearm), radius: size * 0.18))
+            out.append(Obstacle(bone: body.chest, a: inner - body.up * size * 0.05, b: joint - body.up * size * 0.05, radius: size * 0.32))
+            out.append(Obstacle(bone: side.upperArm, a: joint, b: at(side.forearm), radius: size * 0.28))
         }
         return out
     }
