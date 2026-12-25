@@ -103,6 +103,14 @@ public extension EnvironmentSettings {
         return next
     }
 
+    /// How much more of a night sky's light matte surfaces get than mirrors do. A deep night at the usual setting puts white things a
+    /// little above the sky behind them, so that shapes and colors can be made out. 1 for every other sky.
+    var nightLift: Double {
+        let night = sunSky?.nightAmount ?? (showsSoftAurora ? 1 : 0)
+        guard night > 0, ambientIntensity > 0 else { return 1 }
+        return 1 + (min(8, max(1, 7 / ambientIntensity)) - 1) * night
+    }
+
     /// Eyes that are used to the dark see more of the glow of a night sky, so it lights objects up to two and a half times as strongly.
     /// It never gets brighter on them than the sky itself, a stronger setting stays, and the visible sky does not change.
     private func nightGlow(_ night: Double) -> Double {

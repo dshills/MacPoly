@@ -133,6 +133,8 @@ final class StageRenderer {
         
         let softness = light.shadowSoftness / Float(space.width), depthRange = Float(space.depth)
         setup.frame.hdriParams = SIMD4(0, softness * depthRange, 0, light.ambient)
+        // The light of a stage already suits its sky.
+        setup.frame.envSkyColor.x = 1
         func wrapped(_ value: Double) -> Float { Float(value - (value / 10).rounded(.down) * 10) }
         let grid = light.ground * (stage.hasDarkGround(light) ? 2.4 : 0.45)
         var unshift = matrix_identity_float4x4

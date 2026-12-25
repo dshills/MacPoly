@@ -1921,7 +1921,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             camForwardAndOrthoFlag: SIMD4<Float>(camForward, isOrtho ? 1.0 : 0.0),
             backgroundAndAlpha: SIMD4<Float>(bgRGB, transparentBackground ? 1.0 : 0.0),
             hdriParams: SIMD4<Float>(hdriRot, hdriVisible, ambientIntensity, exposureLinear),
-            shutterParams: SIMD4<Float>(effectiveShutter, 0.0, 0.0, 0.0),
+            shutterParams: SIMD4<Float>(effectiveShutter, Float(env.nightLift - 1), 0.0, 0.0),
             fogColorAndDensity: fogColorAndDensity,
             fogHeightParams: fogHeightParams,
             width: UInt32(width),

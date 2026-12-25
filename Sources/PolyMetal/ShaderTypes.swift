@@ -525,7 +525,7 @@ public struct FrameUniforms: Sendable {
         invViewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
         lightViewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
         backgroundColor: SIMD4<Float> = SIMD4<Float>(0.12, 0.125, 0.135, 0.0),
-        envSkyColor: SIMD4<Float> = SIMD4<Float>(0.95, 0.97, 1.0, 0.35),
+        envSkyColor: SIMD4<Float> = SIMD4<Float>(1.0, 0.97, 1.0, 0.35),
         envGroundColor: SIMD4<Float> = SIMD4<Float>(0.22, 0.21, 0.20, 1.0),
         viewportParams: SIMD4<Float> = SIMD4<Float>(1920, 1080, 0, 0),
         shadowParams: SIMD4<Float> = SIMD4<Float>(0, 1.0 / 2048.0, 0.0015, 0.01),

@@ -89,7 +89,7 @@ public struct LightTracer: Sendable {
         } else {
             dome = HDRILoader.generateProceduralHDRI(preset: environment.preset, softAurora: environment.softAurora)
         }
-        sky = Sky(width: dome.width, height: dome.height, values: dome.float32RGBA, strength: Float(environment.ambientIntensity),
+        sky = Sky(width: dome.width, height: dome.height, values: dome.float32RGBA, strength: Float(environment.ambientIntensity * environment.nightLift),
                   turn: Float(environment.hdriRotationDegrees * .pi / 180))
     }
 

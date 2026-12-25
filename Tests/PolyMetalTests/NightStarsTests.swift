@@ -151,6 +151,17 @@ final class NightStarsTests: XCTestCase {
         XCTAssertEqual(glow(0.35, angle(20)), 0.35)
         XCTAssertEqual(glow(0.35) { $0.preset = .auroraNight }, 0.35, "Projects from before the gentle aurora keep their light.")
         XCTAssertEqual(glow(0.35) { $0.preset = .daylight }, 0.35)
+        func lift(_ ambient: Double, _ change: (inout EnvironmentSettings) -> Void) -> Double {
+            var environment = EnvironmentSettings(ambientIntensity: ambient)
+            change(&environment)
+            return environment.forRendering.nightLift
+        }
+        for deep in [angle(-40), aurora] {
+            XCTAssertEqual(lift(0.35, deep), 8, accuracy: 1e-9)
+            XCTAssertEqual(lift(14, deep), 1, accuracy: 1e-9)
+            XCTAssertEqual(lift(0, deep), 1)
+        }
+        for other in [angle(20), angle(-40, starry: false), { $0.preset = .daylight }, { $0.preset = .auroraNight }] { XCTAssertEqual(lift(0.35, other), 1) }
     }
 
     /// White, gray and orange balls whose dark sides face the camera. Set MACPOLY_NIGHT_PICTURES to a folder to keep the pictures.
@@ -159,6 +170,7 @@ final class NightStarsTests: XCTestCase {
         let folder = ProcessInfo.processInfo.environment["MACPOLY_NIGHT_PICTURES"].map { URL(fileURLWithPath: $0) }
         let width = folder == nil ? 192 : 480, height = width * 9 / 16
         let raster = try OffscreenRenderer(device: device), tracer = device.supportsRaytracing ? try MetalPathTracer(device: device) : nil
+        // A new project has calibrated light, an older one may not have it.
         let colors: [SIMD4<Double>] = [[0.8, 0.8, 0.8, 1], [0.2, 0.2, 0.2, 1], [0.8, 0.28, 0.06, 1]]
         for name in ["moon", "aurora"] {
             let scene = sky(.auroraNight) { scene in
@@ -197,7 +209,9 @@ final class NightStarsTests: XCTestCase {
                 }
                 print("NIGHT \(name) \(kind): balls \(balls)")
                 XCTAssertEqual(balls.count, 3)
-                XCTAssertGreaterThan(balls.min() ?? 0, 20, "\(name) \(kind) has a black object: \(balls)")
+                // Red, green and blue together.
+                XCTAssertGreaterThan(balls.min() ?? 0, 60, "\(name) \(kind) has a black object: \(balls)")
+                XCTAssertLessThan(balls.max() ?? 0, 420, "\(name) \(kind) looks like day: \(balls)")
             }
         }
     }
