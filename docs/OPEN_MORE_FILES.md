@@ -87,6 +87,24 @@ Agents use the MCP tools `import_scene`, which can look at files before it adds 
 
 An FBX file can be up to 512 MB. A USD scene can be up to 512 MB with everything it links to, counted as text, which is often several times the size of the binary file. Either can have up to 100,000 objects. Images can be up to 8,192 pixels wide. Recorded motion can be 1 GB and 10,000 frames for each shape.
 
+## Characters in USD
+
+A USD file holds the skeleton, the skin weights, the motion of the bones and the shape keys of a character, once per frame. Everything is in meters with Y up. Faces without an armature move as well. Without a clip, the character keeps its bones and stands in the pose that the app shows. If you export one frame, you get plain geometry.
+
+If a skeleton cannot carry a character, for example because a modifier makes points that follow no bone, the file gets its finished shape for each frame instead. It moves correctly, but without its skeleton. If that is too large for the file (12 million points over all frames), the object is left out. The export check names the object, the reason and what to do in every case.
+
+How USD and glTF differ:
+
+| | USD | GLB and glTF |
+| --- | --- | --- |
+| Clips | One | All |
+| No clip | Bones, in the pose that the app shows | Bones, in their rest pose |
+| Points that follow no bone | Finished shape for each frame | Export stops |
+| Skinning that keeps volume (dual quaternion) | Kept, if the other program supports it | Becomes linear |
+| Sizes of bones | Half precision | Single precision |
+
+Half precision matters only while bones change their size: a point far from the root can then be off by up to about a millimeter per meter.
+
 ## How it is checked
 
 Files from another program come back with matching vertex positions, for FBX, USD and Alembic, also at several frames of skinned, animated and deforming meshes. Files written by MacPoly come back with the same names, hierarchy, materials, skeletons and clips. Every USDZ in `Examples` is compared with the mesh count and size that the USD library reports. The scripts are `fbx_blender.py`, `usd_blender.py` and `alembic_blender.py` in `Scripts/Parity`.

@@ -82,26 +82,29 @@ public enum USDExporter {
         var characters = USDCharacters()
         /// Moving meshes that no skeleton can carry. Their finished shape is written for each frame.
         var unrigged = [ObjectID: USDCharacters.Obstacle]()
-        if let activeClip {
+        if frame == nil {
             // Solved cloth and soft bodies go out as moving points, with their bones already in them.
-            let cloth = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: activeClip.id)
-            let figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(cloth)
+            let cloth = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
+            var figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(cloth)
             errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures)))
+            // Without a clip only the shape of this moment counts, so just what runs with the time stands in the way.
+            if activeClip == nil { errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: figures, sampledJoints: true)) }
             for (id, reason) in ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true) {
                 unrigged[id] = .init(cause: "a skeleton cannot carry \(reason)".trimmingCharacters(in: .punctuationCharacters), remedy: "apply that first")
             }
+            figures.subtract(unrigged.keys)
             do {
-                characters = try USDCharacters(snapshot, ids: figures.subtracting(unrigged.keys), faces: USDCharacters.faces(of: snapshot, in: payloadIDs.subtracting(cloth)),
-                                               clip: activeClip, evaluator: evaluator)
+                let faces = activeClip == nil ? [] : USDCharacters.faces(of: snapshot, in: payloadIDs.subtracting(cloth))
+                characters = try USDCharacters(snapshot, ids: figures, faces: faces, clip: activeClip, evaluator: evaluator)
             } catch is CancellationError { return (ExchangeConversionReport(errors: errors), nil) } catch {
-                errors.append(DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "Unable to write the motion of the characters. \(error.localizedDescription)"))
+                errors.append(DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "Unable to write the characters. \(error.localizedDescription)"))
             }
             errors += characters.errors
             losses += characters.losses
             notes += characters.notes
             unrigged.merge(characters.refused) { first, _ in first }
-        } else if frame == nil {
-            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs))
+            // One pose needs no samples. It is written as plain geometry, and the report says that the skeleton is missing.
+            if activeClip == nil { unrigged = [:] }
         }
         let frozenSkins = payloadIDs.compactMap { id -> String? in
             guard characters.figures[id] == nil, unrigged[id] == nil else { return nil }

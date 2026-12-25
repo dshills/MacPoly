@@ -13,6 +13,8 @@ struct USDCharacters {
         let object: ObjectID
         let rig: SkeletonID
         let points: [SIMD3<Double>]
+        /// The point of the mesh behind each of `points`.
+        let sources: [UInt64]
         /// Three per triangle, as places in `points`.
         let triangles: [Int]
         /// One per triangle corner.
@@ -100,7 +102,7 @@ struct USDCharacters {
     init() {}
 
     /// `faces` move by shape keys alone. Those whose keys stand still in the clip are not taken in, so they are written as before.
-    init(_ source: DocumentSnapshot, ids figureIDs: Set<ObjectID>, faces: Set<ObjectID> = [], clip: AnimationClip, evaluator: SceneEvaluator) throws {
+    init(_ source: DocumentSnapshot, ids figureIDs: Set<ObjectID>, faces: Set<ObjectID> = [], clip: AnimationClip?, evaluator: SceneEvaluator) throws {
         guard !figureIDs.isEmpty || !faces.isEmpty else { return }
         let faces = faces.subtracting(figureIDs), ids = figureIDs.union(faces)
         let scene = source.deliveringShapeKeys().bakingRiggedSculpts()
@@ -118,10 +120,11 @@ struct USDCharacters {
         errors += packet.diagnostics.filter { $0.severity == .error }
         guard errors.isEmpty else { return }
 
-        guard let live = scene.clips[clip.id] else { return }
-        frames = Array(live.startFrame...max(live.startFrame, live.endFrame, live.terminalKeyFrame ?? live.endFrame))
+        // Without a clip there is one pose, the one that the app shows. It becomes the start of the skeleton, without any motion.
+        let live = clip.flatMap { scene.clips[$0.id] }
+        frames = live.map { Array($0.startFrame...max($0.startFrame, $0.endFrame, $0.terminalKeyFrame ?? $0.endFrame)) } ?? [0]
         func pose(_ frame: Int) throws -> (pose: EvaluatedPose, worlds: [ObjectID: simd_double4x4]) {
-            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: live.id, tick: live.tick(atFrame: frame))
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: live?.id, tick: live?.tick(atFrame: frame) ?? 0)
             guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
             return (result.pose, try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: result.pose))
         }
@@ -154,14 +157,17 @@ struct USDCharacters {
         for id in stuck where !moving.contains(id) { refused[id] = nil }
         for id in faces where figures[id]?.shapes.allSatisfy({ shape in shape.values.allSatisfy { $0 == shape.values.first } }) == true { figures[id] = nil }
         rigs = rigs.filter { rig in figures.values.contains { $0.rig == rig.key } }
-        if !reworked.isEmpty {
+        if live == nil { try keepOnlyExact(scene, worlds: start.worlds, evaluator: evaluator) }
+        reworked.removeAll { name in !figures.keys.contains { scene.objects[$0]?.name == name } }
+        if live != nil, !reworked.isEmpty {
             losses.append(.init(code: .animation, message: "Modifiers on characters are worked out on the undeformed mesh, as in glTF, and then follow the bones. Bends may differ a little.",
                                 affectedEntities: reworked.sorted()))
         }
         let talking = faces.filter { figures[$0] != nil }
         if !talking.isEmpty { notes.append("Moving shape keys are written for \(talking.compactMap { scene.objects[$0]?.name }.sorted().joined(separator: ", ")).") }
         if figures.count > talking.count {
-            notes.append("Characters are written with their skeleton, skin weights, motion and shape keys, once per frame. Feet that are held in place arrive as motion of the bones.")
+            notes.append(live == nil ? "Characters are written with their skeleton, skin weights and shape keys, in the pose that the app shows."
+                : "Characters are written with their skeleton, skin weights, motion and shape keys, once per frame. Feet that are held in place arrive as motion of the bones.")
         }
     }
 
@@ -263,7 +269,7 @@ struct USDCharacters {
             let name = key.name.hasPrefix("Subset_") ? "Shape_" + key.name : key.name
             shapes.append(Shape(key: key.id, token: USDExporter.uniqueUSDIdentifier(name, used: &tokens, fallback: "Shape"), points: moved.map(\.0), offsets: moved.map(\.1)))
         }
-        return Figure(object: object.id, rig: rig.id, points: points, triangles: triangles, normals: normals, maps: maps, parts: parts, joints: joints, weights: weights,
+        return Figure(object: object.id, rig: rig.id, points: points, sources: ids, triangles: triangles, normals: normals, maps: maps, parts: parts, joints: joints, weights: weights,
                       influences: skin == nil ? 1 : 4, bind: rig.isStandIn ? matrix_identity_double4x4 : world, isDual: skin?.binding.useDualQuaternion ?? false,
                       isDoubleSided: instance.materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0]?.doubleSided } ?? false, shapes: shapes)
     }
@@ -313,6 +319,43 @@ struct USDCharacters {
                                 affectedEntities: drifting.compactMap { scene.objects[$0]?.name }.sorted()))
         }
         return moving
+    }
+
+    /// A single pose has to look exactly as the app shows it. Modifiers that work on the bent shape can change it in a way that no skeleton gives, and then plain geometry is better.
+    private mutating func keepOnlyExact(_ scene: DocumentSnapshot, worlds: [ObjectID: simd_double4x4], evaluator: SceneEvaluator) throws {
+        let changed = figures.keys.filter { id in
+            guard let data = scene.objects[id]?.kind.meshData else { return true }
+            return data.geometryGraph != nil || data.modifiers.contains(where: \.enabled)
+        }
+        guard !changed.isEmpty else { return }
+        let packet = evaluator.evaluate(snapshot: scene, clipID: nil, frame: 0, quality: .full)
+        let instances = Dictionary(packet.instances.map { ($0.objectID, $0) }, uniquingKeysWith: { a, _ in a })
+        for id in changed.sorted() {
+            try Task.checkCancellation()
+            guard let figure = figures[id], let rig = rigs[figure.rig], let pose = rig.poses.first, let instance = instances[id], let world = worlds[id],
+                  let mesh = packet.meshes[instance.contentKey], figure.influences == 4, !figure.isDual else {
+                figures[id] = nil
+                continue
+            }
+            var bones = [simd_double4x4](), slots = [JointID: Int]()
+            for (i, joint) in rig.joints.enumerated() {
+                slots[joint.id] = i
+                bones.append((joint.parentJointID.flatMap { slots[$0] }.map { bones[$0] } ?? matrix_identity_double4x4) * pose[i].matrix)
+            }
+            let moves = zip(bones, rig.bind).map { $0 * $1.inverse * figure.bind }
+            var points = figure.points
+            for shape in figure.shapes { for (point, offset) in zip(shape.points, shape.offsets) { points[point] += offset * (shape.values.first ?? 0) } }
+            let shown = withExtendedLifetime(mesh) {
+                Dictionary(mesh.displayMesh.vertices.map { ($0.vertexID, SIMD3(Double($0.position.x), Double($0.position.y), Double($0.position.z))) }, uniquingKeysWith: { a, _ in a })
+            }
+            let isExact = shown.count == points.count && points.indices.allSatisfy { i in
+                guard let wanted = shown[figure.sources[i]] else { return false }
+                let made = (0..<4).reduce(SIMD3<Double>.zero) { $0 + Double(figure.weights[4 * i + $1]) * moves[figure.joints[4 * i + $1]].transformPoint(points[i]) }
+                return simd_distance(made, world.transformPoint(wanted)) < 1e-4
+            }
+            if !isExact { figures[id] = nil }
+        }
+        rigs = rigs.filter { rig in figures.values.contains { $0.rig == rig.key } }
     }
 
     /// Where a mesh stands as seen from the armature that carries it.
