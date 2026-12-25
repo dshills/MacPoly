@@ -73,7 +73,7 @@ enum AutomationRigging {
         }
         if a.op == "character.face" { return try AutomationFace.perform(a, scene: scene) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
-        if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
+        if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene, services: services) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 
         guard let id = a.skeletonID, var rig = scene.skeletons[id] else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }

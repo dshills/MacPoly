@@ -204,7 +204,8 @@ final class HairLayerTests: XCTestCase {
         edited.poseOverrides[braid.id] = braid.restLocalTransform
         scene = try run(.updateSkeleton(skeleton: edited), scene)
         var bodySkin = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
-        let vertex = try XCTUnwrap(bodySkin.vertexWeights.keys.min())
+        // On the crown, because everything that follows a bone below the head counts as head.
+        let figure = try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), vertex = try XCTUnwrap(figure.vertices.max { $0.position.y < $1.position.y }).id
         bodySkin.vertexWeights[vertex] = VertexSkinInfluence(jointIndices: [UInt16(edited.joints.count - 1), 0, 0, 0], weights: [1, 0, 0, 0])
         scene = try run(.bindMeshToSkeleton(objectID: id, binding: bodySkin), scene)
         let clip = try XCTUnwrap(scene.clips.values.first)
@@ -221,12 +222,31 @@ final class HairLayerTests: XCTestCase {
         XCTAssertFalse(bob.clips.values.contains { $0.tracks.contains { $0.target == .jointRotation(rigID, braid.id) } })
         XCTAssertLessThan(simd_distance(try XCTUnwrap(left.restWorldMatrices()[charm.id]).columns.3, charmAt.columns.3), 1e-6)
         XCTAssertEqual(bob.objects[id]?.kind.meshData?.skinBinding?.vertexWeights[vertex]?.jointIndices.x, UInt16(left.joints.count - 1))
+        // Removing the hair takes its bones along, and leaves the bone that someone added.
+        let bald = try run(scene.hairRemovalCommand(hair), scene)
+        XCTAssertNil(bald.objects[hair])
+        XCTAssertEqual(bald.skeletons[rigID]?.joints.map(\.id), body.joints.map(\.id) + [charm.id])
+        XCTAssertFalse(bald.clips.values.contains { $0.tracks.contains { $0.target == .jointRotation(rigID, braid.id) } })
         // Without swing there are no bones either.
         let still = try run(scene.hairCommand(again.swinging(0, nil), on: id, replacing: hair).command, scene)
         XCTAssertEqual(still.skeletons[rigID]?.joints.count, body.joints.count + 1)
         // A second piece of drawn hair leaves the bones of the first alone.
         let second = try start.drawnHairCommand(.twinBraids, on: id), one = try run(second.command, start), two = try run(one.drawnHairCommand(.flowing, on: id).command, one)
         XCTAssertEqual(two.skeletons[rigID], one.skeletons[rigID])
+    }
+
+    func testAnyChangeByHandTakesTheMarkOffASwingTrack() throws {
+        let target = TrackTarget.jointRotation(SkeletonID(), JointID()), turns = [0.0, 20, 0].map { Quatd(axis: [0, 0, 1], angleDegrees: $0) }
+        let plain = AnimationTrack(target: target, keyframes: turns.enumerated().map { Keyframe(tick: Int64($0) * 1000, value: .quat($1)) }), swing = plain.markedAsSwing()
+        XCTAssertFalse(plain.isSwing)
+        XCTAssertTrue(swing.isSwing)
+        XCTAssertEqual(Set(swing.keyframes.map(\.id)).count, 3)
+        var moved = swing, turned = swing, shorter = swing, longer = swing
+        moved.keyframes[1].tick += 40
+        turned.keyframes[1].value = .quat(Quatd(axis: [0, 0, 1], angleDegrees: 21))
+        shorter.keyframes.remove(at: 1)
+        longer.keyframes.append(Keyframe(tick: 4000, value: .quat(.identity)))
+        for track in [moved, turned, shorter, longer] { XCTAssertFalse(track.isSwing) }
     }
 
     func testBonesOfEveryStyle() throws {

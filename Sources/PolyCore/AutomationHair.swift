@@ -3,7 +3,7 @@ import simd
 
 /// The script command for hairstyles.
 enum AutomationHair {
-    static func perform(_ a: AutomationRegistry.Action, scene: DocumentSnapshot) throws -> AutomationAuthoring.Outcome {
+    static func perform(_ a: AutomationRegistry.Action, scene: DocumentSnapshot, services: AutomationServices = .init()) throws -> AutomationAuthoring.Outcome {
         guard let id = a.id else { throw AutomationError("\(a.op): 'id' is missing.") }
         guard let rig = a.skeletonID, scene.skeletons[rig] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
         guard let wearer = scene.wearer(following: rig) else { throw AutomationError("\(a.op): no mesh follows this armature, so there is no head to put hair on.") }
@@ -47,7 +47,7 @@ enum AutomationHair {
                 style = try style.tied(with: [color[0], color[1], color[2]])
             }
             let made = try scene.hairCommand(style, on: wearer, replacing: old == nil ? nil : id, objectID: id)
-            return .init(output: reply(style, made.triangles), command: made.command)
+            return .init(output: reply(style, made.triangles), command: try services.swingHair?(made.command, rig, scene) ?? made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 }

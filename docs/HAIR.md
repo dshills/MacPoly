@@ -43,7 +43,7 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 | Ribbon | Ties the end of a braid, or the roots of locks such as a ponytail, with a bow |
 | On Both Sides | Also grows the layer on the other side of the head |
 
-**Swing** and **Stiffness** are for all layers together. Braids and long locks have bones of their own under the head bone, and these settings decide how the bones trail behind the motion of the head. With Swing at 0 the hair has no bones and follows the head and chest. When a figure wears two pieces of drawn hair, only the first has bones.
+**Swing** and **Stiffness** are for all layers together. Braids and long locks have bones of their own under the head bone, and these settings decide how the bones trail behind the motion of the head. The swing is written into the clips of the figure as ordinary keys, whenever the hair changes and when ready moves are added. A clip in which you keyed a bone of the hair yourself stays as it is. With Swing at 0 the hair has no bones and follows the head and chest. When a figure wears two pieces of drawn hair, only the first has bones.
 
 Drawn hair starts with clean tones and ink lines, as in a hand-drawn film. Change or switch that off under **Anime Look** in the Surface panel. **Ribbon** picks the color of all ribbons, and scripts and agents set it with `ribbonColor`.
 

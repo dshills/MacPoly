@@ -184,7 +184,7 @@ extension MCPToolRegistry {
     private func characterMoves(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let rig = try armature(try requireString("skeleton", in: args), in: snapshot)
         let made = try snapshot.humanMovesCommand(try Self.moveSettings(args), skeletonID: rig.id, name: args["name"]?.stringValue)
-        let done = try await applyRigging(made.command, from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
+        let done = try await applyRigging(HairMotion.adding(to: made.command, of: rig.id, in: snapshot), from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
         return .json(.object(["skeleton": .string(rig.name), "clips": .array(made.moves.map(Self.describe)),
                               "grip": try Self.grip(made.moves, rig.id, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, rig.id, isBow: true, in: done) ?? .null,
                               "gunGrip": try Self.gunGrip(made.moves, rig.id, in: done) ?? .null,
@@ -197,7 +197,7 @@ extension MCPToolRegistry {
         var settings = try Self.moveSettings(args)
         if args["moves"]?.arrayValue == nil { settings.moves = gun.moves }
         let made = try snapshot.gunCommand(GunRequest(gun, skeletonID: rig.id, settings: settings), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
-        let done = try await applyRigging(made.command, from: snapshot, label: made.isNew ? "Add \(gun.title)" : "Add Moves")
+        let done = try await applyRigging(HairMotion.adding(to: made.command, of: rig.id, in: snapshot), from: snapshot, label: made.isNew ? "Add \(gun.title)" : "Add Moves")
         func name(_ id: ObjectID?) -> JSONValue { id.flatMap { done.objects[$0]?.name }.map { .string($0) } ?? .null }
         return .json(.object([
             "skeleton": .string(rig.name), "gun": name(made.gunID), "gunID": .string(made.gunID.uuidString), "isNew": .bool(made.isNew),

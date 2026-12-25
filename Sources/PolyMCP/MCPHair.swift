@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 
 extension MCPToolRegistry {
     static let hairSchemas: [MCPToolSchema] = {
@@ -89,7 +90,8 @@ extension MCPToolRegistry {
             style = try style.swinging(args["swing"]?.doubleValue, args["stiffness"]?.doubleValue)
             if let color = args["ribbonColor"]?.stringValue { style = try style.tied(with: Self.color(color, "ribbon")) }
             let made = try scene.hairCommand(style, on: wearer, replacing: old)
-            let done = try await applyRigging(made.command, from: scene, label: old == nil ? "Add Hair" : "Edit Hair")
+            let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: made.command, of: $0.skeletonID, in: scene) } ?? made.command
+            let done = try await applyRigging(command, from: scene, label: old == nil ? "Add Hair" : "Edit Hair")
             var reply: [String: JSONValue] = ["object": .string(done.objects[made.objectID]?.name ?? ""), "objectID": .string(made.objectID.uuidString), "triangles": .int(Int64(made.triangles))]
             if let layers = try listed(style) {
                 let swing = style.swing ?? HairSwing()
