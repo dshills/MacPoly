@@ -205,7 +205,8 @@ def build(s):
     look(s, "Wet Stone", emissive=[k * top * 1.0, k * top * .80, k * top * .52])
     picture(s, "Light Through Glass", "Wet Stone", "emissive")
     bed = Mesh()
-    bed.grid([[(6 * a, -.95, 4 * b - 3) for a in range(-4, 5)] for b in range(-4, 5)], flip=True)
+    # It rises toward the back, so that the lit wall does not show between the bed and the water.
+    bed.grid([[(6 * a, lerp(-.95, -.13, smoothstep(-5, -12.5, 1.25 * b - 5)), 1.25 * b - 5) for a in range(-4, 5)] for b in range(-10, 13)], flip=True)
     s.mesh("Pond Bed", bed, "Pond Bed")
     sea = Mapped(lambda p: ((p[0] + 7) / 14, (p[2] + 7) / 14))
     sea.grid([[(.3 + 19 * a, 0, -1.5 + 14 * b) for a in spread(76, 1.6)] for b in spread(62, 1.6)], flip=True)

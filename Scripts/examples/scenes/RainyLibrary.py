@@ -72,7 +72,8 @@ def build(s):
 
     # ---- Outside -------------------------------------------------------------
     m = SkinMesh()
-    m.add([(-3.6, -1.35, -4.6), (3.6, -1.35, -4.6), (3.6, 3.15, -4.6), (-3.6, 3.15, -4.6)], [(0, 1, 2, 3)], [[(0, 1), (1, 1), (1, 0), (0, 0)]], 0, False)
+    m.add([(-3.6, -.65, -4.6), (3.6, -.65, -4.6), (3.6, 3.85, -4.6), (-3.6, 3.85, -4.6), (-3.6, -3, -4.6), (3.6, -3, -4.6)], [(0, 1, 2, 3), (4, 5, 1, 0)],
+          [[(0, 1), (1, 1), (1, 0), (0, 0)], [(0, 1), (1, 1), (1, .999), (0, .999)]], 0, False)
     s.mesh("City in the Rain", m, "City in the Rain")
 
     # ---- The window ----------------------------------------------------------
@@ -243,7 +244,7 @@ def build(s):
     m.join(lathe(bell[::-1], 30, crease=80), SHADE, tilt)
     m.join(torus(.104, .0032, 30, 5), add(SHADE, rotate((0, -.018, 0), tilt)), tilt)
     m.join(lathe([(r - .003, y) for r, y in bell], 30, crease=80), SHADE, tilt, slot=1)
-    m.join(sphere(.030, 16, 8), on_shade((0, .006, 0)), slot=2)
+    m.join(sphere(.025, 16, 8), on_shade((0, .036, 0)), slot=2)
     s.mesh("Reading Lamp", m, ["Brass", "Lamp Lining", "Lamp Glow"])
     s.mesh("Open Book", open_book(), ["Printed Page", "Page Edges", "Red Cloth"], (.440, SEAT + .002, -.165), (0, -16, 0))
     m = Mesh()
@@ -378,9 +379,9 @@ def build(s):
 
     # ---- Light, camera, picture --------------------------------------------------
     s.tool("environment_set", preset="studio", backgroundColor=[.012, .016, .030], exposureStops=0, ambientIntensity=.055, hdriVisibleInBackground=False)
-    s.tool("add_area_light", name="Lamp Light", position=list(add(SHADE, rotate((0, -.046, 0), (-36, 0, -12)))), target=[.12, .56, -.09], width=.15, height=.15, color=WARM, intensity=135, castsShadows=True)
+    s.tool("add_area_light", name="Lamp Light", position=list(add(SHADE, rotate((0, -.046, 0), (-36, 0, -12)))), target=[.12, .56, -.09], width=.15, height=.15, color=WARM, intensity=210, castsShadows=True)
     s.tool("add_area_light", name="Dusk Through the Window", position=[-.05, 1.30, WALL - .42], target=[-.10, .62, -.1], width=1.2, height=.9, color=[.28, .50, 1], intensity=3.4, castsShadows=True)
-    s.tool("add_area_light", name="Room Glow", position=[-.9, 1.75, 2.0], target=[-.1, .7, -.3], width=1.4, height=1.0, color=[1, .66, .36], intensity=1.0, castsShadows=False)
+    s.tool("add_area_light", name="Room Glow", position=[-.9, 1.75, 2.0], target=[-.1, .7, -.3], width=1.4, height=1.0, color=[1, .66, .36], intensity=.75, castsShadows=False)
     s.tool("object_add_light", name="Candle Light", kind="point", position=[STOOL[0] - .02, .71, STOOL[2]], color=[1, .50, .18], intensity=.7, range=3, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomThreshold=1.1, bloomIntensity=.22, vignetteIntensity=.22, ssaoEnabled=True, ssaoRadius=.08, ssaoIntensity=.8)
     eye, aim = (-.02, 1.17, 2.24), (.0, .838, -.30)

@@ -12,7 +12,7 @@ SNOW = .014                      # how deep the paws press in
 FOX = (-.04, -SNOW, 0.0)         # where the fox stands
 NECK = (.335, .420, .0)          # middle of the skull, in the fox's own space
 TAIL = (-.325, .305, .0)         # root of the tail
-ORANGE, DARK, WHITE, BLACK = (.78, .180, .013), (.46, .082, .006), (.97, .96, .94), (.016, .013, .013)
+ORANGE, DARK, WHITE, BLACK = (.66, .200, .030), (.38, .082, .012), (.97, .96, .94), (.016, .013, .013)
 
 
 # ---- The body --------------------------------------------------------------
@@ -59,7 +59,7 @@ def body_look(p, n):
             if gap < best[0]: best = (gap, k + t, way, group is FORE)
     _, down, way, fore = best
     lifted = fore and side > 0
-    leg = smoothstep(.65, 1.15, down) * (1 if y < .235 else 0) * smoothstep(.235, .205, y)
+    leg = smoothstep(.65, 1.15, down) * (1 if y < .235 else 0) * smoothstep(.235, .205, y) * max(smoothstep(.046, .030, best[0]), smoothstep(.075, .055, y))
     thigh = 0 if fore else smoothstep(.27, .2, y) * (1 - leg)
     trunk = (-1, -.22 - .55 * smoothstep(.29, .21, y), .0)
     neck = (-.80, -.60, side * .10)
@@ -69,22 +69,22 @@ def body_look(p, n):
     flow = mix(flow, (-.55, -1, 0), thigh * .7)
     flow = mix(flow, way, leg)
     belly = smoothstep(-.45, -.85, n[1]) * (1 - leg)
-    size = lerp(.76, 1.10, up)
+    size = lerp(.88, 1.12, up)
     size = lerp(size, 1.45, front)
     size = lerp(size, 1.05, belly)
     size = lerp(size, 1.25, smoothstep(-.29, -.325, x) * (1 - leg))      # the back of the thighs
     size *= 1 + .22 * noise(x * 28, y * 28, z * 28 + 40, 3)
     size = lerp(size, .36, smoothstep(.55, 1.15, down) * smoothstep(.245, .20, y))
-    size = lerp(size, .22, smoothstep(1.2, 2.0, down) * leg)
+    size = lerp(size, .19, smoothstep(1.2, 2.0, down) * leg)
     throat = smoothstep(.25, .60, dot(n, (.82, -.57, 0))) * smoothstep(.13, .18, x) * smoothstep(.185, .21, y) * (1 - leg)
     white = max(throat, .85 * belly)
     wobble = .10 * noise(x * 60, y * 60, z * 60, 5)
-    socks = smoothstep(1.05, 1.40, down + wobble) if fore else smoothstep(1.55, 1.90, down + wobble)
+    socks = smoothstep(1.20, 1.55, down + wobble) if fore else smoothstep(1.55, 1.90, down + wobble)
     guard = smoothstep(.45, .95, n[1]) * (1 - .4 * up) * (.08 + .22 * noise(x * 22, y * 40, z * 40, 12))
     black = max(.97 * socks * leg, guard * smoothstep(.27, .32, y))
-    lift = lerp(lerp(12, 18, max(up, front)), 4, leg)
+    lift = lerp(lerp(7, 14, max(up, front)), 2, leg)
     kind = 0 if size > .62 else 1
-    return lay(flow, n, lift), size, white, black, (1.0 + .7 * max(throat, front) if kind == 0 else lerp(2.2, 3.4, leg)), kind
+    return lay(flow, n, lift), size, white, black, (1.0 + .7 * max(throat, front) if kind == 0 else lerp(2.0, 1.7, leg)), kind
 
 
 # ---- The tail --------------------------------------------------------------
@@ -139,7 +139,7 @@ def head_look(p, n):
     back = smoothstep(.055, -.02, x)
     flow = add((-1, .10, 0), mul((.20, -.55, side * .75), smoothstep(.055, .0, x) * smoothstep(.010, -.02, y)))
     flow = mix(flow, (-.55, -1, 0), smoothstep(-.35, -.8, n[1]))
-    size = lerp(.12, .17, smoothstep(.085, .03, x))
+    size = lerp(.17, .20, smoothstep(.085, .03, x))
     size = lerp(size, .28, smoothstep(.030, -.005, x))
     cheek = smoothstep(.026, -.020, x) * smoothstep(.012, -.016, y)
     size = lerp(size, 1.25, cheek)
@@ -203,11 +203,12 @@ def ear_look(side, inside):
         if inside:
             near = min(rim, key=lambda q: length(sub(p, q)))
             flow = add(mul(up, .9), mul(unit(sub(ear_point(0, t, side), near)), .45))
-            size = lerp(.60, .26, smoothstep(.10, .85, t)) * lerp(.55, 1, smoothstep(.002, .010, edge))
-            return lay(flow, n, 12), size, .95 * (1 - rand), .85 * rand, 2.6, 1
+            size = lerp(.50, .18, smoothstep(.10, .85, t)) * lerp(.55, 1, smoothstep(.002, .010, edge))
+            flow, size = mix(flow, up, rand), lerp(size, .28, rand)
+            return lay(flow, n, lerp(12, 3, rand)), size, .95 * (1 - rand), .97 * rand, 2.6, 1
         dark = smoothstep(.10, .34, t + .05 * noise(p[0] * 80, p[1] * 80, p[2] * 80, 7))
-        if edge < .0022: return None
-        return lay(up, n, 4), lerp(.34, .24, t), 0, .97 * dark, 2.6, 1
+        if edge < .0055: return None
+        return lay(up, n, 4), lerp(.24, .17, t), 0, .97 * dark, 2.0, 1
     return look
 
 
@@ -261,7 +262,7 @@ def eye(m, side, slots):
         x, y = almond(tau * i / 40)
         q = sqrt(max(1e-9, (r + .0003) ** 2 - x * x - y * y))
         path.append(add(middle, add(add(mul(right, x), mul(up, y)), mul(out, q))))
-    m.plain(tube(path, .00115, 5, closed=True), slots[0])
+    m.plain(tube(path, .00115, 5, closed=True), slots[5])
 
 
 def merge(m):
@@ -286,7 +287,7 @@ def merge(m):
 def face_parts():
     """Slots: 0 lid, 1 eye white, 2 iris rim, 3 iris, 4 pupil, 5 nose, 6 mouth and whiskers"""
     m = SkinMesh()
-    for side in (1, -1): eye(m, side, (0, 1, 2, 3, 4))
+    for side in (1, -1): eye(m, side, (7, 1, 2, 3, 4, 0))
     shift = (.0142, -.0020, 0)
     base = joined([(egg((.1215, -.0105, 0), (.0085, .0068, .0098), -12), 0), (egg((.1195, -.0170, 0), (.0070, .0060, .0050)), .006)])
     holes = [cone((.1300, -.0118, s * .0046), (.1235, -.0112, s * .0078), .0019, .0014) for s in (1, -1)]
@@ -328,7 +329,11 @@ def long_nose(p):
 
 
 # ---- Putting the fox together -----------------------------------------------
-def furred(s, name, surfaces, count, seed, at, rot, each=(2, 2), scale=1, shape=None):
+def coat_color(white, black, luck):
+    return mix(mix(mix(ORANGE, DARK, luck), WHITE, white), BLACK, black)
+
+
+def furred(s, temp, name, surfaces, count, seed, at, rot, each=(2, 2), scale=1, shape=None, paint=(560, 26000), region=None):
     """surfaces: (points, faces, field, look, share of tiles, skin?)"""
     rng = random.Random(seed)
     m = SkinMesh()
@@ -343,41 +348,46 @@ def furred(s, name, surfaces, count, seed, at, rot, each=(2, 2), scale=1, shape=
         sizes[slot] += length(cross(sub(b, a), sub(c, a))) * .5 / UNIT_AREA
     tiles = [m.slots.count(k) for k in (0, 1, 2)]
     if shape: m.points = [shape(q) for q in m.points]
-    long_, short = tuft(rng, 14, .034, .00084, .0062, 2, .12, .045, .62), tuft(rng, 14, .030, .0021, .0110, 1, .06, .05, .95)
+    long_, short = tuft(rng, 9, .034, .00118, .0090, 2, .10, .045, .74), tuft(rng, 11, .030, .0030, .0125, 1, .07, .05, .92)
     m.add(long_.points, long_.faces, long_.uv, 3)
     m.add(short.points, short.faces, short.uv, 4)
     if tiles[2]: m.add(short.points, short.faces, short.uv, 5)
+    all_points, all_faces, infos = [], [], []
     for points, faces, field, look, share, skin in surfaces:
-        colors = []
-        for p in points:
-            n = gradient(field, p) if field else (0, 1, 0)
-            info = look(p, n)
-            colors.append((clamp(info[2]), clamp(info[3])) if info else (0, .55 if field is not None and p[0] > .03 and p[1] < .1 and name == "Fox Head" else .93))
-        lift = (lambda p: p)
-        if shape: points = [shape(q) for q in points]
-        m.add(points, faces, [[(lerp(.03, .97, colors[i][0]), lerp(.97, .03, colors[i][1])) for i in f] for f in faces], 6)
-    s.mesh(name, m, ["Fox Fur", "Fox Fur", "Fox Dark Fur", "Fox Fur", "Fox Fur", "Fox Dark Fur", "Fox Skin"], at, rot, scale)
+        normals = [(0, 0, 0)] * len(points)
+        if not field:
+            for f in faces:
+                q = cross(sub(points[f[1]], points[f[0]]), sub(points[f[2]], points[f[0]]))
+                for i in f: normals[i] = add(normals[i], q)
+        for p, q in zip(points, normals):
+            info = look(p, gradient(field, p) if field else unit(q))
+            infos.append(info[:4] if info else ((-1, 0, 0), .3, 0, .55 if name == "Fox Head" and p[0] > .03 else .93))
+        all_faces += [tuple(i + len(all_points) for i in f) for f in faces]
+        all_points += [shape(q) if shape else q for q in points]
+    picture, material = f"{name} Coat", f"{name} Skin"
+    file = temp / f"{name.replace(' ', '-')}.png"
+    uvs = paint_coat(file, all_points, all_faces, infos, coat_color, *paint, region=region)
+    s.tool("image_add", name=picture, path=str(file))
+    s.material(material, (1, 1, 1), 1, ior=1.12)
+    s.tool("build_steps", label="Painted coat", steps=[{"op": "material.texture", "materialID": material, "channel": "baseColor", "imageID": picture, "settings": {"wrap": "clampToEdge"}}])
+    m.add(all_points, all_faces, uvs, 6)
+    s.mesh(name, m, ["Fox Fur", "Fox Fur", "Fox Dark Fur", "Fox Fur", "Fox Fur", "Fox Dark Fur", material], at, rot, scale)
     layers = [(i, i + 3, each[min(i, 1)], sizes[i]) for i in (0, 1, 2) if tiles[i]]
     fur_graph(s, name, layers, ORANGE, DARK, WHITE, BLACK)
     short_ = tiles[1] + tiles[2]
-    hairs = tiles[0] * each[0] * 14 + short_ * each[1] * 14
-    print(f"  {name}: {tiles} tiles, about {hairs:,.0f} hairs, {tiles[0] * each[0] * 126 + short_ * each[1] * 42:,.0f} triangles of fur")
+    hairs = tiles[0] * each[0] * 9 + short_ * each[1] * 11
+    print(f"  {name}: {tiles} tiles, about {hairs:,.0f} hairs, {tiles[0] * each[0] * 81 + short_ * each[1] * 33:,.0f} triangles of fur")
 
 
 def fox(s, temp):
     s.tool("image_add", name="Hair Shade", path=write_png(temp / "hair.png", 8, 32, lambda x, y: srgb([
         (lerp(.62, 1, (y / 31) ** .7) * (.88 + .12 * ((x * 5) % 8) / 7)) * k for k in (1, lerp(.90, 1, y / 31), lerp(.82, 1, y / 31))])))
-    def skin(x, y):
-        c = mix(mix(ORANGE, DARK, .25), WHITE, x / 15)
-        return srgb(mul(mix(BLACK, c, y / 15), 1))
-    s.tool("image_add", name="Fox Colors", path=write_png(temp / "skin.png", 16, 16, lambda x, y: skin(x, y)))
-    s.material("Fox Fur", (1, 1, 1), .80, ior=1.28, subsurface=.10, subsurfaceColor=[1, .60, .32])
+    s.material("Fox Fur", (1, 1, 1), .80, ior=1.12, subsurface=.10, subsurfaceColor=[1, .60, .32])
     s.material("Fox Dark Fur", (1, 1, 1), .78, ior=1.28)
-    s.material("Fox Skin", (1, 1, 1), 1, ior=1.2)
     s.tool("build_steps", label="Fox colors", steps=[
-        {"op": "material.texture", "materialID": "Fox Fur", "channel": "baseColor", "imageID": "Hair Shade", "settings": {"wrap": "clampToEdge"}},
-        {"op": "material.texture", "materialID": "Fox Skin", "channel": "baseColor", "imageID": "Fox Colors", "settings": {"wrap": "clampToEdge"}}])
+        {"op": "material.texture", "materialID": "Fox Fur", "channel": "baseColor", "imageID": "Hair Shade", "settings": {"wrap": "clampToEdge"}}])
     s.material("Eye Lid", (.012, .009, .008), .45)
+    s.material("Eye Skin", (.20, .055, .012), .8)
     s.material("Eye White", (.10, .045, .015), .12, clearcoat=1, clearcoatRoughness=.02)
     s.material("Iris Rim", (.30, .105, .010), .15, clearcoat=1, clearcoatRoughness=.02)
     s.material("Iris", (.88, .33, .015), .15, clearcoat=1, clearcoatRoughness=.02, emissive=[.06, .025, .002])
@@ -388,10 +398,10 @@ def fox(s, temp):
     def place(p): return add(FOX, rotate(p, turn))
     f = body_field()
     points, faces = polygonize(f, (-.40, -.012, -.13), (.37, .50, .13), .0125)
-    furred(s, "Fox Body", [(points, faces, f, body_look, 1, True)], 3750, 1, FOX, turn, (2.5, 3.0))
+    furred(s, temp, "Fox Body", [(points, faces, f, body_look, 1, True)], 2500, 1, FOX, turn, (5.0, 4.6), paint=(600, 42000), region=lambda p: (p[0] > -.02, p[2] > 0, p[1] < .06) if p[1] < .215 else 0)
     f = tail_field()
     points, faces = polygonize(f, (-.46, -.24, -.06), (.06, .05, .09), .0145)
-    furred(s, "Fox Tail", [(points, faces, f, tail_look, 1, True)], 1700, 2, place(TAIL), turn, (2.3, 2))
+    furred(s, temp, "Fox Tail", [(points, faces, f, tail_look, 1, True)], 1150, 2, place(TAIL), turn, (4.0, 2), paint=(480, 14000))
     f = head_field()
     points, faces = polygonize(f, (-.13, -.12, -.075), (.150, .065, .075), .0080)
     parts = [(points, faces, f, head_look, .72, True)]
@@ -399,10 +409,10 @@ def fox(s, temp):
         (a, b), (c, d) = ear(side)
         parts += [(a, b, None, ear_look(side, True), .11, True), (c, d, None, ear_look(side, False), .09, True)]
     at, rot = place(NECK), (0, HEADING + HEAD_TURN, 0)
-    furred(s, "Fox Head", parts, 3350, 3, at, rot, (2.45, 2.6), HEAD, long_nose)
+    furred(s, temp, "Fox Head", parts, 2400, 3, at, rot, (4.6, 4.6), HEAD, long_nose, (1500, 42000), lambda p: (p[1] > .046 and abs(p[2]) > .018, p[2] > 0))
     face = face_parts()
     face.points = [long_nose(q) for q in face.points]
-    s.mesh("Fox Eyes and Nose", face, ["Eye Lid", "Eye White", "Iris Rim", "Iris", "Pupil", "Nose", "Whiskers"], at, rot, HEAD)
+    s.mesh("Fox Eyes and Nose", face, ["Eye Lid", "Eye White", "Iris Rim", "Iris", "Pupil", "Nose", "Whiskers", "Eye Skin"], at, rot, HEAD)
 
 
 # ---- Snow, trees and air ----------------------------------------------------
@@ -616,7 +626,7 @@ def build(s):
     s.tool("environment_set", preset="snowyMountainPeak", backgroundColor=list(SKY), exposureStops=0, ambientIntensity=.50, hdriVisibleInBackground=False)
     away = 30 * sin(SUN), 30 * tan(15 * pi / 180), -30 * cos(SUN)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[away[0], away[1] + .3, away[2]], target=[0, .3, 0], color=[1, .60, .32], intensity=11, castsShadows=True)
-    s.tool("add_area_light", name="Rim Glow", position=[-.55, 1.15, -1.35], target=[-.02, .3, 0], width=1.4, height=.4, color=[1, .56, .22], intensity=26, castsShadows=False)
+    s.tool("add_area_light", name="Rim Glow", position=[-.55, 1.15, -1.35], target=[-.02, .3, 0], width=1.4, height=.4, color=[1, .56, .22], intensity=46, castsShadows=False)
     s.tool("add_area_light", name="Sky Glow", position=[2.6, 2.2, 3.6], target=[.1, .3, 0], width=3.2, height=2.4, color=[.86, .90, 1], intensity=1.3, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomThreshold=1.1, bloomIntensity=.22, vignetteIntensity=.16, ssaoEnabled=True, ssaoRadius=.06, ssaoIntensity=.6)
     s.tool("configure_atmosphere", fogDensity=.010, fogColor=[.42, .40, .46], fogHeightFalloff=.12, fogBaseHeight=0, fogStartDistance=9, fogMaxOpacity=.6)

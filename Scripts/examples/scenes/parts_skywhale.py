@@ -28,10 +28,10 @@ def ramp(stops, x):
     return stops[-1][1]
 
 
-SUNNY = [(-1, (.30, .27, .38)), (-.30, (.42, .36, .46)), (-.04, (.86, .52, .38)), (.015, (1.12, .64, .34)), (.09, (1.02, .66, .47)),
-         (.20, (.62, .60, .78)), (.42, (.24, .43, .82)), (1, (.08, .21, .60))]
-COOL = [(-1, (.30, .27, .38)), (-.30, (.40, .37, .50)), (-.04, (.56, .50, .64)), (.02, (.70, .58, .68)), (.12, (.74, .60, .68)),
-        (.26, (.38, .48, .80)), (.50, (.16, .34, .76)), (1, (.08, .21, .60))]
+SUNNY = [(-1, (.52, .40, .46)), (-.30, (.60, .43, .44)), (-.04, (.86, .52, .38)), (.015, (1.12, .64, .34)), (.09, (1.02, .66, .47)),
+         (.19, (.56, .55, .76)), (.36, (.20, .38, .80)), (1, (.08, .21, .60))]
+COOL = [(-1, (.46, .38, .50)), (-.30, (.44, .38, .52)), (-.04, (.56, .50, .64)), (.02, (.70, .58, .68)), (.12, (.74, .60, .68)),
+        (.24, (.32, .43, .78)), (.42, (.14, .31, .74)), (1, (.08, .21, .60))]
 
 
 def sky_light(d, sun):
@@ -43,7 +43,7 @@ def sky_light(d, sun):
         veil = fbm(x * 1.1 + .35 * z, z * 3.4 + 1.2 * noise(x * .8, z * .8, 3), 7, 5, 21)
         veil = smoothstep(.02, .55, veil + .18 * noise(x * .6, z * .9, 1, 5)) * smoothstep(.03, .16, d[1]) * smoothstep(.95, .45, d[1])
         glow = smoothstep(-.1, 1, along)
-        c = mix(c, mix((.80, .74, .84), (1.35, .98, .72), glow), .55 * veil)
+        c = mix(c, mix((.74, .62, .76), (1.30, .82, .50), glow), .42 * veil)
     a = max(0.0, along)
     halo = .32 * a ** 10 + .75 * a ** 70 + 1.9 * a ** 700
     c = add(c, mul((1.0, .62, .30), halo))
@@ -389,7 +389,7 @@ def fin_station(s):
     out = unit((-.35 * s, -.55, .75))
     up = unit(cross(out, along))
     if up[1] < 0: up = mul(up, -1)
-    return front, back, up, lerp(.26, .06, s ** .7) + .22 * (1 - smoothstep(0, .12, s))
+    return front, back, up, lerp(.26, .06, s ** .7) + .34 * (1 - smoothstep(.04, .24, s))
 
 
 def fluke_station(s):
@@ -415,7 +415,7 @@ def _marks():
 
 
 MARKS = _marks()
-BACK, FLANK, PALE, FOLD = (.026, .046, .070), (.060, .098, .135), (.66, .67, .66), (.20, .18, .20)
+BACK, FLANK, PALE, FOLD = (.026, .046, .070), (.060, .098, .135), (.78, .77, .74), (.20, .18, .20)
 
 
 def skin_color(u, v):
@@ -428,8 +428,8 @@ def skin_color(u, v):
     big = fbm(x * .8, y * .8, 2, 4, 31)
     fine = fbm(x * 5, y * 5, 7, 4, 8)
     edge = LOW * lerp(1.02, .78, smoothstep(.04, .5, t)) * lerp(1, .74, smoothstep(.55, .85, t))
-    pale = smoothstep(3.4, -3.4, row - edge + 6.5 * big + 2.6 * fine)
-    pale *= .55 + .45 * smoothstep(-.42, .12, big + .4 * fine)
+    pale = smoothstep(3.4, -3.4, row - edge - 1.6 + 6.5 * big + 2.6 * fine)
+    pale *= .70 + .30 * smoothstep(-.42, .12, big + .4 * fine)
     back = mix(FLANK, BACK, smoothstep(edge - 1, LOW + 10, row + 3 * fine))
     back = mul(back, 1 + .55 * fine + .30 * big)
     back = mix(back, (.13, .18, .21), .55 * smoothstep(.22, .55, fbm(x * 2.2, y * 3.4, 4, 4, 77)))

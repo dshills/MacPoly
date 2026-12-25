@@ -39,7 +39,7 @@ def build(s):
     mat("Fig Flesh", rough=.24, image=C, clearcoat=.9, clearcoatRoughness=.10, subsurface=.15, subsurfaceColor=[1, .6, .5])
     mat("Blueberry Skin", rough=.55, image=C)
     mat("Petals", rough=.62, image=C, subsurface=.40, subsurfaceColor=[1, .98, .92], doubleSided=True)
-    mat("Yellow Petals", rough=.42, image=C, doubleSided=True, subsurface=.4, subsurfaceColor=[1, .98, .90], emissive=[.10, .070, .004])
+    mat("Yellow Petals", (.85, .62, .04), .42, doubleSided=True)
     mat("Blue Petals", rough=.62, image=C, subsurface=.2, subsurfaceColor=[.7, .75, 1], doubleSided=True)
     mat("Stems and Leaves", rough=.5, image=C, subsurface=.25, subsurfaceColor=[.8, .95, .5], doubleSided=True)
     mat("Dry Grass", rough=.6, image=C, subsurface=.15, subsurfaceColor=[1, .95, .8])
@@ -55,8 +55,8 @@ def build(s):
     mat("Clear Glass", (.97, .985, .98), .03, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
     mat("Water", (.80, .93, .88, .24), .015, transmission=1.0, ior=1.33, extra=glass)
     mat("Water Surface", (.92, .98, .96, .50), .02, transmission=1.0, ior=1.33, extra=glass)
-    mat("Honey", (.94, .30, .012, .90), .05, transmission=.96, ior=1.49, emissive=[.13, .040, .002], extra=glass)
-    mat("Honey Drip", (.90, .38, .03), .06, transmission=.6, ior=1.49, emissive=[.05, .016, .001])
+    mat("Honey", (.55, .24, .03, .92), .05, transmission=.96, ior=1.49, extra=glass)
+    mat("Honey Drip", (.55, .24, .03), .06, transmission=.6, ior=1.49)
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
     mat("Horn Handle", (.10, .055, .03), .3, clearcoat=.4, clearcoatRoughness=.2)
     mat("Painted Window", (.78, .70, .56), .5)
@@ -90,7 +90,11 @@ def build(s):
 
     # ---- Linen ----------------------------------------------------------
     cloth = linen_points()
-    put("Crumpled Linen", linen(), ["Linen", "Linen Stripe"], smooth=1)
+    turn1, turn2, size2 = (-62, 24, 0), (-64, -46, 0), (-.96, .96, .96)
+    half = half_fig(1)
+    fig1, fig2 = nestle(cloth, half, 2.06, 1.14, turn1), nestle(cloth, half, 1.66, 1.86, turn2, size2)
+    fig3 = nestle(cloth, fig(), 2.50, .06, (4, 40, -7), sink=.03)
+    put("Crumpled Linen", linen(cloth), ["Linen", "Linen Stripe"], smooth=1)
     def on_cloth(x, z, r): return rest_height(cloth, x, z, r)
 
     # ---- Plate and croissant ----------------------------------------------
@@ -158,10 +162,9 @@ def build(s):
     put("Butter", butter(), "Butter", (bx, .062, bz), (0, 24, 0), smooth=1)
 
     # ---- Figs and blueberries --------------------------------------------------
-    f1, f2, f3 = (2.06, .92), (1.66, 1.74), (2.50, .06)
-    put("Half Fig", half_fig(1), ["Fig Skin", "Fig Flesh"], (f1[0], on_cloth(*f1, .16) + .245, f1[1] + .22), (-62, 24, 0))
-    put("Fig", fig(), "Fig Skin", (f3[0], on_cloth(*f3, .22) - .012, f3[1]), (4, 40, -7), smooth=1)
-    s.instance("Half Fig", "Second Half Fig", (f2[0], on_cloth(*f2, .14) + .235, f2[1] + .12), (-64, -46, 0), (-.96, .96, .96))
+    put("Half Fig", half, ["Fig Skin", "Fig Flesh"], fig1, turn1)
+    put("Fig", fig(), "Fig Skin", fig3, (4, 40, -7), smooth=1)
+    s.instance("Half Fig", "Second Half Fig", fig2, turn2, size2)
     berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.36, 1.42), (2.50, 1.30), (2.12, 1.62), (1.18, 1.86)]
     put("Blueberry", blueberry(), "Blueberry Skin", smooth=1)
     for k, (x, z_) in enumerate(berries):

@@ -264,9 +264,10 @@ def grow(m, points, faces, field, look, count, rng, slots=(0, 1)):
             if info is None: continue
             total += area * info[4]
             table.append((total, a, b, c, n))
-    k = 0
-    for i in range(count):
-        want = total * (i + rng.random()) / count
+    # Many places to choose from; each tile takes the one farthest from the tiles already there, so no gaps stay.
+    pool, k = [], 0
+    for i in range(count * 5):
+        want = total * (i + rng.random()) / (count * 5)
         while table[k][0] < want and k < len(table) - 1: k += 1
         _, a, b, c, n = table[k]
         u, v = sqrt(rng.random()), rng.random()
@@ -275,9 +276,25 @@ def grow(m, points, faces, field, look, count, rng, slots=(0, 1)):
             n = gradient(field, p)
             p = sub(p, mul(n, field(p)))
         info = look(p, n)
-        if info is None: continue
-        hair, size, white, black, _, kind = info
-        tile(m, p, unit(hair), n, size, clamp(white), clamp(black), slots[kind], rng)
+        if info: pool.append((p, n, info))
+    rng.shuffle(pool)
+    reach = sqrt(total / count) * .86           # the usual gap at density 1
+    cells, taken = {}, 0
+    for shrink in (1, .88, .76, .64, .5, .3, 0):
+        rest = []
+        for item in pool:
+            p, n, info = item
+            gap = reach * shrink / sqrt(max(.2, info[4]))
+            key = tuple(int(v // reach) for v in p)
+            r = int(gap // reach) + 1
+            near = (q for dx in range(-r, r + 1) for dy in range(-r, r + 1) for dz in range(-r, r + 1) for q in cells.get((key[0] + dx, key[1] + dy, key[2] + dz), ()))
+            if taken >= count or any((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 < gap * gap for q in near):
+                rest.append(item); continue
+            cells.setdefault(key, []).append(p); taken += 1
+            hair, size, white, black, _, kind = info
+            tile(m, p, unit(hair), n, size, clamp(white), clamp(black), slots[kind], rng)
+        pool = rest
+        if taken >= count: break
 
 
 def lay(flow, n, lift):
@@ -350,6 +367,94 @@ def fur_graph(s, name, layers, orange, dark, white, black):
     s.tool("geo_nodes_edit_graph", object=name, steps=steps)
     for node, text in fields:
         s.tool("geo_nodes_edit_fields", object=name, node=node, programJSON=text)
+
+
+# ---- Skin painted as fur ----------------------------------------------------
+def paint_coat(path, points, faces, infos, coat, scale, strokes, seed=3, width=512, long_=.020, region=None):
+    """Paint fur on the skin and give the UVs for it. infos: (flow, size, white, black) for each point.
+    Every face goes to one of six flat views (left, right, above, below, front, back) that share one picture."""
+    rng = random.Random(seed)
+    views = {}
+    for k, f in enumerate(faces):
+        a, b, c = points[f[0]], points[f[1]], points[f[2]]
+        n = cross(sub(b, a), sub(c, a))
+        axis = max(range(3), key=lambda i: abs(n[i]) * (1.0, .85, 1.0)[i])
+        where = region(mul(add(add(a, b), c), 1 / 3)) if region else 0       # parts that hide each other get views of their own
+        views.setdefault((axis, n[axis] > 0, where), []).append(k)
+    boxes, x, y, tall = [], 3, 3, 0
+    for (axis, sign, where), group in sorted(views.items(), key=lambda v: -len(v[1])):
+        u, v = ((2, 1), (0, 2), (0, 1))[axis]
+        us = [points[i][u] for k in group for i in faces[k]]
+        vs = [points[i][v] for k in group for i in faces[k]]
+        w, h = int((max(us) - min(us)) * scale) + 5, int((max(vs) - min(vs)) * scale) + 5
+        if x + w > width: x, y, tall = 3, y + tall + 3, 0
+        boxes.append((u, v, min(us), max(vs), x, y, group))
+        x += w + 3; tall = max(tall, h)
+    height = y + tall + 3
+    cell = [None] * (width * height)
+    uvs = [None] * len(faces)
+    for u, v, u0, v0, ox, oy, group in boxes:
+        def at(p): return ox + 2 + (p[u] - u0) * scale, oy + 2 + (v0 - p[v]) * scale
+        for k in group:
+            f = faces[k]
+            q = [at(points[i]) for i in f]
+            uvs[k] = [(a / width, b / height) for a, b in q]
+            for j in range(1, len(f) - 1):
+                (x0, y0), (x1, y1), (x2, y2) = q[0], q[j], q[j + 1]
+                area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+                if abs(area) < 1e-6: continue
+                I = [infos[f[0]], infos[f[j]], infos[f[j + 1]]]
+                for yy in range(int(min(y0, y1, y2) - 1), int(max(y0, y1, y2)) + 2):
+                    for xx in range(int(min(x0, x1, x2) - 1), int(max(x0, x1, x2)) + 2):
+                        px, py = xx + .5, yy + .5
+                        b = ((px - x0) * (y2 - y0) - (x2 - x0) * (py - y0)) / area
+                        c = ((x1 - x0) * (py - y0) - (px - x0) * (y1 - y0)) / area
+                        a = 1 - b - c
+                        inside = min(a, b, c)
+                        if inside < -.35 or not 0 <= xx < width or not 0 <= yy < height: continue
+                        old = cell[yy * width + xx]
+                        if old and inside < 0: continue
+                        g = [a * m + b * n + c * o for m, n, o in zip(*[(i[0][u], i[0][v], i[1], i[2], i[3]) for i in I])]
+                        cell[yy * width + xx] = g
+    def color(white, black, luck): return coat(clamp(white), clamp(black), luck)
+    image = [mul(color(c[3], c[4], .6), .62) if c else None for c in cell]
+    places = [i for i, c in enumerate(cell) if c]
+    for s in range(strokes):
+        shade = s / strokes                       # dark strokes first, light tips last
+        i = places[int(rng.random() * len(places))]
+        dx, dy, size, white, black = cell[i]
+        l = hypot(dx, dy)
+        if l < .15: a = rng.uniform(0, tau); dx, dy, l = cos(a), sin(a), 1
+        turn = rng.gauss(0, .16)
+        dx, dy = dx / l, -dy / l
+        dx, dy = dx - dy * turn, dy + dx * turn
+        # Each stroke takes one side of a border, so borders turn into ragged points.
+        white = smoothstep(.30, .70, white + rng.gauss(0, .13))
+        black = smoothstep(.36, .74, black + rng.gauss(0, .10)) if black > .30 else black * .7
+        c = mul(color(white, black, rng.random()), lerp(.60, 1.02, shade) * rng.uniform(.86, 1.10))
+        n = max(3, int(long_ * scale * max(.22, size) * rng.uniform(.6, 1.1)))
+        x0, y0 = i % width + rng.random(), i // width + rng.random()
+        for k in range(n):
+            t = k / n
+            fx, fy = x0 + dx * k - .5, y0 + dy * k - .5
+            xx, yy = int(fx), int(fy)
+            for ax, ay, w in ((0, 0, (1 - fx + xx) * (1 - fy + yy)), (1, 0, (fx - xx) * (1 - fy + yy)), (0, 1, (1 - fx + xx) * (fy - yy)), (1, 1, (fx - xx) * (fy - yy))):
+                if not (0 <= xx + ax < width and 0 <= yy + ay < height): continue
+                j = (yy + ay) * width + xx + ax
+                if image[j] is None: continue
+                image[j] = mix(image[j], mul(c, lerp(.82, 1.12, t)), w * .85 * (1 - t ** 3))
+    # A few pixels past the borders, so that no seam shows.
+    for _ in range(3):
+        new = list(image)
+        for y in range(height):
+            for x in range(width):
+                if image[y * width + x] is None:
+                    near = [image[b * width + a] for a, b in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)) if 0 <= a < width and 0 <= b < height and image[b * width + a]]
+                    if near: new[y * width + x] = near[0]
+        image = new
+    empty = coat(0, 0, .5)
+    write_png(path, width, height, lambda x, y: srgb([clamp(v) for v in (image[y * width + x] or empty)]))
+    return uvs
 
 
 # ---- The forest behind, already out of focus --------------------------------

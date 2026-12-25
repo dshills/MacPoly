@@ -317,7 +317,7 @@ def build(s):
     fire(s, temp, flames)
     lights(s)
     s.tool("environment_set", preset="studio", backgroundColor=[.02, .05, .07], exposureStops=0, ambientIntensity=.16, hdriVisibleInBackground=False)
-    s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomIntensity=.30, bloomThreshold=1.2, vignetteIntensity=.18, ssaoEnabled=True, ssaoRadius=.35, ssaoIntensity=.9, filmGrain=0)
+    s.tool("configure_post_process", preset="cinema", toneMapper="aces", exposureStops=-.7, bloomEnabled=True, bloomIntensity=.30, bloomThreshold=1.2, vignetteIntensity=.18, ssaoEnabled=True, ssaoRadius=.35, ssaoIntensity=.9, filmGrain=0)
     s.tool("object_add_camera", name="Hero Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True, farClip=6000, nearClip=.1)
     s.camera = "Hero Camera"
     flicker(s)

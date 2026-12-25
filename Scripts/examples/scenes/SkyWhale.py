@@ -2,8 +2,8 @@
 from pathlib import Path
 from scenes.parts_skywhale import *
 
-CAMERA, AIM, LENS = (0, 3.2, 44), (.3, 2.4, 0), 42
-PLACE, TURN = (0, 2.0, 0), (13, -31, 14)
+CAMERA, AIM, LENS = (0, 3.2, 44), (.3, 2.4, 0), 39
+PLACE, TURN = (0, 2.0, 0), (9, -30, 14)
 FLIGHT = "Whale in Flight"
 CLOUDS = True
 LEVEL = (-TURN[0] * .6, 0, -TURN[2] * .62)      # turns houses and trees most of the way back to upright
@@ -25,7 +25,7 @@ def cloud_sea(s):
         wx, wz = x + 3 * noise(x * .07, z * .07, 5, 9), z + 3 * noise(x * .07, z * .07, 9, 2)
         big = heaps(wx, wz, 23, 3)
         mid = heaps(wx, wz, 9.5, 8)
-        return -3.5 + y + 9.0 * big + 3.8 * mid * (.4 + .6 * big)
+        return -3.5 + y + 9.0 * big + 5.0 * mid * (.4 + .6 * big)
     s.mesh("Cloud Sea Shape", layer(150, 150, top, 6, 44, 44), "Cloud", (0, -21, -34))
     s.modifier("Cloud Sea Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Cloud Sea Shape", "displace", strength=1.5, noiseScale=.35, octaves=4, seed=4)
@@ -43,7 +43,9 @@ def towers(s):
     """One heap of puffs, turned and scaled into a whole range of towering clouds."""
     s.mesh("Cloud Tower 1", cube_puffs(cauliflower(random.Random(5))), "Cloud")
     s.modifier("Cloud Tower 1", "subdivide", levels=2, viewportLevels=2)
-    s.modifier("Cloud Tower 1", "displace", strength=.075, noiseScale=5.5, octaves=5, seed=9)
+    # A wide push bends the balls out of round, a fine one breaks their outlines up.
+    s.modifier("Cloud Tower 1", "displace", strength=.17, noiseScale=2.4, octaves=2, seed=4)
+    s.modifier("Cloud Tower 1", "displace", strength=.085, noiseScale=7, octaves=5, seed=9)
     names = []
     for i, (x, z, wide, tall, turn) in enumerate(((-88, -14, 36, 41, 0), (-52, -34, 27, 27, 130), (-122, 2, 27, 30, 215), (-20, -42, 24, 15, 300), (28, -44, 27, 17, 75),
                                                   (70, -20, 27, 25, 160), (104, -30, 36, 36, 250), (134, 4, 24, 22, 20), (-104, -44, 30, 26, 95))):
@@ -51,7 +53,7 @@ def towers(s):
         at, rot, size = (x, -33, z - 190), (0, turn, 0), (wide, tall, wide)
         if i: s.instance("Cloud Tower 1", names[-1], at, rot, size)
         else: s.place(names[0], at, rot, size)
-    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 240)
+    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 240, density=.16, color=[1, .92, .90])
 
 
 # ---- The whale ------------------------------------------------------------------
@@ -208,7 +210,7 @@ def visitors(s):
     s.material("Gray Feathers", (.20, .23, .27), .6, doubleSided=True)
     s.mesh("Balloon", balloon(), ["Coral Silk", "Cream Silk", "Gold Silk", "Wicker", "Rope", "Balloon Flame", "Timber"], (-10.5, 8.0, 4), (0, 10, 3), 1.05)
     for i, (x, y, z, turn, bank, k, kind) in enumerate(((13.5, 10.5, 6, -14, 10, .42, 0), (14.9, 11.4, 5, -10, -6, .36, 1), (12.3, 11.7, 4, -20, 4, .34, 0), (16.2, 10.6, 3, -8, 8, .32, 1), (11.0, 10.4, 7, -16, -8, .30, 0),
-                                                       (2.5, -4.5, 9, -18, 14, .46, 1), (4.0, -5.4, 10, -12, -4, .40, 0))):
+                                                       (9.5, -4.6, 8, -18, 14, .46, 1), (11.2, -5.4, 9, -12, -4, .40, 0))):
         base = ("Bird 1", "Bird 2")[kind]
         name = f"Bird {i + 1}"
         if i < 2: s.mesh(name, bird((.40, -.12)[i]), ["Feathers", "Gray Feathers"], (x, y, z), (bank, turn, 6), k)
@@ -245,9 +247,9 @@ def build(s):
         towers(s)
     village(s, folder)
     visitors(s)
-    d = toward(98, 19)
-    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(d, 60)), target=[0, 0, 0], intensity=5.2, color=[1, .54, .22], castsShadows=True)
-    s.tool("environment_set", ambientIntensity=.85, exposureStops=-.4, hdriVisibleInBackground=True)
+    d = toward(96, 14)
+    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(d, 60)), target=[0, 0, 0], intensity=7.5, color=[1, .50, .18], castsShadows=True)
+    s.tool("environment_set", ambientIntensity=.72, exposureStops=-.4, hdriVisibleInBackground=True)
     s.tool("configure_post_process", ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.6, bloomEnabled=True, bloomIntensity=.35, bloomThreshold=1.1, fxaaEnabled=True, vignetteIntensity=.12, toneMapper="aces")
     s.tool("object_add_camera", name="Whale Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True)
     swimming(s, saved)

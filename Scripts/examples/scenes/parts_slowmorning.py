@@ -219,8 +219,27 @@ def rest_height(points, x, z, radius):
     return max((p[1] for p in points if hypot(p[0] - x, p[2] - z) < radius), default=0.0)
 
 
-def linen():
-    points, m, n = linen_points(), Sheet(), LINEN_ACROSS
+def nestle(cloth, mesh, x, z, turn, scale=(1, 1, 1), sink=.17, reach=.075):
+    """Set a mesh down on the cloth so that it sinks in a little, and let the cloth cradle it. Changes `cloth`, returns the place."""
+    points = [rotate(tuple(a * b for a, b in zip(p, scale)), turn) for p in mesh.points]
+    cell, under = .035, {}
+    for px, py, pz in points:
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                key = round((px + x) / cell) + i, round((pz + z) / cell) + j
+                under[key] = min(under.get(key, 9.0), py)
+    below = [(k, under[key]) for k, p in enumerate(cloth) if (key := (round(p[0] / cell), round(p[2] / cell))) in under]
+    touch = max([cloth[k][1] - low for k, low in below] + [-low for _, low in below])
+    y = max(touch - sink, .012 - min(p[1] for p in points))
+    for k, low in below:
+        gap = y + low - .004 - cloth[k][1]
+        if gap < 0: cloth[k] = (cloth[k][0], max(.008, cloth[k][1] + gap), cloth[k][2])
+        elif gap < reach: cloth[k] = (cloth[k][0], cloth[k][1] + gap * (1 - (gap / reach) ** 2), cloth[k][2])
+    return (x, y, z)
+
+
+def linen(points):
+    m, n = Sheet(), LINEN_ACROSS
     rows = [points[j * n:(j + 1) * n - 18] for j in range(LINEN_DOWN)]
     m.rows(rows, lambda i, j, p: (j * LINEN_STEP / .5, i * LINEN_STEP / .5), flip=True)
     # Woven stripes along both short sides, in slot 1.
@@ -297,7 +316,7 @@ def croissant(seed=3):
                 c, d = center(s)
                 r = body(s)
                 bulge = sin(pi * clamp(q * .80 + (.10 if k else .1))) ** .8 if k else 1 - .35 * (2 * q - 1) ** 2
-                stair = (.013 + .005 * noise(a * 3, tag, 8)) * ((q >= .785) + (q >= .865) + (q >= .94))
+                stair = (.013 + .005 * noise(a * 3, tag, 8)) * ((q >= .785) + (q >= .865) + (q >= .94)) * (1 if k else .30)
                 lift = .052 * puff * bulge * (1 - .25 * k / 4) - (0 if k == 0 else .045 * (1 - smoothstep(0, .3, q))) - stair * .55
                 if k == 4: lift *= 1 - .8 * smoothstep(.6, 1, q)
                 if curl < 2: lift -= (.022, .058)[1 - curl] if k < 4 else 0
@@ -309,7 +328,7 @@ def croissant(seed=3):
                 n3 = cross(d, (0, 1, 0))
                 row.append(add(c, add(mul(n3, x), (0, y, 0))))
                 t = .17 + .09 * noise(tag * 1.7, 3) + .47 * smoothstep(.12, .75, q if k else abs(2 * q - 1) * .4 + .33) + 3.4 * grain + .17 * noise(s * 5, a * 2, tag + 2) + .10 * sin(a)
-                t += .10 * smoothstep(.70, .76, q) - .16 * (.775 < q < .80) - .13 * (.86 < q < .88) - .12 * (.935 < q < .95)
+                t += .10 * smoothstep(.70, .76, q) - (.16 * (.775 < q < .80) + .13 * (.86 < q < .88) + .12 * (.935 < q < .95)) * (1 if k else .25)
                 t += .06 * noise(s * 40, a * 2.5, tag + 6)
                 if a < 0 or a > pi: t -= .22 * smoothstep(0, .9, -a if a < 0 else a - pi)
                 if curl < 2: t = .30 + .15 * noise(a * 9, tag, 3) if curl == 0 else .85
@@ -328,9 +347,9 @@ def croissant(seed=3):
     for way, e in list(lips):
         if e == 1.0: continue
         lean, phase, mark = lips[way, e]
-        for _ in range(4 if e < .5 else 6):
-            a0, wide, long, lift = rng.uniform(.05, .85) * pi, rng.uniform(.10, .38), rng.uniform(.030, .060), rng.uniform(.004, .020)
-            rows, dark = [], rng.uniform(.45, .68)
+        for _ in range(2 if e < .5 else 3):
+            a0, wide, long, lift = rng.uniform(.05, .85) * pi, rng.uniform(.16, .42), rng.uniform(.035, .060), rng.uniform(.001, .006)
+            rows, dark = [], rng.uniform(.56, .70)
             for q in (0, .5, 1):
                 row = []
                 for j in range(7):
@@ -338,10 +357,10 @@ def croissant(seed=3):
                     a = a0 + u * wide * (1 - .15 * q)
                     s = way * (sizes[way, e] + lean * cos(a - phase) * (1 - .55 * e) - long * (1 - q) + long * .30 * q * (noise(j * 1.7, mark, a0) - abs(u)))
                     c, d = center(s)
-                    r = body(s) + .031 + (.010 + lift * q ** 1.6) * (1 - u * u) - .020 * u * u
+                    r = body(s) + .027 + (.006 + lift * q ** 1.6) * (1 - u * u) - .024 * u * u
                     row.append(add(c, add(mul(cross(d, (0, 1, 0)), cos(a) * r * 1.08), (0, sin(a) * r * .94, 0))))
                 rows.append(row)
-            m.rows(rows, lambda i, j, p: tone("crust", dark - .30 * (i == 0) + .10 * (i == 2)), flip=way > 0)
+            m.rows(rows, lambda i, j, p: tone("crust", dark - .10 * (i == 0) + .06 * (i == 2)), flip=way > 0)
     drop = min(p[1] for p in m.points)
     m.points = [(x, y - drop, z) for x, y, z in m.points]
     return m
@@ -582,19 +601,21 @@ def garden(path, width=640, height=420):
 
 
 def steam(path, width=256, height=512):
-    """White, with a slow curl of vapor in the opacity."""
+    """White, with two soft wisps in the opacity that widen, lean and curl over as they rise."""
     def pixel(x, y):
         u, v = x / width * 2 - 1, 1 - y / height
-        # Fold the sheet of vapor, so that its edges gather into bright threads.
+        # Bend the space slowly, more with height, so that the wisps roll instead of running straight.
+        bend = .06 + .50 * v
+        x1 = u + bend * (.60 * noise(u * 1.3, v * 3.4, 3) + .30 * noise(u * 2.9, v * 6.8, 8))
+        y1 = v + bend * .34 * noise(u * 2.2, v * 2.8, 14)
         a = 0.0
-        for k, (at, wide, power) in enumerate(((-.10, .26, .75), (.12, .20, .60), (.0, .42, .35))):
-            c = at + (.06 + .42 * v) * noise(v * 2.1 + k * 3.7, k * 5.3, 1) + .16 * v * noise(v * 4.6, k * 9.1, 2)
-            d = (u - c) / (wide * (.45 + 1.1 * v))
-            if abs(d) < 1:
-                fold = .5 + .5 * sin(d * 5 + 3 * noise(v * 3, k * 2.2, 5) + 2.5 * noise(u * 2, v * 4, 8))
-                a += power * (1 - d * d) ** 1.6 * (.25 + .75 * fold ** 2)
-        a *= smoothstep(0, .12, v) * (1 - smoothstep(.25, .95, v)) * smoothstep(1, .6, abs(u))
-        return (255, 255, 255, 255 * clamp(a * .50))
+        for at, sway, turns, start, wide, power in ((-.14, .42, 8.5, .4, .085, .95), (.16, .34, 10.5, 2.4, .060, .70), (.02, .30, 6.0, 4.4, .26, .30)):
+            c = at + sway * y1 * sin(y1 * turns + start)
+            d = (x1 - c) / (wide * (.7 + 2.6 * v))
+            # Each wisp is dense on one side and trails off softly on the other.
+            a += power * exp(-d * d * (2.2 if d < 0 else .55)) * (.55 + .45 * noise(x1 * 3.0 + at * 9, y1 * 5.5, 21))
+        a *= smoothstep(0, .16, v) * (1 - smoothstep(.30, .92, v)) * smoothstep(1, .55, abs(u))
+        return (255, 255, 255, 255 * clamp(a * .36))
     png(path, width, height, pixel)
 
 

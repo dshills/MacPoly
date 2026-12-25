@@ -962,7 +962,7 @@ def vein_picture(size=512, seed=4):
         u, w = x / size, y / size
         blotch = .80 + .32 * fbm(u * 6, w * 6, 0, 4, 3) + .10 * noise(u * 50, w * 50, 0, 5)
         crease = .92 + .10 * sin(w * 60 + 6 * noise(u * 4, w * 3, 0, 9)) * noise(u * 9, w * 6, 0, 2)
-        skin = mul(mix((.17, .022, .016), (.42, .085, .026), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
+        skin = mul(mix((.095, .014, .013), (.27, .055, .020), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
         return mix(skin, (.040, .006, .007), v * .88)
     def rough(x, y): return clamp(.50 + .16 * fbm(x * 9 / size, y * 9 / size, 0, 4, 8) - .20 * ink[y][x])
     return color, rough
@@ -1221,7 +1221,7 @@ JET = 11.6                                  # length of the jet
 
 def fire_ramp(x):
     """Color of a flame from its cool edge (0) to its core (1)."""
-    stops = [(0, (.16, .005, .001)), (.28, (.62, .040, .003)), (.52, (1, .19, .012)), (.76, (1, .47, .062)), (1, (1, .84, .38))]
+    stops = [(0, (.16, .005, .001)), (.30, (.60, .034, .002)), (.56, (1, .150, .008)), (.80, (1, .37, .036)), (1, (1, .78, .30))]
     for (a, c), (b, d) in zip(stops, stops[1:]):
         if x <= b: return mix(c, d, clamp((x - a) / (b - a)))
     return stops[-1][1]
@@ -1254,7 +1254,7 @@ def flame_strip(k):
                 line += bytes((code(.030 + .05 * lit), code(.018 + .02 * lit), code(.014 + .010 * lit), int(255 * a)))
                 continue
             strands = 1 - abs(fbm(fx * 1.5 + 1.6 * wx, fy * 3.4 + 1.2 * wy, 0, 4, 120 + k)) * 2.4
-            heat = (.10 + .62 * smoothstep(.05, 1.0, f) + .34 * strands * smoothstep(.02, .35, f)) * (1.30, 1.0, .94, .66)[k] * (1 - .30 * u)
+            heat = (.10 + .62 * smoothstep(.05, 1.0, f) + .34 * strands * smoothstep(.02, .35, f)) * (1.30, .97, .88, .58)[k] * (1 - .42 * u)
             holes = smoothstep(-.35, .15, strands + .8 * d)
             a = smoothstep(.03, .19, f) * lerp(1, holes, .75 if k else .2) * rim * (1, .94, .94, .86)[k]
             line += bytes([code(c) for c in fire_ramp(clamp(heat))] + [int(255 * a)])
@@ -1311,8 +1311,8 @@ def fire_layers(seed=3):
     m = layer("Fire Front")
     for k in range(9):                              # along the rims, so that the core stays in sight
         up = k % 3 != 2
-        tongue(m, rng, 1 + k % 3, u(.10, .62), u(.22, .38), u(.72, 1.0), (pi / 2 if up else -pi / 2) + u(-.7, .7), u(-.7, .7), u(.2, 1.0) if up else u(-.3, .1), u(.26, .46))
-    for k in range(9): tongue(m, rng, 1 + k % 3, .16 + .085 * k, u(.13, .24), u(.8, 1.1), pi / 2 + u(-.6, .6), u(-.5, .5), u(.7, 1.9), u(.20, .36), 10)
+        tongue(m, rng, 1 + k % 3 if up else 3, u(.26, .66), u(.22, .38), u(.72, 1.0), (pi / 2 if up else -pi / 2) + u(-.7, .7), u(-.7, .7), u(.2, 1.0) if up else u(-.3, .1), u(.26, .46))
+    for k in range(9): tongue(m, rng, 1 + k % 3, .27 + .072 * k, u(.13, .24), u(.8, 1.1), pi / 2 + u(-.6, .6), u(-.5, .5), u(.7, 1.9), u(.20, .36), 10)
     return names
 
 
