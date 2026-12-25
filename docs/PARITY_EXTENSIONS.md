@@ -86,9 +86,10 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `objects.set` | `ids`, [`visible`, `renderVisible`, `locked`], and [`part`: `place`, `light` or `camera`, with `settings`]. Gives back the `ids` that changed and those `skipped`. |
 | `objects.material` | `ids`, [`slot`], and `materialID` to assign or `settings` to change the materials they have |
 | `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
-| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`, `layers`, `swing`, `stiffness`] |
 | `rig.getWeights` | `id`. Gives back `skeletonID`, `bones`, `joints` and `weights`: four bone numbers and four shares for each point. |
 | `rig.setWeights` | `id`, `skeletonID`, `bones`, `joints` (u32), `weights` (f32), [`indices`: only these points, counted from 0] |
+| `rig.reduceBones` | `skeletonID`, `bones`, [`count`]. Without `count` these bones go. With it, at most that many of them stay. Gives back `before`, `after`, `points`, `removed` with the bones that took over, `notes`, `summary` and `shift`: how far the surface moves at `most`, in meters, with the clip, frame and object. |
+| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`, `layers`, `swing`, `stiffness`, `overEyes`, `ribbonColor`] |
 | `character.blink` | `id`, [`enabled`]. Lets a face blink by itself, or stops it. |
 | `character.dress` | `skeletonID`, [`outfit` (`everyday`, `explorer`, `rider`, `winter`), `pieces`, `takeOff`, `looseness`, `length`, `sleeves`, `color`, `trim`, `triangles`, `replace`] |
 | `character.ruffle` | `id`, `skeletonID`, [`place` (`waist`, `neck`, `sleeves`, `wrists`), `settings`: `layers`, `length`, `fullness`, `depth`, `evenness`, `flare`, `rise`, `opening`, `slit`, `facing`, `spread`, `points`, `top`, `start`, `lift`, `swirl`, `gathers`, `waves`, `over`, `swing`, `stiffness`, `symbolSize`, `symbolRows`, `symbols`, `print`, `edge`, `stitches`, `bloomers`, `color`, `trim`, `seed`, `triangles`] |
@@ -109,6 +110,12 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `curve.edit` | `operation`: `insert`, `interpolation`, `ease`, `copy`, `cut`, `duplicate`, `extrapolation`, `addModifier` or `clearModifiers`, with keys chosen the same way |
 | `marker.edit` | `operation` (`add`, `update`, `remove`), `markerID`, [`clipID`, `name`, `frame`, `cameraID`, `clearCamera`] |
 | `clip.set` | [`clipID`, `name`, `startFrame`, `endFrame`] |
+| `composite.get` | none. Returns `usedInRenders`, `nodes`, `links` and `outputID` |
+| `composite.look` | `look`, [`objectIDs`, `distance`] |
+| `composite.add` | `nodeID`, `operation`, [`name`, `settings`, `objectIDs`, `materialIDs`, `afterID`, `fromID`, `x`, `y`] |
+| `composite.set` | `nodeID`, [`name`, `settings`, `objectIDs`, `materialIDs`, `x`, `y`] |
+| `composite.source` | `nodeID`, [`name`, `sceneID`, `viewLayerID`, `cameraID`, `imageID`] |
+| `composite.edit` | `operation`: `connect`, `disconnect`, `output`, `remove`, `duplicate`, `mute`, `unmute`, `tidy`, `useInRenders`, `skipInRenders` or `clear`, with [`nodeID`, `fromID`, `input`, `newNodeID`] |
 | `mesh.paintColors` | `id`, `positions` (three numbers for each place in the world), `radius`, [`strength`, `hardness`, `color` (linear), `mode`: `paint`, `erase` or `smooth`, `wholeFaces`, `mirror`, `faces`, `paletteColor` in place of `color`] |
 | `mesh.fillColors` | `id`, `color` (linear), [`faces`] |
 | `palette.get` | none |

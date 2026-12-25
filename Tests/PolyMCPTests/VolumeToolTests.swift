@@ -86,6 +86,17 @@ final class VolumeToolTests: XCTestCase {
         }
     }
 
+    func testAddingFireTellsWhatTheTimelinePlays() async throws {
+        for more in [[:], ["fit": .bool(true)]] as [[String: JSONValue]] {
+            let stage = stage(), reply = await stage.call("scene_volume", "add", ["kind": .string("fire")].merging(more) { $1 }), answer = reply.answer?.objectValue
+            XCTAssertFalse(reply.isError, "\(more)")
+            let shown = await stage.scene().shownFrames
+            XCTAssertEqual(answer?["timeline"], .object(["startFrame": .int(Int64(shown.lowerBound)), "endFrame": .int(Int64(shown.upperBound))]))
+            XCTAssertEqual(shown, 0...119)
+            XCTAssertTrue(answer?["note"]?.stringValue?.contains("frame 119") == true, "\(more)")
+        }
+    }
+
     func testAddEditBakeInspectClearRemove() async throws {
         let stage = stage(), name = JSONValue.string("Plume")
         let added = try entry(await stage.call("scene_volume", "add", ["kind": .string("fire"), "name": name, "size": vec([2, 4, 2]),

@@ -23,7 +23,7 @@ struct SurfaceMapUniforms: Sendable {
     /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
     /// x: where the corner colors start. y: the bits of the tint depth of a clear material, or zero.
-    /// z: one more than where baked light on the corners starts, or zero.
+    /// z: one more than where baked light on the corners starts, or zero. w: where the roundness of flat facets starts. See `DrawnFacets`.
     var pointColor = empty
     /// x: zero, or one more than the index of an anime record in the tile table. y: where the painted line weights start.
     var drawn = SIMD4<UInt32>(0, .max, 0, 0)
@@ -209,7 +209,9 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
             layout.light.x = try offset(mat.bakedLight?.texture)
-            if let look = mat.anime {
+            if var look = mat.anime {
+                // Not on cloth that moves, or its edge would come and go.
+                if look.rim > 0, mesh.rest == nil, Self.isFlat(mesh.displayMesh.vertices) { look.rim = 0 }
                 layout.drawn.x = UInt32(tiles.count + 1)
                 let part = Self.extent(of: mat.id, on: mesh, slots: slotsOf[key] ?? [], when: look.calm > 0)
                 tiles += look.record(center: (part.min + part.max) / 2, half: (part.max - part.min) / 2,
@@ -244,6 +246,12 @@ final class SurfaceMaps: @unchecked Sendable {
             layouts[key]?.pointColor.x = pointColors[key.hash] ?? .max
             layouts[key]?.pointColor.z = pointLights[key.hash].map { $0 + 1 } ?? 0
         }
+        // How round facets are, for the bright edge of drawn materials.
+        var facets = [String: UInt32]()
+        for (key, mesh) in used where facets[key.hash] == nil && (resolved[key.material]?.anime?.rim ?? 0) > 0 {
+            if let stream = cache.drawnFacets(mesh) { facets[key.hash] = try pack(stream) }
+        }
+        for key in layouts.keys { layouts[key]?.pointColor.w = facets[key.hash] ?? .max }
         // Painted line weights, one entry for each corner.
         var pens = [String: UInt32](), marks: [SurfaceKey: Range<Int>] = [:], marked = [UInt32]()
         for (key, mesh) in used {
@@ -366,6 +374,14 @@ final class SurfaceMaps: @unchecked Sendable {
             }
         }
         return low.x <= high.x ? (SIMD3<Double>(low), SIMD3<Double>(high)) : (mesh.localBounds.min, mesh.localBounds.max)
+    }
+
+    /// Whether every corner looks the same way within 12 degrees, as on a floor of worn tiles. Such a thing has no form for a bright edge
+    /// to follow. Anything round is found out after a few corners.
+    static func isFlat(_ vertices: UnsafeBufferPointer<PGDisplayVertex>) -> Bool {
+        guard let first = vertices.first?.normal else { return true }
+        let way = simd_normalize(SIMD3(first.x, first.y, first.z))
+        return vertices.allSatisfy { simd_dot(way, SIMD3($0.normal.x, $0.normal.y, $0.normal.z)) > 0.978 }
     }
 
     func texture(_ role: MapRole) -> any MTLTexture { textures[role.rawValue] }

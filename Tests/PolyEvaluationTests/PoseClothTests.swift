@@ -3,7 +3,7 @@
 import simd
 import XCTest
 
-/// Pushing, relaxing, carrying and keying a pose on a figure in a skirt. The cloth hangs anew and goes on swinging by itself.
+/// Pushing, relaxing, carrying and keying a pose on a figure in a skirt or with braids. The cloth hangs anew and goes on swinging by itself.
 final class PoseClothTests: XCTestCase {
     private struct Stage {
         var scene = DocumentSnapshot.makeEmpty()
@@ -11,15 +11,15 @@ final class PoseClothTests: XCTestCase {
         var clip = AnimationClip(name: "Bow", endFrame: 36)
 
         /// The hips lean far over, come halfway back and lean over again.
-        init() throws {
+        init(braids: Bool = false) throws {
             func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
-            scene = try run(scene.characterCommand(CharacterBody(.hero, detail: .lowPoly), name: "Hero", objectID: hero, moves: .init(moves: [])).command, scene)
+            scene = try run(scene.characterCommand(CharacterBody(.hero, detail: braids ? .medium : .lowPoly), name: "Hero", objectID: hero, moves: .init(moves: [])).command, scene)
             rig = try XCTUnwrap(scene.skeletons.keys.first)
-            let made = try scene.ruffleCommand(Ruffle(.waist).swinging(0.7, 0.35), on: hero)
-            scene = try run(HairMotion.adding(to: made.command, of: rig, in: scene), scene)
+            let made = try braids ? scene.drawnHairCommand(.twinBraids, on: hero).command : scene.ruffleCommand(Ruffle(.waist).swinging(0.7, 0.35), on: hero).command
+            scene = try run(HairMotion.adding(to: made, of: rig, in: scene), scene)
             let bones = try XCTUnwrap(scene.skeletons[rig]), body = try HumanBones(bones)
             hips = body.hips
-            cloth = Set(bones.joints.filter { $0.name.hasPrefix("Cloth ") }.map(\.id))
+            cloth = braids ? try XCTUnwrap(scene.hangingHair(on: rig)).bones : Set(bones.joints.filter { $0.name.hasPrefix("Cloth ") }.map(\.id))
             let rest = try XCTUnwrap(bones.joints.first { $0.id == hips }).restLocalTransform.rotation, own = clip, target = TrackTarget.jointRotation(rig, hips)
             clip.tracks = [AnimationTrack(target: target, keyframes: zip([0, 12, 24, 36], [0.0, 60, 20, 50]).map { frame, angle in
                 Keyframe(tick: own.tick(atFrame: frame), value: .quat(rest * Quatd(axis: [1, 0, 0], angleDegrees: angle)), interpolation: .linear)
@@ -52,8 +52,11 @@ final class PoseClothTests: XCTestCase {
         }
     }
 
-    func testTheSkirtHangsAnewAfterEveryPoseTool() throws {
-        let stage = try Stage(), scene = stage.scene, id = stage.clip.id, now = stage.clip.tick(atFrame: 12), targets = stage.targets
+    func testTheSkirtHangsAnewAfterEveryPoseTool() throws { try poseTools(Stage()) }
+    func testBraidsHangAnewAfterEveryPoseTool() throws { try poseTools(Stage(braids: true)) }
+
+    private func poseTools(_ stage: Stage) throws {
+        let scene = stage.scene, id = stage.clip.id, now = stage.clip.tick(atFrame: 12), targets = stage.targets
         XCTAssertFalse(stage.cloth.isEmpty)
         XCTAssertFalse(stage.swing(scene).isEmpty)
         XCTAssertTrue(stage.swing(scene).allSatisfy(\.isSwing))
@@ -67,6 +70,52 @@ final class PoseClothTests: XCTestCase {
         try stage.check(carry.command, "Carry Forward")
         try stage.check(scene.poseCarry(clipID: id, tick: now, targets: targets, reach: .allLater, current: current).command, "Carry to all")
         try stage.check(scene.inBetweenCommand(clipID: id, tick: stage.clip.tick(atFrame: 18), targets: targets, amount: 0.9), "In-Between")
+    }
+
+    /// With Auto Key, a pasted or reset pose of all bones reaches the body only. Posing the cloth itself is a choice, and is kept.
+    func testAWholePoseWithAutoKeyLeavesTheSwingAlone() throws {
+        let stage = try Stage(), scene = stage.scene, id = stage.clip.id, tick = stage.clip.tick(atFrame: 6), rig = try XCTUnwrap(scene.skeletons[stage.rig])
+        let now = PoseDrag.locals(of: rig, pose: stage.pose(6)), all = PoseChange(bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.restLocalTransform) }))
+        try stage.check(scene.poseCommand(all, skeletonID: stage.rig, current: now, keys: .init(clipID: id, tick: tick), activeClip: id, label: "Reset All Bones"), "Reset with Auto Key")
+        let bone = try XCTUnwrap(stage.cloth.sorted().first)
+        var turned = try XCTUnwrap(now[bone])
+        turned.rotation = turned.rotation * Quatd(axis: [1, 0, 0], angleDegrees: 30)
+        XCTAssertTrue(stage.touches(try scene.poseCommand(.init(bones: [bone: turned]), skeletonID: stage.rig, current: now, keys: .init(clipID: id, tick: tick), activeClip: id, label: "Pose Bones")))
+    }
+
+    /// The figure plays its own animation beside the one on stage. Its rule becomes keys there, or in its own animation too, and what hangs on it goes on swinging.
+    func testTurnIntoKeysKeepsTheSwing() throws {
+        for (braids, others) in [(false, true), (false, false), (true, false)] {
+            let stage = try Stage(braids: braids), what = "\(braids ? "Braids" : "Skirt"), \(others ? "all animations" : "only this one")"
+            var scene = stage.scene
+            func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+            let street = AnimationClip(name: "Street", endFrame: 36), ball = SceneObject(name: "Ball", collectionID: scene.rootCollectionID, transform: Transform(translation: [2, 1.5, 2]), kind: .empty)
+            try run(.batch(commands: [.createClip(clip: street), .addObject(object: ball)], label: "Street"))
+            var rig = try XCTUnwrap(scene.skeletons[stage.rig])
+            rig.carrier?.clipID = stage.clip.id
+            XCTAssertEqual(rig.carrier?.clipID, stage.clip.id)
+            try rig.setRelation(BoneRelation(jointID: HumanBones(rig).head, kind: .dampedTrack(target: .object(ball.id), axis: .posY)))
+            scene.skeletons[rig.id] = rig
+            scene.renderSettings.activeClipID = street.id
+            let made = try MotionKeys.make([.bones(rig.id)], in: scene, options: .init(clipID: street.id, otherClips: others))
+            try run(HairMotion.settling(made.command, in: scene))
+            // With all animations, the own one gets the keys, and the stage needs none.
+            let home = others ? stage.clip : street
+            XCTAssertEqual(made.clips.map(\.clipID), [home.id], what)
+            func hanging() -> [AnimationTrack] {
+                (scene.clips[home.id]?.tracks ?? []).filter { if case .jointRotation(rig.id, let bone) = $0.target { stage.cloth.contains(bone) } else { false } }
+            }
+            let before = hanging()
+            XCTAssertFalse(before.isEmpty, what)
+            XCTAssertTrue(before.allSatisfy(\.isSwing), "\(what): Turn into Keys stops the swing.")
+            XCTAssertEqual(scene.swingingBones(of: rig.id, clipID: home.id), stage.cloth, what)
+            // A later pose still takes along what hangs.
+            let next = DocumentCommand.insertKeyframe(clipID: home.id, target: .jointRotation(rig.id, stage.hips),
+                                                      keyframe: Keyframe(tick: home.tick(atFrame: 18), value: .quat(Quatd(axis: [1, 0, 0], angleDegrees: 80)), interpolation: .linear), replaceExisting: true)
+            try run(HairMotion.settling(next, in: scene))
+            XCTAssertNotEqual(hanging().map(\.keyframes), before.map(\.keyframes), what)
+            XCTAssertTrue(hanging().allSatisfy(\.isSwing), what)
+        }
     }
 
     func testKeySetsLeaveTheSwingAlone() throws {

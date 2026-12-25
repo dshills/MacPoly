@@ -132,9 +132,9 @@ class Commands:
         """Moves the points of a mesh without changing its faces."""
         return self.command('mesh.positions', **{"id": id, "positions": positions})
 
-    def mesh_edit(self, *, id: str, operation: str, vertices: Sequence[int] | None = None, edges: Sequence[int] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Runs one mesh operation, such as extrude or bevel, on part of a mesh."""
-        return self.command('mesh.edit', **{"id": id, "operation": operation, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
+    def mesh_edit(self, *, id: str, operation: str, part: str | None = None, vertices: Sequence[int] | None = None, edges: Sequence[int] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes."""
+        return self.command('mesh.edit', **{"id": id, "operation": operation, "part": part, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
 
     def mesh_reduce(self, *, id: str, triangles: int, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> dict:
         """Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."""
@@ -280,6 +280,10 @@ class Commands:
         """Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."""
         return self.command('rig.setWeights', **{"id": id, "skeletonID": skeleton_id, "bones": bones, "joints": joints, "weights": weights, "indices": indices})
 
+    def rig_reduce_bones(self, *, skeleton_id: str, bones: Sequence[str], count: int | None = None) -> dict:
+        """Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused."""
+        return self.command('rig.reduceBones', **{"skeletonID": skeleton_id, "bones": bones, "count": count})
+
     def rig_parent_bone(self, *, skeleton_id: str, bone_id: str, parent_bone_id: str | None = None) -> dict:
         """Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."""
         return self.command('rig.parentBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "parentBoneID": parent_bone_id})
@@ -312,9 +316,9 @@ class Commands:
         """Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear."""
         return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "detail": detail, "faceStyle": face_style, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "lips": lips, "belt": belt, "eyeWhites": eye_whites, "pupils": pupils, "brows": brows, "mouth": mouth, "nails": nails, "hands": hands, "handSize": hand_size, "fingerLength": finger_length, "fingerThickness": finger_thickness, "knuckles": knuckles, "nailLength": nail_length, "expressions": expressions, "blinks": blinks, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
 
-    def character_hair(self, *, id: str, skeleton_id: str, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, volume: float | None = None, parting: float | None = None, curl: float | None = None, mess: float | None = None, density: float | None = None, seed: int | None = None, color: Color | None = None, layers: Sequence[Mapping[str, Any]] | None = None, picture: Mapping[str, Any] | None = None, swing: float | None = None, stiffness: float | None = None, ribbon_color: Color | None = None) -> dict:
-        """Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. tuft: How long the loose end of a braid is. 1 is the height of the head."""
-        return self.command('character.hair', **{"id": id, "skeletonID": skeleton_id, "style": style, "finish": finish, "length": length, "volume": volume, "parting": parting, "curl": curl, "mess": mess, "density": density, "seed": seed, "color": color, "layers": layers, "picture": picture, "swing": swing, "stiffness": stiffness, "ribbonColor": ribbon_color})
+    def character_hair(self, *, id: str, skeleton_id: str, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, volume: float | None = None, parting: float | None = None, curl: float | None = None, mess: float | None = None, density: float | None = None, seed: int | None = None, color: Color | None = None, layers: Sequence[Mapping[str, Any]] | None = None, picture: Mapping[str, Any] | None = None, swing: float | None = None, stiffness: float | None = None, over_eyes: float | None = None, ribbon_color: Color | None = None) -> dict:
+        """Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head."""
+        return self.command('character.hair', **{"id": id, "skeletonID": skeleton_id, "style": style, "finish": finish, "length": length, "volume": volume, "parting": parting, "curl": curl, "mess": mess, "density": density, "seed": seed, "color": color, "layers": layers, "picture": picture, "swing": swing, "stiffness": stiffness, "overEyes": over_eyes, "ribbonColor": ribbon_color})
 
     def character_face(self, *, id: str, preset: Literal["classic", "fighter", "gentle"] | None = None, settings: Mapping[str, Any] | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, amount: float | None = None, reset: bool | None = None) -> dict:
         """Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1."""
@@ -325,19 +329,19 @@ class Commands:
         return self.command('character.blink', **{"id": id, "enabled": enabled})
 
     def character_ruffle(self, *, id: str, skeleton_id: str, place: Literal["waist", "neck", "sleeves", "wrists"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away."""
+        """Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), creases (0 to 1), waves (0 to 1), laceDepth (0.2 to 1.5), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away."""
         return self.command('character.ruffle', **{"id": id, "skeletonID": skeleton_id, "place": place, "settings": settings})
 
     def character_hands(self, *, skeleton_id: str, side: Literal["left", "right", "both"] | None = None, pose: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, toward: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, amount: float | None = None, curl: float | None = None, spread: float | None = None, thumb: float | None = None, grip_id: str | None = None, wrist: bool | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
-        """Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers."""
+        """Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers."""
         return self.command('character.hands', **{"skeletonID": skeleton_id, "side": side, "pose": pose, "toward": toward, "amount": amount, "curl": curl, "spread": spread, "thumb": thumb, "gripID": grip_id, "wrist": wrist, "clipID": clip_id, "frame": frame})
 
     def character_dress(self, *, skeleton_id: str, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[str] | None = None, take_off: Sequence[str] | None = None, looseness: float | None = None, length: float | None = None, sleeves: float | None = None, color: Color | None = None, trim: Color | None = None, triangles: int | None = None, replace: bool | None = None) -> dict:
         """Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear."""
         return self.command('character.dress', **{"skeletonID": skeleton_id, "outfit": outfit, "pieces": pieces, "takeOff": take_off, "looseness": looseness, "length": length, "sleeves": sleeves, "color": color, "trim": trim, "triangles": triangles, "replace": replace})
 
-    def character_strap(self, *, skeleton_id: str, id: str | None = None, strap_set: Literal["corset", "shoulders", "belt", "thigh", "cuffs", "boots"] | None = None, strap: Mapping[str, Any] | None = None, remove: bool | None = None) -> dict:
-        """Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks."""
+    def character_strap(self, *, skeleton_id: str, id: str | None = None, strap_set: Literal["corset", "shoulders", "belt", "thigh", "cuffs", "bracers", "boots"] | None = None, strap: Mapping[str, Any] | None = None, remove: bool | None = None) -> dict:
+        """Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks."""
         return self.command('character.strap', **{"skeletonID": skeleton_id, "id": id, "strapSet": strap_set, "strap": strap, "remove": remove})
 
     def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
@@ -384,6 +388,30 @@ class Commands:
         """Renames a clip or changes its first and last frame. A loop key right after the end moves along."""
         return self.command('clip.set', **{"clipID": clip_id, "name": name, "startFrame": start_frame, "endFrame": end_frame})
 
+    def composite_get(self) -> dict:
+        """Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place."""
+        return self.command('composite.get', **{})
+
+    def composite_look(self, *, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"], object_i_ds: Sequence[str] | None = None, distance: float | None = None) -> dict:
+        """Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."""
+        return self.command('composite.look', **{"look": look, "objectIDs": object_i_ds, "distance": distance})
+
+    def composite_add(self, *, node_id: str, operation: Literal["input", "solid", "colorBalance", "hueSaturation", "brightnessContrast", "exposure", "curves", "colorRamp", "vignette", "filmGrain", "glare", "defocus", "sharpen", "blur", "lens", "motionBlur", "denoise", "objectMask", "materialMask", "depthMask", "ellipse", "evenMask", "combineMasks", "refineMask", "invertMask", "opacityMask", "greenScreen", "brightnessKey", "blend", "over", "mix", "cutOut", "depthCombine", "separateChannel", "combineChannels", "transform"], name: str | None = None, settings: Mapping[str, Any] | None = None, object_i_ds: Sequence[str] | None = None, material_i_ds: Sequence[str] | None = None, after_id: str | None = None, from_id: str | None = None, x: float | None = None, y: float | None = None) -> dict:
+        """Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings."""
+        return self.command('composite.add', **{"nodeID": node_id, "operation": operation, "name": name, "settings": settings, "objectIDs": object_i_ds, "materialIDs": material_i_ds, "afterID": after_id, "fromID": from_id, "x": x, "y": y})
+
+    def composite_set(self, *, node_id: str, name: str | None = None, settings: Mapping[str, Any] | None = None, object_i_ds: Sequence[str] | None = None, material_i_ds: Sequence[str] | None = None, x: float | None = None, y: float | None = None) -> dict:
+        """Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers."""
+        return self.command('composite.set', **{"nodeID": node_id, "name": name, "settings": settings, "objectIDs": object_i_ds, "materialIDs": material_i_ds, "x": x, "y": y})
+
+    def composite_source(self, *, node_id: str, name: str | None = None, scene_id: str | None = None, view_layer_id: str | None = None, camera_id: str | None = None, image_id: str | None = None) -> dict:
+        """Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot."""
+        return self.command('composite.source', **{"nodeID": node_id, "name": name, "sceneID": scene_id, "viewLayerID": view_layer_id, "cameraID": camera_id, "imageID": image_id})
+
+    def composite_edit(self, *, operation: Literal["connect", "disconnect", "output", "remove", "duplicate", "mute", "unmute", "tidy", "useInRenders", "skipInRenders", "colorsLikeScene", "colorsAsInFile", "clear"], node_id: str | None = None, from_id: str | None = None, input: str | None = None, new_node_id: str | None = None) -> dict:
+        """Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input."""
+        return self.command('composite.edit', **{"operation": operation, "nodeID": node_id, "fromID": from_id, "input": input, "newNodeID": new_node_id})
+
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""
         return self.command('materials.list', **{"offset": offset, "count": count})
@@ -401,7 +429,7 @@ class Commands:
         return self.command('material.add', **{"materialID": material_id, "name": name, "settings": settings})
 
     def material_set(self, *, material_id: str, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Renames a material or changes its settings."""
+        """Renames a material or changes its settings. materials.list shows the IDs."""
         return self.command('material.set', **{"materialID": material_id, "name": name, "settings": settings})
 
     def material_copy(self, *, material_id: str, new_material_id: str, name: str | None = None) -> dict:
@@ -498,196 +526,196 @@ class Commands:
 
 
 class MeshOperations:
-    """Mesh operations. Name the part with faces, edges or vertices, or use target="result" for what the
+    """Mesh operations. Say the part in words, such as part="top rim", name it with faces, edges or vertices, or use target="result" for what the
     last operation made. Without any of these, the operation works on the whole mesh."""
 
     def edit(self, operation: str, settings: Mapping[str, Any], faces: Sequence[int] | None, edges: Sequence[int] | None,
-             vertices: Sequence[int] | None, target: str | None) -> dict:
+             vertices: Sequence[int] | None, target: str | None, part: str | None = None) -> dict:
         raise NotImplementedError
 
-    def bevel(self, width: float, *, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bevel(self, width: float, *, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Rounds or cuts off edges."""
-        return self.edit('bevel', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, edges, None, target)
+        return self.edit('bevel', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, edges, None, target, part)
 
-    def bridge(self, *, twist: int | None = None, cuts: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bridge(self, *, twist: int | None = None, cuts: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Joins two open borders with new faces."""
-        return self.edit('bridge', {"twist": twist, "cuts": cuts}, None, edges, None, target)
+        return self.edit('bridge', {"twist": twist, "cuts": cuts}, None, edges, None, target, part)
 
-    def clear_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def clear_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes seam marks."""
-        return self.edit('clearSeam', {}, None, edges, None, target)
+        return self.edit('clearSeam', {}, None, edges, None, target, part)
 
-    def clear_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def clear_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes sharp marks."""
-        return self.edit('clearSharp', {}, None, edges, None, target)
+        return self.edit('clearSharp', {}, None, edges, None, target, part)
 
     def cut(self, points: Sequence[float], *, closed: bool | None = None, through: bool | None = None, direction: Vector | None = None) -> dict:
         """Cuts along points on the surface."""
         return self.edit('cut', {"points": points, "closed": closed, "through": through, "direction": direction}, None, None, None, None)
 
-    def delete(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def delete(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Deletes parts of the mesh."""
-        return self.edit('delete', {}, faces, edges, vertices, target)
+        return self.edit('delete', {}, faces, edges, vertices, target, part)
 
-    def dissolve(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def dissolve(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes edges and joins the faces beside them."""
-        return self.edit('dissolve', {}, None, edges, None, target)
+        return self.edit('dissolve', {}, None, edges, None, target, part)
 
-    def dissolve_vertices(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def dissolve_vertices(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes points and joins the faces around them."""
-        return self.edit('dissolveVertices', {}, None, None, vertices, target)
+        return self.edit('dissolveVertices', {}, None, None, vertices, target, part)
 
-    def extrude(self, distance: float, *, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def extrude(self, distance: float, *, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Pulls faces out or pushes them in."""
-        return self.edit('extrude', {"distance": distance, "individual": individual}, faces, None, None, target)
+        return self.edit('extrude', {"distance": distance, "individual": individual}, faces, None, None, target, part)
 
-    def fill(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def fill(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Closes an open border with a face."""
-        return self.edit('fill', {}, None, edges, None, target)
+        return self.edit('fill', {}, None, edges, None, target, part)
 
-    def flip_normals(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def flip_normals(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turns faces inside out."""
-        return self.edit('flipNormals', {}, faces, None, None, target)
+        return self.edit('flipNormals', {}, faces, None, None, target, part)
 
-    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."""
-        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target)
+        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target, part)
 
-    def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Adds rings of edges across a strip of faces."""
-        return self.edit('loopCut', {"count": count, "slide": slide}, None, edges, None, target)
+        return self.edit('loopCut', {"count": count, "slide": slide}, None, edges, None, target, part)
 
-    def mark_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def mark_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Marks edges as seams for unwrapping."""
-        return self.edit('markSeam', {}, None, edges, None, target)
+        return self.edit('markSeam', {}, None, edges, None, target, part)
 
-    def mark_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def mark_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Marks edges as sharp."""
-        return self.edit('markSharp', {}, None, edges, None, target)
+        return self.edit('markSharp', {}, None, edges, None, target, part)
 
-    def merge(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def merge(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Merges points into one."""
-        return self.edit('merge', {}, None, None, vertices, target)
+        return self.edit('merge', {}, None, None, vertices, target, part)
 
-    def poke(self, *, offset: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def poke(self, *, offset: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Splits faces into triangles around their centers."""
-        return self.edit('poke', {"offset": offset}, faces, None, None, target)
+        return self.edit('poke', {"offset": offset}, faces, None, None, target, part)
 
-    def recalculate_normals(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def recalculate_normals(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Points all faces outward."""
-        return self.edit('recalculateNormals', {}, faces, edges, vertices, target)
+        return self.edit('recalculateNormals', {}, faces, edges, vertices, target, part)
 
-    def rotate(self, degrees: float, *, axis: Vector | None = None, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def rotate(self, degrees: float, *, axis: Vector | None = None, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turns part of a mesh, in scene space."""
-        return self.edit('rotate', {"degrees": degrees, "axis": axis, "pivot": pivot}, faces, edges, vertices, target)
+        return self.edit('rotate', {"degrees": degrees, "axis": axis, "pivot": pivot}, faces, edges, vertices, target, part)
 
-    def scale(self, factors: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def scale(self, factors: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Scales part of a mesh, in scene space."""
-        return self.edit('scale', {"factors": factors, "pivot": pivot}, faces, edges, vertices, target)
+        return self.edit('scale', {"factors": factors, "pivot": pivot}, faces, edges, vertices, target, part)
 
-    def shade_flat(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shade_flat(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Shows faces flat."""
-        return self.edit('shadeFlat', {}, faces, None, None, target)
+        return self.edit('shadeFlat', {}, faces, None, None, target, part)
 
-    def shade_smooth(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shade_smooth(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Shows faces smooth."""
-        return self.edit('shadeSmooth', {}, faces, None, None, target)
+        return self.edit('shadeSmooth', {}, faces, None, None, target, part)
 
-    def shrink_fatten(self, distance: float, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shrink_fatten(self, distance: float, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Moves points along their normals."""
-        return self.edit('shrinkFatten', {"distance": distance}, faces, edges, vertices, target)
+        return self.edit('shrinkFatten', {"distance": distance}, faces, edges, vertices, target, part)
 
-    def smooth(self, *, factor: float | None = None, iterations: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def smooth(self, *, factor: float | None = None, iterations: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Evens out points."""
-        return self.edit('smooth', {"factor": factor, "iterations": iterations}, faces, edges, vertices, target)
+        return self.edit('smooth', {"factor": factor, "iterations": iterations}, faces, edges, vertices, target, part)
 
-    def sphere(self, *, factor: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def sphere(self, *, factor: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Moves points toward a sphere."""
-        return self.edit('sphere', {"factor": factor}, faces, edges, vertices, target)
+        return self.edit('sphere', {"factor": factor}, faces, edges, vertices, target, part)
 
-    def spin(self, *, axis: Literal["x", "y", "z"] | None = None, degrees: float | None = None, steps: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def spin(self, *, axis: Literal["x", "y", "z"] | None = None, degrees: float | None = None, steps: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Sweeps faces around an axis."""
-        return self.edit('spin', {"axis": axis, "degrees": degrees, "steps": steps}, faces, None, None, target)
+        return self.edit('spin', {"axis": axis, "degrees": degrees, "steps": steps}, faces, None, None, target, part)
 
-    def split(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def split(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Separates the faces along edges."""
-        return self.edit('split', {}, None, edges, None, target)
+        return self.edit('split', {}, None, edges, None, target, part)
 
-    def subdivide(self, *, cuts: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def subdivide(self, *, cuts: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Divides faces into smaller ones."""
-        return self.edit('subdivide', {"cuts": cuts}, faces, None, None, target)
+        return self.edit('subdivide', {"cuts": cuts}, faces, None, None, target, part)
 
-    def translate(self, offset: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def translate(self, offset: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Moves part of a mesh, in scene space."""
-        return self.edit('translate', {"offset": offset, "pivot": pivot}, faces, edges, vertices, target)
+        return self.edit('translate', {"offset": offset, "pivot": pivot}, faces, edges, vertices, target, part)
 
-    def triangulate(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def triangulate(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Splits faces into triangles."""
-        return self.edit('triangulate', {}, faces, edges, vertices, target)
+        return self.edit('triangulate', {}, faces, edges, vertices, target, part)
 
-    def uv_project(self, *, method: Literal["planar", "box", "cylindrical"] | None = None, scale: float | None = None, axis: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def uv_project(self, *, method: Literal["planar", "box", "cylindrical"] | None = None, scale: float | None = None, axis: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Projects texture coordinates onto faces."""
-        return self.edit('uvProject', {"method": method, "scale": scale, "axis": axis}, faces, None, None, target)
+        return self.edit('uvProject', {"method": method, "scale": scale, "axis": axis}, faces, None, None, target, part)
 
     def uv_unwrap(self, *, angle_degrees: float | None = None, texture_size: int | None = None, padding_pixels: int | None = None) -> dict:
         """Unwraps texture coordinates."""
         return self.edit('uvUnwrap', {"angleDegrees": angle_degrees, "textureSize": texture_size, "paddingPixels": padding_pixels}, None, None, None, None)
 
-    def weld(self, *, distance: float | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def weld(self, *, distance: float | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Merges points that are close together."""
-        return self.edit('weld', {"distance": distance}, None, None, vertices, target)
+        return self.edit('weld', {"distance": distance}, None, None, vertices, target, part)
 
-    def bevel_vertices(self, *, width: float | None = None, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat"] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bevel_vertices(self, *, width: float | None = None, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat"] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Cut the points off, or round them."""
-        return self.edit('bevelVertices', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, None, vertices, target)
+        return self.edit('bevelVertices', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, None, vertices, target, part)
 
-    def rip(self, *, distance: float | None = None, direction: int | None = None, fill: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def rip(self, *, distance: float | None = None, direction: int | None = None, fill: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Tear the surface open along the edges, or at the points."""
-        return self.edit('rip', {"distance": distance, "direction": direction, "fill": fill}, faces, edges, vertices, target)
+        return self.edit('rip', {"distance": distance, "direction": direction, "fill": fill}, faces, edges, vertices, target, part)
 
-    def collapse(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def collapse(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Shrink each connected group of edges or faces to one point."""
-        return self.edit('collapse', {}, faces, edges, vertices, target)
+        return self.edit('collapse', {}, faces, edges, vertices, target, part)
 
-    def delete_loop(self, *, whole: bool | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def delete_loop(self, *, whole: bool | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Remove edge loops and join the faces on both sides."""
-        return self.edit('deleteLoop', {"whole": whole}, None, edges, None, target)
+        return self.edit('deleteLoop', {"whole": whole}, None, edges, None, target, part)
 
-    def dissolve_flat(self, *, angle: float | None = None, keep_borders: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def dissolve_flat(self, *, angle: float | None = None, keep_borders: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Remove edges and points where the surface is nearly flat."""
-        return self.edit('dissolveFlat', {"angle": angle, "keepBorders": keep_borders}, faces, edges, vertices, target)
+        return self.edit('dissolveFlat', {"angle": angle, "keepBorders": keep_borders}, faces, edges, vertices, target, part)
 
-    def triangles_to_quads(self, *, face_angle: float | None = None, shape_angle: float | None = None, compare_uvs: bool | None = None, compare_colors: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_materials: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def triangles_to_quads(self, *, face_angle: float | None = None, shape_angle: float | None = None, compare_uvs: bool | None = None, compare_colors: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_materials: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Pair adjoining triangles into quads."""
-        return self.edit('trianglesToQuads', {"faceAngle": face_angle, "shapeAngle": shape_angle, "compareUVs": compare_uvs, "compareColors": compare_colors, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareMaterials": compare_materials}, faces, None, None, target)
+        return self.edit('trianglesToQuads', {"faceAngle": face_angle, "shapeAngle": shape_angle, "compareUVs": compare_uvs, "compareColors": compare_colors, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareMaterials": compare_materials}, faces, None, None, target, part)
 
-    def reduce_subdivision(self, *, levels: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def reduce_subdivision(self, *, levels: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Undo even subdivision to get a coarser mesh."""
-        return self.edit('reduceSubdivision', {"levels": levels}, faces, edges, vertices, target)
+        return self.edit('reduceSubdivision', {"levels": levels}, faces, edges, vertices, target, part)
 
-    def push_pull(self, *, distance: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def push_pull(self, *, distance: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Move the selection the same distance away from its center, or toward it."""
-        return self.edit('pushPull', {"distance": distance}, faces, edges, vertices, target)
+        return self.edit('pushPull', {"distance": distance}, faces, edges, vertices, target, part)
 
-    def shear(self, *, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, across: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shear(self, *, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, across: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Slant the selection along one axis."""
-        return self.edit('shear', {"angle": angle, "axis": axis, "across": across}, faces, edges, vertices, target)
+        return self.edit('shear', {"angle": angle, "axis": axis, "across": across}, faces, edges, vertices, target, part)
 
-    def offset_edge_loops(self, *, width: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def offset_edge_loops(self, *, width: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Add an edge loop on both sides of the edges."""
-        return self.edit('offsetEdgeLoops', {"width": width}, None, edges, None, target)
+        return self.edit('offsetEdgeLoops', {"width": width}, None, edges, None, target, part)
 
-    def solidify_faces(self, *, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def solidify_faces(self, *, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turn the faces into a panel with thickness."""
-        return self.edit('solidifyFaces', {"thickness": thickness}, faces, None, None, target)
+        return self.edit('solidifyFaces', {"thickness": thickness}, faces, None, None, target, part)
 
-    def wireframe_faces(self, *, width: float | None = None, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def wireframe_faces(self, *, width: float | None = None, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turn the faces into bars along their edges."""
-        return self.edit('wireframeFaces', {"width": width, "thickness": thickness}, faces, None, None, target)
+        return self.edit('wireframeFaces', {"width": width, "thickness": thickness}, faces, None, None, target, part)
 
-    def intersect(self, *, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, within: bool | None = None, separate: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def intersect(self, *, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, within: bool | None = None, separate: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Cut the faces where they cross the rest of the mesh, or join the two."""
-        return self.edit('intersect', {"keep": keep, "within": within, "separate": separate}, faces, None, None, target)
+        return self.edit('intersect', {"keep": keep, "within": within, "separate": separate}, faces, None, None, target, part)
 
 
 class ModifierKinds:

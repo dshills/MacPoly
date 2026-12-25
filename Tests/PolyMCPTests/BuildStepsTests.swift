@@ -59,6 +59,25 @@ final class BuildStepsTests: XCTestCase {
         XCTAssertFalse(later.failed, "\(later.reply)")
     }
 
+    func testCompositingWorksByName() async throws {
+        let answer = try await build("""
+        [{"op":"object.add","name":"Ball","primitive":"sphere"},
+         {"op":"composite.add","operation":"glare","name":"Glow","settings":{"strength":1.5}},
+         {"op":"composite.add","operation":"objectMask","name":"Only Ball","objectIDs":["Ball"],"afterID":"Glow"},
+         {"op":"composite.edit","operation":"useInRenders"}]
+        """)
+        XCTAssertFalse(answer.failed, "\(answer.reply)")
+        let ball = try await object("Ball"), scene = await host.readSnapshot(), graph = try XCTUnwrap(scene.compositeGraph)
+        guard case .effect(let mask)? = graph.nodes.first(where: { $0.name == "Only Ball" })?.operation else { return XCTFail("mask") }
+        XCTAssertEqual(mask.targets, [ball.id.rawValue])
+        XCTAssertEqual(graph.isActive, true)
+        let later = try await build(#"[{"op":"composite.edit","operation":"duplicate","nodeID":"Glow","newNodeID":"Second"},{"op":"composite.set","nodeID":"Second","name":"Soft"},{"op":"composite.edit","operation":"mute","nodeID":"Glow"}]"#)
+        XCTAssertFalse(later.failed, "\(later.reply)")
+        let after = await host.readSnapshot().compositeGraph
+        XCTAssertEqual(after?.nodes.filter { $0.name == "Soft" }.count, 1)
+        XCTAssertEqual(after?.muted?.count, 1)
+    }
+
     func testCollectionsAndCopiesWorkByName() async throws {
         let answer = try await build("""
         [{"op":"collection.add","name":"House"},{"op":"collection.add","name":"Roof","parentCollectionID":"House"},

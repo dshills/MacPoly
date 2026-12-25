@@ -254,8 +254,10 @@ internal enum RenderCommand {
         }
 
         let capturedPathTraceOutput = OSAllocatedUnfairLock<PathTraceOutput?>(initialState: nil)
-        let tracing = effectiveSettings.pathTracing(samples: options.pathTracerSPP, bounces: options.pathTracerBounces,
+        var chosenTracing = effectiveSettings.pathTracing(samples: options.pathTracerSPP, bounces: options.pathTracerBounces,
             denoise: options.pathTracerDenoise, fStop: options.pathTracerApertureFStop, focusDistance: options.pathTracerFocusDistance)
+        if let shutter = options.pathTracerShutter { chosenTracing.motionBlurShutter = shutter }
+        let tracing = chosenTracing
         let backend: any FrameRenderBackend
         do {
             switch options.engine {
@@ -465,7 +467,7 @@ internal enum RenderCommand {
             collisionPolicy = .refuseExisting
         }
 
-        let request = RenderJobRequest(
+        var request = RenderJobRequest(
             snapshot: options.viewLight.flatMap { ViewLight.lit(snapshot, named: $0) } ?? snapshot,
             cameraID: explicitCameraID,
             clipID: explicitClipID,
@@ -475,6 +477,8 @@ internal enum RenderCommand {
             rendererBuild: backend.rendererBuild,
             documentName: snapshot.name
         )
+        // The option was checked when it was read.
+        if let part = options.region { request.region = try? FilmRegion.part(typed: part, width: effectiveSettings.width, height: effectiveSettings.height) }
 
         // 7. Install SIGINT / SIGTERM cancellation handler before preflight & execution
         let cancellationToken = RenderCancellationToken()
@@ -525,7 +529,7 @@ internal enum RenderCommand {
                     throw RenderJobError.invalidDimensions("An estimate is only for pictures of more than \(RenderSettings.maxDimension) pixels a side.")
                 }
                 let measured = try RenderJobRunner.estimate(request, tracing: tracing, cancellationToken: cancellationToken)
-                CLIIO.writeStderr("\(effectiveSettings.width) x \(effectiveSettings.height) in tiles. \(measured.summary)\n")
+                CLIIO.writeStderr("\(effectiveSettings.width) x \(effectiveSettings.height) in tiles. \(measured.summary)\(RenderNotice.leftOut(effectiveSettings, tracing).map { " " + $0 } ?? "")\n")
                 estimate = measured
             } catch {
                 let mapped = mapRenderJobError(error is CancellationError ? .cancelled : (error as? RenderJobError) ?? .gpuRenderFailure(frame: 0, message: error.localizedDescription))
@@ -542,7 +546,8 @@ internal enum RenderCommand {
                 framesRendered: 0, framesReused: 0, framesFailed: 0, manifestPath: nil, elapsedSeconds: 0)
             payload.estimatedSeconds = estimate.seconds
             payload.estimatedMemoryBytes = LargePictureEstimate.memoryLimit
-            CLIIO.emitEnvelope(CLIEnvelope(command: .render, status: .ok, exitCode: .ok, documentHash: documentHash, outputs: [], warnings: [], errors: [],
+            let notes = RenderNotice.leftOut(effectiveSettings, tracing).map { [CLIDiagnostic(code: "RENDER_MOTION_BLUR_LEFT_OUT", severity: .warning, message: $0)] } ?? []
+            CLIIO.emitEnvelope(CLIEnvelope(command: .render, status: .ok, exitCode: .ok, documentHash: documentHash, outputs: [], warnings: notes, errors: [],
                                            result: .render(payload)), jsonMode: options.json) { "ESTIMATE \(effectiveSettings.width)x\(effectiveSettings.height): \(estimate.summary)" }
             return .ok
         }

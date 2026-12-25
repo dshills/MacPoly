@@ -55,7 +55,7 @@ enum AutomationRuffle {
         let ruffle = try Ruffle.changing(old?.ruffle ?? Ruffle(place), with: a.settings, context: a.op)
         do {
             let made = try scene.ruffleCommand(ruffle, on: wearer, id: id, replacing: old?.id)
-            return .init(output: ["id": made.id.uuidString, "triangles": made.triangles], command: try services.swingHair?(made.command, rig, scene) ?? made.command)
+            return .init(output: ["id": made.id.uuidString, "triangles": made.triangles, "newBones": made.newBones], command: try services.swingHair?(made.command, rig, scene) ?? made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 }

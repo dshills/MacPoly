@@ -59,6 +59,7 @@ struct ViewportContainerView: View {
                         .position(x: geo.size.width / 2, y: geo.size.height / 2)
                 }
                 .background(Color.black)
+                .overlay { gettingReadyNote }
             } else {
                 metalUnavailableFallbackView
             }
@@ -90,6 +91,7 @@ struct ViewportContainerView: View {
                 } else {
                     metalUnavailableFallbackView
                 }
+                gettingReadyNote
 
                 if editorState.agent?.isQuiet != true { CameraViewfinderOverlay(editor: editorState) }
 
@@ -387,6 +389,23 @@ struct ViewportContainerView: View {
             return session.summary
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
+        }
+    }
+
+    // MARK: - First start after an update
+
+    @ViewBuilder private var gettingReadyNote: some View {
+        if editorState.viewIsGettingReady && editorState.isMetalAvailable {
+            VStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Getting the 3D view ready…").font(.callout.weight(.medium))
+                Text("This takes a few seconds, once after an update.").font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(colors.window)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("macpoly.viewport.gettingReady")
         }
     }
 

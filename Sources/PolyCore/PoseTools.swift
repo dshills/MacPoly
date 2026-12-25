@@ -201,6 +201,12 @@ public extension DocumentSnapshot {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !change.isEmpty else { throw PolyCoreError.invalidOperation("Nothing changes in this pose.") }
         guard change.poles.isEmpty else { throw PolyCoreError.invalidOperation("The aim of an elbow or knee is keyed with whole poses.") }
+        // A pose of the body lets hair and cloth go on swinging. Keys of their own would stop that, so only a pose of nothing else gives them any.
+        var change = change
+        if let keys, change.bones.count > 1 {
+            let swinging = swingingBones(of: skeletonID, clipID: keys.clipID)
+            if !swinging.isEmpty, !swinging.isSuperset(of: change.bones.keys) { change.bones = change.bones.filter { !swinging.contains($0.key) } }
+        }
         let table = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0) })
         let animated = (activeClip ?? keys?.clipID).flatMap { clips[$0] }?.actionTargets(in: self) ?? []
         var next = rig, commands = [DocumentCommand](), inserts = [DocumentCommand]()

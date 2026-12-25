@@ -8,7 +8,8 @@ extension StrapSurface {
     func overShoulder(_ route: Strap.Route, part: Strap.Part, width: Double, count: Int) throws -> [Spot] {
         let up = body.up, joint = body.arms[side(part)][0], out = (joint - body.neck - up * simd_dot(joint - body.neck, up)), far = simd_length(out), way = simd_normalize(out)
         let level = far * (0.30 + 0.60 * route.height), low = simd_dot(body.neck, up) - body.trunk * (0.15 + 0.6 * route.span)
-        let floor = low - body.height * 0.005
+        // Nothing of the head counts, however wide it is, and nothing above the foot of the neck.
+        let floor = low - body.height * 0.005, roof = simd_dot(body.neck, up) + body.height * 0.02
         func outline(_ lift: Double) -> [SIMD2<Double>] {
             var cut = [SIMD2<Double>]()
             for layer in layers {
@@ -20,7 +21,7 @@ extension StrapSurface {
                         let a = aside[before], b = aside[now]
                         if (a < 0) != (b < 0) {
                             let share = a / (a - b), p = layer.points[before] + (layer.points[now] - layer.points[before]) * share
-                            if layer.arm[before] + (layer.arm[now] - layer.arm[before]) * share < 0.75 { line.append([simd_dot(p - body.neck, body.forward), simd_dot(p, up)]) }
+                            if layer.arm[before] + (layer.arm[now] - layer.arm[before]) * share < 0.75, layer.head[before] + (layer.head[now] - layer.head[before]) * share < 0.3, simd_dot(p, up) < roof { line.append([simd_dot(p - body.neck, body.forward), simd_dot(p, up)]) }
                         }
                         before = now
                     }
@@ -37,7 +38,26 @@ extension StrapSurface {
             let own = lift == 0 ? hull : outline(lift)
             return own.count >= 3 ? own : hull
         }, center: [(depth.min()! + depth.max()!) / 2, low])
-        return laid(cut, from: 0, sweep: .pi, width: width, count: count * 2)
+        return pressed(laid(cut, from: 0, sweep: .pi, width: width, count: count * 2))
+    }
+
+    /// A strap that is pulled tight stands off below the chest, where a waist gets narrower. Both ends lie down there, each edge on its own.
+    func pressed(_ spots: [Spot]) -> [Spot] {
+        guard spots.count > 6 else { return spots }
+        let limit = body.height * 0.15, most = body.height * 0.03, touch = body.height * 0.0008
+        var made = spots
+        for order in [Array(spots.indices), Array(spots.indices.reversed())] {
+            func gap(_ p: V, _ out: V) -> Double { min(most, max(0, -(outward(from: p, along: out, within: limit) ?? 0))) }
+            let end = spots[order[0]], away = (low: gap(end.low, end.out), middle: gap(end.place, end.out), high: gap(end.high, end.out)), third = order.prefix(max(3, spots.count / 3))
+            // From where it lies on something it stays as it is.
+            let still = third.indices.dropFirst().first { gap(spots[order[$0]].place, spots[order[$0]].out) < touch } ?? third.count
+            for k in 0..<still {
+                let i = order[k], s = spots[i], share = 1 - Double(k) / Double(still)
+                func down(_ p: V, _ far: Double) -> V { p - s.out * min(far * share, gap(p, s.out)) }
+                (made[i].low, made[i].place, made[i].high) = (down(s.low, away.low), down(s.place, away.middle), down(s.high, away.high))
+            }
+        }
+        return self.spots(made.map(\.place), low: made.map(\.low), high: made.map(\.high), isClosed: false)
     }
 
     /// The outline of a foot on the floor from its tip toward its left, seen from above, and the floor.
@@ -73,9 +93,14 @@ extension StrapMesh {
         func high(_ a: Double) -> Double { let c = cos(a - ahead); return tall / 2 + dip * 0.35 * (c > 0 ? pow(sin(a - ahead), 2) * pow(c, 0.5) : 0) }
         // The outlines between the lowest and the highest point. Between two of them it is a straight line.
         let bottom = -tall / 2 - dip, top = tall / 2 + dip * 0.35, levels = 20, hulls = (0...levels).map { cut.hull(bottom + (top - bottom) * Double($0) / Double(levels)) }
+        // What swells between two cuts would come through a flat panel there.
+        func bulge(_ angle: Double, _ i: Int, _ share: Double) -> Double {
+            let near = share < 0.5 ? max(0, i - 1)...(i + 1) : i...min(levels, i + 2)
+            return near.map { cut.reach(hulls[$0], angle) }.max() ?? 0
+        }
         func skin(_ angle: Double, _ lift: Double) -> V {
             let at = min(Double(levels) - 1e-9, max(0, (lift - bottom) / (top - bottom) * Double(levels))), i = Int(at), share = at - Double(i)
-            return cut.place(lift, angle, cut.reach(hulls[i], angle) * (1 - share) + cut.reach(hulls[i + 1], angle) * share)
+            return cut.place(lift, angle, max(cut.reach(hulls[i], angle) * (1 - share) + cut.reach(hulls[i + 1], angle) * share, bulge(angle, i, share)))
         }
         // Rows from the inside of the lower edge over its piping to the inside of the upper edge: the share of the height, a step in meters and the way out.
         let hem = 0.007 * m
@@ -93,6 +118,20 @@ extension StrapMesh {
         for i in columns.indices {
             let j = (i + 1) % columns.count
             for k in 0..<(lines.count - 1) { face([grid[i][k], grid[j][k], grid[j][k + 1], grid[i][k + 1]], lines[k].isEdge || columns[i].isSeam ? .edge : .leather) }
+        }
+        guard strap.isStitched, strap.detail >= 0.75 else { return }
+        // A row of stitches on both sides of each bone.
+        let half = 0.0008 * m, stitch = 0.0055 * m, inset = hem * 2.2
+        for k in 0..<strap.panels {
+            for side in [-1.0, 1] {
+                let a = ahead + (Double(k) + 0.5) * panel + side * (rib * 1.3 + 0.035), from = low(a) + inset, to = high(a) - inset, count = max(0, Int((to - from) / (stitch * 1.7)))
+                for i in 0..<count {
+                    let y = from + (Double(i) + 0.5) * (to - from) / Double(count), below = skin(a, y - stitch / 2), upper = skin(a, y + stitch / 2), beside = skin(a + 0.02, y) - skin(a - 0.02, y)
+                    guard let way = beside.normalized(), let out = simd_cross(way, upper - below).normalized() else { continue }
+                    let lift = out * (t * 1.4 + 0.0005 * m), pull = surface.pull(near: skin(a, y))
+                    face([below - way * half, below + way * half, upper + way * half, upper - way * half].map { add($0 + lift, pull) }, .thread, soft: false)
+                }
+            }
         }
     }
 

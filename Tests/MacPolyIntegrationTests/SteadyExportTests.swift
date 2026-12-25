@@ -138,18 +138,6 @@ final class SteadyExportTests: XCTestCase {
         return doc
     }
 
-    /// The same with nothing that holds the feet, set the way the inspector does it. A moving USD file cannot hold them.
-    private func loose(_ doc: DocumentSnapshot) throws -> DocumentSnapshot {
-        var doc = doc
-        for rig in doc.skeletons.values {
-            for var hold in rig.ikConstraints {
-                hold.weight = 0
-                doc = try DocumentReducer.apply(command: .setIKConstraint(skeletonID: rig.id, constraint: hold), to: doc, selection: .init()).get().snapshot
-            }
-        }
-        return doc
-    }
-
     private func command() throws -> URL {
         let products = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
         let places = ["macpoly", "MacPoly.app/Contents/Helpers/macpoly"].map { products.appendingPathComponent($0) }
@@ -206,6 +194,10 @@ final class SteadyExportTests: XCTestCase {
         // The files hold what the test is about.
         let text = try XCTUnwrap(made["gltf, moving"]?.first { $0.key.hasSuffix(".gltf") }.map { String(decoding: $0.value, as: UTF8.self) })
         for word in ["jawOpen", "browInnerUp", "Hero Hair", "Mira Hair", "Hero Walk", "Mira Walk"] { XCTAssertTrue(text.contains(word), word) }
+        // Held feet and faces are in the USD file as well.
+        XCTAssertTrue(doc.skeletons.values.contains { $0.ikConstraints.contains { $0.weight > 0 } })
+        let usd = try XCTUnwrap(made["usda, moving"]?.first { $0.key.hasSuffix(".usda") }.map { String(decoding: $0.value, as: UTF8.self) })
+        for word in ["def SkelRoot", "rotations.timeSamples", "blendShapeWeights.timeSamples", "Hero_Hair", "jawOpen"] { XCTAssertTrue(usd.contains(word), "USD: \(word)") }
     }
 
     /// Exports both projects in every format in two processes each time, and returns the files of the first round.
@@ -227,10 +219,7 @@ final class SteadyExportTests: XCTestCase {
         }
         let bare = folder.appendingPathComponent("PosedBare.macpoly"), bareMoving = folder.appendingPathComponent("AnimatedBare.macpoly")
         _ = try PackageWriter().write(snapshot: unpainted(rich), to: bare)
-        let holds = moving.skeletons.values.contains { $0.ikConstraints.contains { $0.weight > 0 } }
-        let free = holds ? try loose(moving) : moving, freed = holds ? folder.appendingPathComponent("AnimatedFree.macpoly") : animated
-        if holds { _ = try PackageWriter().write(snapshot: free, to: freed) }
-        _ = try PackageWriter().write(snapshot: unpainted(free), to: bareMoving)
+        _ = try PackageWriter().write(snapshot: unpainted(moving), to: bareMoving)
 
         var jobs = [(name: String, arguments: (URL) -> [String])]()
         var left = [ExchangeFormat]()
@@ -245,21 +234,16 @@ final class SteadyExportTests: XCTestCase {
                         + (frame.map { ["--frame", String($0)] } ?? []) + (losses.isEmpty ? [] : ["--allow-loss", losses]) + extra
                 }))
             }
-            let isUSD = [.usd, .usda, .usdc, .usdz].contains(format)
-            if isUSD, holds {
-                let errors = ExchangeRegistry.preflight(format, snapshot: moving, frame: nil, sidecars: false).errors
-                XCTAssertTrue(errors.contains { $0.message.contains("IK deformation") && $0.suggestedAction != nil }, "\(format.rawValue) says why it cannot hold the feet: \(errors)")
-            }
             switch format {
             case .abc: if rich != moving { add("abc, blocks that disappear", posed, rich, frame: nil) }
             // This one takes only density grids.
             case .vdb: left.append(format)
             case .usdc:
                 add("usdc, one pose", bare, unpainted(rich), frame: 1)
-                add("usdc, moving", bareMoving, unpainted(free), frame: nil)
+                add("usdc, moving", bareMoving, unpainted(moving), frame: nil)
             default: add("\(format.rawValue), one pose", posed, rich, frame: 1)
             }
-            if [.glb, .gltf, .usd, .usda, .usdz, .fbx, .abc].contains(format) { add("\(format.rawValue), moving", isUSD ? freed : animated, isUSD ? free : moving, frame: nil) }
+            if [.glb, .gltf, .usd, .usda, .usdz, .fbx, .abc].contains(format) { add("\(format.rawValue), moving", animated, moving, frame: nil) }
             if format == .obj { add("obj with materials", posed, rich, frame: 1, ["--sidecars"]) }
         }
         jobs.append(("blend", { ["blend", "save", animated.path, $0.appendingPathComponent("Scene.blend").path, "--accept-losses"] }))

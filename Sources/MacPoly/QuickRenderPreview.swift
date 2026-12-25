@@ -21,6 +21,8 @@ struct QuickRenderRequest: Sendable {
         let clip: ClipID?
         let light: String?
         let blocked: Bool
+        /// The part of the picture to render, in output pixels. Nil renders all of it.
+        var region: FilmRegion?
     }
 
     let snapshot: DocumentSnapshot
@@ -42,6 +44,8 @@ struct QuickRenderRequest: Sendable {
         cameraName = selected.flatMap { scene.objects[$0]?.name } ?? "Current View"
         var tracing = editor.pathTracerSettings
         tracing.enableAOVExport = false
+        // The picture itself is made in tiles without motion blur, and the preview should show the same.
+        if editor.snapshot.renderSettings.isLarge { tracing.motionBlurShutter = 0 }
         key = Key(revision: scene.revision, generation: scene.generation,
                   transientScene: editor.hasTransientRenderChanges ? editor.currentPacket?.sceneIdentity : nil,
                   frame: editor.currentFrame, settings: settings,
@@ -49,16 +53,24 @@ struct QuickRenderRequest: Sendable {
                   tracing: tracing, camera: selected,
                   view: selected == nil ? editor.editorCamera.cameraOverride(aspectRatio: settings.aspectRatio) : nil,
                   clip: useCamera && shot != nil ? settings.activeClipID : editor.activeClip?.id,
-                  light: editor.viewLightInUse, blocked: editor.requiresRepair)
+                  light: editor.viewLightInUse, blocked: editor.requiresRepair,
+                  region: FilmRegion(part: editor.renderRegion, width: settings.width, height: settings.height))
     }
 }
 
 /// Limit each preview to one GPU submission at a time and reuse the Metal
 /// pipelines across edits. Full-size renders use the same backends as export.
 actor QuickRenderWorker {
-    private let evaluator = SceneEvaluator()
-    private var raster: MetalFrameRenderBackend?
-    private var traced: PathTracedFrameRenderBackend?
+    private let evaluator: SceneEvaluator
+    private let films: SceneFilmSource
+    private var raster: CompositedFrameBackend?
+    private var traced: CompositedFrameBackend?
+
+    init() {
+        let shared = SceneEvaluator()
+        evaluator = shared
+        films = SceneFilmSource(evaluator: shared)
+    }
 
     func render(_ request: QuickRenderRequest, draft: Bool) throws -> Data {
         try Task.checkCancellation()
@@ -75,28 +87,36 @@ actor QuickRenderWorker {
         guard !packet.hasBlockingErrors else {
             throw RenderJobError.blockingEvaluationError(packet.diagnostics.filter { $0.severity == .error })
         }
-        let backend: any FrameRenderBackend
+        let backend: CompositedFrameBackend
         if draft || key.engine == .raster {
             if let raster { backend = raster }
             else {
-                let renderer = try MetalFrameRenderBackend()
+                let renderer = CompositedFrameBackend(wrapping: try MetalFrameRenderBackend(), source: films)
                 raster = renderer
                 backend = renderer
             }
-        } else if let traced, traced.pathTracerSettings == key.tracing {
+        } else if let traced, traced.tracing == key.tracing {
             backend = traced
         } else {
-            let renderer = try PathTracedFrameRenderBackend(settings: key.tracing)
+            let renderer = CompositedFrameBackend(wrapping: try PathTracedFrameRenderBackend(settings: key.tracing), source: films)
             traced = renderer
             backend = renderer
         }
         try Task.checkCancellation()
         // The preview of a large picture is smaller, because the picture itself can take hours.
         let scale = min(1, Double(draft ? 800 : key.settings.isLarge ? 2048 : RenderSettings.maxDimension) / Double(max(settings.width, settings.height)))
-        return try backend.renderFrame(packet: packet,
-            width: max(RenderSettings.minDimension, Int((Double(settings.width) * scale).rounded())),
-            height: max(RenderSettings.minDimension, Int((Double(settings.height) * scale).rounded())),
-            samplesPerPixel: draft ? 1 : settings.samplesPerPixel, transparentBackground: settings.transparentBackground)
+        func scaled(_ length: Int) -> Int { Int((Double(length) * scale).rounded()) }
+        let width = max(RenderSettings.minDimension, scaled(settings.width)), height = max(RenderSettings.minDimension, scaled(settings.height))
+        var frame = FrameFilmRequest(snapshot: request.snapshot, clip: key.clip, tick: packet.evaluatedTick, camera: key.camera, width: width, height: height,
+                                     isTransparent: settings.transparentBackground)
+        frame.view = key.view
+        frame.quality = draft ? .viewport : .full
+        if let region = key.region {
+            let x = min(width - 1, max(0, scaled(region.x))), y = min(height - 1, max(0, scaled(region.y)))
+            frame.region = FilmRegion(x: x, y: y, width: max(1, min(width - x, scaled(region.width))), height: max(1, min(height - y, scaled(region.height))))
+        }
+        return try backend.renderFrame(request: frame, packet: packet, samplesPerPixel: draft ? 1 : settings.samplesPerPixel,
+                                       cancellationToken: RenderCancellationToken())
     }
 }
 

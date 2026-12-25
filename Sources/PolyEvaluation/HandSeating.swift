@@ -90,8 +90,8 @@ struct HandSeating {
         return nil
     }
 
-    /// The pose that brings a hand to `wanted`, both in the armature's own space, and how far it stays away.
-    static func reach(_ hand: JointID, _ rig: SkeletonResource, _ shown: BoneAttachmentMotion.Shown, _ move: (simd_double4x4) -> simd_double4x4) throws -> (change: PoseChange, left: Double) {
+    /// The pose that brings a hand to `wanted`, both in the armature's own space, and how far it stays away. The elbow points at `elbow`, if it can be aimed.
+    static func reach(_ hand: JointID, _ rig: SkeletonResource, _ shown: BoneAttachmentMotion.Shown, elbow: V? = nil, _ move: (simd_double4x4) -> simd_double4x4) throws -> (change: PoseChange, left: Double) {
         let own = rig.place(in: shown.plan.matrices)?.inverse, curves = shown.scene.rigCurves
         func place(_ id: ObjectID?) -> V? { id.flatMap { shown.plan.matrices[$0] }.map { let p = $0.transformPoint(.zero); return own?.transformPoint(p) ?? p } }
         // The pose of this moment without anything that still moves.
@@ -100,7 +100,12 @@ struct HandSeating {
             if let p = place(goal.targetObjectID) { still.goals[goal.id] = p }
             if let p = place(goal.poleObjectID) { still.poles[goal.id] = p }
         }
-        var posed = rig.applying(still), change = PoseChange()
+        var change = PoseChange()
+        if let elbow, let goal = rig.ikConstraints.first(where: { $0.endEffectorJointID == hand && $0.weight > 0 && $0.poleTargetPosition != nil }) {
+            still.poles[goal.id] = elbow
+            change.poles[goal.id] = elbow
+        }
+        var posed = rig.applying(still)
         func solved() throws -> simd_double4x4 {
             guard let m = try SkinningEvaluator.checkedSkeleton(posed, pose: .init(), objectWorldMatrices: [:], curves: curves, inOwnSpace: true).jointWorldMatrices[hand] else { throw PolyCoreError.invalidOperation("The hand is missing.") }
             return m

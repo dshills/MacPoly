@@ -44,7 +44,7 @@ public enum ScriptingAPI {
             case "flag": ["type": "boolean"]
             case "vector3": numbers(3)
             case "quaternion", "color": numbers(4)
-            case "points", "sizeCurve", "colorCurve": ["type": "array", "items": ["type": "number"]]
+            case "points", "numbers", "sizeCurve", "colorCurve": ["type": "array", "items": ["type": "number"]]
             case "settings", "record": ["type": "object"]
             case "records": ["type": "array", "items": ["type": "object"]]
             default: ["type": "string", "contentEncoding": "base64"]
@@ -170,8 +170,8 @@ public enum ScriptingAPI {
               returns: "id:id! meshID:id! name:text!"),
         .init("mesh.replace", .meshEdit, "Replaces the geometry of an object.", "id:id! " + buffers, returns: meshCounts),
         .init("mesh.positions", .meshEdit, "Moves the points of a mesh without changing its faces.", "id:id! positions:f64x3!"),
-        .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh.",
-              "id:id! operation:text! vertices:integers edges:integers faces:integers target:all|result settings:settings",
+        .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. " + PartWords.help,
+              "id:id! operation:text! part:text vertices:integers edges:integers faces:integers target:all|result settings:settings",
               returns: meshCounts + " resultCount:integer!"),
         .init("mesh.reduce", .meshEdit, "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.",
               "id:id! triangles:integer! protect:texts protection:number symmetric:flag",
@@ -228,6 +228,9 @@ public enum ScriptingAPI {
               returns: "skeletonID:id! bones:ids! joints:u32! weights:f32x4!"),
         .init("rig.setWeights", .edit, "Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.",
               "id:id! skeletonID:id! bones:ids! joints:u32! weights:f32x4! indices:u32", returns: "changed:integer!"),
+        .init("rig.reduceBones", .edit, "Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. "
+                  + "shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused.",
+              "skeletonID:id! bones:ids! count:integer", returns: "before:integer! after:integer! points:integer! removed:records! shift:record notes:texts! summary:text!"),
         .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
               "skeletonID:id! boneID:id! parentBoneID:id"),
         .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
@@ -246,13 +249,13 @@ public enum ScriptingAPI {
                   + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. "
                   + "\(LayeredCut.allCases.map(\.toolName).joined(separator: ", ")) are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, "
                   + HairLayerSetting.all.map(\.key).joined(separator: ", ") + "}. A new name makes a layer from guides, or from the layer named in like. "
-                  + "Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. "
+                  + "Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. "
                   + "A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. "
                   + "To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. "
                   + "They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. "
                   + HairLayerSetting.all.map { "\($0.key): \($0.words)" }.joined(separator: " "),
-              "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records picture:settings swing:number stiffness:number ribbonColor:color",
-              returns: "id:id! triangles:integer! layers:records swing:number stiffness:number"),
+              "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records picture:settings swing:number stiffness:number overEyes:number ribbonColor:color",
+              returns: "id:id! triangles:integer! layers:records swing:number stiffness:number overEyes:number"),
         .init("character.face", .edit, "Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. "
                   + "The settings are \(FaceShape.Setting.allCases.map(\.rawValue).joined(separator: ", ")). A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.",
               "id:id! preset:" + choice(FaceShape.Preset.self) + " settings:settings look:" + choice(FaceLook.self) + " amount:number reset:flag", returns: "id:id! look:text! settings:record!"),
@@ -263,7 +266,7 @@ public enum ScriptingAPI {
                   + "print (\(ClothPrint.allCases.map(\.rawValue).joined(separator: ", "))), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.",
               "id:id! skeletonID:id! place:" + choice(Ruffle.Place.self) + " settings:settings", returns: "id:id! triangles:integer!"),
         .init("character.hands", .edit, "Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. "
-                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.",
+                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers.",
               "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id wrist:flag clipID:id frame:integer",
               returns: "touching:records! clips:texts! notes:texts!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
@@ -309,6 +312,23 @@ public enum ScriptingAPI {
               "operation:add|update|remove! markerID:id! clipID:id name:text frame:number cameraID:id clearCamera:flag"),
         .init("clip.set", .edit, "Renames a clip or changes its first and last frame. A loop key right after the end moves along.",
               "clipID:id name:text startFrame:integer endFrame:integer"),
+        .init("composite.get", .read, "Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.",
+              returns: "usedInRenders:flag! nodes:records! links:records! outputID:id colors:" + choice(CompositeTone.self) + "!"),
+        .init("composite.look", .edit, "Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. "
+                  + "Looks with distance start that many meters from the camera, or 5.",
+              "look:" + choice(CompositeLook.self) + "! objectIDs:ids distance:number"),
+        .init("composite.add", .edit, "Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. "
+                  + "compositeOperations lists the operations and their settings.",
+              "nodeID:id! operation:" + AutomationCompositing.variants.map(\.name).joined(separator: "|") + "! name:text settings:settings objectIDs:ids materialIDs:ids afterID:id fromID:id x:number y:number",
+              returns: "nodeID:id!"),
+        .init("composite.set", .edit, "Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers.",
+              "nodeID:id! name:text settings:settings objectIDs:ids materialIDs:ids x:number y:number"),
+        .init("composite.source", .edit, "Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.",
+              "nodeID:id! name:text sceneID:id viewLayerID:id cameraID:id imageID:id"),
+        .init("composite.edit", .edit, "Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. "
+                  + "colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. "
+                  + "connect goes from fromID to nodeID, and disconnect without input frees every input.",
+              "operation:" + AutomationCompositing.operations.joined(separator: "|") + "! nodeID:id fromID:id input:text newNodeID:id"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,
               returns: "total:integer! materials:records!"),
         .init("images.list", .materialRead, "Lists the images in the project, one page at a time.", page,
@@ -316,7 +336,7 @@ public enum ScriptingAPI {
         .init("material.slots", .materialRead, "Lists the material in each slot of an object. An empty slot is null.", "id:id!",
               returns: "slots:ids!"),
         .init("material.add", .materialEdit, "Adds a material.", "materialID:id! name:text! settings:settings", returns: "materialID:id! name:text!"),
-        .init("material.set", .materialEdit, "Renames a material or changes its settings.", "materialID:id! name:text settings:settings"),
+        .init("material.set", .materialEdit, "Renames a material or changes its settings. materials.list shows the IDs.", "materialID:id! name:text settings:settings"),
         .init("material.copy", .materialEdit, "Makes a copy of a material.", "materialID:id! newMaterialID:id! name:text", returns: "materialID:id! name:text!"),
         .init("material.remove", .materialEdit, "Deletes a material that no object uses.", "materialID:id!"),
         .init("materials.removeUnused", .materialEdit, "Deletes every material that no object uses.", returns: "materialIDs:ids!"),
@@ -496,7 +516,8 @@ public enum ScriptingAPI {
         "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
         "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+        "numbers": "One flat list of numbers. A ramp has five for each color: position, red, green, blue, opacity. A curve has two for each point.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, compositeOperations, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
         "sizeCurve": "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
         "colorCurve": "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
@@ -522,6 +543,7 @@ public enum ScriptingAPI {
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "curveModifiers": curveModifiers.map(\.json),
+            "compositeOperations": AutomationCompositing.variants.map(\.json),
             "materialSettings": materialSettings.map(\.json),
             "textureSettings": textureSettings.map(\.json),
             "combineSettings": combineSettings.map(\.json),

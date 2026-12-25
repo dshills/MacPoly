@@ -6,7 +6,9 @@ MacPoly comes with 103 materials: woods, stones, bricks, walls, metals, fabrics,
 
 Honey is almost clear in a thin thread and amber in a full jar. Any see-through material can do that. In **UV & Materials**, raise **Color depth**: it's the distance after which light has the material's color. Thin places are paler, and deep ones are darker. At 0 the surface is tinted once, however thick the object is.
 
-Scripts and agents set it as `tintDepth`.
+When you put honey, syrup or another material with a color depth from the library on an object, the depth is fitted to that object. A drop and a full jar then both have the color you saw in the library. Objects of very different size each get a material of their own. Change **Color depth** afterwards when you want true sizes, where a drop is paler than a jar.
+
+Scripts and agents set it as `tintDepth`. `asset_library` with `use` fits it too.
 
 ## Real size
 

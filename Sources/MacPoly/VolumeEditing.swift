@@ -202,6 +202,26 @@ struct VolumeView {
         return p.w > 1e-6 && p.z >= 0 ? screen(p) : nil
     }
 
+    /// The place of a line of the world that comes closest to a point on screen, how far away it is there in points, and how far into the
+    /// picture. The part behind the camera is cut off.
+    func nearest(_ a: SIMD3<Double>, _ b: SIMD3<Double>, to point: SIMD2<Double>, along ray: (origin: SIMD3<Double>, direction: SIMD3<Double>)) -> (away: Double, depth: Double)? {
+        var p = clip(a), q = clip(b), from = a, to = b
+        if p.z < 0, q.z < 0 { return nil }
+        if p.z < 0 {
+            let cut = p.z / (p.z - q.z)
+            (p, from) = (p + (q - p) * cut, a + (b - a) * cut)
+        } else if q.z < 0 {
+            let cut = q.z / (q.z - p.z)
+            (q, to) = (q + (p - q) * cut, b + (a - b) * cut)
+        }
+        guard p.w > 1e-9, q.w > 1e-9 else { return nil }
+        let start = screen(p), along = screen(q) - start, length = simd_length_squared(along)
+        let t = length > 0 ? min(max(simd_dot(point - start, along) / length, 0), 1) : 0
+        // Even steps on screen are not even in the world.
+        let place = from + (to - from) * (t * p.w / (t * p.w + (1 - t) * q.w))
+        return (simd_distance(point, start + along * t), simd_dot(place - ray.origin, ray.direction))
+    }
+
     /// A line of the world with the part behind the camera cut off.
     func line(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> (SIMD2<Double>, SIMD2<Double>)? {
         var p = clip(a), q = clip(b)
@@ -281,6 +301,16 @@ struct VolumeBox: Equatable {
     func isOnClearHandle(_ point: SIMD2<Double>, _ view: VolumeView) -> Bool {
         guard let side = handle(at: point, view), let at = view.point(handle(side)), let middle = view.point(place(.zero)) else { return false }
         return simd_distance(at, point) <= 8 && simd_distance(at, middle) >= 40
+    }
+
+    /// How far a click is from the outline, in points. Nil when it is out of reach, or when a solid object lies in front of the outline there.
+    /// `solid` is the place on that object, and is only asked for near the outline. Where both are equally far, the object wins.
+    func click(at point: SIMD2<Double>, _ view: VolumeView, solid: () -> SIMD3<Double>?) -> Double? {
+        guard let ray = view.ray(point) else { return nil }
+        let near = edges.compactMap { view.nearest($0.a, $0.b, to: point, along: ray) }.filter { $0.away <= Self.outlineReach }
+        guard !near.isEmpty else { return nil }
+        let wall = solid().map { simd_dot($0 - ray.origin, ray.direction) } ?? .infinity
+        return near.filter { $0.depth < wall - 1e-3 * abs(wall) || wall == .infinity }.map(\.away).min()
     }
 
     /// How far a point is from the nearest line of the box, in points.

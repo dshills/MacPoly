@@ -2,13 +2,6 @@ import CoreGraphics
 import Foundation
 import PolyCore
 
-/// The end of a wire on a card.
-struct MaterialSocketID: Hashable {
-    let node: NodeID
-    let socket: String
-    let output: Bool
-}
-
 extension [SIMD2<Double>] {
     /// Points keep their order, so one stops just short of its neighbors.
     func moving(_ i: Int, to point: SIMD2<Double>) -> [SIMD2<Double>] {
@@ -35,7 +28,7 @@ extension ShaderNodeGraph {
     func linkedOutputs(of id: NodeID) -> Set<String> { Set(links.lazy.filter { $0.fromNodeID == id }.map(\.fromSocket)) }
 
     /// Puts a wire on an input, which holds one at a time. Throws when the wire would close a loop.
-    mutating func connect(_ from: MaterialSocketID, to: MaterialSocketID) throws {
+    mutating func connect(_ from: NodeSocketID, to: NodeSocketID) throws {
         guard from.output, !to.output, from.node != to.node else { return }
         var next = self
         next.links.removeAll { $0.toNodeID == to.node && $0.toSocket == to.socket }
@@ -48,7 +41,7 @@ extension ShaderNodeGraph {
         self = next
     }
 
-    mutating func disconnect(_ input: MaterialSocketID) {
+    mutating func disconnect(_ input: NodeSocketID) {
         links.removeAll { $0.toNodeID == input.node && $0.toSocket == input.socket }
     }
 
@@ -73,28 +66,7 @@ extension ShaderNodeGraph {
 
     /// The free place for a card of this size that is nearest to `point`.
     func freeSpot(near point: CGPoint, for size: CGSize, pictures: Bool) -> SIMD2<Double> {
-        let taken = nodes.map { frame(of: $0, pictures: pictures).insetBy(dx: -18, dy: -18) }
-        func isFree(_ p: CGPoint) -> Bool { !taken.contains { $0.intersects(CGRect(origin: p, size: size)) } }
-        func distance(_ p: CGPoint) -> CGFloat { hypot(p.x - point.x, p.y - point.y) }
-        var best = point
-        search: if !isFree(point) {
-            for ring in 1...60 {
-                let reach = CGFloat(ring) * 32
-                var free: [CGPoint] = []
-                for offset in stride(from: -reach, through: reach, by: 32) {
-                    for way in [CGSize(width: offset, height: reach), CGSize(width: offset, height: -reach),
-                                CGSize(width: reach, height: offset), CGSize(width: -reach, height: offset)] {
-                        let spot = CGPoint(x: point.x + way.width, y: point.y + way.height)
-                        if isFree(spot) { free.append(spot) }
-                    }
-                }
-                if let nearest = free.min(by: { distance($0) < distance($1) }) {
-                    best = nearest
-                    break search
-                }
-            }
-        }
-        return SIMD2(Double(best.x.rounded()), Double(best.y.rounded()))
+        NodeBoardPlacement.freeSpot(near: point, for: size, among: nodes.map { frame(of: $0, pictures: pictures) })
     }
 
     func hasOverlaps(pictures: Bool) -> Bool {

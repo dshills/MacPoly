@@ -127,6 +127,60 @@
     },
     {
       "changes" : true,
+      "name" : "rig_reduce_bones",
+      "settings" : {
+        "properties" : {
+          "limits" : {
+            "description" : "MacPoly picks the bones that show the least until each group is small enough.",
+            "items" : {
+              "properties" : {
+                "atMost" : {
+                  "description" : "How many of them may stay, from 0.",
+                  "type" : "integer"
+                },
+                "bones" : {
+                  "description" : "A chain or group of bones.",
+                  "items" : {
+                    "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "bones",
+                "atMost"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "preview" : {
+            "description" : "Only say what would happen. Default false.",
+            "type" : "boolean"
+          },
+          "remove" : {
+            "description" : "Exactly these bones go.",
+            "items" : {
+              "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "skeleton" : {
+            "description" : "Armature name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones."
+    },
+    {
+      "changes" : true,
       "name" : "cad_link_load",
       "settings" : {
         "properties" : {
@@ -5170,6 +5224,10 @@
                   "description" : "Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.",
                   "type" : "boolean"
                 },
+                "roundness" : {
+                  "description" : "How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.",
+                  "type" : "number"
+                },
                 "seed" : {
                   "description" : "Another number lays the locks a little differently.",
                   "type" : "integer"
@@ -5241,6 +5299,10 @@
           },
           "mess" : {
             "description" : "0 tidy to 1 wild.",
+            "type" : "number"
+          },
+          "overEyes" : {
+            "description" : "For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.",
             "type" : "number"
           },
           "part" : {
@@ -9405,6 +9467,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "The part in words, such as \"top rim\" or \"vertical edges\". See mesh_select_faces.",
+            "type" : "string"
+          },
           "profile" : {
             "description" : "Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).",
             "type" : "number"
@@ -9424,7 +9490,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection)."
+      "summary" : "Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection)."
     },
     {
       "changes" : true,
@@ -9492,6 +9558,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top\", \"top rim\" or \"points of top\". See mesh_select_faces.",
             "type" : "string"
           },
           "profile" : {
@@ -9578,6 +9648,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top\", \"top rim\" or \"points of top\". See mesh_select_faces.",
             "type" : "string"
           },
           "separate" : {
@@ -9678,6 +9752,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "The part in words, such as \"top\", \"top rim\" or \"points of top\". See mesh_select_faces.",
+            "type" : "string"
+          },
           "shapeAngle" : {
             "description" : "triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.",
             "type" : "number"
@@ -9728,6 +9806,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top rim\" or \"vertical edges\". See mesh_select_faces.",
             "type" : "string"
           }
         },
@@ -10225,6 +10307,462 @@
     },
     {
       "changes" : true,
+      "name" : "composite_graph",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do",
+            "enum" : [
+              "operations",
+              "inspect",
+              "look",
+              "build",
+              "add",
+              "insert",
+              "set",
+              "pick",
+              "connect",
+              "disconnect",
+              "remove",
+              "duplicate",
+              "mute",
+              "output",
+              "source",
+              "tidy",
+              "activate",
+              "render",
+              "clear"
+            ],
+            "type" : "string"
+          },
+          "bounces" : {
+            "description" : "Path tracer maximum bounces for render (1-16, default 6).",
+            "type" : "integer"
+          },
+          "camera" : {
+            "description" : "For source: camera object name or UUID.",
+            "type" : "string"
+          },
+          "colors" : {
+            "description" : "For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render.",
+            "enum" : [
+              "scene",
+              "file"
+            ],
+            "type" : "string"
+          },
+          "denoise" : {
+            "description" : "Remove path tracer noise for render (default true).",
+            "type" : "boolean"
+          },
+          "distance" : {
+            "description" : "For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.",
+            "type" : "number"
+          },
+          "draft" : {
+            "description" : "For render: coarser surfaces, as the canvas shows while something is dragged. Default false.",
+            "type" : "boolean"
+          },
+          "engine" : {
+            "description" : "For render: raster is Quick, pathtracer is Realistic. Default pathtracer.",
+            "enum" : [
+              "raster",
+              "pathtracer"
+            ],
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "For render, pick and look. Default 0.",
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "Node whose result goes in, for connect. For insert: connect only this node to the new one.",
+            "type" : "string"
+          },
+          "height" : {
+            "description" : "For render. Default follows the width.",
+            "type" : "integer"
+          },
+          "input" : {
+            "description" : "Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.",
+            "type" : "string"
+          },
+          "inputs" : {
+            "properties" : {
+
+            },
+            "type" : "object"
+          },
+          "layer" : {
+            "description" : "For source: view layer name or UUID.",
+            "type" : "string"
+          },
+          "look" : {
+            "description" : "Ready look",
+            "enum" : [
+              "studio",
+              "softGlow",
+              "cinema",
+              "crisp",
+              "noir",
+              "dreamy",
+              "depthHaze",
+              "shallowFocus",
+              "objectInColor"
+            ],
+            "type" : "string"
+          },
+          "materials" : {
+            "description" : "Materials of a materialMask.",
+            "items" : {
+              "description" : "Material name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of a new node, a new name for set, or the name of a source.",
+            "type" : "string"
+          },
+          "names" : {
+            "description" : "Several nodes for remove, duplicate and mute, instead of node.",
+            "items" : {
+              "description" : "Node name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "node" : {
+            "description" : "Node name or UUID.",
+            "type" : "string"
+          },
+          "nodes" : {
+            "description" : "For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.",
+            "items" : {
+              "properties" : {
+                "inputs" : {
+                  "properties" : {
+
+                  },
+                  "type" : "object"
+                },
+                "materials" : {
+                  "description" : "For materialMask.",
+                  "items" : {
+                    "description" : "Material",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "muted" : {
+                  "description" : "Let the picture pass unchanged.",
+                  "type" : "boolean"
+                },
+                "name" : {
+                  "description" : "Name, unique in this call. inputs refer to it.",
+                  "type" : "string"
+                },
+                "objects" : {
+                  "description" : "For objectMask.",
+                  "items" : {
+                    "description" : "Object",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "operation" : {
+                  "description" : "Operation type from the operations action, such as glare or colorBalance.",
+                  "type" : "string"
+                },
+                "settings" : {
+                  "properties" : {
+
+                  },
+                  "type" : "object"
+                }
+              },
+              "required" : [
+                "name",
+                "operation"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "objects" : {
+            "description" : "Objects of an objectMask, or what the look objectInColor keeps.",
+            "items" : {
+              "description" : "Object name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "on" : {
+            "description" : "For activate and mute. Default true.",
+            "type" : "boolean"
+          },
+          "operation" : {
+            "description" : "Operation type from the operations action, such as glare or colorBalance.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "PNG file to write, for render.",
+            "type" : "string"
+          },
+          "picture" : {
+            "description" : "For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.",
+            "type" : "string"
+          },
+          "region" : {
+            "description" : "Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.",
+            "items" : {
+              "description" : "From 0 to 1",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "samples" : {
+            "description" : "For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.",
+            "type" : "integer"
+          },
+          "scene" : {
+            "description" : "For source: scene name or UUID.",
+            "type" : "string"
+          },
+          "settings" : {
+            "properties" : {
+
+            },
+            "type" : "object"
+          },
+          "shutter" : {
+            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "type" : "number"
+          },
+          "transparent" : {
+            "description" : "For render: see-through background. Default false.",
+            "type" : "boolean"
+          },
+          "width" : {
+            "description" : "For render. Default is the render width of the project.",
+            "type" : "integer"
+          },
+          "x" : {
+            "description" : "Place of the card. For pick: place in the picture, 0 at the left to 1.",
+            "type" : "number"
+          },
+          "y" : {
+            "description" : "Place of the card. For pick: place in the picture, 0 at the top to 1.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out."
+    },
+    {
+      "changes" : false,
+      "name" : "deliver_shots",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do",
+            "enum" : [
+              "create",
+              "run"
+            ],
+            "type" : "string"
+          },
+          "apertureFStop" : {
+            "description" : "Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.",
+            "type" : "number"
+          },
+          "bounces" : {
+            "description" : "Path tracer maximum bounces (1-16, default 6).",
+            "type" : "integer"
+          },
+          "compositing" : {
+            "description" : "false leaves the compositing graph out. true also applies it to EXR files.",
+            "type" : "boolean"
+          },
+          "denoise" : {
+            "description" : "Remove path tracer noise (default true).",
+            "type" : "boolean"
+          },
+          "engine" : {
+            "description" : "Render engine (default raster).",
+            "enum" : [
+              "raster",
+              "pathtracer"
+            ],
+            "type" : "string"
+          },
+          "filename" : {
+            "description" : "File names with {shot} and {frame}. Default {shot}-{frame}.",
+            "type" : "string"
+          },
+          "focusDistance" : {
+            "description" : "Focus distance in meters. Defaults to the camera's own, then the project's.",
+            "type" : "number"
+          },
+          "fps" : {
+            "description" : "Frames per second, or its numerator. Default 24.",
+            "type" : "integer"
+          },
+          "fpsDenominator" : {
+            "description" : "Such as 1001. Default 1.",
+            "type" : "integer"
+          },
+          "height" : {
+            "description" : "Default is the render height of the project.",
+            "type" : "integer"
+          },
+          "outputDirectory" : {
+            "description" : "For create: the folder in which the new folder is made.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "For run: path to the job.json file.",
+            "type" : "string"
+          },
+          "quality" : {
+            "description" : "Path tracer quality. spp, bounces and denoise still win.",
+            "enum" : [
+              "draft",
+              "good",
+              "final"
+            ],
+            "type" : "string"
+          },
+          "resume" : {
+            "description" : "For run: continue earlier work. Default false.",
+            "type" : "boolean"
+          },
+          "samples" : {
+            "description" : "Raster samples: 1 or 4.",
+            "type" : "integer"
+          },
+          "shots" : {
+            "description" : "For create.",
+            "items" : {
+              "properties" : {
+                "camera" : {
+                  "description" : "Camera object name or UUID. Default follows the camera markers of the animation, then the active camera.",
+                  "type" : "string"
+                },
+                "clip" : {
+                  "description" : "Animation name or UUID.",
+                  "type" : "string"
+                },
+                "cuts" : {
+                  "description" : "Camera switches, in order.",
+                  "items" : {
+                    "properties" : {
+                      "camera" : {
+                        "description" : "Camera object name or UUID",
+                        "type" : "string"
+                      },
+                      "frame" : {
+                        "description" : "Frame",
+                        "type" : "integer"
+                      }
+                    },
+                    "required" : [
+                      "frame",
+                      "camera"
+                    ],
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                },
+                "drawing" : {
+                  "description" : "Include the drawing of the project.",
+                  "type" : "boolean"
+                },
+                "end" : {
+                  "description" : "Last frame, included",
+                  "type" : "integer"
+                },
+                "image" : {
+                  "description" : "png, or exr for compositing elsewhere. Default png.",
+                  "enum" : [
+                    "png",
+                    "exr"
+                  ],
+                  "type" : "string"
+                },
+                "layer" : {
+                  "description" : "View layer name or UUID.",
+                  "type" : "string"
+                },
+                "movie" : {
+                  "description" : "Also make a movie of the pictures.",
+                  "enum" : [
+                    "mp4H264",
+                    "mp4HEVC",
+                    "proRes422",
+                    "proRes4444"
+                  ],
+                  "type" : "string"
+                },
+                "name" : {
+                  "description" : "Unique name of the shot. Default Shot-1, Shot-2 and so on.",
+                  "type" : "string"
+                },
+                "passes" : {
+                  "description" : "Separate layers in EXR files.",
+                  "type" : "boolean"
+                },
+                "scene" : {
+                  "description" : "Scene name or UUID. Default is the active one.",
+                  "type" : "string"
+                },
+                "start" : {
+                  "description" : "First frame",
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "start",
+                "end"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "shutter" : {
+            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "type" : "number"
+          },
+          "spp" : {
+            "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
+            "type" : "integer"
+          },
+          "transparent" : {
+            "description" : "Transparent background. Default is the setting of the project.",
+            "type" : "boolean"
+          },
+          "version" : {
+            "description" : "Name of the output folder. Default Review-01.",
+            "type" : "string"
+          },
+          "width" : {
+            "description" : "Default is the render width of the project.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders."
+    },
+    {
+      "changes" : true,
       "name" : "mesh_budget",
       "settings" : {
         "properties" : {
@@ -10295,7 +10833,7 @@
             "type" : "string"
           },
           "pose" : {
-            "description" : "The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.",
+            "description" : "The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.",
             "enum" : [
               "rest",
               "relaxed",
@@ -10338,7 +10876,7 @@
             "type" : "string"
           },
           "wrist" : {
-            "description" : "With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.",
+            "description" : "With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers.",
             "type" : "boolean"
           }
         },
@@ -10376,6 +10914,10 @@
             "description" : "The cloth, such as #f0e6d2.",
             "type" : "string"
           },
+          "creases" : {
+            "description" : "Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.",
+            "type" : "number"
+          },
           "depth" : {
             "description" : "How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.",
             "type" : "number"
@@ -10407,6 +10949,10 @@
           },
           "gathers" : {
             "description" : "Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "laceDepth" : {
+            "description" : "How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5.",
             "type" : "number"
           },
           "layers" : {
@@ -10674,6 +11220,7 @@
               "chest",
               "waist",
               "hips",
+              "corset",
               "left_upper_arm",
               "right_upper_arm",
               "left_forearm",
@@ -10706,13 +11253,14 @@
             "type" : "boolean"
           },
           "set" : {
-            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.",
+            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps.",
             "enum" : [
               "corset",
               "shoulders",
               "belt",
               "thigh",
               "cuffs",
+              "bracers",
               "boots"
             ],
             "type" : "string"
@@ -10760,6 +11308,50 @@
         "type" : "object"
       },
       "summary" : "Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step."
+    },
+    {
+      "changes" : false,
+      "name" : "mesh_points",
+      "settings" : {
+        "properties" : {
+          "after" : {
+            "description" : "Go on behind this vertex ID, for long lists.",
+            "type" : "integer"
+          },
+          "frame" : {
+            "description" : "Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.",
+            "type" : "integer"
+          },
+          "limit" : {
+            "description" : "1 to 5000 points, default 500.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh name or UUID. Its children are not included.",
+            "type" : "string"
+          },
+          "space" : {
+            "description" : "world (default), or object for its own coordinates.",
+            "enum" : [
+              "world",
+              "object"
+            ],
+            "type" : "string"
+          },
+          "vertexIDs" : {
+            "description" : "Only these. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use."
     },
     {
       "changes" : false,
@@ -11463,7 +12055,7 @@
             "type" : "number"
           },
           "direction" : {
-            "description" : "Normal direction selector.",
+            "description" : "Instead of words, all faces that look this way.",
             "enum" : [
               "+X",
               "-X",
@@ -11475,18 +12067,30 @@
             ],
             "type" : "string"
           },
+          "kind" : {
+            "description" : "What to select. By default what the words name.",
+            "enum" : [
+              "faces",
+              "edges",
+              "points"
+            ],
+            "type" : "string"
+          },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words.",
             "type" : "string"
           }
         },
         "required" : [
-          "object",
-          "direction"
+          "object"
         ],
         "type" : "object"
       },
-      "summary" : "Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection."
+      "summary" : "Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in \"top rim\". \"vertical edges\", \"sharp edges\", \"open edges\", \"edges between top and sides\", \"faces facing up\", \"upper half\", \"above 80%\", \"material Oak\", \"group Lip\", \"bone Head\", \"near Handle within 0.02\". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes."
     },
     {
       "changes" : true,
@@ -11528,6 +12132,10 @@
           "object" : {
             "description" : "Mesh object name or UUID.",
             "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top\" or \"front and left\". See mesh_select_faces.",
+            "type" : "string"
           }
         },
         "required" : [
@@ -11536,7 +12144,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`."
+      "summary" : "Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`."
     },
     {
       "changes" : true,
@@ -11570,6 +12178,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "The part in words, such as \"top\" or \"front and left\". See mesh_select_faces.",
+            "type" : "string"
+          },
           "thickness" : {
             "description" : "Inset border thickness in meters.",
             "type" : "number"
@@ -11581,7 +12193,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`."
+      "summary" : "Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`."
     },
     {
       "changes" : true,
@@ -12089,7 +12701,7 @@
             "type" : "number"
           },
           "spacing" : {
-            "description" : "curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.",
+            "description" : "curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.",
             "enum" : [
               "count",
               "distance",
@@ -12423,7 +13035,7 @@
             "type" : "string"
           },
           "tintDepth" : {
-            "description" : "How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).",
+            "description" : "How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).",
             "type" : "number"
           },
           "transmission" : {
@@ -12524,13 +13136,17 @@
             "type" : "string"
           },
           "softAurora" : {
-            "description" : "Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.",
+            "description" : "Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.",
             "type" : "boolean"
+          },
+          "waterLight" : {
+            "description" : "Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.",
+            "type" : "number"
           }
         },
         "type" : "object"
       },
-      "summary" : "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset."
+      "summary" : "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun."
     },
     {
       "changes" : true,
@@ -12945,7 +13561,7 @@
       "settings" : {
         "properties" : {
           "endFrame" : {
-            "description" : "End frame inclusive (default 47).",
+            "description" : "End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.",
             "type" : "integer"
           },
           "fps" : {
@@ -13067,15 +13683,15 @@
       "settings" : {
         "properties" : {
           "aovDir" : {
-            "description" : "Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).",
+            "description" : "Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.",
             "type" : "string"
           },
           "apertureFStop" : {
-            "description" : "f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.",
+            "description" : "Depth of field (0 = all sharp). Default from the camera, then the project.",
             "type" : "number"
           },
           "bounces" : {
-            "description" : "Path tracer bounces (1-16, default 6).",
+            "description" : "Path tracer: 1-16, default 6.",
             "type" : "integer"
           },
           "camera" : {
@@ -13091,7 +13707,7 @@
             "type" : "boolean"
           },
           "engine" : {
-            "description" : "Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).",
+            "description" : "raster (default, fast) or pathtracer (realistic).",
             "enum" : [
               "raster",
               "pathtracer"
@@ -13099,19 +13715,19 @@
             "type" : "string"
           },
           "estimateOnly" : {
-            "description" : "Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).",
+            "description" : "Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.",
             "type" : "boolean"
           },
           "focusDistance" : {
-            "description" : "Focus distance in meters. Defaults to the camera's, then the project's.",
+            "description" : "Meters. Default as for apertureFStop.",
             "type" : "number"
           },
           "frame" : {
-            "description" : "Animation frame to render (default 0).",
+            "description" : "Default 0.",
             "type" : "integer"
           },
           "height" : {
-            "description" : "Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.",
+            "description" : "Pixels, like width.",
             "type" : "integer"
           },
           "includeBase64Image" : {
@@ -13119,11 +13735,11 @@
             "type" : "boolean"
           },
           "outputPath" : {
-            "description" : "Optional file path to save the rendered PNG.",
+            "description" : "File path for the PNG.",
             "type" : "string"
           },
           "quality" : {
-            "description" : "Path tracer quality for this picture. spp, bounces and denoise still win.",
+            "description" : "Path tracer quality. spp, bounces and denoise still win.",
             "enum" : [
               "draft",
               "good",
@@ -13131,12 +13747,20 @@
             ],
             "type" : "string"
           },
+          "region" : {
+            "description" : "Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.",
+            "items" : {
+              "description" : "From 0 to 1",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
           "samples" : {
-            "description" : "Raster samples: 1 or 4 (default 1).",
+            "description" : "For raster: 1 or 4 (default 1).",
             "type" : "integer"
           },
           "shadingMode" : {
-            "description" : "Shading mode (default sceneLit).",
+            "description" : "Default sceneLit.",
             "enum" : [
               "wireframe",
               "solid",
@@ -13146,8 +13770,12 @@
             ],
             "type" : "string"
           },
+          "shutter" : {
+            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "type" : "number"
+          },
           "size" : {
-            "description" : "Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.",
+            "description" : "Instead of width and height.",
             "enum" : [
               "HD",
               "4K",
@@ -13157,15 +13785,15 @@
             "type" : "string"
           },
           "spp" : {
-            "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
+            "description" : "Path tracer samples per pixel, 1-4096. Default from the project, or 32.",
             "type" : "integer"
           },
           "transparent" : {
-            "description" : "Transparent background (default false).",
+            "description" : "Transparent background.",
             "type" : "boolean"
           },
           "viewLight" : {
-            "description" : "Light a scene that has no lights or sky of its own with one of the app's looks.",
+            "description" : "A look of the app that lights a scene without lights or sky of its own.",
             "enum" : [
               "gallery",
               "galleryNight",
@@ -13177,13 +13805,13 @@
             "type" : "string"
           },
           "width" : {
-            "description" : "Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.",
+            "description" : "Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.",
             "type" : "integer"
           }
         },
         "type" : "object"
       },
-      "summary" : "Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at."
+      "summary" : "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at."
     },
     {
       "changes" : false,
@@ -13238,6 +13866,14 @@
       "name" : "render_movie",
       "settings" : {
         "properties" : {
+          "apertureFStop" : {
+            "description" : "Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.",
+            "type" : "number"
+          },
+          "bounces" : {
+            "description" : "Path tracer maximum bounces (1-16, default 6).",
+            "type" : "integer"
+          },
           "camera" : {
             "description" : "Optional camera object name or UUID.",
             "type" : "string"
@@ -13246,9 +13882,25 @@
             "description" : "Clip name or UUID (defaults to active clip).",
             "type" : "string"
           },
+          "denoise" : {
+            "description" : "Remove path tracer noise (default true).",
+            "type" : "boolean"
+          },
           "endFrame" : {
             "description" : "End frame inclusive (defaults to clip endFrame or 23).",
             "type" : "integer"
+          },
+          "engine" : {
+            "description" : "Render engine (default raster).",
+            "enum" : [
+              "raster",
+              "pathtracer"
+            ],
+            "type" : "string"
+          },
+          "focusDistance" : {
+            "description" : "Focus distance in meters. Defaults to the camera's own, then the project's.",
+            "type" : "number"
           },
           "format" : {
             "description" : "Output movie format (default mp4H264).",
@@ -13272,6 +13924,15 @@
             "description" : "Overwrite existing output file (default true).",
             "type" : "boolean"
           },
+          "quality" : {
+            "description" : "Path tracer quality. spp, bounces and denoise still win.",
+            "enum" : [
+              "draft",
+              "good",
+              "final"
+            ],
+            "type" : "string"
+          },
           "samples" : {
             "description" : "Samples per pixel: 1 or 4 (default 1).",
             "type" : "integer"
@@ -13285,6 +13946,14 @@
               "sceneLit"
             ],
             "type" : "string"
+          },
+          "shutter" : {
+            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "type" : "number"
+          },
+          "spp" : {
+            "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
+            "type" : "integer"
           },
           "startFrame" : {
             "description" : "Start frame (defaults to clip startFrame or 0).",
@@ -13354,8 +14023,12 @@
             },
             "type" : "array"
           },
+          "children" : {
+            "description" : "false writes the named object alone. Default true.",
+            "type" : "boolean"
+          },
           "object" : {
-            "description" : "Optional single object name or UUID to export.",
+            "description" : "Name or UUID of the object to export, with its children. Default the whole scene.",
             "type" : "string"
           },
           "outputPath" : {
@@ -13404,7 +14077,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package."
+      "summary" : "Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package."
     },
     {
       "changes" : true,
@@ -15886,7 +16559,7 @@
             "type" : "string"
           },
           "distanceScale" : {
-            "description" : "Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.",
+            "description" : "Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.",
             "type" : "number"
           },
           "elevationDegrees" : {
@@ -15915,7 +16588,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field."
+      "summary" : "Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field."
     },
     {
       "changes" : false,
@@ -23221,11 +23894,26 @@
       "name" : "scene_inspect_material_usage",
       "settings" : {
         "properties" : {
-
+          "limit" : {
+            "description" : "Most materials to list (1-200, default 100).",
+            "type" : "integer"
+          },
+          "match" : {
+            "description" : "Only materials whose name contains this text.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Name or UUID. Only materials of this object and its children.",
+            "type" : "string"
+          },
+          "offset" : {
+            "description" : "Materials to skip, to read on (default 0).",
+            "type" : "integer"
+          }
         },
         "type" : "object"
       },
-      "summary" : "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene."
+      "summary" : "List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses."
     },
     {
       "changes" : true,
@@ -25648,7 +26336,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call."
+      "summary" : "Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph."
     },
     {
       "changes" : true,
@@ -25674,7 +26362,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG."
+      "summary" : "Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph."
     },
     {
       "changes" : true,

@@ -25,7 +25,7 @@ public enum ViewLight {
         guard environment.sunSky == nil, environment.hdriImageID == nil, !environment.hdriVisibleInBackground, environment.atmosphere.fogDensity <= 0,
               environment.preset == .studio || environment.preset == .transparent else { return false }
         let lamps = lamps(in: scene)
-        return lamps.count <= 1 && lamps.allSatisfy { $0.kind.lightData.map { $0.kind == .directional && $0.shaping == .standard } ?? false }
+        return lamps.count <= 1 && lamps.allSatisfy { $0.kind.lightData.map { $0.kind == .directional && $0.shaping.isUntouchedSun } ?? false }
     }
 
     private static func lamps(in scene: DocumentSnapshot) -> [SceneObject] {
@@ -50,6 +50,8 @@ public enum ViewLight {
         guard suits(scene) else { return scene }
         let light = StageLight.values(look, dark: dark)
         var scene = scene
+        // The sun of the view casts shadows as soft as those of the light it replaces.
+        let shaping = lamps(in: scene).first?.kind.lightData?.shaping ?? .standard
         for lamp in lamps(in: scene) { scene.objects[lamp.id]?.renderVisible = false; scene.objects[lamp.id]?.viewportVisible = false }
         scene.images[skyID] = sky(light, key: "\(look.rawValue) \(dark)")
         scene.environment.hdriImageID = skyID
@@ -61,7 +63,7 @@ public enum ViewLight {
         // Lamps shine along their own -Z, like cameras look.
         let lamp = SceneObject(id: lampID, name: "Light of the View", collectionID: scene.rootCollectionID, childOrder: scene.objectOrder.count,
                                transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(light.toKey) * 10, target: .zero),
-                               kind: .light(LightData(kind: .directional, color: SIMD3<Double>(light.keyColor), intensity: Double(light.keyIntensity))))
+                               kind: .light(LightData(kind: .directional, color: SIMD3<Double>(light.keyColor), intensity: Double(light.keyIntensity), shaping: shaping)))
         scene.objects[lampID] = lamp
         scene.objectOrder.append(lampID)
         scene.collections[scene.rootCollectionID]?.objectIDs.append(lampID)

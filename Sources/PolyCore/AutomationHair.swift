@@ -18,13 +18,13 @@ enum AutomationHair {
             var all: [String: Any] = ["id": id.uuidString, "triangles": triangles]
             if let layers = style.layers {
                 let swing = style.swing ?? HairSwing()
-                (all["layers"], all["swing"], all["stiffness"]) = (layers.map(\.report), swing.swing, swing.stiffness)
+                (all["layers"], all["swing"], all["stiffness"], all["overEyes"]) = (layers.map(\.report), swing.swing, swing.stiffness, style.overEyes)
             }
             return all
         }
         let plain: [Double?] = [a.length, a.volume, a.parting, a.curl, a.mess, a.density], drawn = a.style.flatMap(LayeredCut.init(toolName:))
         // Without anything to change, drawn hair is only listed.
-        if let style = old?.hair, style.layers != nil, a.style == nil, a.finish == nil, a.seed == nil, a.color == nil, a.layers == nil, a.picture == nil, a.swing == nil, a.stiffness == nil, a.ribbonColor == nil, plain.allSatisfy({ $0 == nil }),
+        if let style = old?.hair, style.layers != nil, a.style == nil, a.finish == nil, a.seed == nil, a.color == nil, a.layers == nil, a.picture == nil, a.swing == nil, a.stiffness == nil, a.overEyes == nil, a.ribbonColor == nil, plain.allSatisfy({ $0 == nil }),
            let mesh = old?.kind.meshData.flatMap({ scene.meshes[$0.meshID] }) { return .init(output: reply(style, mesh.cornerCount - 2 * mesh.faceCount)) }
         if let text = a.style, drawn == nil, HairStyle.Cut(rawValue: text) == nil { throw AutomationError("\(a.op): 'style' must be one of \(HairStyle.styleNames.joined(separator: ", ")).") }
         var style = HairStyle.changing(old?.hair, to: drawn == nil ? try choice(HairStyle.Cut.self, a.style, "style") : nil)
@@ -41,7 +41,7 @@ enum AutomationHair {
         do {
             if let drawn { style = try scene.drawnStyle(drawn, on: wearer, from: style) }
             if style.layers != nil, plain.contains(where: { $0 != nil }) || drawn != nil && a.finish.map({ $0 != "locks" }) == true { throw PolyCoreError.invalidOperation(HairStyle.layersDecide) }
-            style = try style.applying(HairLayerEdit.laid(a.layers ?? [], from: a.picture, on: { try scene.hairHead(of: wearer) })).swinging(a.swing, a.stiffness)
+            style = try style.applying(HairLayerEdit.laid(a.layers ?? [], from: a.picture, on: { try scene.hairHead(of: wearer) })).swinging(a.swing, a.stiffness).covering(a.overEyes)
             if let color = a.ribbonColor {
                 guard color.count == 4 else { throw AutomationError("\(a.op): 'ribbonColor' needs four numbers from 0 to 1.") }
                 style = try style.tied(with: [color[0], color[1], color[2]])

@@ -136,7 +136,7 @@ public final class MacPolyDocument: NSDocument {
     }
 
     /// Changes that a save would write.
-    private var hasUnsavedChanges: Bool { editorState.isDirty || super.isDocumentEdited }
+    private var hasUnsavedChanges: Bool { editorState.isDirty || editorState.compositing.hasDraft || super.isDocumentEdited }
 
     public override func makeWindowControllers() {
         let controller = StudioWindowController(document: self)
@@ -165,9 +165,9 @@ public final class MacPolyDocument: NSDocument {
                 if let view {
                     self.editorState.editorCamera = view
                     self.editorState.reevaluateScene()
-                } else if let view = LastViews.camera(of: loadResult.snapshot.documentID) {
-                    self.editorState.editorCamera = view
-                    self.editorState.reevaluateScene()
+                } else if !url.isInsideAnApp, let view = LastViews.camera(of: loadResult.snapshot.documentID) {
+                    // The examples in the app always open on their own shot.
+                    self.editorState.resume(view)
                 } else { self.editorState.adoptOpeningView() }
             }
             self.replaceEditorState(
@@ -225,7 +225,7 @@ public final class MacPolyDocument: NSDocument {
                 requiresRepair: self.editorState.requiresRepair,
                 expectedGeneration: expGen,
                 expectedFileIdentity: expId,
-                previewPNGData: self.renderOptionalPreviewPNG(for: committed)
+                previewPNGData: self.renderOptionalPreviewPNG(for: committed, replacing: saveOperation == .saveOperation ? absoluteOriginalContentsURL : nil)
             )
         }
 
@@ -402,6 +402,7 @@ public final class MacPolyDocument: NSDocument {
     /// Waits for the last material edits before a save or an export. Inside AppKit's save it would be too late:
     /// a second Save would then wait on the main thread, which these edits need to finish.
     func afterMaterialEdits(_ save: @escaping @MainActor () -> Void) {
+        editorState.compositing.finish()
         let nodes = editorState.materialNodes
         guard nodes.hasUnfinished else { return save() }
         Task {
@@ -456,6 +457,7 @@ public final class MacPolyDocument: NSDocument {
                 return
             }
         }
+        editorState.compositing.finish()
         if editorState.materialNodes.isBusy, !hasWaitedForNodes {
             // The last edit of a material is a moment away from being in the document.
             Task {
@@ -682,8 +684,12 @@ public final class MacPolyDocument: NSDocument {
         }
     }
 
-    private func renderOptionalPreviewPNG(for snapshot: DocumentSnapshot) -> Data? {
+    /// Saving never waits for a picture. While the shaders still compile, the project keeps the one it has until the next save.
+    private func renderOptionalPreviewPNG(for snapshot: DocumentSnapshot, replacing old: URL? = nil) -> Data? {
         guard editorState.isMetalAvailable else { return nil }
+        guard MetalViewportRenderer.canDrawNow() else {
+            return old.flatMap { try? Data(contentsOf: $0.appendingPathComponent("preview.png", isDirectory: false)) }
+        }
         guard let renderer = try? OffscreenRenderer() else { return nil }
         let packet = editorState.evaluator.evaluate(
             snapshot: snapshot,

@@ -586,9 +586,25 @@ private struct MotionKeyMaker {
         }
     }
 
+    /// Bones of hair and cloth that swing by themselves. Their keys stay marked as swing, so that they still follow every later change of the pose.
+    private func swinging(_ lines: [Line], _ job: Job) -> Set<JointID> {
+        let figures = Set(lines.compactMap { line -> SkeletonID? in
+            if case .track(let target) = line.channel { CurveTarget.track(target).joint?.skeleton } else { nil }
+        })
+        return figures.reduce(into: Set<JointID>()) { all, id in
+            var bones = before.swingingBones(of: id, clipID: job.shown)
+            // Keys by hand can also be in the figure's own animation, which plays beside this one.
+            if let own = before.skeletons[id]?.carrier?.clipID { bones.formIntersection(before.swingingBones(of: id, clipID: own)) }
+            // What a rule did to such a bone would be lost with the next swing.
+            if rigs.contains(id) { bones.subtract((before.skeletons[id]?.relations ?? []).filter(\.isActive).map(\.jointID)) }
+            all.formUnion(bones)
+        }
+    }
+
     /// Commits the keys to `after` and returns the commands that did it.
     private mutating func write(_ lines: [Line], _ kept: [[Int]], _ job: Job) throws -> [DocumentCommand] {
         guard let clip = after.clips[job.written] else { throw PolyCoreError.clipNotFound(job.written) }
+        let swinging = swinging(lines, job)
         var written = [DocumentCommand](), tracks = [AnimationTrack](), curves = [PropertyCurve](), covered = Set<AnimatedPath>()
         let layered = clip.action?.layers.isEmpty == false
         var top = AnimationClip(name: clip.name + " · Keys", fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame)
@@ -598,7 +614,9 @@ private struct MotionKeyMaker {
             let keys = frames.map { Keyframe(tick: job.ticks[$0], value: line.values[$0], interpolation: line.holds.contains($0) ? .step : .linear) }
             switch line.channel {
             case .track(let target):
-                tracks.append(AnimationTrack(target: target, keyframes: keys))
+                // A track that is there already keeps its identity, which is part of the mark.
+                let track = AnimationTrack(id: (layered ? nil : clip.tracks.first { $0.target == target }?.id) ?? TrackID(), target: target, keyframes: keys)
+                tracks.append(CurveTarget.track(target).joint.map { swinging.contains($0.joint) } == true ? track.markedAsSwing() : track)
                 covered.formUnion(Self.paths(target))
             case .property(let path):
                 covered.insert(path)

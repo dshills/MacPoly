@@ -123,11 +123,12 @@ final class BoneRelationExchangeTests: XCTestCase {
         XCTAssertThrowsError(try BVHMotion.encode(doc, skeletonID: rig.id, clipID: clip.id, coordinates: .init(up: .y, unit: .metres)))
     }
 
-    func testUSDNamesWhatItCannotCarry() throws {
+    /// Bones that follow other objects or bones arrive as plain motion of the bones.
+    func testUSDCarriesTheMotion() throws {
         let (doc, _, _) = try scene()
         let report = USDExporter.preflightUSDExport(snapshot: doc)
-        XCTAssertTrue(report.isBlocked)
-        XCTAssertTrue(report.errors.contains { $0.message.contains("bones that follow other objects or bones") }, "\(report.errors)")
+        XCTAssertFalse(report.isBlocked, "\(report.errors)")
+        try assertSameMotion(doc, USDImporter.importUSD(data: Data(USDExporter.exportUSDA(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).usdaString.utf8)).snapshot)
         let still = USDExporter.preflightUSDExport(snapshot: doc, options: .init(currentPoseFrame: 6))
         XCTAssertFalse(still.isBlocked, "\(still.errors)")
     }

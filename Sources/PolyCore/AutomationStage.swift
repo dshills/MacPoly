@@ -49,7 +49,7 @@ enum AutomationStage {
         switch a.op {
         case "light.add":
             guard let start = a.kind.flatMap(Self.light) else { throw fail("'kind' must be \(lightKinds.dropLast().joined(separator: ", ")) or \(lightKinds.last!).") }
-            let light = try made(.light(AutomationSharing.light(start, a.settings, context: a.op)), from: [4, 6, 4])
+            let light = try made(.light(AutomationSharing.light(scene.asNewLight(start), a.settings, context: a.op)), from: [4, 6, 4])
             return Outcome(output: ["id": light.id.uuidString, "name": light.name], command: .addObject(object: light))
 
         case "light.set":

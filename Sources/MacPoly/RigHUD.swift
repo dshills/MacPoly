@@ -646,6 +646,9 @@ struct RigToolsCard: View {
                 .disabled(skeletonID == nil).help(skeletonID == nil ? "Add a skeleton first" : "Give this character ready moves, bring one from elsewhere, or check its motion")
                 .accessibilityIdentifier("macpoly.inspector.rigging.moves")
                 .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }
+            Button("Fewer Bones for a Game…", systemImage: "gamecontroller") { NSApp.sendAction(#selector(StudioWindowController.fewerBonesAction(_:)), to: nil, from: nil) }
+                .disabled(skeletonID == nil).help(skeletonID == nil ? "Add a skeleton first" : "Take away bones that nobody will miss, and see how far the surface moves")
+                .accessibilityIdentifier("macpoly.inspector.rigging.fewerBones")
             if let object, data != nil {
                 HStack(spacing: 6) {
                     Button("Bind by Shape") {

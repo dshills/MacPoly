@@ -359,6 +359,19 @@ public enum SkinningEvaluator {
         }
     }
 
+    /// How all bones of one moment move points of a mesh, for looking at single points.
+    struct BoneMotion: @unchecked Sendable {
+        private let matrices: [simd_double4x4], dual: [DualQuatd]?
+        init(_ matrices: [simd_double4x4], dual: Bool) {
+            self.matrices = matrices
+            self.dual = dual ? matrices.map { DualQuatd(matrix: $0) } : nil
+        }
+        func move(_ point: SIMD3<Double>, _ influence: VertexSkinInfluence) -> SIMD3<Double> {
+            if let dual { return applyDQS(point: point, influence: influence, dualQuats: dual) }
+            return applyLBS(point: point, influence: influence, skinMatrices: matrices)
+        }
+    }
+
     private static func applyLBS(
         point: SIMD3<Double>,
         influence: VertexSkinInfluence,
