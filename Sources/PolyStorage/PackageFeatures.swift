@@ -86,6 +86,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case outfits = "outfits.v1"
     case importSources = "import-sources.v1"
     case importFigures = "import-figures.v1"
+    case faceShapes = "face-shapes.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
     case viewLight = "view-light.v1"
@@ -95,7 +96,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cadLink, .haze, .viewLight, .projectPalette, .hairStyles, .outfits, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .cadLink, .haze, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -136,6 +137,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .importSources: return "Remember which file an object came from."
         case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
         case .haze: return "Keep the haze and fog of the scene."
+        case .faceShapes: return "Keep faces adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .viewLight: return "Keep whether pictures use the light of the view."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
@@ -260,6 +262,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
         if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil || $0.importSource?.shapes != nil }) { features.append(.importFigures) }
+        if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }

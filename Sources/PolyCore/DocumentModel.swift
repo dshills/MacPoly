@@ -220,6 +220,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { importApart = Apart(newValue) }
     }
     private var importApart: Apart<ImportSource>
+    /// The settings that made this figure, so that its face can be shaped. Nil on everything else.
+    public var figure: FigureShape? {
+        get { figureApart.value }
+        set { figureApart = Apart(newValue) }
+    }
+    private var figureApart: Apart<FigureShape>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -241,7 +247,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceField: ForceField? = nil,
         hair: HairStyle? = nil,
         garment: Garment? = nil,
-        importSource: ImportSource? = nil
+        importSource: ImportSource? = nil,
+        figure: FigureShape? = nil
     ) {
         self.id = id
         self.name = name
@@ -263,12 +270,13 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.hairApart = Apart(hair)
         self.garmentApart = Apart(garment)
         self.importApart = Apart(importSource)
+        self.figureApart = Apart(figure)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment, importSource
+        case particles, forceField, hair, garment, importSource, figure
     }
 
     public init(from decoder: any Decoder) throws {
@@ -293,6 +301,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
         garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
         importApart = Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource))
+        figureApart = Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -317,6 +326,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(hair, forKey: .hair)
         try c.encodeIfPresent(garment, forKey: .garment)
         try c.encodeIfPresent(importSource, forKey: .importSource)
+        try c.encodeIfPresent(figure, forKey: .figure)
     }
 }
 
@@ -1164,6 +1174,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 if let data = try? LibraryCoding.data(hair) { feedJSON(data) }
             }
 
+            if let figure = o.figure {
+                feedTag("figure")
+                if let data = try? LibraryCoding.data(figure) { feedJSON(data) }
+            }
             if let garment = o.garment {
                 feedTag("garment")
                 if let data = try? LibraryCoding.data(garment) { feedJSON(data) }

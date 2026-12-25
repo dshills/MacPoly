@@ -330,6 +330,7 @@ private extension DocumentCommand {
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle: return "Edit Hair"
         case .setGarment: return "Edit Clothes"
+        case .setFigure: return "Shape Face"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"

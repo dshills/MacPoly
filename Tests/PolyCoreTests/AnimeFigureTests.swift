@@ -81,6 +81,65 @@ final class AnimeFigureTests: XCTestCase {
         XCTAssertEqual(skin.receivedShadow, 0.35)
     }
 
+    private func figure(_ body: CharacterBody) throws -> (DocumentSnapshot, ObjectID) {
+        let id = ObjectID(), scene = DocumentSnapshot.makeEmpty()
+        return (try apply(scene.characterCommand(body, name: "Mia", objectID: id, moves: .init(moves: [])).command, scene), id)
+    }
+
+    private func material(_ name: String, _ scene: DocumentSnapshot) throws -> MaterialResource { try XCTUnwrap(scene.materials.values.first { $0.name == name }, name) }
+
+    /// A new anime figure looks the same as after Draw Whole Character.
+    func testANewAnimeFigureIsDrawnFromTheStart() throws {
+        let (scene, mia) = try figure(CharacterBody(detail: .medium, face: FaceShape.Preset.fighter.face))
+        XCTAssertEqual(try material("Mia Skin", scene).anime?.paper, 0)
+        let bare = try apply(XCTUnwrap(scene.animeFigureCommand(AnimeFigure(of: [mia], in: scene), remove: true)), scene)
+        let drawn = try apply(XCTUnwrap(bare.animeFigureCommand(AnimeFigure(of: [mia], in: bare))), bare)
+        for (id, made) in scene.materials { XCTAssertEqual(drawn.materials[id]?.anime, made.anime, made.name) }
+    }
+
+    func testClothesOnADrawnFigureAreDrawn() throws {
+        var (scene, mia) = try figure(CharacterBody(detail: .medium, face: FaceShape.Preset.fighter.face))
+        let red = SIMD3(0.5, 0.05, 0.04)
+        scene = try apply(scene.dressCommand([Garment(.jacket, color: red), Garment(.boots), Garment(.hat)], on: mia).command, scene)
+        for name in ["Mia Jacket", "Mia Jacket Trim", "Mia Hat"] { XCTAssertEqual(try material(name, scene).anime, AnimeLook(.cloth), name) }
+        XCTAssertEqual(try material("Mia Boots", scene).anime, AnimeLook(.leather))
+        XCTAssertEqual(try material("Mia Jacket", scene).baseColorFactor, SIMD4(red, 1), "The color stays its own.")
+        XCTAssertNil(try scene.animeFigureCommand(AnimeFigure(of: [mia], in: scene)), "Draw Whole Character has nothing left to do.")
+        // A figure that somebody took back to realistic light gets realistic clothes.
+        let (made, eve) = try figure(CharacterBody(detail: .medium, face: FaceShape.Preset.fighter.face))
+        let bare = try apply(XCTUnwrap(made.animeFigureCommand(AnimeFigure(of: [eve], in: made), remove: true)), made)
+        XCTAssertNil(try material("Mia Shirt", apply(bare.dressCommand([Garment(.shirt)], on: eve).command, bare)).anime)
+    }
+
+    func testClothesOnARealisticFigureStayRealistic() throws {
+        for body in [CharacterBody(), CharacterBody(detail: .medium)] {
+            var (scene, mia) = try figure(body)
+            scene = try apply(scene.dressCommand(Outfit.explorer.pieces, on: mia).command, scene)
+            XCTAssertTrue(scene.materials.values.allSatisfy { $0.anime == nil })
+        }
+        // Drawn by hand, she counts as drawn.
+        var (scene, mia) = try figure(CharacterBody())
+        scene = try apply(XCTUnwrap(scene.animeFigureCommand(AnimeFigure(of: [mia], in: scene))), scene)
+        XCTAssertEqual(try material("Mia Shirt", apply(scene.dressCommand([Garment(.shirt)], on: mia).command, scene)).anime, AnimeLook(.cloth))
+    }
+
+    func testALookSetByHandStaysOnClothes() throws {
+        var (scene, mia) = try figure(CharacterBody(detail: .medium, face: FaceShape.Preset.fighter.face))
+        scene = try apply(scene.dressCommand([Garment(.jacket), Garment(.hat)], on: mia).command, scene)
+        var tuned = AnimeLook(.cloth)
+        tuned.line = 3
+        let jacket = try material("Mia Jacket", scene).id, hat = try material("Mia Hat", scene).id
+        scene.materials[jacket]?.anime = tuned
+        scene.materials[hat]?.anime = nil
+        // Another size and another color are no reason to touch the look, and neither is a new piece.
+        let done = try apply(scene.dressCommand([Garment(.jacket, looseness: 0.8, color: [0.1, 0.2, 0.3]), Garment(.hat, color: [0.3, 0.2, 0.1]), Garment(.shirt)], on: mia).command, scene)
+        XCTAssertEqual(done.materials[jacket]?.anime, tuned)
+        XCTAssertEqual(done.materials[jacket]?.baseColorFactor, SIMD4(0.1, 0.2, 0.3, 1))
+        XCTAssertNotNil(done.materials[hat])
+        XCTAssertNil(done.materials[hat]?.anime, "Realistic light that somebody chose stays as well.")
+        XCTAssertEqual(try material("Mia Shirt", done).anime, AnimeLook(.cloth))
+    }
+
     func testNamesAreReadAsWholeWords() {
         func fits(_ name: String, _ metal: Double = 0) -> AnimeLook.Preset? {
             AnimeFigure.preset(for: MaterialResource(name: name, metallicFactor: metal), on: SceneObject(name: "Thing", collectionID: CollectionID(), kind: .empty))

@@ -77,6 +77,25 @@ public struct AnimeFigure: Sendable {
         }
     }
 
+    /// The look that a new anime figure starts with, the same that drawing the whole character gives it.
+    static func newLook(of part: CharacterBody.Part) -> AnimeLook {
+        let preset: AnimeLook.Preset = switch part {
+        case .skin: .skin
+        case .hair: .hair
+        case .top, .bottom: .cloth
+        case .shoes, .belt: .leather
+        default: .flat
+        }
+        return Part(material: MaterialID(), preset: preset, isDrawn: false, hasDrawnFace: true).look
+    }
+
+    /// Whether the skin of a figure is drawn. Of a figure without skin, any part counts.
+    static func isDrawn(_ figure: SceneObject, in scene: DocumentSnapshot) -> Bool {
+        let all = (figure.kind.meshData?.materialSlots ?? []).compactMap { $0.flatMap { scene.materials[$0] } }
+        let skin = all.filter { [.skin, .face].contains(preset(for: $0, on: figure)) }
+        return (skin.isEmpty ? all : skin).contains { $0.anime != nil }
+    }
+
     /// Which kind of surface a material is. Its name says it best, then the object, then how it shines. Nil for clear glass, which stays clear.
     static func preset(for material: MaterialResource, on object: SceneObject) -> AnimeLook.Preset? {
         if material.transmissionFactor > 0.3 { return nil }
