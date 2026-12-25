@@ -3675,6 +3675,14 @@ inline bool clearHides(constant FrameUniforms& frame, ClearLine line, float2 uv,
     return dot(s - line.enter, line.outward) > -2e-3f * length(line.enter) && length(s) < line.room;
 }
 
+// The same for a place and both its sides. With a wide `side` it finds only banks and rims, and no blades of grass. With a narrow
+// one and `any`, it also finds places so close to a blade that blending between pixels would bring in its color.
+inline bool clearHidesAcross(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float2 uv, float2 side, bool any) {
+    if (clearHides(frame, line, uv, depth.sample(point, uv)) == any) return any;
+    if (clearHides(frame, line, uv + side, depth.sample(point, uv + side)) == any) return any;
+    return clearHides(frame, line, uv - side, depth.sample(point, uv - side));
+}
+
 // Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
 inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, thread bool& gone,
                        thread bool& hidden) {
@@ -3807,33 +3815,42 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     float2 at = clearToScreen(frame, clip).xy;
     const float2 wanted = at;
     if (reach >= 0.0f) {
-        // Near a bank and near the edge of the picture the view bends less and less, half as fast as they come closer. So every
-        // point still looks at a place of its own: nothing shows twice, and nothing is drawn out into a column.
+        // Near a bank and near the edge of the picture the view bends less and less, a quarter as fast as they come closer. So every
+        // point still looks at a place of its own: nothing shows twice, and round stones stay nearly round.
         const float2 bend = at - here;
         const float2 room = select((select(float2(0.0f), float2(1.0f), bend > 0.0f) - here) / bend, float2(1e6f), abs(bend) < 1e-6f);
         float open = min(room.x, room.y);
-        const bool looks = front && length(bend * size) > 1.0f;
+        const float2 pixels = bend * size;
+        const bool looks = front && length(pixels) > 1.0f;
+        const float2 across = looks ? normalize(float2(-pixels.y, pixels.x)) / size : float2(0.0f);
         if (looks) {
-            const float pace = 0.125f;
-            uint run = 0u;
-            for (uint i = 1u; i <= 19u && pace * float(i) < open; ++i) {
-                const float2 q = here + bend * (pace * float(i));
-                if (!clearHides(frame, onward, q, behindDepth.sample(point, q))) { run = 0u; continue; }
-                // A blade of grass is no bank.
-                if (++run < 3u) continue;
-                float near = pace * float(i - 3u), far = pace * float(i - 2u);
-                for (uint k = 0u; k < 5u; ++k) {
+            const float2 wide = across * (0.025f * size.y);
+            const float pace = 0.25f;
+            for (uint i = 1u; i <= 17u && pace * float(i) < open; ++i) {
+                if (!clearHidesAcross(frame, behindDepth, point, onward, here + bend * (pace * float(i)), wide, false)) continue;
+                float near = pace * float(i - 1u), far = pace * float(i);
+                for (uint k = 0u; k < 6u; ++k) {
                     const float middle = 0.5f * (near + far);
-                    const float2 m = here + bend * middle;
-                    if (clearHides(frame, onward, m, behindDepth.sample(point, m))) far = middle; else near = middle;
+                    if (clearHidesAcross(frame, behindDepth, point, onward, here + bend * middle, wide, false)) far = middle; else near = middle;
                 }
                 open = near;
                 break;
             }
         }
-        at = clamp(here + bend * saturate(0.5f * open), 0.5f / size, 1.0f - 0.5f / size);
-        // Beside grass in front of the water, never on it.
-        for (uint k = 0u; k < 8u && looks && clearHides(frame, onward, at, behindDepth.sample(point, at)); ++k) at = mix(at, here, 0.12f);
+        at = clamp(here + bend * saturate(0.25f * open), 0.5f / size, 1.0f - 0.5f / size);
+        // A blade of grass in front of the water hides what lies there. Take what shows right beside it.
+        if (looks && clearHidesAcross(frame, behindDepth, point, onward, at, across * 1.5f, true)) {
+            const float pace = max(size.y / 480.0f, 1.0f) * 1.5f;
+            bool found = false;
+            for (uint k = 1u; k <= 24u && !found; ++k) {
+                const float2 next = at + across * (pace * float((k + 1u) / 2u) * ((k & 1u) == 0u ? -1.0f : 1.0f));
+                if (!clearOnScreen(next) || clearHidesAcross(frame, behindDepth, point, onward, next, across * 1.5f, true)) continue;
+                at = next;
+                found = true;
+            }
+            // Nothing free beside it: straight through, where the water itself is in sight.
+            if (!found) at = here;
+        }
     } else if (!clearOnScreen(at)) {
         return float4(0.0f);
     }
