@@ -1797,6 +1797,7 @@ static inline mp_tool_reply mp_tool_character_hands(mp_scene *scene, mp_tool_cha
 typedef struct {
     const char *action; /* Required. add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list. */
     const char *character; /* Required. Name or UUID of the character, its armature or something it wears. */
+    mp_flag bloomers; /* Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
     const char *color; /* The cloth, such as #f0e6d2. */
     mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
     const char *edge; /* plain, a folded hem, or lace with holes. One of: plain, folded, lace. */
@@ -1836,6 +1837,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "character", settings.character);
+    mp_set_flag(&w, "bloomers", settings.bloomers);
     mp_set_text(&w, "color", settings.color);
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "edge", settings.edge);

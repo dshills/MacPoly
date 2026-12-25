@@ -60,6 +60,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var edge: Edge
     /// A line of stitches above the edge.
     public var isStitched: Bool
+    /// Short bloomers under a skirt, so that hips and upper thighs are covered in every pose.
+    public var hasBloomers = true
     /// Linear colors of the cloth, and of lace and stitches.
     public var color: SIMD3<Double>, trim: SIMD3<Double>
     public var seed: UInt64
@@ -81,7 +83,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         self.points = points
         (self.facing, self.spread, self.slit, self.top, self.start) = (facing, spread, slit, top, start)
         (self.lift, self.swirl, self.print) = (lift, swirl, print)
-        swing = place == .waist ? 0.7 : 0
+        // Swing is asked for by name, so that a script keeps its look.
         (self.gathers, self.waves) = (gathers ?? (place == .waist ? 0.5 : 0), waves)
         self.edge = edge ?? (place == .sleeves ? .plain : .lace)
         self.isStitched = isStitched ?? (place != .sleeves)
@@ -92,7 +94,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -108,6 +110,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
         (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
         (symbolSize, symbolRows) = (try c.decodeIfPresent(Double.self, forKey: .symbolSize) ?? 1, try c.decodeIfPresent(Double.self, forKey: .symbolRows) ?? 0)
         symbols = try c.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
+        // Before there were any, a lining did the same.
+        hasBloomers = try c.decodeIfPresent(Bool.self, forKey: .hasBloomers) ?? true
     }
 
     /// The settings that are numbers, with their limits, for scripts, agents and the panel alike.
@@ -219,7 +223,7 @@ extension Ruffle {
 
     /// Cloth with marks for its picture: how far along and how far down each corner lies, in widths of the lace.
     struct Cloth { var garment = FittedGarment(), marks = [[SIMD2<Float>]](), shades = [[Float]]()
-        /// Where the points of the hidden lining begin.
+        /// Where the points of the bloomers begin.
         var lining = Int.max
     }
 
@@ -434,7 +438,10 @@ extension Ruffle {
         return Cloth(garment: made, marks: marks, shades: shades)
     }
 
-    /// The points of the lining, which come last: one piece that is joined to no other.
+    /// How far down the thighs the bloomers reach.
+    static let bloomers = 0.42
+
+    /// The points of the bloomers, which come last: one piece that is joined to no other.
     static func liningPoints(of mesh: MeshHandle) -> Int {
         let numbers = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) }), corners = mesh.corners, count = numbers.count
         var first = count - 1
@@ -516,7 +523,6 @@ extension Ruffle {
             let close = RuffleRing(center: center, way: -up, front: body.forward, side: body.across, levels: near, step: step)
             let turn = facing / 180 * .pi * (simd_dot(body.legs[0][0] - body.legs[1][0], body.across) > 0 ? 1 : -1)
             let isLeft = simd_dot(body.legs[0][0] - body.legs[1][0], body.across) > 0
-            let knee = simd_dot(center - (body.legs[0][1] + body.legs[1][1]) / 2, up)
             let joint = simd_dot(center - (body.legs[0][0] + body.legs[1][0]) / 2, up), apart = max(u * 0.02, abs(simd_dot(body.legs[0][0] - center, body.across)))
             /// What follows the hips and what follows each leg. `blend` is how wide the passage between the legs is.
             func shared(_ legs: Double, _ x: Double, _ blend: Double, isCarried: Bool = false) -> VertexSkinInfluence {
@@ -538,29 +544,31 @@ extension Ruffle {
             }
             // A piece that is open in front and lies over a skirt has none, or it would cover that skirt.
             guard !(opening > 0.001) || layers > 1 && !isOver else { return made }
-            // A plain lining lies close under them and goes all the way with the legs. It alone keeps hips and upper thighs out of sight.
-            let least = min(joint + (knee - joint) * 0.36, drop * (1 - rise) * 0.92), end = max(least, min(joint + (knee - joint) * 0.5, drop * (layers > 1 ? top : 1) * (1 - rise) * 0.92)), columns = detail.isFine ? 24 : 16, rows = detail.isFine ? 7 : 4, isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
-            let start = joint - u * 0.13, first = made.garment.points.count
+            guard hasBloomers else { return made }
+            // Short bloomers are cut from the body and go exactly with its skin. They alone keep hips and upper thighs out of sight in every pose, from every side.
+            var under = FittedGarment()
+            under.points = body.points.indices.map { body.points[$0] + body.normals[$0] * (u * 0.0015) }
+            (under.pulls, under.faces, under.slots) = (body.pulls, body.faces, body.faces.map { _ in 0 })
+            let begin = max(u * 0.004, max(0, start) + u * 0.004, joint - u * 0.13)
+            under.keep(body.points.indices.map { i in
+                let p = body.points[i], limb = simd_dot(p - center, body.across) > 0 ? (isLeft ? body.legs[0] : body.legs[1]) : (isLeft ? body.legs[1] : body.legs[0])
+                guard body.arm[i] < 0.3, simd_dot(p - center, body.across) < u * 0.26 else { return u }
+                return max(begin - simd_dot(center - p, up), (FittingBody.along(limb, p) - Self.bloomers) * simd_distance(limb[0], limb[1]))
+            })
+            under.dropLoosePoints()
+            let most = detail.isFine ? 800 : 200
+            if under.triangleCount > most, let fewer = under.reduced(to: most, bones: 0, poses: []).fit { under = fewer }
+            under.splitBentFaces()
+            let first = made.garment.points.count, blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: true))]
+            guard !under.faces.isEmpty else { return made }
             made.lining = first
-            let blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: true))]
-            guard end > start + u * 0.02 else { return made }
-            for r in 0...rows {
-                let down = max(0, start) + (end - max(0, start)) * Double(r) / Double(rows), t = max(0, min(1, (down - joint + u * 0.055) / (u * 0.07)))
-                for k in 0..<columns {
-                    let angle = Double(k) / Double(columns) * 2 * .pi, p = center - up * down + ring.direction(angle) * max(0, close.radius(angle, down) - u * 0.0015)
-                    made.garment.points.append(p)
-                    made.garment.pulls.append(shared(t * t * (3 - 2 * t), simd_dot(p - center, body.across), 0.5))
-                }
-                guard r > 0 else { continue }
-                for k in 0..<columns {
-                    let n = (k + 1) % columns, a = first + (r - 1) * columns, b = a + columns, face = [a + k, b + k, b + n, a + n]
-                    for part in Self.whole(isTurned ? [face[0], face[3], face[2], face[1]] : face, made.garment.points) {
-                        made.garment.faces.append(part)
-                        made.garment.slots.append(0)
-                        made.marks.append(part.map { _ in blank })
-                        made.shades.append(part.map { _ in 0.55 })
-                    }
-                }
+            made.garment.points += under.points
+            made.garment.pulls += under.pulls
+            for face in under.faces {
+                made.garment.faces.append(face.map { $0 + first })
+                made.garment.slots.append(0)
+                made.marks.append(face.map { _ in blank })
+                made.shades.append(face.map { _ in 0.55 })
             }
             return made
         case .neck:

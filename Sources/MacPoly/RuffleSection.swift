@@ -84,6 +84,10 @@ struct RuffleSection: View {
             VStack(alignment: .leading, spacing: 8) {
                 sliders(["evenness", "rise", "opening", "points", "facing", "slit", "spread", "top", "start", "over"] + (isSkirt ? ["gathers", "stiffness", "lift", "swirl"] : []), piece, ruffle, wearer)
                 Toggle("Stitches", isOn: Binding(get: { ruffle.isStitched }, set: { value in change(piece, wearer) { $0.isStitched = value } })).font(.system(size: 12))
+                if ruffle.place == .waist {
+                    Toggle("Bloomers", isOn: Binding(get: { ruffle.hasBloomers }, set: { value in change(piece, wearer) { $0.hasBloomers = value } })).font(.system(size: 12))
+                        .help("Short bloomers under the skirt keep hips and upper thighs covered in every pose.")
+                }
             }
             .padding(.top, 6)
         }

@@ -18,7 +18,7 @@ final class RuffleToolTests: XCTestCase {
     func testAddChangeListRemoveAndUndo() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
         let bare = await host.readSnapshot()
-        let made = try await call("character_ruffle", ##"{"character":"Hero","action":"add","place":"waist","layers":3,"rise":0.3,"color":"#ffffff"}"##)
+        let made = try await call("character_ruffle", ##"{"character":"Hero","action":"add","place":"waist","layers":3,"rise":0.3,"swing":0.7,"color":"#ffffff"}"##)
         XCTAssertEqual(made["ruffle"]?.stringValue, "Hero Skirt")
         _ = try await host.undo()
         let undone = await host.readSnapshot()
@@ -29,6 +29,8 @@ final class RuffleToolTests: XCTestCase {
         XCTAssertEqual(changed["layers"]?.intValue, 3, "what is left out stays")
         XCTAssertEqual(changed["fullness"]?.doubleValue, 3)
         XCTAssertEqual(changed["limit"]?.intValue, 100_000)
+        XCTAssertEqual(made["bloomers"]?.boolValue, true, "hips and thighs are covered unless somebody turns it off")
+        XCTAssertEqual(changed["bloomers"]?.boolValue, true)
         // The skirt swings in the clip, and symbols can have places of their own.
         let dressed = await host.readSnapshot()
         XCTAssertGreaterThan(dressed.clips.values.first?.tracks.count ?? 0, bare.clips.values.first?.tracks.count ?? 0)

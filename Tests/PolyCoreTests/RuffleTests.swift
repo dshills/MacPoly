@@ -79,7 +79,8 @@ final class RuffleTests: XCTestCase {
             for (b, piece) in pieces.enumerated() {
                 let over = try scene.ruffleCommand(piece, on: id), done = try run(over.command, scene)
                 func points(_ id: ObjectID) throws -> [SIMD3<Double>] { let world = done.matrix(of: id, asSeenBy: rig); return try mesh(id, done).vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)) } }
-                let below = try points(under.id), above = try points(over.id), all = below + above, middle = all.reduce(.zero, +) / Double(all.count), high = below.map { simd_dot($0, up) }.max()!, size = 1.8
+                // Its own bloomers lie under everything.
+                let lined = piece.layers > 1 ? Ruffle.liningPoints(of: try mesh(over.id, done)) : 0, below = try points(under.id), above = try points(over.id).dropLast(lined), all = below + above, middle = all.reduce(.zero, +) / Double(all.count), high = below.map { simd_dot($0, up) }.max()!, size = 1.8
                 // The farthest cloth of the skirt in small patches around the axis.
                 func patch(_ p: SIMD3<Double>) -> (key: SIMD2<Int>, out: Double) {
                     let q = p - middle, x = simd_dot(q, front), z = simd_dot(q, side)

@@ -2478,6 +2478,8 @@ pub struct CharacterRuffleTool<'a> {
     pub action: &'a str,
     /// Name or UUID of the character, its armature or something it wears.
     pub character: &'a str,
+    /// Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
+    pub bloomers: Option<bool>,
     /// The cloth, such as #f0e6d2.
     pub color: Option<&'a str>,
     /// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
@@ -2549,6 +2551,7 @@ impl Fields for CharacterRuffleTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
         out.field("character", &self.character);
+        out.optional("bloomers", &self.bloomers);
         out.optional("color", &self.color);
         out.optional("depth", &self.depth);
         out.optional("edge", &self.edge);

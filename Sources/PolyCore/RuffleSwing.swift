@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Skirts swing with a ring of bones that hang from the hips, one for each direction. The hidden lining does not follow them, so hips and thighs stay covered however far the layers fly.
+/// Skirts swing with a ring of bones that hang from the hips, one for each direction. The bloomers go with the skin instead, so hips and thighs stay covered however far the layers fly.
 extension Ruffle {
     /// How far a skirt swings and how springy it is, or nil when it only goes with hips and legs.
     public var moving: HairSwing? { place == .waist && swing > 0 ? HairSwing(swing: swing, stiffness: stiffness) : nil }

@@ -47,7 +47,7 @@ extension InterfacePicture {
         }
         func worn() -> [Ruffle] { state.committedSnapshot.ruffles(on: hero).compactMap { state.committedSnapshot.objects[$0]?.ruffle } }
         let bones = state.snapshot.skeletons.values.first?.joints.count ?? 0
-        try panel().add(RuffleStyle.cardSkirt.ruffle, hero)
+        try panel().add(RuffleStyle.cardSkirt.ruffle.swinging(0.7, 0.35), hero)
         try await until("one click puts on a skirt") { worn().count == 1 }
         try must(Set(state.selection.selectedObjectIDs) == [hero], "the character stays selected")
         try must((state.snapshot.skeletons.values.first?.joints.count ?? 0) > bones, "the skirt gets bones to swing with")

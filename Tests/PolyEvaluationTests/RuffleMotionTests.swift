@@ -61,9 +61,9 @@ final class RuffleMotionTests: XCTestCase {
     }
 
     private let moves: [HumanMove] = [.walk, .run, .jump, .attack, .swordSlash]
-    func testAPlainSkirtCoversEveryMove() throws { for build in CharacterBody.Build.allCases { try check(build, .lowPoly, Ruffle(.waist), moves: moves, every: 3) } }
+    func testAPlainSkirtCoversEveryMove() throws { for build in CharacterBody.Build.allCases { try check(build, .lowPoly, Ruffle(.waist).swinging(0.7, 0.35), moves: moves, every: 3) } }
     /// The same looks find legs below a skirt that ends far too high.
-    func testAShortSkirtIsNoticed() throws { try check(.hero, .lowPoly, Ruffle(.waist, length: 0.3), moves: [.run], every: 3, isTooShort: true) }
+    func testAShortSkirtIsNoticed() throws { try check(.hero, .lowPoly, Ruffle(.waist, length: 0.3).swinging(0.7, 0.35).withoutBloomers, moves: [.run], every: 3, isTooShort: true) }
     func testAFlyingSkirtCoversEveryMove() throws {
         let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5).swinging(1, 0)
         for build in CharacterBody.Build.allCases { try check(build, .lowPoly, far, moves: moves, every: 3) }
@@ -93,7 +93,7 @@ final class RuffleMotionTests: XCTestCase {
             }
             return out
         }
-        let skirt = try put(Ruffle(.waist)), first = bones(), soft = reach()
+        let skirt = try put(Ruffle(.waist).swinging(0.7, 0.35)), first = bones(), soft = reach()
         XCTAssertEqual(first.count, 16)
         print("SWING", soft.mapValues { $0.map { ($0 * 10).rounded() / 10 } })
         for (name, angles) in soft where name.contains("Run") {
@@ -114,7 +114,7 @@ final class RuffleMotionTests: XCTestCase {
         let stiff = reach()
         for (name, angles) in soft where name.contains("Run") { XCTAssertLessThan(stiff[name]![4], angles[4], name) }
         // A piece over it goes with its bones, and the skirt keeps its skin when that goes.
-        let before = scene.objects[skirt], over = try put(Ruffle(.waist, layers: 1, length: 0.6, opening: 0.36))
+        let before = scene.objects[skirt], over = try put(Ruffle(.waist, layers: 1, length: 0.6, opening: 0.36).swinging(0.7, 0.35))
         XCTAssertEqual(bones(), first)
         func follows(_ ruffle: ObjectID) -> Set<JointID> { scene.ruffleBones(of: ruffle, on: scene.skeletons[rigID]!) }
         XCTAssertFalse(follows(over).isEmpty)
@@ -160,7 +160,7 @@ final class RuffleMotionTests: XCTestCase {
         func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
         try run(scene.characterCommand(CharacterBody(.tall, detail: .medium), name: "Hero", objectID: id).command)
         let rigID = try XCTUnwrap(scene.skeletons.keys.first)
-        try run(HairMotion.adding(to: scene.ruffleCommand(Ruffle(.waist), on: id).command, of: rigID, in: scene))
+        try run(HairMotion.adding(to: scene.ruffleCommand(Ruffle(.waist).swinging(0.7, 0.35), on: id).command, of: rigID, in: scene))
         let rig = try XCTUnwrap(scene.skeletons[rigID]), body = try HumanBones(rig), front = simd_normalize(body.forward), up = simd_normalize(body.up)
         let cloth = Set(rig.joints.filter { $0.name.hasPrefix("Cloth ") }.map(\.id))
         let foot = try XCTUnwrap(rig.ikConstraints.first { $0.name.contains("Foot") && $0.name.hasSuffix(".L") }), goal = try XCTUnwrap(foot.targetObjectID)
@@ -188,10 +188,10 @@ final class RuffleMotionTests: XCTestCase {
     }
 
     private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = []) throws {
-        let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6)
+        let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6).swinging(0.7, 0.35)
         var shown = 0
         do {
-            for (name, ruffle) in [("plain", Ruffle(.waist)), ("swing", alice)] {
+            for (name, ruffle) in [("plain", Ruffle(.waist).swinging(0.7, 0.35)), ("swing", alice)] {
                 for (wanted, behind) in steps {
                     var ahead = wanted
                     let id = ObjectID()
@@ -199,7 +199,7 @@ final class RuffleMotionTests: XCTestCase {
                     func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
                     try run(scene.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, moves: .init(moves: moves)).command)
                     if dressed { try run(scene.dressCommand([Garment(.shirt), Garment(.boots)], on: id).command) }
-                    let rigID = try XCTUnwrap(scene.skeletons.keys.first), made = try scene.ruffleCommand(isStiff ? ruffle.swinging(0, 0) : ruffle, on: id)
+                    let rigID = try XCTUnwrap(scene.skeletons.keys.first), made = try scene.ruffleCommand(isStiff ? ruffle.swinging(0, 0).withoutBloomers : ruffle, on: id)
                     try run(HairMotion.adding(to: made.command, of: rigID, in: scene))
                     if isCovered { try run(HairMotion.adding(to: scene.ruffleCommand(Ruffle(.waist, layers: 1, length: 1.7, fullness: 3.4, depth: 0.8, evenness: 0.3, flare: 0, rise: 0.8, opening: 0.26, facing: 10, spread: 0.8, gathers: 1, waves: 0.15, edge: .plain), on: id).command, of: rigID, in: scene)) }
                     // Goals would hold the feet where they are.
@@ -241,7 +241,8 @@ final class RuffleMotionTests: XCTestCase {
                     if byGoals { ahead = angle; XCTAssertGreaterThan(angle, 30, "the leg follows its goal") } else { XCTAssertEqual(angle, ahead, accuracy: 12, "the leg comes forward") }
                     let man = try moved(id), cloth = try moved(made.id), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Cloth ") })
                     XCTAssertEqual(own.isEmpty, isStiff)
-                    let layers = cloth.faces.prefix(cloth.faces.count - (detail == .lowPoly ? 64 : 168))
+                    let lined = Ruffle.liningPoints(of: scene.meshes[scene.objects[made.id]!.kind.meshData!.meshID]!)
+                    let layers = isStiff ? cloth.faces[...] : cloth.faces.prefix { $0.max()! < cloth.points.count - lined }
                     let outer = Array(layers)
                     // In a high kick the lining may help, and the hem comes farther up. Up to there the tiers do it alone.
                     func cut(_ faces: [[Int]]) -> [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] { faces.flatMap { f in (1..<(f.count - 1)).map { (cloth.points[f[0]], cloth.points[f[$0]], cloth.points[f[$0 + 1]]) } } }
@@ -278,13 +279,20 @@ final class RuffleMotionTests: XCTestCase {
                                 return bone == pelvis || legs.contains { $0.0 == bone && simd_dot(man.still[i] - $0.1, $0.2 - $0.1) / simd_length_squared($0.2 - $0.1) < 0.3 }
                             }
                         }
-                        XCTAssertGreaterThan(zone.count, detail == .lowPoly ? 8 : 60)
+                        // Places inside of every triangle there, near each corner and in the middle.
+                        let inZone = Set(zone), spots = man.faces.filter { $0.allSatisfy(inZone.contains) }.flatMap { f in
+                            (1..<(f.count - 1)).flatMap { k -> [(SIMD3<Double>, SIMD3<Double>)] in
+                                let p = [f[0], f[k], f[k + 1]].map { man.points[$0] }, n = simd_cross(p[1] - p[0], p[2] - p[0]), center = (p[0] + p[1] + p[2]) / 3
+                                return simd_length(n) > 1e-12 ? ([center] + p.map { $0 + (center - $0) * 0.25 }).map { ($0, simd_normalize(n)) } : []
+                            }
+                        }
+                        XCTAssertGreaterThan(spots.count, detail == .lowPoly ? 40 : 400)
                         for (view, look) in [("front", front), ("left", side), ("right", -side), ("low", simd_normalize(front - up * 0.4))] {
-                            let bare = zone.filter { i in
-                                let way = simd_normalize(normals[i]), start = man.points[i] + way * 0.0015
+                            let bare = spots.filter { spot, way in
+                                let start = spot + way * 0.0015
                                 return simd_dot(way, look) > 0.1 && !every.contains { isHidden(start, look, $0) } && !skins.contains { isHidden(start, look, $0) }
                             }
-                            print("MODEST", build, detail, name, Int(ahead), view, bare.count, "of", zone.count)
+                            print("MODEST", build, detail, name, Int(ahead), view, bare.count, "of", spots.count)
                             XCTAssertEqual(bare.count, 0, "\(build) \(detail) \(name) \(ahead) \(view), hips and upper thighs")
                         }
                     }
@@ -336,7 +344,7 @@ final class RuffleMotionTests: XCTestCase {
         let rigID = try XCTUnwrap(scene.skeletons.keys.first)
         if dressed { try run(scene.dressCommand([Garment(.shirt), Garment(.boots)], on: id).command) }
         var made = [ObjectID]()
-        for ruffle in [Ruffle(.waist, layers: 5, fullness: 3, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6),
+        for ruffle in [Ruffle(.waist, layers: 5, fullness: 3, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6).swinging(0.7, 0.35),
                        Ruffle(.waist, layers: 1, length: 1.7, fullness: 3.4, depth: 0.8, evenness: 0.3, flare: 0, rise: 0.8, opening: 0.26, facing: 10, spread: 0.8, gathers: 1, waves: 0.15, edge: .plain)] {
             let next = try scene.ruffleCommand(ruffle, on: id)
             made.append(next.id)
@@ -410,4 +418,9 @@ final class RuffleMotionTests: XCTestCase {
             }
         }
     }
+}
+
+private extension Ruffle {
+    /// The same skirt with nothing under it, to see that the tests notice what shows.
+    var withoutBloomers: Ruffle { var next = self; next.hasBloomers = false; return next }
 }

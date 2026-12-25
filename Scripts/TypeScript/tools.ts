@@ -1450,6 +1450,8 @@ export interface CharacterRuffleTool {
   readonly action: "add" | "change" | "remove" | "list";
   /** Name or UUID of the character, its armature or something it wears. */
   readonly character: string;
+  /** Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
+  readonly bloomers?: boolean;
   /** The cloth, such as #f0e6d2. */
   readonly color?: string;
   /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */

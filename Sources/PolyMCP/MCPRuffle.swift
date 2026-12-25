@@ -15,6 +15,7 @@ extension MCPToolRegistry {
             "edge": S.string("plain, a folded hem, or lace with holes.", enumValues: Ruffle.Edge.allCases.map(\.rawValue)),
             "symbols": S.array(items: S.string("Such as heart 1 -20 0.5 0.8."), description: Ruffle.symbolHelp),
             "stitches": S.boolean("A line of stitches above the edge."),
+            "bloomers": S.boolean("Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off."),
             "color": S.string("The cloth, such as #f0e6d2."), "trim": S.string("Lace and stitches, such as #fff8e8."),
             "seed": S.integer("Another number gives other folds, 0 to 1000000."),
             "triangles": S.integer("The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.")
@@ -44,7 +45,7 @@ extension MCPToolRegistry {
             guard let object = scene.objects[id], let ruffle = object.ruffle else { return .null }
             var all: [String: JSONValue] = [
                 "ruffle": .string(object.name), "objectID": .string(id.uuidString), "place": .string(ruffle.place.rawValue), "layers": .int(Int64(ruffle.layers)), "print": .string(ruffle.print.rawValue), "edge": .string(ruffle.edge.rawValue),
-                "symbols": .array(ruffle.symbols.map { .string($0.text) }), "stitches": .bool(ruffle.isStitched), "seed": .int(Int64(ruffle.seed)), "triangles": .int(Int64(object.kind.meshData.flatMap { scene.meshes[$0.meshID] }?.triangleCount ?? 0)),
+                "symbols": .array(ruffle.symbols.map { .string($0.text) }), "stitches": .bool(ruffle.isStitched), "bloomers": .bool(ruffle.hasBloomers), "seed": .int(Int64(ruffle.seed)), "triangles": .int(Int64(object.kind.meshData.flatMap { scene.meshes[$0.meshID] }?.triangleCount ?? 0)),
                 "materials": .array((object.kind.meshData?.materialSlots ?? []).compactMap { $0.flatMap { scene.materials[$0] }.map { .string($0.name) } })
             ]
             if let limit = ruffle.triangles { all["limit"] = .int(Int64(limit)) }

@@ -5343,6 +5343,10 @@
             ],
             "type" : "string"
           },
+          "bloomers" : {
+            "description" : "Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.",
+            "type" : "boolean"
+          },
           "character" : {
             "description" : "Name or UUID of the character, its armature or something it wears.",
             "type" : "string"

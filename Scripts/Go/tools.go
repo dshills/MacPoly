@@ -2125,6 +2125,8 @@ type CharacterRuffleTool struct {
 	Action string `json:"action"`
 	// Name or UUID of the character, its armature or something it wears.
 	Character string `json:"character"`
+	// Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
+	Bloomers *bool `json:"bloomers,omitempty"`
 	// The cloth, such as #f0e6d2.
 	Color *string `json:"color,omitempty"`
 	// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.

@@ -17,6 +17,7 @@ extension Ruffle {
             if !texts.isEmpty, values?["print"] == nil { ruffle.print = .cardSuits }
         }
         ruffle.isStitched = try s.flag("stitches", ruffle.isStitched)
+        ruffle.hasBloomers = try s.flag("bloomers", ruffle.hasBloomers)
         func color(_ name: String, _ old: SIMD3<Double>) throws -> SIMD3<Double> { let c = try s.color(name, SIMD4(old, 1)); return [c.x, c.y, c.z] }
         ruffle.color = try color("color", ruffle.color)
         ruffle.trim = try color("trim", ruffle.trim)
