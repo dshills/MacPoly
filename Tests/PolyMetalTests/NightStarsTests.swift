@@ -157,7 +157,7 @@ final class NightStarsTests: XCTestCase {
             return environment.forRendering.nightLift
         }
         for deep in [angle(-40), aurora] {
-            XCTAssertEqual(lift(0.35, deep), 8, accuracy: 1e-9)
+            XCTAssertEqual(lift(0.35, deep), 4, accuracy: 1e-9)
             XCTAssertEqual(lift(14, deep), 1, accuracy: 1e-9)
             XCTAssertEqual(lift(0, deep), 1)
         }

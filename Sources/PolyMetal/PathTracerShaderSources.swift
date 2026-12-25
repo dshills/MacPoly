@@ -633,7 +633,7 @@ struct PTLightUniform {
     float4 spotParams;        // spot: (innerCos, outerCos, castsShadows, 0); area: (width, height, castsShadows, rollRad)
 };
 
-// Path tracer frame uniforms (448 bytes, 16-byte aligned)
+// Path tracer frame uniforms (16-byte aligned)
 struct PTFrameUniforms {
     float4x4 invViewProjMatrix;
     float4x4 nextInvViewProjMatrix;
@@ -643,7 +643,7 @@ struct PTFrameUniforms {
     float4 camForwardAndOrthoFlag; // xyz = camForward, w = isOrthographic (0/1)
     float4 backgroundAndAlpha;     // rgb = linear bg color, w = transparentBackground (0/1)
     float4 hdriParams;             // x = rotationRadians, y = hdriVisibleInBackground (0, or 1 + number of its stars), z = ambientIntensity, w = exposureLinear
-    float4 shutterParams;          // x = motionBlurShutter [0..1], y = how much more of a night sky reaches matte surfaces, 0 = no more, zw = reserved
+    float4 shutterParams;          // x = motionBlurShutter [0..1], y = whole surroundings in one picture (0/1), z = eye offset, w = convergence distance (meters)
     float4 fogColorAndDensity;     // rgb = linear atmospheric fog color, w = extinction density (m^-1)
     float4 fogHeightParams;        // x = heightFalloff, y = camera-relative baseHeight, z = startDist, w = maxOpacity
     uint width;
@@ -659,6 +659,7 @@ struct PTFrameUniforms {
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
     float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
+    float4 nightSky;   // x = how much more of a night sky reaches matte surfaces than mirrors, 0 = no more, yzw = free
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -4392,8 +4393,8 @@ kernel void pathtrace_rows_kernel(
             } else {
                 // On matte surfaces the sky is as strong as the scene says, as in the live view. Mirrors and glass show the sky that is seen.
                 float envScale = units ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
-                const float matteScale = ambientIntensity * (1.0f + params.shutterParams.y);
-                if (calibrated || params.shutterParams.y > 0.0f) envScale = mix(envScale, calibrated ? matteScale : max(envScale, matteScale), matte);
+                const float matteScale = ambientIntensity * (1.0f + params.nightSky.x);
+                if (calibrated || params.nightSky.x > 0.0f) envScale = mix(envScale, calibrated ? matteScale : max(envScale, matteScale), matte);
                 float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
                 if (any(starWay != float3(0.0f))) envCol += min(ptNightStars(starWay, false, params), 1.0f);
                 envCol *= envScale;

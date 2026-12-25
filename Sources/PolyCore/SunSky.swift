@@ -108,7 +108,7 @@ public extension EnvironmentSettings {
     var nightLift: Double {
         let night = sunSky?.nightAmount ?? (showsSoftAurora ? 1 : 0)
         guard night > 0, ambientIntensity > 0 else { return 1 }
-        return 1 + (min(8, max(1, 7 / ambientIntensity)) - 1) * night
+        return 1 + (min(4, max(1, 3.5 / ambientIntensity)) - 1) * night
     }
 
     /// Eyes that are used to the dark see more of the glow of a night sky, so it lights objects up to two and a half times as strongly.
