@@ -104,7 +104,8 @@ public extension DocumentSnapshot {
         if let old, before?.strap == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not a strap with settings.") }
         let owner = before?.name ?? name ?? figure.name, swings = made.swings(over: surface), hung = try hookBones(made.hooks, swings: swings, of: before, title: owner, on: wearer, in: rig)
         var strapMesh = made
-        strapMesh.hang(on: hung.indices, with: swings)
+        let places = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, $0) })
+        strapMesh.hang(on: hung.indices, with: swings, above: rig.joints.enumerated().reduce(into: [:]) { all, joint in all[joint.offset] = joint.element.parentJointID.flatMap { places[$0] } })
         let (mesh, pulls) = try strapMesh.mesh(id: before?.kind.meshData?.meshID ?? MeshID())
         var commands = [DocumentCommand](), slots = [MaterialID](), taken = Set(materials.values.map { $0.name.lowercased() })
         // Each name is there once, so that a material can be found by it.

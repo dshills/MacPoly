@@ -212,7 +212,8 @@ final class StrapTests: XCTestCase {
             let turns = rig.relations.filter { $0.jointID == rig.joints[hook].id }
             XCTAssertEqual(turns.count, 1, rig.joints[hook].name)
             let leg = try XCTUnwrap(rig.joints.indices.first { rig.joints[$0].id == turns.first?.kind.sourceJoint }), rest = rig.restWorldMatrices()
-            XCTAssertTrue(legs.contains(leg))
+            // A bag keeps to the hips more than to the leg, and has their axes.
+            XCTAssertEqual(legs.contains(leg), turns.first?.name == "Lie on the Cloth", rig.joints[hook].name)
             for axis in [V(1, 0, 0), V(0, 1, 0)] {
                 XCTAssertEqual(simd_distance(try XCTUnwrap(rest[rig.joints[hook].id]).transformDirection(axis), try XCTUnwrap(rest[rig.joints[leg].id]).transformDirection(axis)), 0, accuracy: 1e-6)
             }
@@ -260,7 +261,7 @@ final class StrapTests: XCTestCase {
             let spots = try scene.strapSurface(of: id, over: [.corset]).around(.init(around: .corset, height: height), part: .corset, width: 0.02, count: 24)
             return spots.map(\.place.y).reduce(0, +) / Double(spots.count)
         }
-        XCTAssertEqual(try level(1, corset: 0.6) - level(0, corset: 0.6), 0.22, accuracy: 0.03)
+        XCTAssertEqual(try level(1, corset: 0.6) - level(0, corset: 0.6), 0.185, accuracy: 0.03)
         XCTAssertGreaterThan(try level(0.5, corset: 1), try level(0.5, corset: 0.5))
         XCTAssertThrowsError(try bare.strapCommand(Strap(route: .init(around: .corset)), on: id)) { XCTAssertTrue($0.localizedDescription.contains("corset")) }
     }

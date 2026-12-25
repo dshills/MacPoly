@@ -21,15 +21,19 @@ extension StrapMesh {
         }
     }
 
-    /// Lets every hanging piece follow the bone at its own hook as one stiff thing. Where a leg moves the strap at the hook, the piece goes the same way.
-    mutating func hang(on bones: [Int], with swings: [(leg: Int, share: Double)?]) {
+    static func share(of bone: Int, in pull: VertexSkinInfluence) -> Double { (0..<4).reduce(0.0) { Int(pull.jointIndices[$1]) == bone ? $0 + Double(pull.weights[$1]) : $0 } }
+
+    /// Lets every hanging piece follow the bone at its own hook as one stiff thing. Where a leg moves the strap at the hook, the piece goes the same way. `above` gives the bone above each leg.
+    mutating func hang(on bones: [Int], with swings: [(leg: Int, share: Double)?], above: [Int: Int]) {
         for ((hook, bone), swing) in zip(zip(hooks, bones), swings) {
             follow(hook.points, bone: bone)
             guard let swing else { continue }
-            let share = (0..<4).reduce(0.0) { Int(hook.pull.jointIndices[$1]) == swing.leg ? $0 + Double(hook.pull.weights[$1]) : $0 }
+            let share = Self.share(of: swing.leg, in: hook.pull)
             guard share > 0.001 else { continue }
             var pull = DetailedBody.Pull()
-            pull.add(.init(bones: [bone, swing.leg], shares: [1 - share, share]), 1)
+            // The bone of a bag goes with the leg itself, so there the hips take the rest.
+            let isHeavy = hook.kind == .pouch && share > 0.42, still = above[swing.leg] ?? bone
+            pull.add(isHeavy ? .init(bones: [bone, still], shares: [share, 1 - share]) : .init(bones: [bone, swing.leg], shares: [1 - share, share]), 1)
             for i in hook.points { pulls[i] = pull.influence }
         }
     }
@@ -51,6 +55,8 @@ extension DocumentSnapshot {
         let old = rig.joints.indices.filter { rig.joints[$0].name.hasPrefix(Self.hookPrefix) && !others.contains($0) }.sorted { (own.contains($0) ? 0 : 1, $0) < (own.contains($1) ? 0 : 1, $1) }
         let world = matrix(of: wearer, asSeenBy: rig), rest = rig.restWorldMatrices()
         var names = Set(rig.joints.map(\.name))
+        /// A bag that sits where the strap goes with a leg for a good part.
+        func isHeavy(_ hook: StrapMesh.Hook, _ swing: (leg: Int, share: Double)?) -> Bool { hook.kind == .pouch && swing.map { StrapMesh.share(of: $0.leg, in: hook.pull) > 0.42 } == true }
         var relations = rig.relations
         for (hook, swing) in zip(hooks, swings) {
             let strongest = (0..<4).max { hook.pull.weights[$0] < hook.pull.weights[$1] } ?? 0
@@ -62,10 +68,17 @@ extension DocumentSnapshot {
             let turn = y.y < -0.999999 ? simd_quatd(angle: .pi, axis: [1, 0, 0]) : simd_quatd(from: [0, 1, 0], to: y)
             // A piece that turns with a leg has the same axes as that leg at rest, so that the same turn means the same for both.
             let free = Quatd(x: turn.imag.x, y: turn.imag.y, z: turn.imag.z, w: turn.real)
-            let local = Transform(translation: inside.transformPoint(place), rotation: above == nil ? free : leg?.restLocalTransform.rotation ?? free, scale: [1, 1, 1])
-            let own = base * local.matrix, size = simd_length(own.transformDirection([0, 1, 0]))
+            var local = Transform(translation: inside.transformPoint(place), rotation: above == nil ? free : leg?.restLocalTransform.rotation ?? free, scale: [1, 1, 1])
+            var under = parent, own = base * local.matrix
+            if let leg, above != nil, isHeavy(hook, swing), let thigh = rest[leg.id] {
+                // A bag goes where the leg takes it, and keeps more of the turn of the hips.
+                under = leg
+                local = Transform(translation: thigh.inverse.transformPoint(place), rotation: leg.restLocalTransform.rotation.inverse, scale: [1, 1, 1])
+                own = thigh * local.matrix
+            }
+            let size = simd_length(own.transformDirection([0, 1, 0]))
             func bone(_ id: JointID, _ name: String) -> JointNode {
-                JointNode(id: id, name: name, parentJointID: parent.id, restLocalTransform: local, inverseBindMatrix: own.inverse, boneLength: simd_distance(place, end) / max(size, 1e-9))
+                JointNode(id: id, name: name, parentJointID: under.id, restLocalTransform: local, inverseBindMatrix: own.inverse, boneLength: simd_distance(place, end) / max(size, 1e-9))
             }
             if let i = old.first(where: { !taken.contains($0) && rig.joints[$0].name.contains(" \(hook.kind.title)") }) {
                 taken.insert(i)
@@ -80,9 +93,15 @@ extension DocumentSnapshot {
             }
         }
         relations.removeAll { relation in indices.contains { made.joints[$0].id == relation.jointID } }
-        for (i, swing) in zip(indices, swings) {
+        for ((i, hook), swing) in zip(zip(indices, hooks), swings) {
             guard let swing, relations.count < BoneRelation.maximumPerRig else { continue }
-            relations.append(BoneRelation(name: "Lie on the Cloth", jointID: made.joints[i].id, kind: .copyRotation(source: rig.joints[swing.leg].id, fromRest: true), influence: min(1, swing.share + 0.45)))
+            if isHeavy(hook, swing), let above = rig.joints[swing.leg].parentJointID {
+                // Together with the share of the hips it turns less than half as far as the leg.
+                let share = StrapMesh.share(of: swing.leg, in: hook.pull)
+                relations.append(BoneRelation(name: "Hang Down", jointID: made.joints[i].id, kind: .copyRotation(source: above, fromRest: false), influence: max(0, 1 - 0.42 / share)))
+                continue
+            }
+            relations.append(BoneRelation(name: "Lie on the Cloth", jointID: made.joints[i].id, kind: .copyRotation(source: rig.joints[swing.leg].id, fromRest: true), influence: hook.kind == .pouch ? 0.42 : min(1, swing.share + 0.45)))
         }
         if relations != rig.relations { try made.setRelations(relations) }
         return (made, indices)

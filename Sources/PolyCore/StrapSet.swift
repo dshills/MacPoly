@@ -21,7 +21,8 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
     public var pieces: [(name: String, strap: Strap)] {
         plainPieces.map { piece in
             var strap = piece.strap
-            strap.isStitched = false
+            // Stitches on straps are too small to see from afar. Those along the bones of a corset are not.
+            strap.isStitched = strap.form == .corset
             return (piece.name, strap)
         }
     }
@@ -80,7 +81,7 @@ public extension Strap {
         switch form {
         case .strap: Strap(route: route)
         case .lacing: Strap(.lacing, route: route, width: 0.045, thickness: 0.006)
-        case .corset: Strap(.corset, route: route, width: 0.22, thickness: 0.004, fittings: [], leather: [0.088, 0.005, 0.011])
+        case .corset: Strap(.corset, route: route, width: 0.185, thickness: 0.004, panels: 14, fittings: [], leather: [0.088, 0.005, 0.011])
         case .sole: Strap(.sole, route: route, width: 0.035, thickness: 0.006, fittings: [], leather: [0.030, 0.016, 0.012])
         }
     }

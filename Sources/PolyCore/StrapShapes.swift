@@ -100,6 +100,20 @@ extension StrapMesh {
             let j = (i + 1) % columns.count
             for k in 0..<(lines.count - 1) { face([grid[i][k], grid[j][k], grid[j][k + 1], grid[i][k + 1]], lines[k].isEdge || columns[i].isSeam ? .edge : .leather) }
         }
+        guard strap.isStitched, strap.detail >= 0.75 else { return }
+        // A row of stitches on both sides of each bone.
+        let half = 0.0008 * m, stitch = 0.0055 * m, inset = hem * 2.2
+        for k in 0..<strap.panels {
+            for side in [-1.0, 1] {
+                let a = ahead + (Double(k) + 0.5) * panel + side * (rib * 1.3 + 0.035), from = low(a) + inset, to = high(a) - inset, count = max(0, Int((to - from) / (stitch * 1.7)))
+                for i in 0..<count {
+                    let y = from + (Double(i) + 0.5) * (to - from) / Double(count), below = skin(a, y - stitch / 2), upper = skin(a, y + stitch / 2), beside = skin(a + 0.02, y) - skin(a - 0.02, y)
+                    guard let way = beside.normalized(), let out = simd_cross(way, upper - below).normalized() else { continue }
+                    let lift = out * (t * 1.4 + 0.0005 * m), pull = surface.pull(near: skin(a, y))
+                    face([below - way * half, below + way * half, upper + way * half, upper - way * half].map { add($0 + lift, pull) }, .thread, soft: false)
+                }
+            }
+        }
     }
 
     /// A thick sole around a foot, with a heel and a free arch.
