@@ -2212,7 +2212,7 @@ public struct InspectorView: View {
             }
 
             if FootTilt.canTilt(constraint, of: skeleton, in: editorState.snapshot) {
-                Toggle("Tilt with the goal", isOn: Binding(get: { constraint.flatTurn != nil }, set: { on in
+                Toggle(isOn: Binding(get: { constraint.flatTurn != nil }, set: { on in
                     guard editorState.personMayEdit() else { return }
                     do {
                         var copy = constraint
@@ -2220,7 +2220,7 @@ public struct InspectorView: View {
                         if on { copy = try FootTilt.tilting(constraint, of: skeleton.id, in: editorState.snapshot, at: BoneAttachTool.moment(editorState)) }
                         editorState.updateIKConstraint(skeletonID: skeleton.id, constraint: copy)
                     } catch { editorState.statusBannerMessage = error.localizedDescription }
-                }))
+                })) { Text("Tilt with the goal").padding(.leading, 3) }
                 .controlSize(.mini).font(.caption2)
                 .help("The foot turns with the object it reaches for. On a slope, heel and toes both stay on the ground.")
                 .accessibilityIdentifier("macpoly.inspector.ik.tilt")
