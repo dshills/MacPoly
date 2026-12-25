@@ -57,8 +57,13 @@ public struct LampShadowPlan: Equatable {
 
     let scene: UUID
     let forRender: Bool
+    /// In the order of the scene, so that a turning view keeps its pictures when only the ranking changes.
     let lamps: [Lamp]
     let count: Int
+    /// Places in `lamps`, the strongest first.
+    let ranking: [Int]
+
+    public static func == (a: Self, b: Self) -> Bool { a.scene == b.scene && a.forRender == b.forRender && a.lamps == b.lamps }
 
     /// Fewer pixels for each when there are many, so that they never take more than 60 MB.
     var size: Int { count <= 12 ? 1024 : 768 }
@@ -77,7 +82,9 @@ public struct LampShadowPlan: Equatable {
         }
         guard !found.isEmpty else { return nil }
         // Equal lamps keep the order of the scene, so equal views choose the same ones.
-        let chosen = found.enumerated().sorted { ($0.element.power, $1.offset) > ($1.element.power, $0.offset) }.prefix(Self.most).map(\.element.lamp)
+        let strongest = found.enumerated().sorted { ($0.element.power, $1.offset) > ($1.element.power, $0.offset) }.prefix(Self.most).map(\.element.lamp)
+        let chosen = strongest.sorted { $0.light < $1.light }
+        ranking = strongest.compactMap { lamp in chosen.firstIndex { $0.light == lamp.light } }
         var next: UInt32 = 0
         let batches = packet.instanceBatches.isEmpty ? nil : packet.sceneBounds
         lamps = chosen.map { lamp in
@@ -178,8 +185,12 @@ struct LampShadowUniforms {
 public struct LampShadows {
     let plan: LampShadowPlan
     let texture: any MTLTexture
+    /// How much of each shadow shows, from 0 to 1.
+    var strength = [Float](repeating: 1, count: LampShadowPlan.most)
+    /// A moving view takes fewer samples.
+    var fewer = false
 
-    func uniforms(from camera: SIMD3<Double>, turn: Float = 0, fewer: Bool) -> LampShadowUniforms {
+    func uniforms(from camera: SIMD3<Double>, turn: Float = 0) -> LampShadowUniforms {
         var made = LampShadowUniforms()
         made.use = SIMD4(1 / Float(plan.size), fewer ? 5 : 8, fewer ? 5 : 10, turn)
         func place(_ index: Int) -> LampShadowPlace {
@@ -188,7 +199,7 @@ public struct LampShadows {
             return LampShadowPlace(place: SIMD4(SIMD3<Float>(lamp.position - camera), Float(lamp.radius)),
                                    right: SIMD4(SIMD3<Float>(lamp.right), Float(lamp.slope)),
                                    up: SIMD4(SIMD3<Float>(lamp.up), Float(lamp.near)), ahead: SIMD4(SIMD3<Float>(lamp.ahead), Float(lamp.far)),
-                                   pictures0: SIMD4(p[0], p[1], p[2], p[3]), pictures1: SIMD4(p[4], p[5], lamp.sides, 0))
+                                   pictures0: SIMD4(p[0], p[1], p[2], p[3]), pictures1: SIMD4(p[4], p[5], lamp.sides, strength[index].bitPattern))
         }
         made.lamps = (place(0), place(1), place(2), place(3))
         return made
@@ -197,39 +208,142 @@ public struct LampShadows {
     /// Tells each light which of the shadows is its own.
     func mark(_ lights: [LightUniform]) -> [LightUniform] {
         var lights = lights
-        for (index, lamp) in plan.lamps.enumerated() where lamp.light < lights.count { lights[lamp.light].spotParams.z = Float(index + 1) }
+        for (index, lamp) in plan.lamps.enumerated() where lamp.light < lights.count && strength[index] > 0 { lights[lamp.light].spotParams.z = Float(index + 1) }
         return lights
+    }
+}
+
+/// Takes shadows of lamps away while a moving view or a playing scene is too slow, before the picture gets smaller.
+struct LampShadowBrake {
+    /// What a frame was drawn with.
+    struct Frame: Equatable { let allowed, used: Int; let isSettled: Bool }
+
+    private(set) var allowed = LampShadowPlan.most
+    /// What was given up: how many were allowed, and how long frames took before and after.
+    private var given: [(allowed: Int, before: Double, after: Double?)] = []
+    private var slow = 0, fast = 0
+
+    /// Learns from a frame. Returns true when nothing else needs to give way. `inFull` tells whether the picture has its full detail.
+    mutating func record(milliseconds: Double, _ frame: Frame, inFull: Bool) -> Bool {
+        guard milliseconds.isFinite, milliseconds > 0 else { return true }
+        // Frames that were on their way before a change, or show a shadow that still fades, say nothing about the new state.
+        guard frame.allowed == allowed, frame.isSettled else { return true }
+        if let last = given.indices.last, given[last].after == nil { given[last].after = milliseconds }
+        if milliseconds > MotionDetail.limit, frame.used > 0 {
+            fast = 0
+            slow += 1
+            // Two in a row must agree, because other work can hold up a single one.
+            guard slow >= 2 else { return true }
+            slow = 0
+            given.append((allowed, milliseconds, nil))
+            allowed = milliseconds > MotionDetail.limit * 2 ? 0 : frame.used > 2 ? 2 : frame.used - 1
+            return true
+        }
+        slow = 0
+        if inFull, let last = given.last, let after = last.after, milliseconds + max(last.before - after, 0) <= MotionDetail.budget {
+            fast += 1
+            guard fast >= 12 else { return false }
+            fast = 0
+            allowed = last.allowed
+            given.removeLast()
+        } else {
+            fast = 0
+        }
+        return false
     }
 }
 
 /// The pictures a view has already drawn. Turning the camera needs no new ones while the same lamps matter most.
 final class KeptLampShadows {
+    /// How long a shadow takes to come or go.
+    static let fade = 0.2
+    private static let together = 0.25
+
     private var texture: (any MTLTexture)?
     private var drawn: LampShadowPlan?
+    /// The places in `drawn` whose pictures are finished.
+    private var finished: Set<Int> = []
+    private(set) var brake = LampShadowBrake()
+    private var strength: [ObjectID: Double] = [:]
+    private var scene: UUID?
+    private var sceneChanged = -Double.infinity, time = -Double.infinity
+    private var plays = false
+    private(set) var isBusy = false
+    /// What the last frame was drawn with. Nil without such shadows.
+    private(set) var frame: LampShadowBrake.Frame?
+    /// Whether the last frame had to draw new pictures.
+    private(set) var drewPictures = false
 
-    /// What this frame needs, or nil without such lamps. `finished` tells whether the frame was completed.
-    func prepare(_ packet: RenderPacket, forRender: Bool, frame: FrameUniforms, encoder: SceneRenderEncoder, commandBuffer: any MTLCommandBuffer,
+    func record(milliseconds: Double, _ frame: LampShadowBrake.Frame, inFull: Bool) -> Bool {
+        brake.record(milliseconds: milliseconds, frame, inFull: inFull)
+    }
+
+    /// Call once before a frame. Returns true when its lamps get less than at rest, so that it needs a last frame in full.
+    func begin(_ packet: RenderPacket, moves: Bool, adapts: Bool, at now: Double) -> Bool {
+        if scene != packet.sceneIdentity {
+            plays = scene != nil && now - sceneChanged < Self.together
+            (scene, sceneChanged) = (packet.sceneIdentity, now)
+        }
+        isBusy = adapts && (moves || plays && now - sceneChanged < Self.together)
+        time = isBusy ? now : -.infinity
+        if !isBusy { strength = [:] }
+        (frame, drewPictures) = (nil, false)
+        return isBusy && drawn != nil
+    }
+
+    /// Seconds until a scene that plays or is being changed counts as still.
+    func untilRest(at now: Double) -> Double { plays ? max(0, sceneChanged + Self.together - now) : 0 }
+
+    /// What this frame needs, or nil without such lamps.
+    func prepare(_ packet: RenderPacket, forRender: Bool, frame uniforms: FrameUniforms, encoder: SceneRenderEncoder, commandBuffer: any MTLCommandBuffer,
                  table: ViewportDrawTable?) -> LampShadows? {
         guard let plan = LampShadowPlan(packet, forRender: forRender, kept: drawn?.lamps.map(\.id) ?? []) else {
             forget()
             return nil
         }
+        var shown = [Float](repeating: 1, count: LampShadowPlan.most), settled = true
+        if isBusy {
+            var next: [ObjectID: Double] = [:]
+            for (rank, index) in plan.ranking.enumerated() {
+                let id = plan.lamps[index].id, wanted = rank < brake.allowed ? 1.0 : 0
+                let now = strength[id].map { $0 + min(max(wanted - $0, -step), step) } ?? 1
+                next[id] = now
+                shown[index] = Float(now)
+                settled = settled && now == wanted
+            }
+            strength = next
+            last = time
+        } else {
+            last = -.infinity
+        }
         // A brush paints into pictures that belong to no scene yet.
         let paints = table?.paintMaps != nil
-        if let texture, drawn == plan, !paints { return LampShadows(plan: plan, texture: texture) }
+        if drawn != plan || paints { (drawn, finished) = (plan, []) }
+        let used = plan.lamps.indices.filter { shown[$0] > 0 }
+        frame = .init(allowed: brake.allowed, used: used.count, isSettled: settled)
+        guard !used.isEmpty else { return nil }
         if texture == nil || texture!.arrayLength < plan.count || texture!.width != plan.size {
             texture = encoder.cache.makeResidentTexture(plan.descriptor())
             texture?.label = "MacPoly.Viewport.LampShadows"
+            finished = []
         }
-        drawn = nil
-        guard let texture else { return nil }
-        let complete = encoder.encodeLampShadows(plan, texture: texture, commandBuffer: commandBuffer, packet: packet, frameUniforms: frame, viewportTable: table)
-        if complete, !paints { drawn = plan }
-        return LampShadows(plan: plan, texture: texture)
+        guard let texture else { drawn = nil; return nil }
+        let missing = used.filter { !finished.contains($0) }
+        if !missing.isEmpty {
+            drewPictures = true
+            if encoder.encodeLampShadows(plan, only: missing, texture: texture, commandBuffer: commandBuffer, packet: packet, frameUniforms: uniforms, viewportTable: table), !paints {
+                finished.formUnion(missing)
+            }
+        }
+        return LampShadows(plan: plan, texture: texture, strength: shown, fewer: isBusy)
     }
 
-    /// A lost frame may have taken its pictures with it.
-    func lost() { drawn = nil }
+    /// The time of the last frame of the same move, to know how far a shadow has faded since.
+    private var last = -Double.infinity
+    private var step: Double { last.isFinite ? max(time - last, 0) / Self.fade : 0 }
 
-    func forget() { (texture, drawn) = (nil, nil) }
+    /// A lost frame may have taken its pictures with it.
+    func lost() { finished = [] }
+
+    func forget() { (texture, drawn, finished) = (nil, nil, []) }
 }

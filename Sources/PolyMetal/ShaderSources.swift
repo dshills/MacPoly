@@ -3816,7 +3816,7 @@ struct LampShadow {
     float4 up;        // w = nearest distance
     float4 ahead;     // w = farthest distance
     uint4 pictures0;  // the picture of the sides ahead, behind, right and left, or 0xffffffff when nothing stands there
-    uint4 pictures1;  // xy = above and below, z = number of sides
+    uint4 pictures1;  // xy = above and below, z = number of sides, w = strength of the shadow as a float
 };
 
 struct LampShadows {
@@ -3900,7 +3900,7 @@ inline float lampShadow(constant LampShadows& shadows, uint index, depth2d_array
         deep = max(deep * 0.9995f, near);
         light += pictures.sample_compare(compare, at, picture, far * (deep - near) / ((far - near) * deep));
     }
-    return light / float(taps);
+    return 1.0f - as_type<float>(lamp.pictures1.w) * (1.0f - light / float(taps));
 }
 
 fragment float4 pbr_fragment_instanced(

@@ -109,9 +109,13 @@ struct TraceLook {
 
 /// Frame times on their way from the graphics chip to the next frame. They do not wait for a busy main thread.
 final class MotionTimes: Sendable {
-    private let times = OSAllocatedUnfairLock(initialState: [(milliseconds: Double, step: Int)]())
-    func add(milliseconds: Double, step: Int) { times.withLock { $0.append((milliseconds, step)) } }
-    func take() -> [(milliseconds: Double, step: Int)] { times.withLock { let all = $0; $0 = []; return all } }
+    private let times = OSAllocatedUnfairLock(initialState: [Frame]())
+    /// `step` is nil for a scene that plays. `lamps` is nil without shadows of lamps.
+    struct Frame { let milliseconds: Double, step: Int?, lamps: LampShadowBrake.Frame? }
+    func add(milliseconds: Double, step: Int?, lamps: LampShadowBrake.Frame? = nil) {
+        times.withLock { $0.append(Frame(milliseconds: milliseconds, step: step, lamps: lamps)) }
+    }
+    func take() -> [Frame] { times.withLock { let all = $0; $0 = []; return all } }
 }
 
 /// The smaller pictures of a moving view, and the pass that brings color and depth back to full size.

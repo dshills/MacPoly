@@ -108,6 +108,37 @@ final class LampShadowTests: XCTestCase {
         XCTAssertLessThanOrEqual(plan.count * plan.size * plan.size * 4, 60_000_000)
     }
 
+    /// Shadows of lamps go first when a view is slow, the picture stays as sharp as it was, and they return only when there is time.
+    func testLampShadowsGiveWayBeforeThePictureGetsSmaller() {
+        func run(_ base: Double, _ each: Double, frames: Int, _ brake: inout LampShadowBrake, _ motion: inout MotionDetail) -> [Int] {
+            (0..<frames).map { _ in
+                let used = min(brake.allowed, 4), time = base * motion.scale * motion.scale + each * Double(used)
+                if !brake.record(milliseconds: time, .init(allowed: brake.allowed, used: used, isSettled: true), inFull: motion.step == 0) {
+                    motion.record(milliseconds: time, step: motion.step)
+                }
+                return brake.allowed
+            }
+        }
+        var brake = LampShadowBrake(), motion = MotionDetail()
+        XCTAssertEqual(Set(run(6, 1, frames: 40, &brake, &motion)), [4], "A view that keeps up has them all")
+        let steps = run(10, 1.5, frames: 60, &brake, &motion)
+        XCTAssertEqual(motion.step, 0, "Fewer shadows were enough")
+        XCTAssertEqual(Set(steps.suffix(40)), [2], "It must not go back and forth: \(steps)")
+        XCTAssertEqual(run(4, 1.5, frames: 40, &brake, &motion).last, 4, "They return when the scene gets lighter")
+        XCTAssertEqual(run(40, 1, frames: 40, &brake, &motion).last, 0)
+        XCTAssertLessThan(motion.scale, 1, "Only without any does the picture get smaller")
+        // A frame drawn before the change says nothing.
+        var other = LampShadowBrake()
+        for _ in 0..<2 { XCTAssertTrue(other.record(milliseconds: 20, .init(allowed: 4, used: 4, isSettled: true), inFull: true)) }
+        XCTAssertEqual(other.allowed, 2)
+        for _ in 0..<5 { XCTAssertTrue(other.record(milliseconds: 20, .init(allowed: 4, used: 4, isSettled: true), inFull: true)) }
+        XCTAssertEqual(other.allowed, 2)
+        // A single lamp goes at once instead of through steps that save nothing.
+        var one = LampShadowBrake()
+        for _ in 0..<2 { _ = one.record(milliseconds: 20, .init(allowed: 4, used: 1, isSettled: true), inFull: true) }
+        XCTAssertEqual(one.allowed, 0)
+    }
+
     func testTheSameLayoutAsTheShaders() {
         XCTAssertEqual(MemoryLayout<LampShadowPlace>.stride, 96)
         XCTAssertEqual(MemoryLayout<LampShadowUniforms>.stride, 16 + 4 * 96)

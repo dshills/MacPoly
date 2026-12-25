@@ -852,7 +852,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         let shown = shownStage(for: packet, shading: effectiveRasterMode)
         motion.hasSoftEffects = !usePathTracing && (shown != nil || packet.environment.postProcess.ssaoEnabled)
-        for time in motionTimes.take() { motion.record(milliseconds: time.milliseconds, step: time.step) }
+        for time in motionTimes.take() {
+            // Shadows of lamps give way first.
+            if let lamps = time.lamps, lampShadows.record(milliseconds: time.milliseconds, lamps, inFull: motion.step == 0) { continue }
+            if let step = time.step { motion.record(milliseconds: time.milliseconds, step: step) }
+        }
         let moves = adaptsToMotion && !isShotPreview && paintStroke == nil && diagnosticMode == .none && motion.moves(at: drawTime)
         // A change in a ray traced view shows at half size first. The full picture follows once nothing changes any more.
         if usePathTracing {
@@ -872,8 +876,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         let isLit = diagnosticMode == .none && (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview)
         // A frame with less detail is never part of the refined picture.
-        if isReduced { stageRefiner?.reset() }
-        let refiner = isReduced ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache,
+        let hasFewerLamps = lampShadows.begin(packet, moves: moves, adapts: adaptsToMotion && !isShotPreview && paintStroke == nil, at: drawTime)
+        if isReduced || hasFewerLamps { stageRefiner?.reset() }
+        let refiner = isReduced || hasFewerLamps ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache,
                                                      inOwnLight: isLit && !usePathTracing)
         averagedPicture = refiner?.count
 
@@ -1009,7 +1014,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 volumeRest: restsVolumes ? volumeRest : nil,
                 closeShadow: closeShadow,
                 lampShadows: castLamps,
-                fewerSamples: fewerSamples,
                 turn: refiner?.turn ?? 0
             )
             var drawnParts: (any MTLTexture)?
@@ -1180,10 +1184,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         if let closeUpdate { drawnCloseShadow = closeUpdate }
         // Uploads and a new shadow map say nothing about the next frame of the same move.
         // The bands of a traced frame have command buffers of their own, so its pass adds up the time.
-        if moves, shadowUpdate == nil, pass == nil {
+        // A scene that plays draws its shadows for every frame, so there they count.
+        let lampFrame = lampShadows.isBusy ? lampShadows.frame : nil
+        if pass == nil, moves ? shadowUpdate == nil && !lampShadows.drewPictures : lampFrame != nil {
+            let motionStep = moves ? motionStep : nil
             cmdBuf.addCompletedHandler { [motionTimes] buffer in
                 guard buffer.status == .completed else { return }
-                motionTimes.add(milliseconds: (buffer.gpuEndTime - buffer.gpuStartTime) * 1000, step: motionStep)
+                motionTimes.add(milliseconds: (buffer.gpuEndTime - buffer.gpuStartTime) * 1000, step: motionStep, lamps: lampFrame)
             }
         }
         committed = true
@@ -1223,7 +1230,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in self?.requestRedraw() }
         }
 
-        if isReduced { sharpenAtRest() }
+        if isReduced || hasFewerLamps || lampFrame != nil { sharpenAtRest() }
 
         // Continue progressive viewport accumulation while refining below target SPP
         if small == nil, let traced, traced.sampleCount < max(1, maxViewportPathTraceSamples) {
@@ -1251,7 +1258,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         guard !awaitsRest else { return }
         awaitsRest = true
         Task { @MainActor [weak self] in
-            while let left = self.map({ max($0.motion.untilRest(at: CACurrentMediaTime()), $0.traceLook.untilRest(at: CACurrentMediaTime())) }), left > 0 {
+            while let left = self.map({ max($0.motion.untilRest(at: CACurrentMediaTime()), $0.lampShadows.untilRest(at: CACurrentMediaTime()), $0.traceLook.untilRest(at: CACurrentMediaTime())) }), left > 0 {
                 try? await Task.sleep(for: .seconds(left + 0.002))
             }
             self?.awaitsRest = false

@@ -729,12 +729,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     /// Draws what each lamp of the plan sees. Clear and see-through things throw no shadow here. Returns false when something was missing.
     @discardableResult
-    func encodeLampShadows(_ plan: LampShadowPlan, texture: any MTLTexture, commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
+    func encodeLampShadows(_ plan: LampShadowPlan, only: [Int]? = nil, texture: any MTLTexture, commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
                            frameUniforms: FrameUniforms, viewportTable: ViewportDrawTable? = nil) -> Bool {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return false }
         var meshes: [String: PassMesh] = [:], complete = true
-        for lamp in plan.lamps {
+        for index in only ?? Array(plan.lamps.indices) {
+            let lamp = plan.lamps[index]
             for side in lamp.pictures.indices where lamp.pictures[side] != LampShadowPlan.empty {
                 let pass = MTLRenderPassDescriptor()
                 pass.depthAttachment.texture = texture
@@ -797,7 +798,6 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         volumeRest: VolumeRest? = nil,
         closeShadow: CloseShadow? = nil,
         lampShadows: LampShadows? = nil,
-        fewerSamples: Bool = false,
         turn: Float = 0
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -945,7 +945,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setFragmentBytes(&close, length: MemoryLayout<CloseShadowUniforms>.stride, index: 19)
             encoder.setFragmentTexture(closeShadow?.texture ?? fallbackShadowTexture, index: 18)
             if let castLamps {
-                var shadows = castLamps.uniforms(from: packet.cameraPositionWorld, turn: turn, fewer: fewerSamples)
+                var shadows = castLamps.uniforms(from: packet.cameraPositionWorld, turn: turn)
                 encoder.setFragmentBytes(&shadows, length: MemoryLayout<LampShadowUniforms>.stride, index: 20)
                 encoder.setFragmentTexture(castLamps.texture, index: 17)
             }
