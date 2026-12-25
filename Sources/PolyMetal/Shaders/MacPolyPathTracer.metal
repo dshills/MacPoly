@@ -91,6 +91,7 @@ struct AnimeLook {
     bool borders;
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
+    float ownHue;        // how far shadows deepen the color they fall on
     float frame;         // how firmly lines hold where something lies on this surface or hangs over it
     float glow;          // light beyond the painted color
     float innerTint;     // how far inner lines take the color of their surface
@@ -139,7 +140,15 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.contactSize = as_type<float>(r[19].y);
     a.wear = as_type<float>(r[20].x);
     a.wearSize = max(as_type<float>(r[20].y), 1e-5f);
+    a.ownHue = as_type<float>(r[21].x);
     return a;
+}
+
+// A shadow tint for one color. With its own hue, blue hair gets a deeper blue and red hair a deeper red.
+inline float3 animeTint(float3 tint, float3 color, float own) {
+    if (own <= 0.0f) return tint;
+    float most = max(color.x, max(color.y, color.z));
+    return most > 1e-5f ? tint * pow(clamp(color / most, 0.01f, 1.0f), 0.25f * own) : tint;
 }
 
 inline float3 animeUnit(float3 v, float3 other) {
@@ -247,7 +256,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     float shade = mix(1.0f, smoothstep(0.35f, 0.65f, cast), a.received);
     float lit = animeStep(a.shadowEdge, width, h) * shade;
     float deep = a.tones >= 3u ? animeStep(a.accentEdge, width, h) : 1.0f;
-    float3 c = base * (mix(mix(a.accent, a.shadow, deep), sun, lit) + lamps);
+    float3 c = base * (mix(animeTint(mix(a.accent, a.shadow, deep), base, a.ownHue), sun, lit) + lamps);
     // A quiet gradient inside each tone: brighter toward the light, darker below and where the shape turns away.
     float inside = mix(mix(0.80f, 1.10f, smoothstep(-1.0f, a.shadowEdge, h)), mix(0.86f, 1.05f, smoothstep(a.shadowEdge, 0.9f, h)), lit);
     inside *= mix(0.90f, 1.03f, 0.5f + 0.5f * n.y) * mix(1.0f, 0.88f, pow(1.0f - saturate(dot(n, V)), 2.0f));
@@ -4158,7 +4167,7 @@ kernel void pathtrace_rows_kernel(
                     }
                     if (weight >= far * 0.8f) most = max(most, weight);
                 }
-                if (most > 0.0f) color = mix(look.ink, max(color, 0.0f) * look.accent, look.innerTint * mix(1.0f, 0.22f, smoothstep(0.6f, 0.95f, most)));
+                if (most > 0.0f) color = mix(look.ink, max(color, 0.0f) * animeTint(look.accent, color, look.ownHue), look.innerTint * mix(1.0f, 0.22f, smoothstep(0.6f, 0.95f, most)));
             }
             // Lines and film curve of what the camera sees directly follow later. Seen through glass or in a mirror, it keeps its picked color here.
             if (bounce > 0u && clearView && params.film.y >= 0.0f) color = beforeToneMap(color * params.film.x, uint(params.film.y)) / max(params.film.x, 1e-6f);

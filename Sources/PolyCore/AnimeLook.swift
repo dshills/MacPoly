@@ -21,6 +21,8 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public var shadow = SIMD3(0.68, 0.53, 0.50)
     /// The same for the deepest places.
     public var accent = SIMD3(0.38, 0.26, 0.30)
+    /// How far shadows deepen the hue of the color they fall on, before the two tints above.
+    public var ownHue = 0.0
     public var shadowEdge = 0.08
     public var accentEdge = -0.52
     public var softness = 0.0
@@ -101,8 +103,10 @@ public struct AnimeLook: Sendable, Hashable, Codable {
             ink = SIMD3(0.05, 0.016, 0.014)
         case .hair:
             // One calm mass. Darker tones or a contact above 1 draw every strand by itself, which looks stripy in a fringe.
-            shadow = SIMD3(0.86, 0.70, 0.50)
-            accent = SIMD3(0.80, 0.62, 0.42)
+            // The tints are cool and light, and every hair color adds its own hue.
+            shadow = SIMD3(0.80, 0.78, 0.86)
+            accent = SIMD3(0.74, 0.70, 0.80)
+            ownHue = 1
             (shine, shineStrength, shineSize, paper) = (.band, 0.3, 0.35, 0.1)
             (softness, gradient, receivedShadow) = (0.12, 0.9, 0.5)
             (contact, contactSize) = (0.6, 0.025)
@@ -188,7 +192,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     }
 
     /// Settings that came later, with the value a project without them has.
-    public static let later = ["innerTint": 0.0, "speckle": 0.0, "speckleSize": 0.006, "lampLight": 1.0, "bounce": 0.0, "contact": 0.0, "contactSize": 0.05, "glow": 0.0, "frame": 0.0, "wear": 0.0, "wearSize": 0.014]
+    public static let later = ["innerTint": 0.0, "speckle": 0.0, "speckleSize": 0.006, "lampLight": 1.0, "bounce": 0.0, "contact": 0.0, "contactSize": 0.05, "glow": 0.0, "frame": 0.0, "wear": 0.0, "wearSize": 0.014, "ownHue": 0.0]
 
     public static var settings: [Setting] { [
         .init(key: "shadowEdge", path: \.shadowEdge, range: -1...1, title: "Shadow start",
@@ -196,6 +200,8 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         .init(key: "accentEdge", path: \.accentEdge, range: -1...1, title: "Accent start",
               help: "Where the shadow turns into the deeper accent. Used with three tones."),
         .init(key: "softness", path: \.softness, range: 0...1, title: "Soft edge", help: "0 is a crisp edge between tones, 1 a wide blend."),
+        .init(key: "ownHue", path: \.ownHue, range: 0...1, title: "Own hue",
+              help: "How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them."),
         .init(key: "receivedShadow", path: \.receivedShadow, range: 0...1, title: "Cast shadows",
               help: "How strongly the shadows of other shapes fall on this one."),
         .init(key: "shineStrength", path: \.shineStrength, range: 0...1, title: "Shine strength", help: "How bright the stepped shine is."),
@@ -242,7 +248,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
 
     public static let groups: [Group] = [
         .init(title: "Shadow", help: "Colors of the shadow and where it starts",
-              keys: ["shadowColor", "accentColor", "shadowEdge", "accentEdge", "softness", "gradient", "receivedShadow", "calm"]),
+              keys: ["shadowColor", "accentColor", "ownHue", "shadowEdge", "accentEdge", "softness", "gradient", "receivedShadow", "calm"]),
         .init(title: "Folds and Gaps", help: "Shade inside folds and where parts meet", keys: ["foldShade", "foldSize", "contact", "contactSize"]),
         .init(title: "Shine and Light", help: "Shine, rim light, lamps and glow",
               keys: ["shineStrength", "shineSize", "rim", "rimWidth", "bounce", "lampLight", "glow"]),
@@ -312,7 +318,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
             | UInt32((min(max(glow, 0), 4) / 4 * 255).rounded()) << 24
         let values = [shadow.x, shadow.y, shadow.z, accent.x, accent.y, accent.z, shadowEdge, accentEdge, softness, receivedShadow,
                       shineStrength, shineSize, rim, rimWidth, calm, paper, line, innerLine, folds, ink.x, ink.y, ink.z,
-                      center.x, center.y, center.z, half.x, half.y, half.z, fade, gradient, foldShade, foldSize, speckle, speckleSize, lampLight, bounce, contact, contactSize, wear, wearSize]
+                      center.x, center.y, center.z, half.x, half.y, half.z, fade, gradient, foldShade, foldSize, speckle, speckleSize, lampLight, bounce, contact, contactSize, wear, wearSize, ownHue, 0]
         let words = [flags, material] + values.map { Float($0).bitPattern }
         return stride(from: 0, to: words.count, by: 2).map { SIMD2(words[$0], words[$0 + 1]) }
     }

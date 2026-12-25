@@ -499,6 +499,8 @@ export interface MaterialAnimeTool {
   readonly line?: number;
   /** The materials to change or look at. */
   readonly materials?: readonly string[];
+  /** How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0. */
+  readonly ownHue?: number;
   /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
   readonly paper?: number;
   /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. */

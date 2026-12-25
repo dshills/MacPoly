@@ -606,6 +606,7 @@ typedef struct {
     mp_number lamp_light; /* How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
     mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
     mp_texts materials; /* The materials to change or look at. */
+    mp_number own_hue; /* How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0. */
     mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
     const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat. */
     mp_number received_shadow; /* How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
@@ -651,6 +652,7 @@ static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_mate
     mp_set_number(&w, "lampLight", settings.lamp_light);
     mp_set_number(&w, "line", settings.line);
     mp_set_texts(&w, "materials", settings.materials);
+    mp_set_number(&w, "ownHue", settings.own_hue);
     mp_set_number(&w, "paper", settings.paper);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_number(&w, "receivedShadow", settings.received_shadow);

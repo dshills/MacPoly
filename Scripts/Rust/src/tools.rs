@@ -835,6 +835,8 @@ pub struct MaterialAnimeTool<'a> {
     pub line: Option<f64>,
     /// The materials to change or look at.
     pub materials: Option<&'a [&'a str]>,
+    /// How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0.
+    pub own_hue: Option<f64>,
     /// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
     pub paper: Option<f64>,
     /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
@@ -897,6 +899,7 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("lampLight", &self.lamp_light);
         out.optional("line", &self.line);
         out.optional("materials", &self.materials);
+        out.optional("ownHue", &self.own_hue);
         out.optional("paper", &self.paper);
         out.optional("preset", &self.preset);
         out.optional("receivedShadow", &self.received_shadow);

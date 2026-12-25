@@ -15,7 +15,7 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `cloth` | Three tones, shadows inside folds |
 | `skin`, `face` | Two pale, soft tones. A face takes light as one smooth egg, so a nose throws no hard shadow |
 | `eyes` | Clear and bright, with one crisp spot and a soft shade from the lid |
-| `hair` | A band of shine around the head |
+| `hair` | A band of shine around the head, and shadows in a deeper shade of each hair color |
 | `leather` | A small, stepped spot in the color of the leather, lighter worn edges and darker creases |
 | `wood` | Matte and warm, with lighter worn edges and darker creases, for handles, furniture and crates |
 | `metal` | Dark, middle and bright steps |
@@ -28,6 +28,7 @@ In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine a
 | Setting | What it does |
 |---|---|
 | `accentColor` | The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. |
+| `ownHue` | How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0. |
 | `accentEdge` | Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. |
 | `borders` | Draw a line where this material meets another one on the same object. Both materials have to allow it. |
 | `seamLines` | Draw an inner line along every edge that is marked as a seam. |

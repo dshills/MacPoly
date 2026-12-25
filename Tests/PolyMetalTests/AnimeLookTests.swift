@@ -335,6 +335,30 @@ final class AnimeLookTests: XCTestCase {
         XCTAssertLessThan(wide, 6)
     }
 
+    /// Hair of any color gets a shadow of its own hue: blue stays blue and red stays red, and white turns neither yellow nor brown.
+    func testHairShadowsKeepTheirHue() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 160
+        func hue(_ c: SIMD3<Double>) -> SIMD3<Double> { c / max(c.max(), 1) }
+        for (name, color) in [("blue", SIMD3(0.034, 0.138, 0.672)), ("red", [0.434, 0.03, 0.014]), ("white", [0.807, 0.791, 0.839]), ("blond", [0.745, 0.418, 0.072])] {
+            let part = drawn("Hair", color, .hair) { ($0.shine, $0.paper, $0.folds, $0.gradient, $0.rim, $0.bounce, $0.contact, $0.line, $0.tones) = (.none, 0, 0, 0, 0, 0, 0, 0, 2) }
+            let shot = packet(scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, part)], sun: [6, 1, 2]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            let views = [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                         try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+            func at(_ bytes: [UInt8], _ x: Int) -> SIMD3<Double> { SIMD3((0..<3).map { Double(bytes[(size / 2 * size + x) * 4 + $0]) }) }
+            for (view, bytes) in zip(["live", "final"], views) {
+                let light = at(bytes, 105), dark = at(bytes, 50)
+                print("ANIME \(name) hair \(view): light \(light), shadow \(dark)")
+                XCTAssertLessThan(dark.sum(), light.sum() * 0.95, "\(name), \(view): the shadow is darker")
+                XCTAssertGreaterThan(dark.sum(), light.sum() * 0.6, "\(name), \(view): and calm")
+                let a = hue(light), b = hue(dark), top = (0..<3).max { light[$0] < light[$1] }!
+                if name == "white" { XCTAssertLessThan((a - b).max(), 0.12, "White stays white, \(view)") }
+                else { XCTAssertEqual(dark[top], dark.max(), "\(name), \(view): the same color leads"); for c in 0..<3 where c != top { XCTAssertLessThanOrEqual(b[c], a[c] + 0.02, "\(name), \(view): the shadow is no paler") } }
+            }
+            for c in 0..<3 { XCTAssertEqual(at(views[0], 50)[c], at(views[1], 50)[c], accuracy: 6, name) }
+        }
+    }
+
     /// The soft shade is looked up in a pattern of pixels. None of it may show, however dark the tone is.
     func testSoftShadeHasNoDots() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
