@@ -31,6 +31,18 @@ final class HairLayerTests: XCTestCase {
         }
     }
 
+    func testFineLinesOnABraidAddNoTrianglesAndMoveOnlyThePicture() throws {
+        let (scene, id) = try hero(), head = try scene.hairHead(of: id)
+        var braid = HairLayer("Braid", kind: .braid, guides: [[[0.3, -0.1, -0.2], [0.35, -0.6, 0.1], [0.35, -1.3, 0.5]]])
+        func grown(_ lines: Int) -> HairLayerMesh { braid.lines = lines; var growth = HairLayerGrowth(head); growth.grow(braid, number: 0); return growth.mesh }
+        let plain = grown(1), fine = grown(3)
+        XCTAssertEqual(plain.points, fine.points)
+        XCTAssertEqual(plain.faces.count, fine.faces.count)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(braid)).lines, 3)
+        braid.lines = 9
+        XCTAssertNotNil(braid.problem)
+    }
+
     func testTonesFollowTheHairAndBlackHairShinesClearly() throws {
         let (start, id) = try hero()
         // The ready styles leave the band of light to the look, so this hair asks for a painted one.
@@ -313,16 +325,4 @@ final class HairLayerTests: XCTestCase {
 
 private func XCTAssertEqual(_ a: SIMD3<Double>, _ b: SIMD3<Double>, accuracy: Double, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertLessThan(simd_distance(a, b), accuracy, file: file, line: line)
-
-    func testFineLinesOnABraidAddNoTrianglesAndMoveOnlyThePicture() throws {
-        let (scene, id) = try hero(), head = try scene.hairHead(of: id)
-        var braid = HairLayer("Braid", kind: .braid, guides: [[[0.3, -0.1, -0.2], [0.35, -0.6, 0.1], [0.35, -1.3, 0.5]]])
-        func grown(_ lines: Int) -> HairLayerMesh { braid.lines = lines; var growth = HairLayerGrowth(head); growth.grow(braid, number: 0); return growth.mesh }
-        let plain = grown(1), fine = grown(3)
-        XCTAssertEqual(plain.points, fine.points)
-        XCTAssertEqual(plain.faces.count, fine.faces.count)
-        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(braid)).lines, 3)
-        braid.lines = 9
-        XCTAssertNotNil(braid.problem)
-    }
 }
