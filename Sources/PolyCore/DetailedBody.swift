@@ -22,8 +22,10 @@ extension CharacterBody {
         let full = hasFullHands ? hand.map { HandModel($0) } : nil
         let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width), hand: full), levels = detail.levels
         for side in ["L", "R"] {
-            if let full { try rig.addHand(side: side, full, wrist: [shape.s.wx, shape.s.sy, 0], unit: shape.s.palm) }
-            else { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
+            if let full {
+                try rig.addForearmTwist(side: side)
+                try rig.addHand(side: side, full, wrist: [shape.s.wx, shape.s.sy, 0], unit: shape.s.palm)
+            } else { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
         }
         rig.recomputeInverseBindMatrices()
 

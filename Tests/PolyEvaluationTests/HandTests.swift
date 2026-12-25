@@ -137,4 +137,26 @@ final class HandTests: XCTestCase {
         XCTAssertEqual(both.distance([1.4, -0.4, 1]), 0.2, accuracy: 0.03)
         XCTAssertEqual(both.distance([1.4, -0.4, 0]), 0.1, accuracy: 0.03)
     }
+
+    func testTheForearmSharesTheRollOfTheHand() throws {
+        for side in ["L", "R"] {
+            var rig = try CharacterBody(.realistic, detail: .medium).make(name: "Rig").skeleton
+            func bone(_ name: String) throws -> JointNode { try XCTUnwrap(rig.joints.first { $0.name == "\(name).\(side)" }) }
+            for i in rig.ikConstraints.indices { rig.ikConstraints[i].weight = 0 }
+            let hand = try bone("Hand"), twist = try bone("Forearm Twist"), forearm = try bone("Forearm"), rest = rig.restWorldMatrices()
+            let along = simd_normalize(rest[hand.id]!.transformPoint(.zero) - rest[forearm.id]!.transformPoint(.zero))
+            func turned(_ turn: Quatd) throws -> Quatd {
+                var posed = rig, local = hand.restLocalTransform
+                let own = SkinningEvaluator.extractRotation(rest[hand.id]!)
+                local.rotation = (local.rotation * own.inverse * turn * own).normalized()!
+                posed.poseOverrides[hand.id] = local
+                let solved = SkinningEvaluator.evaluateSkeleton(posed, pose: .init(), objectWorldMatrices: [:], curves: [:])
+                return (SkinningEvaluator.extractRotation(solved.jointWorldMatrices[twist.id]!) * SkinningEvaluator.extractRotation(rest[twist.id]!).inverse).normalized()!
+            }
+            XCTAssertEqual(try turned(.identity).angularDistanceRadians(to: .identity), 0, accuracy: 1e-6)
+            // Half of a roll, and nothing of a bend.
+            XCTAssertEqual(try turned(Quatd(axis: along, angleDegrees: 80)).angularDistanceRadians(to: Quatd(axis: along, angleDegrees: 40)), 0, accuracy: 0.02)
+            XCTAssertEqual(try turned(Quatd(axis: simd_normalize(simd_cross(along, [0, 0, 1])), angleDegrees: 50)).angularDistanceRadians(to: .identity), 0, accuracy: 0.05)
+        }
+    }
 }

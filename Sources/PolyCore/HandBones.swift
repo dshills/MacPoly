@@ -109,6 +109,26 @@ extension SkeletonResource {
         return result
     }
 
+    /// A bone in the outer half of the forearm that takes half of the hand's roll. Without it the wrist narrows like a twisted wrapper.
+    mutating func addForearmTwist(side: String) throws {
+        guard let hand = joints.first(where: { $0.name == "Hand." + side }), let forearm = joints.first(where: { $0.name == "Forearm." + side }) else { throw PolyCoreError.invalidOperation("The skeleton has no hand.") }
+        let worlds = restWorldMatrices(), above = worlds[forearm.id] ?? matrix_identity_double4x4, end = worlds[hand.id] ?? matrix_identity_double4x4
+        let start = above.transformPoint(.zero), stop = end.transformPoint(.zero), turns = restWorldRotations()
+        let turn = ((turns[forearm.id] ?? .identity).inverse * (turns[hand.id] ?? .identity)).normalized() ?? .identity
+        let bone = JointNode(name: Self.twistName + "." + side, parentJointID: forearm.id, restLocalTransform: Transform(translation: above.inverse.transformPoint(simd_mix(start, stop, SIMD3(repeating: 0.6))), rotation: turn),
+                             boneLength: simd_distance(start, stop) * 0.4)
+        joints.append(bone)
+        // Half of what the hand turns, and then straight along the arm again by the shortest way, which leaves only the roll.
+        let along = (turns[hand.id] ?? .identity).inverse.rotate(simd_normalize(stop - start)), axis: TrackAimAxis = along.y > 0 ? .posY : .negY
+        var authoring = rigAuthoring ?? RigAuthoring()
+        authoring.relations = (authoring.relations ?? []) + [
+            BoneRelation(name: "Share the Hand's Roll", jointID: bone.id, kind: .copyRotation(source: hand.id, fromRest: false), influence: 0.5),
+            BoneRelation(name: "Stay Along the Arm", jointID: bone.id, kind: .dampedTrack(target: .joint(hand.id), axis: axis))]
+        rigAuthoring = authoring
+    }
+
+    static let twistName = "Forearm Twist"
+
     /// The bones of a full hand. The first two of the thumb keep the names that a detailed body has always had, and the fingers hang from the
     /// bone that turns all of them at once, so a move that knows only that bone still closes the hand.
     mutating func addHand(side: String, _ model: HandModel, wrist: SIMD3<Double>, unit: Double) throws {
