@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + insideOutSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4479,7 +4479,7 @@ internal struct MCPToolRegistry: Sendable {
         let slots: [MaterialID?] = try materialKeys.map { key in
             try args[key]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
         }
-        let mesh = try build()
+        let built = try build(), mesh = try built.rightSideOut() ?? built
         let objID = ObjectID()
         let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? defaultName, in: snapshot)
         let resolvedLabel = label.replacingOccurrences(of: "{name}", with: uniqueName)
@@ -4732,6 +4732,7 @@ internal struct MCPToolRegistry: Sendable {
             case "game_asset_textures": return try await handleGameAssetTextures(arguments)
             case "game_asset_far_picture": return try await handleFarPicture(arguments)
             case "game_asset_hollow": return try await handleHollowCollision(arguments)
+            case "mesh_turn_right_side_out": return try await handleTurnRightSideOut(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
             case "game_asset_check": return try await handleGameAssetCheck(arguments)
@@ -7063,6 +7064,8 @@ internal struct MCPToolRegistry: Sendable {
             if let savedPath {
                 meta["outputPath"] = .string(savedPath)
             }
+            let turned = Self.insideOutNotes(for: snapshot.objectOrder.filter(snapshot.effectiveRenderVisible), in: snapshot)
+            if !turned.isEmpty { meta["warnings"] = .array(turned.map { .string($0) }) }
 
             var extra: [MCPContent] = []
             if includeBase64 {

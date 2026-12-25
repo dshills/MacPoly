@@ -577,6 +577,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
     private let cachedHashLock = OSAllocatedUnfairLock<(data: Data, hex: String)?>(initialState: nil)
     private let splitWork = NSLock()
     private let cachedSplitLock = OSAllocatedUnfairLock<MeshHandle??>(initialState: nil)
+    let foundInsideOut = OSAllocatedUnfairLock<InsideOutSearch>(initialState: .notStarted)
 
     public init(retaining ref: PGMeshRef) {
         pg_mesh_retain(ref)

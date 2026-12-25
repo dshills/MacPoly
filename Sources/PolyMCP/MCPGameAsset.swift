@@ -290,7 +290,8 @@ extension MCPToolRegistry {
             let count = budget.oversized.count
             return "‘\(name)’: \(count) image\(count == 1 ? " is" : "s are") too big for its size on screen. game_asset_textures with objects [\"\(name)\"] brings \(count == 1 ? "it" : "them") down."
         }
-        return (assets, made.warnings.map(Self.sentence) + bakes + heavy, made.errors.map(Self.sentence))
+        let turned = Self.insideOutNotes(for: Self.unique(ids + ids.flatMap { InsideOutCheck.levels(of: $0, in: scene) }), in: scene)
+        return (assets, turned + made.warnings.map(Self.sentence) + bakes + heavy, made.errors.map(Self.sentence))
     }
 
     private static func isBaked(_ id: ObjectID, in scene: DocumentSnapshot) -> Bool {

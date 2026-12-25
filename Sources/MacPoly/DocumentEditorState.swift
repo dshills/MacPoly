@@ -3015,6 +3015,13 @@ public final class DocumentEditorState {
         applyMeshOperation(.gridFill(span:span,offset:offset,simple:method.indexOfSelectedItem == 0),label:"Grid Fill")
     }
 
+    /// Turns parts that are inside out, with the objects' levels of detail, as one undo step.
+    func turnRightSideOut(_ ids: [ObjectID]) {
+        do {
+            if let command = try InsideOutCheck.command(for: ids, in: snapshot) { _ = commit(command) }
+        } catch { reportTransientError(error.localizedDescription) }
+    }
+
     public func applyMeshOperation(_ operation: MeshEditOperation, label: String) {
         if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {

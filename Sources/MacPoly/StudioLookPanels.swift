@@ -550,7 +550,15 @@ struct ProblemsPanel: View {
                                 }
                                 Spacer(minLength: 4)
                                 if item.targetEntity != nil {
-                                    Button("Show") { editor.revealDiagnostic(item); close() }.controlSize(.small)
+                                    VStack(alignment: .trailing, spacing: 5) {
+                                        Button("Show") { editor.revealDiagnostic(item); close() }.controlSize(.small)
+                                        if item.code == InsideOutCheck.code, let id = item.targetEntity.flatMap(ObjectID.init(uuidString:)) {
+                                            Button("Turn Right Side Out") { editor.turnRightSideOut([id]) }
+                                                .controlSize(.small).fixedSize()
+                                                .help("Turns the inside out parts, also in the object's levels of detail. The shape stays the same.")
+                                                .accessibilityIdentifier("macpoly.diagnostics.turnRightSideOut")
+                                        }
+                                    }
                                 }
                             }
                             .padding(10)

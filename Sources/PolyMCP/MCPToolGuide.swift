@@ -124,6 +124,7 @@ enum MCPToolGuide {
         "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
         "game_asset_textures": ["texture", "image", "size", "resolution", "shrink", "downscale", "smaller", "memory", "budget", "optimize", "big"],
         "game_asset_far_picture": ["impostor", "imposter", "billboard", "card", "cards", "distance", "distant", "tree", "foliage", "background"],
+        "mesh_turn_right_side_out": ["inside", "outside", "inverted", "flipped", "normals", "dark", "black", "unlit", "backfaces", "winding"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
@@ -219,6 +220,7 @@ enum MCPToolGuide {
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check", "game_asset_hollow", "game_asset_textures", "game_asset_far_picture": return "Preparing game assets"
+        case "mesh_turn_right_side_out": return "Turning parts right side out"
         case "character_add": return "Bringing \(name ?? "a character") to life"
         case "character_strap": return "Buckling straps on \(settings["character"]?.stringValue ?? "a character")"
         case "character_ruffle": return "Gathering cloth for \(settings["character"]?.stringValue ?? "a character")"
