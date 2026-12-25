@@ -32,6 +32,8 @@ public struct HairSwing: Sendable, Hashable, Codable {
         public var layer: HairLayer.ID
         public var guide: Int
         public var isFlipped: Bool
+        /// Half the thickness of the hair around its middle, in the space of the armature.
+        public var room = 0.0
 
         /// Who moves a place along the guide: bones by their number in `bones`, and nil for the head.
         public func pulls(at share: Double) -> [(bone: Int?, weight: Double)] {
@@ -108,7 +110,8 @@ public struct HairSwing: Sendable, Hashable, Codable {
                         bones.append(JointNode(id: id, name: name, parentJointID: parent, restLocalTransform: rest, inverseBindMatrix: above.inverse, boneLength: simd_distance(points[i], points[i + 1]) / max(size, 1e-9)))
                         (parent, turn) = (id, own)
                     }
-                    out.append(Chain(bones: bones, points: points, marks: marks, layer: layer.id, guide: number, isFlipped: flip < 0))
+                    out.append(Chain(bones: bones, points: points, marks: marks, layer: layer.id, guide: number, isFlipped: flip < 0,
+                                     room: (isBraid ? layer.width * 0.5 : layer.thickness * 0.5) * simd_length(place.transformDirection([0, 1, 0]))))
                 }
             }
         }
@@ -125,18 +128,40 @@ public struct HairSwing: Sendable, Hashable, Codable {
         public init(bone: JointID, a: SIMD3<Double>, b: SIMD3<Double>, radius: Double) { (self.bone, self.a, self.b, self.radius) = (bone, a, b, radius) }
     }
 
-    /// Head, neck, chest, shoulders and upper arms as simple round shapes.
-    public static func obstacles(_ body: HumanBones, place: simd_double4x4) -> [Obstacle] {
+    /// Head, neck, trunk, shoulders and upper arms as simple round shapes, a little wider than the body, because a braid is thick itself.
+    /// With `skin`, the points of the figure at rest, the shapes grow until they hold the body, so that wide and armored figures work too.
+    public static func obstacles(_ body: HumanBones, place: simd_double4x4, skin: [SIMD3<Double>] = []) -> [Obstacle] {
         let worlds = body.skeleton.restWorldMatrices(), size = simd_length(place.transformDirection([0, 1, 0]))
         func at(_ id: JointID) -> SIMD3<Double> { worlds[id]?.transformPoint(.zero) ?? .zero }
         let left = at(body.left.upperArm), right = at(body.right.upperArm), top = (left + right) / 2, wide = simd_distance(left, right), chest = at(body.chest)
         var out = [Obstacle(bone: body.head, a: place.transformPoint([0, 0.08, -0.04]), b: place.transformPoint([0, -0.12, 0.02]), radius: size * 0.33),
                    Obstacle(bone: body.neck ?? body.chest, a: top, b: at(body.head), radius: size * 0.2),
-                   Obstacle(bone: body.chest, a: top - body.up * wide * 0.12, b: chest, radius: wide * 0.32)]
+                   Obstacle(bone: body.chest, a: top - body.up * wide * 0.12, b: chest, radius: wide * 0.40)]
+        // The trunk is broader than deep, so it takes shapes side by side, down to the hips.
+        let hips = at(body.hips), across = (left - right) * 0.22
+        for side in [across, -across] {
+            out.append(Obstacle(bone: body.chest, a: top - body.up * wide * 0.12 + side, b: chest + side, radius: wide * 0.36))
+            out.append(Obstacle(bone: body.hips, a: chest + side, b: hips + side, radius: wide * 0.34))
+        }
         for side in [body.left, body.right] {
             let joint = at(side.upperArm), inner = joint + (top - joint) * 0.7
-            out.append(Obstacle(bone: body.chest, a: inner - body.up * size * 0.05, b: joint - body.up * size * 0.05, radius: size * 0.22))
-            out.append(Obstacle(bone: side.upperArm, a: joint, b: at(side.forearm), radius: size * 0.18))
+            out.append(Obstacle(bone: body.chest, a: inner - body.up * size * 0.05, b: joint - body.up * size * 0.05, radius: size * 0.32))
+            out.append(Obstacle(bone: side.upperArm, a: joint, b: at(side.forearm), radius: size * 0.28))
+        }
+        guard !skin.isEmpty else { return out }
+        // Every point of the skin belongs to the shape it is nearest to. Arms stay as they are beyond the elbow.
+        var far = [[Double]](repeating: [], count: out.count)
+        for point in skin {
+            var best = (Double.infinity, 0, 0.0)
+            for (k, thing) in out.enumerated() {
+                let way = thing.b - thing.a, t = simd_dot(point - thing.a, way) / max(simd_length_squared(way), 1e-18), gap = simd_distance(point, thing.a + way * min(1, max(0, t)))
+                if gap - thing.radius < best.0 { best = (gap - thing.radius, k, t) ; if t < -0.3 || t > 1.3 { best.1 = -1 } }
+            }
+            if best.1 > 0 { far[best.1].append(simd_distance(point, Self.nearest(point, out[best.1]))) }
+        }
+        for k in out.indices.dropFirst() where far[k].count > 7 {
+            let sorted = far[k].sorted(), reach = sorted[Int(Double(sorted.count - 1) * 0.97)]
+            out[k].radius = min(max(out[k].radius, reach), out[k].radius * 1.7)
         }
         return out
     }
@@ -161,7 +186,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
         let undo = base.inverse, own = chain.points.map(undo.transformPoint), size = simd_length(chain.points[count] - chain.points[0])
         let unit = zip(chain.points, chain.points.dropFirst()).map { simd_distance($0, $1) }
         /// The nearest a piece of hair may come to an obstacle. Hair that rests closer than its shape may stay as close as that.
-        let near = obstacles.map { thing in (0..<count).map { min(thing.radius, Self.gap(chain.points[$0], chain.points[$0 + 1], thing.a, thing.b).far * 0.999) } }
+        let near = obstacles.map { thing in (0..<count).map { min(thing.radius + chain.room, Self.gap(chain.points[$0], chain.points[$0 + 1], thing.a, thing.b).far * 0.999) } }
         let shapes = obstacles.map { thing -> (SIMD3<Double>, SIMD3<Double>) in let back = (rest[thing.bone] ?? base).inverse; return (back.transformPoint(thing.a), back.transformPoint(thing.b)) }
 
         let last = frames.count - 1, isRound = loops && last > 0
@@ -310,6 +335,11 @@ public struct HairSwing: Sendable, Hashable, Codable {
     // MARK: Measures
 
     /// How far two pieces of a line are apart, where along the first that is, and the way from the second to the first.
+    private static func nearest(_ point: SIMD3<Double>, _ thing: Obstacle) -> SIMD3<Double> {
+        let way = thing.b - thing.a
+        return thing.a + way * min(1, max(0, simd_dot(point - thing.a, way) / max(simd_length_squared(way), 1e-18)))
+    }
+
     static func gap(_ p: SIMD3<Double>, _ q: SIMD3<Double>, _ a: SIMD3<Double>, _ b: SIMD3<Double>) -> (far: Double, share: Double, out: SIMD3<Double>) {
         let d = q - p, e = b - a, r = p - a, dd = simd_dot(d, d), ee = simd_dot(e, e), f = simd_dot(e, r)
         var s = 0.0, t = 0.0

@@ -15,11 +15,11 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         let face = head.radius([0, 0, 1])
         func front(_ x: Double, _ y: Double, _ off: Double) -> SIMD3<Double> { let bend = max(0, 1 - pow(x / (face * 1.12), 2)); return [x, y, face * bend.squareRoot() + off] }
         // Hair leaves a clear parting a little to the left of the middle, rises from it and falls in arcs.
-        func parting(_ share: Double, _ side: Double) -> SIMD3<Double> { over(12 - share * 6, 54 + share * 34, 0.012) + [side * 0.012, 0, 0] }
+        func parting(_ share: Double, _ side: Double) -> SIMD3<Double> { over(12 - share * 6, 54 + share * 34, 0.050) + [side * 0.010, 0, 0] }
         /// A lock of the fringe: where it leaves the parting, how high it arches, and where its tip ends.
         func sweep(_ back: Double, _ side: Double, _ rise: Double, _ x: Double, _ y: Double, _ curve: Double) -> [SIMD3<Double>] {
             let root = parting(back, side), tip = front(x, y, 0.055), high = over((root.x * 0.35 + x * 0.65) * 165, 52 - back * 6, 0.10 + rise), low = front(x * 1.10 + side * curve, y + (0.30 - y) * 0.40, 0.105)
-            return [root, (root + high) / 2 + [0, 0.07 + rise * 0.6, 0.005], high, low, tip]
+            return [root, (root + high) / 2 + [0, 0.065 + rise * 0.6, 0.005], high, low, tip]
         }
         var fringe = HairLayer("Fringe", guides: [sweep(0.04, -1, 0.02, -0.095, -0.13, 0.04), sweep(0.20, -1, 0.035, -0.255, -0.06, 0.05), sweep(0.36, -1, 0.045, -0.365, -0.26, 0.04),
                                                   sweep(0.06, 1, 0.02, 0.205, -0.06, 0.07), sweep(0.28, 1, 0.045, 0.350, -0.21, 0.05)])
@@ -31,6 +31,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         (small.bend, small.shine, small.seed) = (0.35, 0.6, 4)
 
         var sides = HairLayer("Side Locks", guides: [
+            [parting(0.3, 1), over(30, 68, 0.12), over(47, 38, 0.105), over(57, 8, 0.08), [0.335, -0.18, 0.27], [0.33, -0.36, 0.29]],
             [parting(0.4, 1), over(40, 66, 0.14), over(62, 36, 0.13), over(66, 2, 0.09), [0.345, -0.28, 0.24], [0.33, -0.52, 0.25], [0.25, -0.78, 0.31]],
             [parting(0.7, 1), over(66, 64, 0.14), over(80, 32, 0.13), over(84, -4, 0.09), [0.385, -0.34, 0.12], [0.40, -0.52, 0.15], [0.35, -0.70, 0.21]]
         ])
@@ -41,7 +42,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         let isBraided = self == .twinBraids
         var crown = HairLayer("Back", guides: [98.0, 118, 138, 158, 175].map { turn in
             func to(_ share: Double) -> Double { isBraided ? turn + (122 - turn) * share : turn }
-            return [parting(1, 0.6), over(turn, 68, 0.13), over(turn, 40, 0.14), over(to(0.12), 12, 0.13), over(to(0.45), -12, 0.11), over(to(0.85), -26, 0.10)] + (isBraided ? [[0.40, -0.36, -0.04]] : [over(turn, -48, 0.06)])
+            return [parting(1, 0.6), over(turn, 70, 0.155), over(turn, 40, 0.14), over(to(0.12), 12, 0.13), over(to(0.45), -12, 0.11), over(to(0.85), -26, 0.10)] + (isBraided ? [[0.40, -0.36, -0.04]] : [over(turn, -48, 0.06)])
         })
         (crown.isMirrored, crown.locks, crown.width, crown.thickness, crown.spread, crown.bunch, crown.taper) = (true, 1, 0.125, 0.062, 0.03, 0.5, isBraided ? 0.2 : 0.45)
         (crown.bend, crown.split, crown.strays, crown.shine, crown.mess) = (0.18, 2, 1, 0.9, 0.15)
@@ -67,13 +68,13 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             return [nape, crown, sides, fringe, small, loose, braid]
         case .flowing:
             // Long locks fall behind the shoulders and spread toward their tips.
-            var long = HairLayer("Long Locks", guides: [98.0, 114, 130, 147, 164, 180].enumerated().map { i, turn in
+            var long = HairLayer("Long Locks", guides: [100.0, 121, 142, 162, 180].enumerated().map { i, turn in
                 let a = turn * .pi / 180, wide = 0.50 + 0.05 * Double(i % 2), low = -1.45 - 0.16 * Double((i * 2) % 3)
                 func hang(_ y: Double, _ r: Double, _ extra: Double = 0) -> SIMD3<Double> { [sin(a + extra) * r, y, cos(a + extra) * r * 0.9 - 0.06] }
-                return [parting(1, 0.6), over(turn, 68, 0.13), over(turn, 38, 0.14), over(turn, 6, 0.12), hang(-0.36, 0.47), hang(-0.75, wide, 0.08), hang(-1.10, wide + 0.08, -0.06), hang(low, wide + 0.04, 0.10)]
+                return [parting(1, 0.6), over(turn, 70, 0.155), over(turn, 38, 0.14), over(turn, 6, 0.12), hang(-0.36, 0.47), hang(-0.75, wide, 0.08), hang(-1.10, wide + 0.08, -0.06), hang(low, wide + 0.04, 0.10)]
             })
-            (long.isMirrored, long.locks, long.width, long.thickness, long.spread, long.bunch, long.taper) = (true, 2, 0.120, 0.062, 0.08, 0.1, 0.5)
-            (long.bend, long.split, long.strays, long.shine, long.mess, long.seed) = (0.32, 3, 1, 0.9, 0.35, 5)
+            (long.isMirrored, long.locks, long.width, long.thickness, long.spread, long.bunch, long.taper) = (true, 1, 0.175, 0.080, 0, 0, 0.45)
+            (long.bend, long.split, long.strays, long.shine, long.mess, long.seed) = (0.30, 4, 1, 0.9, 0.3, 5)
             return [nape, long, sides, fringe, small, loose]
         case .layered:
             // Short locks lie over each other from the crown down and flick out at the ends.
@@ -82,7 +83,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
                 (layer.isMirrored, layer.locks, layer.width, layer.thickness, layer.taper, layer.bend, layer.split, layer.shine, layer.mess, layer.seed) = (true, 1, 0.115, 0.058, 0.6, 0.25, 3, 0.9, 0.35, seed)
                 return layer
             }
-            (sides.guides, sides.split) = (sides.guides.map { Array($0.dropLast(2)) + [$0[4] + [0.03, 0, 0.03]] }, 2)
+            (sides.guides, sides.split) = (sides.guides.map { Array($0.prefix(4)) + [$0[4] + [0.03, 0, 0.03]] }, 2)
             return [nape, row("Lower Row", [82, 102, 122, 142, 162, 180], 60, -34, -0.02, 6), row("Upper Row", [92, 114, 136, 158, 180], 70, 2, 0.045, 7), sides, fringe, small, loose]
         case .highPonytail:
             // All hair runs up into one place high at the back, and falls from there.
