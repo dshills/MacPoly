@@ -71,6 +71,37 @@ final class CompositeStripsTests: XCTestCase {
         }
     }
 
+    /// A region laid over the whole picture. Without the noise filter it is the same to the last bit. The filter measures its brightness on a
+    /// small version for a region, because the rest of the picture is never traced, so there the difference is measured.
+    func testARegionLaidOverTheWholePictureShowsNoStep() throws {
+        guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }
+        let made = try scene(), packet = packet(made.scene), region = FilmRegion(x: 21, y: 18, width: 52, height: 43), films = SceneFilmSource()
+        for (samples, denoise) in [(4, false), (4, true), (16, true), (64, true)] {
+            var request = FrameFilmRequest(snapshot: made.scene, width: width, height: height, engine: .pathTracer,
+                                           tracing: PathTracerSettings(samplesPerPixel: samples, maxBounces: 3, enableDenoiser: denoise))
+            request.packet = packet
+            func pixels(_ region: FilmRegion?) throws -> [UInt8] {
+                request.region = region
+                let png = try films.png(films.film(request) { false }, packet: packet, transparent: false, region: region)
+                return try XCTUnwrap(ColorService.decodeRGBA8(data: png, isSRGB: true)).bytes
+            }
+            let whole = try pixels(nil), part = try pixels(region)
+            var steps = [Int](), signed = 0
+            for y in region.y..<(region.y + region.height) {
+                for x in region.x..<(region.x + region.width) {
+                    for c in 0..<3 {
+                        let i = (y * width + x) * 4 + c, step = Int(part[i]) - Int(whole[i])
+                        steps.append(abs(step))
+                        signed += step
+                    }
+                }
+            }
+            let most = steps.max() ?? 0, changed = steps.filter { $0 > 0 }.count, mean = Double(signed) / Double(steps.count)
+            print("REGION DIFFERENCE \(samples) samples, filter \(denoise): most \(most) of 255, \(changed) of \(steps.count) values, mean \(mean)")
+            XCTAssertEqual(most, 0, "\(samples) samples, filter \(denoise)")
+        }
+    }
+
     func testLinesOfDrawnMaterialsAreInBothKindsOfPicture() throws {
         let made = try scene(), packet = packet(made.scene), films = SceneFilmSource()
         var bare = made.scene
