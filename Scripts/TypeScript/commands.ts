@@ -914,7 +914,7 @@ export interface CharacterDressResult {
 export interface CharacterStrapFields {
   skeletonID: string;
   id?: string;
-  strapSet?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  strapSet?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "bracers" | "boots";
   strap?: object;
   remove?: boolean;
 }

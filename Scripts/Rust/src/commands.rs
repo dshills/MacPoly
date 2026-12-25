@@ -2188,7 +2188,7 @@ impl FromJson for CharacterDressResult {
 pub struct CharacterStrapFields<'a> {
     pub skeleton_id: &'a str,
     pub id: Option<&'a str>,
-    /// corset, shoulders, belt, thigh, cuffs, boots
+    /// corset, shoulders, belt, thigh, cuffs, bracers, boots
     pub strap_set: Option<&'a str>,
     pub strap: Option<&'a dyn Fields>,
     pub remove: Option<bool>,

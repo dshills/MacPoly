@@ -5597,6 +5597,7 @@
             "belt",
             "thigh",
             "cuffs",
+            "bracers",
             "boots"
           ]
         },
@@ -5635,6 +5636,7 @@
               "belt",
               "thigh",
               "cuffs",
+              "bracers",
               "boots"
             ],
             "type" : "string"

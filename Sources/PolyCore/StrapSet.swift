@@ -3,7 +3,7 @@ import simd
 
 /// Straps that go well together, as a start.
 public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
-    case corset, shoulders, belt, thigh, cuffs, boots
+    case corset, shoulders, belt, thigh, cuffs, bracers, boots
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -12,6 +12,7 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
         case .belt: "Tool Belt"
         case .thigh: "Thigh Straps"
         case .cuffs: "Cuffs"
+        case .bracers: "Bracers"
         case .boots: "Laced Boots"
         }
     }
@@ -50,6 +51,15 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
         case .cuffs:
             return pair("Cuff") { left in
                 Strap(route: .init(around: left ? .leftForearm : .rightForearm, height: 0.20), width: 0.055, thickness: 0.004, overlap: 0.03, holes: 1, fittings: [.init(.buckle, size: 0.55), .init(.rivet, at: 0.25, size: 0.6, count: 5, spacing: 0.125)])
+            }
+        case .bracers:
+            // The wide leather first, because the straps go over it.
+            return pair("Bracer") { left in
+                Strap(route: .init(around: left ? .leftForearm : .rightForearm, height: 0.30, turn: 180), width: 0.095, thickness: 0.003, overlap: 0, holes: 0, fittings: [])
+            } + [("Lower", 0.18), ("Upper", 0.42)].flatMap { name, height in
+                pair("\(name) Bracer Strap") { left in
+                    Strap(route: .init(around: left ? .leftForearm : .rightForearm, height: height), width: 0.020, thickness: 0.003, overlap: 0.04, holes: 2, fittings: [.init(.buckle), .init(.loop, at: 0.13)])
+                }
             }
         case .boots:
             // The lacing comes before the straps, because they go over it.

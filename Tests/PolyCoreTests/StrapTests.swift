@@ -218,6 +218,38 @@ final class StrapTests: XCTestCase {
         XCTAssertThrowsError(try bare.strapCommand(Strap(route: .init(around: .corset)), on: id)) { XCTAssertTrue($0.localizedDescription.contains("corset")) }
     }
 
+    func testShoulderStrapsIgnoreTheHead() throws {
+        for build in CharacterBody.Build.allCases {
+            let (bare, id) = try figure(build, wearing: [Garment(.shirt)]), body = try bare.strapSurface(of: id).body
+            func straps(_ scene: DocumentSnapshot) throws -> [[V]] {
+                let gear = try scene.strapSetCommand(.shoulders, on: id), after = try apply(gear.command, scene)
+                return try gear.objects.map { try mesh($0, after).vertices.map { SIMD3(pgVec3d: $0.position) } }
+            }
+            let plain = try straps(bare)
+            XCTAssertLessThan(plain.joined().map { simd_dot($0 - body.neck, body.up) }.max() ?? 1, body.height * 0.04, "\(build) stays below the head")
+            var scene = try apply(bare.dressCommand([Garment(.shirt), Garment(.hat)], on: id).command, bare)
+            scene = try apply(scene.hairCommand(HairStyle(.long), on: id).command, scene)
+            // A wide bow that hangs on the head and reaches down to the shoulders.
+            scene = try hang("Bow", on: "Head", at: body.neck + body.up * body.height * 0.05, radius: body.height * 0.12, tall: body.height * 0.14, scene).scene
+            for (a, b) in zip(plain, try straps(scene)) {
+                XCTAssertEqual(a.count, b.count, "\(build)")
+                XCTAssertLessThan(zip(a, b).map { simd_distance($0, $1) }.max() ?? 0, body.height * 0.002, "\(build)")
+            }
+        }
+    }
+
+    func testBracerStrapsLieOverTheBracer() throws {
+        let (bare, id) = try figure(wearing: [Garment(.shirt)]), gear = try bare.strapSetCommand(.bracers, on: id), scene = try apply(gear.command, bare)
+        let body = try scene.strapSurface(of: id).body, wrist = body.arms[0][2], way = simd_normalize(body.arms[0][1] - wrist)
+        func reach(_ name: String) throws -> Double {
+            let strap = try XCTUnwrap(gear.objects.first { scene.objects[$0]?.name.hasSuffix(name) == true })
+            return try mesh(strap, scene).vertices.map { v -> Double in let p = SIMD3(pgVec3d: v.position) - wrist; return simd_length(p - way * simd_dot(p, way)) }.max() ?? 0
+        }
+        XCTAssertGreaterThan(try reach("Left Lower Bracer Strap"), try reach("Left Bracer") * 0.9)
+        let strap = try XCTUnwrap(gear.objects.first { scene.objects[$0]?.name.hasSuffix("Left Upper Bracer Strap") == true }.flatMap { scene.objects[$0]?.strap })
+        XCTAssertEqual(try scene.strapSurface(of: id, beneath: strap).layers.count, try scene.strapSurface(of: id).layers.count + 1)
+    }
+
     func testClothesPushAStrapOutward() throws {
         func girth(_ clothes: [Garment]) throws -> Double {
             let (scene, id) = try figure(wearing: clothes), spots = try scene.strapSurface(of: id).around(.init(around: .waist), part: .waist, width: 0.04, count: 40)

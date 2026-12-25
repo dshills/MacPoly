@@ -1543,8 +1543,8 @@ export interface CharacterStrapTool {
   readonly points?: readonly (readonly number[])[];
   /** True takes off the named strap, or all of them when none is named. */
   readonly remove?: boolean;
-  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. */
-  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. */
+  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "bracers" | "boots";
   /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
   readonly span?: number;
   /** A line of stitches along both edges. */

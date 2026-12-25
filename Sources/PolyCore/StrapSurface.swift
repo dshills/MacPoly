@@ -6,8 +6,8 @@ struct StrapSurface {
     typealias V = SIMD3<Double>
     struct Layer {
         var points: [V], faces: [[Int]]
-        /// How much each point follows an arm, and a leg.
-        var arm: [Double], leg: [Double]
+        /// How much each point follows an arm, a leg and the head.
+        var arm: [Double], leg: [Double], head: [Double]
         var index: MeshSurfaceIndex
         /// What moves the point at each corner of a face, by the ID of the corner, because that is what a search finds.
         var pulls: [UInt64: VertexSkinInfluence]

@@ -8,7 +8,8 @@ extension StrapSurface {
     func overShoulder(_ route: Strap.Route, part: Strap.Part, width: Double, count: Int) throws -> [Spot] {
         let up = body.up, joint = body.arms[side(part)][0], out = (joint - body.neck - up * simd_dot(joint - body.neck, up)), far = simd_length(out), way = simd_normalize(out)
         let level = far * (0.30 + 0.60 * route.height), low = simd_dot(body.neck, up) - body.trunk * (0.15 + 0.6 * route.span)
-        let floor = low - body.height * 0.005
+        // Nothing of the head counts, however wide it is, and nothing above the foot of the neck.
+        let floor = low - body.height * 0.005, roof = simd_dot(body.neck, up) + body.height * 0.02
         func outline(_ lift: Double) -> [SIMD2<Double>] {
             var cut = [SIMD2<Double>]()
             for layer in layers {
@@ -20,7 +21,7 @@ extension StrapSurface {
                         let a = aside[before], b = aside[now]
                         if (a < 0) != (b < 0) {
                             let share = a / (a - b), p = layer.points[before] + (layer.points[now] - layer.points[before]) * share
-                            if layer.arm[before] + (layer.arm[now] - layer.arm[before]) * share < 0.75 { line.append([simd_dot(p - body.neck, body.forward), simd_dot(p, up)]) }
+                            if layer.arm[before] + (layer.arm[now] - layer.arm[before]) * share < 0.75, layer.head[before] + (layer.head[now] - layer.head[before]) * share < 0.3, simd_dot(p, up) < roof { line.append([simd_dot(p - body.neck, body.forward), simd_dot(p, up)]) }
                         }
                         before = now
                     }

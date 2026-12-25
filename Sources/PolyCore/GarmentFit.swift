@@ -16,6 +16,8 @@ struct FittingBody {
     private let armBones: Set<Int>, legBones: Set<Int>
     /// The bones of each leg, left before right.
     let legSides: [Set<Int>]
+    /// The head and everything that grows from it, such as the bones of long hair.
+    let headBones: Set<Int>
     /// Shoulder, elbow and wrist, then hip, knee and ankle, left before right.
     let arms: [[V]], legs: [[V]]
     let neck: V, up: V, forward: V, across: V
@@ -65,7 +67,8 @@ struct FittingBody {
         legSides = [below([bones.left.thigh]), below([bones.right.thigh])]
         arm = share(armBones)
         leg = share(legBones)
-        head = share(below([bones.head]))
+        headBones = below([bones.head])
+        head = share(headBones)
         let tall = points.map { [up] in simd_dot($0, up) }
         height = (tall.max() ?? 1) - (tall.min() ?? 0)
         let side = simd_normalize(back.transformDirection(bones.side))

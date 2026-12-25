@@ -1390,7 +1390,7 @@ func (s *Scene) CharacterDress(fields CharacterDressFields) (CharacterDressResul
 type CharacterStrapFields struct {
 	SkeletonID string  `json:"skeletonID"`
 	ID         *string `json:"id,omitempty"`
-	StrapSet   *string `json:"strapSet,omitempty"` // corset, shoulders, belt, thigh, cuffs, boots
+	StrapSet   *string `json:"strapSet,omitempty"` // corset, shoulders, belt, thigh, cuffs, bracers, boots
 	Strap      any     `json:"strap,omitempty"`
 	Remove     *bool   `json:"remove,omitempty"`
 }

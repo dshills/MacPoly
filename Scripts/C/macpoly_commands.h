@@ -1510,7 +1510,7 @@ mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_d
 typedef struct {
     const char *skeleton_id;
     const char *id; /* optional */
-    const char *strap_set; /* corset, shoulders, belt, thigh, cuffs, boots, optional */
+    const char *strap_set; /* corset, shoulders, belt, thigh, cuffs, bracers, boots, optional */
     const char *strap; /* JSON, optional */
     mp_flag remove; /* optional */
 } mp_character_strap_fields;

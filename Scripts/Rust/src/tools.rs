@@ -2604,7 +2604,7 @@ pub struct CharacterStrapTool<'a> {
     pub points: Option<&'a Json>,
     /// True takes off the named strap, or all of them when none is named.
     pub remove: Option<bool>,
-    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, bracers, boots.
     pub set: Option<&'a str>,
     /// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
     pub span: Option<f64>,
