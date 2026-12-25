@@ -213,7 +213,15 @@ public extension MaterialResource {
               (0...1_000).contains(volumeDensity) else {
             throw PolyCoreError.invalidOperation("Invalid anisotropy, volume density or hair roughness.")
         }
+        if let light = bakedLight {
+            guard light.strength.isFinite, BakedLight.strengths.contains(light.strength), light.texture.udimTiles == nil else {
+                throw PolyCoreError.invalidOperation("Invalid baked light.")
+            }
+            try light.record?.validate()
+        }
+        try detailBake?.validate()
         try realSize?.validate()
+        try colorLink?.validate()
         for binding in allTextureBindings {
             if let tiles = binding.udimTiles {
                 guard tiles.count <= 1000, tiles.keys.allSatisfy({ (1001...2000).contains($0) }),

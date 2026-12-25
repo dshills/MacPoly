@@ -73,6 +73,9 @@ public struct AssetImport: Sendable {
             try self.init(nodes: NodeGraphID(rawValue: target.id), from: source, path: path, into: destination, onto: slot?.objectID,
                           copies: method == .link)
             return
+        case .group:
+            try self.init(group: NodeGroupID(rawValue: target.id), from: source, path: path, into: destination, onto: slot?.objectID, copies: method == .link)
+            return
         default: break
         }
         if source.documentID == destination.documentID {
@@ -144,7 +147,7 @@ public struct AssetImport: Sendable {
             try self.init(copying: id, in: document, name: name, placement: placement, start: place.matrix)
         case .world:
             throw LibraryError("This project already uses its own world.")
-        case .pose, .nodes: throw LibraryError("“\(name)” changes something that is already here.")
+        case .pose, .nodes, .group: throw LibraryError("“\(name)” changes something that is already here.")
         case .collection:
             throw LibraryError("“\(name)” is a collection of this project. Drag it into another project.")
         }
@@ -182,6 +185,13 @@ public struct AssetImport: Sendable {
         root.parentID = nil
         (root.locked, root.viewportVisible, root.renderVisible) = (false, true, true)
         after.objects[root.id] = root
+        // Clothes that stand on their own in the list go under the copy, which is placed next.
+        let into = outcome.snapshot.worldMatrix(objectID: root.id).inverse, new = Set(outcome.createdObjectIDs)
+        for id in outcome.createdObjectIDs where id != root.id {
+            guard let object = after.objects[id], !object.isAttachedToBone, object.parentID.map(new.contains) != true else { continue }
+            after.objects[id]?.transform = try Transform.decompose(matrix: into * outcome.snapshot.worldMatrix(objectID: id))
+            after.objects[id]?.parentID = root.id
+        }
         after.revision = document.revision
         try self.init(before: document, after: after, label: "Add “\(name)”", object: root.id, material: nil,
                       placement: placement, start: start, slot: nil, notes: [])

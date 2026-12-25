@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
-import ImageIO
 import PolyGeometry
-import UniformTypeIdentifiers
 
 /// The materials that come with MacPoly. Every picture is drawn from arithmetic
 /// by the kernel, at true size, so nothing here comes from a photo or a pack.
@@ -42,13 +40,14 @@ public struct RealMaterial: Sendable, Identifiable {
     }
 
     /// Draws the pictures and returns a finished material that uses them.
-    public func make(pixels wanted: Int? = nil, quality: Double = 0.88) throws -> (material: MaterialResource, images: [ImageResource]) {
-        let made = try draw(pixels: wanted, quality: quality, picture: nil)
+    public func make(pixels wanted: Int? = nil, quality: Double = 92) throws -> (material: MaterialResource, images: [ImageResource]) {
+        let made = try draw(pixels: wanted, quality: quality)
         return (made.material, made.images)
     }
 
-    /// Also draws a picture of the material on a ball, for the library.
-    func draw(pixels wanted: Int?, quality: Double, picture: Int?) throws -> (material: MaterialResource, images: [ImageResource], picture: ImageResource?) {
+    /// `picture` also draws the material on a ball that many pixels wide, for the library.
+    /// `sketch` keeps small copies that are at most that wide.
+    func draw(pixels wanted: Int?, quality: Double, picture: Int? = nil, sketch: Int? = nil) throws -> (material: MaterialResource, images: [ImageResource], picture: ImageResource?) {
         let index = try (0..<pg_synth_count()).first { index in
             var info = PGSynthInfo()
             guard pg_synth_info(index, &info) == PG_OK, let name = info.name else { return false }
@@ -62,7 +61,9 @@ public struct RealMaterial: Sendable, Identifiable {
             throw PolyCoreError.invalidOperation("Could not draw ‘\(name)’.")
         }
         func image(_ part: String, _ pixels: [UInt8], _ n: Int) throws -> ImageResource {
-            ImageResource(id: ImageID(Self.identity("image:\(id):\(part)")), name: "\(name) \(part)", format: .jpeg,
+            var pixels = pixels, n = n
+            while let sketch, n > sketch, n.isMultiple(of: 2) { (pixels, n) = (Self.halved(pixels, size: n), n / 2) }
+            return ImageResource(id: ImageID(Self.identity("image:\(id):\(part)")), name: "\(name) \(part)", format: .jpeg,
                           width: n, height: n, encodedBytes: try Self.jpeg(pixels, size: n, quality: quality))
         }
         // Shine changes slowly beside color and relief. Half the width looks the same and saves a fifth of the library.
@@ -102,7 +103,7 @@ public struct RealMaterial: Sendable, Identifiable {
         } } }
         guard status == PG_OK else { throw PolyCoreError.invalidOperation("Could not draw a picture of ‘\(name)’.") }
         return ImageResource(id: ImageID(Self.identity("picture:\(id)")), name: "\(name) Picture", format: .jpeg, width: size, height: size,
-                             encodedBytes: try Self.jpeg(out, size: size, quality: 0.9))
+                             encodedBytes: try Self.jpeg(out, size: size, quality: 92))
     }
 
     private static func halved(_ pixels: [UInt8], size: Int) -> [UInt8] {
@@ -123,20 +124,12 @@ public struct RealMaterial: Sendable, Identifiable {
     }
 
     private static func jpeg(_ pixels: [UInt8], size: Int, quality: Double) throws -> Data {
-        // Color and data pictures both carry the sRGB tag. It only labels the bytes, which stay as drawn.
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = CGDataProvider(data: Data(pixels) as CFData),
-              let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4, space: space,
-                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
-                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
-            throw PolyCoreError.invalidOperation("Could not prepare a material picture.")
-        }
-        let data = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+        var file = PGByteBuffer()
+        defer { pg_byte_buffer_free(&file) }
+        guard pixels.count == size * size * 4, pg_jpeg_write(pixels, UInt32(size), UInt32(size), Float(quality), &file) == PG_OK, let data = file.data else {
             throw PolyCoreError.invalidOperation("Could not write a material picture.")
         }
-        CGImageDestinationAddImage(writer, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        guard CGImageDestinationFinalize(writer) else { throw PolyCoreError.invalidOperation("Could not write a material picture.") }
-        return data as Data
+        return Data(bytes: data, count: file.size)
     }
 }
 
@@ -150,6 +143,11 @@ private extension Optional {
 extension RealMaterial {
     private static func coat(_ amount: Double, _ roughness: Double) -> @Sendable (inout MaterialResource) -> Void {
         { $0.clearcoatFactor = amount; $0.clearcoatRoughness = roughness }
+    }
+
+    /// Light runs along the fibers of wood, so its shine is a soft band across them.
+    private static func grain(_ amount: Double, coat: Double = 0, _ coatRoughness: Double = 0.2) -> @Sendable (inout MaterialResource) -> Void {
+        { $0.anisotropy = amount; $0.clearcoatFactor = coat; $0.clearcoatRoughness = coatRoughness }
     }
 
     private static func sheen(_ color: SIMD3<Double>, _ roughness: Double) -> @Sendable (inout MaterialResource) -> Void {
@@ -171,17 +169,28 @@ extension RealMaterial {
         }
     }
 
+    /// Thick and slow. `depth` is how many meters light travels until it has `color`, `cloud` how much of it is scattered back.
+    private static func syrup(_ color: SIMD3<Double>, depth: Double, cloud: Double, _ glow: SIMD3<Double>, ior: Double) -> @Sendable (inout MaterialResource) -> Void {
+        {
+            clear(color, ior: ior)(&$0)
+            $0.tintDepth = depth
+            $0.transmissionFactor = 1 - cloud
+            $0.subsurfaceFactor = min(1, cloud * 4)
+            $0.subsurfaceColor = glow
+        }
+    }
+
     public static let all: [RealMaterial] = [
-        .init("oak-natural", "Natural Oak", "Wood/Oak", "wood oak light furniture floor", "Oiled oak boards with open pores and fine rays."),
-        .init("oak-planks-worn", "Worn Oak Planks", "Wood/Oak", "wood oak floor old rustic planks", "An old oak floor with gaps, dents and dark joints."),
-        .init("walnut", "Walnut", "Wood/Walnut", "wood walnut dark furniture", "Dark walnut boards with a soft satin finish."),
-        .init("pine-knotty", "Knotty Pine", "Wood/Pine", "wood pine knots light cabin", "Pale pine boards with resin lines and knots."),
-        .init("cherry", "Cherry", "Wood/Fine", "wood cherry red furniture", "Warm red cherry with fine flecks."),
-        .init("maple", "Maple", "Wood/Fine", "wood maple pale furniture kitchen", "Pale, quiet maple with a silky shine."),
-        .init("mahogany", "Mahogany", "Wood/Fine", "wood mahogany red dark furniture", "Deep red mahogany under a thin varnish.", tune: coat(0.5, 0.12)),
-        .init("ebony", "Ebony", "Wood/Fine", "wood ebony black piano", "Nearly black ebony with faint brown grain."),
-        .init("teak-deck", "Teak Deck", "Wood/Outdoor", "wood teak deck boat garden", "Teak strips with dark caulked joints."),
-        .init("barn-wood", "Barn Wood", "Wood/Outdoor", "wood barn old weathered fence", "Weathered boards, split and silvered by the sun."),
+        .init("oak-natural", "Natural Oak", "Wood/Oak", "wood oak light furniture floor", "Oiled oak boards with open pores and fine rays.", tune: grain(0.5)),
+        .init("oak-planks-worn", "Worn Oak Planks", "Wood/Oak", "wood oak floor old rustic planks", "An old oak floor with gaps, dents and dark joints.", tune: grain(0.4)),
+        .init("walnut", "Walnut", "Wood/Walnut", "wood walnut dark furniture", "Dark walnut boards with a soft satin finish.", tune: grain(0.5)),
+        .init("pine-knotty", "Knotty Pine", "Wood/Pine", "wood pine knots light cabin", "Pale pine boards with resin lines and knots.", tune: grain(0.4)),
+        .init("cherry", "Cherry", "Wood/Fine", "wood cherry red furniture", "Warm red cherry with fine flecks.", tune: grain(0.55)),
+        .init("maple", "Maple", "Wood/Fine", "wood maple pale furniture kitchen", "Pale, quiet maple with a silky shine.", tune: grain(0.55)),
+        .init("mahogany", "Mahogany", "Wood/Fine", "wood mahogany red dark furniture", "Deep red mahogany under a thin varnish.", tune: grain(0.5, coat: 0.35, 0.22)),
+        .init("ebony", "Ebony", "Wood/Fine", "wood ebony black piano", "Nearly black ebony with faint brown grain.", tune: grain(0.5)),
+        .init("teak-deck", "Teak Deck", "Wood/Outdoor", "wood teak deck boat garden", "Teak strips with dark caulked joints.", tune: grain(0.4)),
+        .init("barn-wood", "Barn Wood", "Wood/Outdoor", "wood barn old weathered fence", "Weathered boards, split and silvered by the sun.", tune: grain(0.3)),
         .init("bark-oak", "Oak Bark", "Nature/Bark", "bark oak tree trunk nature", "Deep ridges with moss in the cracks."),
         .init("bark-pine", "Pine Bark", "Nature/Bark", "bark pine tree trunk nature", "Thick orange plates that flake at the edges."),
         .init("bark-birch", "Birch Bark", "Nature/Bark", "bark birch tree white nature", "White paper bark with dark scars."),
@@ -245,7 +254,7 @@ extension RealMaterial {
         .init("burlap", "Burlap", "Fabric/Woven", "fabric burlap sack rough", "Rough sackcloth with loose threads."),
         .init("silk", "Red Silk", "Fabric/Woven", "fabric silk red satin", "Smooth silk with a flowing shine.", tune: { $0.anisotropy = 0.5; $0.sheenColor = [0.12, 0.03, 0.04]; $0.sheenRoughness = 0.3 }),
         .init("wool-knit", "Knitted Wool", "Fabric/Soft", "fabric wool knit sweater", "Thick knitted yarn with stray fibers.", tune: sheen([0.14, 0.13, 0.11], 0.8)),
-        .init("velvet", "Green Velvet", "Fabric/Soft", "fabric velvet green", "Deep velvet, brushed in changing directions.", tune: sheen([0.14, 0.32, 0.28], 0.8)),
+        .init("velvet", "Green Velvet", "Fabric/Soft", "fabric velvet green", "Deep velvet, brushed in changing directions.", tune: sheen([0.10, 0.30, 0.18], 0.5)),
         .init("suede", "Suede", "Fabric/Soft", "suede leather soft brown", "Soft brushed leather.", tune: sheen([0.14, 0.10, 0.07], 0.85)),
         .init("leather-brown", "Brown Leather", "Leather", "leather brown sofa bag", "Full-grain leather with pores and creases."),
         .init("leather-black", "Black Leather", "Leather", "leather black jacket", "Fine black leather."),
@@ -264,6 +273,12 @@ extension RealMaterial {
         .init("water-calm", "Calm Water", "Water", "water calm pool lake", "Still water with small ripples.", pixels: 1024, tune: clear([0.86, 0.95, 0.95], ior: 1.333)),
         .init("water-sea", "Sea Water", "Water", "water sea ocean waves", "Open water with crossing waves."),
         .init("ice", "Ice", "Water", "ice winter frozen", "Clear ice with cracks and trapped air.", tune: { $0.transmissionFactor = 0.35; $0.ior = 1.31; $0.subsurfaceFactor = 0.3; $0.subsurfaceColor = [0.6, 0.85, 1] }),
+        .init("honey", "Honey", "Food/Sweet", "honey food amber jar breakfast sweet clear", "Clear honey, golden where it is thin and amber where it is deep, with tiny bubbles.", pixels: 1024,
+              tune: syrup([0.86, 0.40, 0.03], depth: 0.05, cloud: 0.08, [1, 0.55, 0.08], ior: 1.49)),
+        .init("honey-creamy", "Creamy Honey", "Food/Sweet", "honey food cream jar breakfast sweet", "Stirred honey, pale and thick with fine sugar.", pixels: 1024, tune: soft(0.6, [1, 0.78, 0.36])),
+        .init("syrup", "Maple Syrup", "Food/Sweet", "syrup maple food pancake sweet clear", "Thin brown syrup that is golden in a thin film.", pixels: 1024,
+              tune: syrup([0.64, 0.24, 0.03], depth: 0.05, cloud: 0, [1, 0.4, 0.05], ior: 1.46)),
+        .init("caramel", "Caramel", "Food/Sweet", "caramel toffee food sauce sweet", "Glossy, creamy caramel that glows at its edges.", pixels: 1024, tune: soft(0.55, [1, 0.45, 0.12], coat: 0.6)),
         .init("wax", "Candle Wax", "Soft/Wax", "wax candle soft", "Cream wax that glows at thin edges.", pixels: 1024, tune: soft(0.7, [1, 0.72, 0.38])),
         .init("skin-light", "Light Skin", "Soft/Skin", "skin light character", "Skin with pores, fine lines and freckles.", tune: soft(0.45, [1, 0.38, 0.22])),
         .init("skin-tan", "Tan Skin", "Soft/Skin", "skin tan character", "Skin with pores and fine lines.", tune: soft(0.4, [1, 0.35, 0.18])),

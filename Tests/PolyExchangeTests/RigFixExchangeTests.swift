@@ -52,11 +52,39 @@ enum OldRigProject {
 
     static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
+    /// The file as it was before clips noted their frame rate, so that the baseline still covers everything else.
+    static func withoutRate(_ glb: Data) throws -> Data {
+        let bytes = Data(glb), old = bytes.dropFirst(12).prefix(4).enumerated().reduce(0) { $0 + Int($1.element) << (8 * $1.offset) }
+        var json = Data(bytes[20..<20 + old])
+        let note = try XCTUnwrap(json.range(of: Data(#""extras":{"macpolyFramesPerSecond":24},"#.utf8)), "The clip notes its rate.")
+        json.removeSubrange(note)
+        while json.last == 0x20 { json.removeLast() }
+        while json.count % 4 != 0 { json.append(0x20) }
+        func word(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
+        return bytes[0..<8] + word(bytes.count - old + json.count) + word(json.count) + bytes[16..<20] + json + bytes[(20 + old)...]
+    }
+
+    /// The file as it was before tangents took the sign that glTF asks for, so that the baseline still covers everything else.
+    static func withFormerTangents(_ glb: Data) throws -> Data {
+        var bytes = Data(glb)
+        let length = (0..<4).reduce(0) { $0 | Int(bytes[12 + $1]) << (8 * $1) }
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes[20..<20 + length]) as? [String: Any])
+        let accessors = try XCTUnwrap(json["accessors"] as? [[String: Any]]), views = try XCTUnwrap(json["bufferViews"] as? [[String: Any]])
+        let primitives = try XCTUnwrap(json["meshes"] as? [[String: Any]]).flatMap { $0["primitives"] as? [[String: Any]] ?? [] }
+        for index in Set(primitives.compactMap { ($0["attributes"] as? [String: Int])?["TANGENT"] }) {
+            let accessor = accessors[index], view = views[try XCTUnwrap(accessor["bufferView"] as? Int)], stride = view["byteStride"] as? Int ?? 16
+            let start = 20 + length + 8 + (view["byteOffset"] as? Int ?? 0) + (accessor["byteOffset"] as? Int ?? 0)
+            // The sign is the highest bit of the fourth number.
+            for i in 0..<(try XCTUnwrap(accessor["count"] as? Int)) { bytes[start + i * stride + 15] ^= 0x80 }
+        }
+        return bytes
+    }
+
     /// Name and hash of each exported file and each member of the saved package.
     static func digests(_ doc: DocumentSnapshot) throws -> [(name: String, hash: String)] {
         var result = [(name: String, hash: String)]()
         let report = GLBExporter.preflightGLBExport(snapshot: doc)
-        result.append(("glb", hash(try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data)))
+        result.append(("glb", hash(try withoutRate(withFormerTangents(GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data)))))
         result.append(("fbx", hash(try FBXExporter(doc, options: .init()).scene.encoded())))
         let place = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
         defer { try? FileManager.default.removeItem(at: place) }

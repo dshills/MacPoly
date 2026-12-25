@@ -36,12 +36,17 @@ extension MCPToolRegistry {
                     "objects": names("Mesh objects to set up alike."),
                     "levels": S.array(items: level, description: "LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{\"triangles\":0.5},{\"triangles\":0.25},{\"triangles\":0.125}]."),
                     "hideBelow": S.number("Share of the screen height below which nothing is drawn. 0 never hides. Needs a level."),
-                    "collision": S.array(items: shape, description: "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.")
+                    "screenPixels": S.integer("How many pixels the longest side of the object covers on screen when it is closest, \(GameAssetSpec.screenPixelRange.lowerBound) to \(GameAssetSpec.screenPixelRange.upperBound). Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of \(GameAssetSpec.usualScreenPixels)."),
+                    "collision": S.array(items: shape, description: "Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.")
                 ], required: ["objects"])),
+            MCPToolSchema(name: "game_asset_textures",
+                description: "Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. "
+                    + "Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.",
+                inputSchema: S.object(properties: ["objects": names("Mesh objects whose images to bring down, each with everything below it.")], required: ["objects"])),
             MCPToolSchema(name: "game_asset_check",
-                description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.",
+                description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.",
                 inputSchema: S.object(properties: [
-                    "objects": names("Objects to check, each with everything below it. By default all objects with detail levels or collision."),
+                    "objects": names("Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked."),
                     "engine": engine, "format": format, "clips": clips
                 ])),
             MCPToolSchema(name: "game_asset_export",
@@ -54,6 +59,8 @@ extension MCPToolRegistry {
                     "atOrigin": S.boolean("Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false."),
                     "clips": clips,
                     "frame": S.integer("Freeze this frame instead of including the clips."),
+                    "joinColors": S.boolean("Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false."),
+                    "blinking": S.boolean("Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
                                          description: "Losses you accept, by the codes that game_asset_check reports."),
                     "overwrite": S.boolean("Replace files that are already there. Default false."),
@@ -71,8 +78,8 @@ extension MCPToolRegistry {
     func handleGameAssetSet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let scene = await host.readSnapshot(), ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one mesh object in 'objects'.") }
-        guard args["levels"] != nil || args["collision"] != nil || args["hideBelow"] != nil else {
-            throw Self.invalid("Give levels, collision or hideBelow.", "To look at the present settings, use game_asset_check.")
+        guard args["levels"] != nil || args["collision"] != nil || args["hideBelow"] != nil || args["screenPixels"] != nil else {
+            throw Self.invalid("Give levels, collision, hideBelow or screenPixels.", "To look at the present settings, use game_asset_check.")
         }
         let evaluator = SceneEvaluator()
         var commands = [DocumentCommand]()
@@ -90,7 +97,13 @@ extension MCPToolRegistry {
             if let given = args["collision"] {
                 spec.collisions = try assetShapes(given, in: scene) { try GameAssetRealization.restPoints(of: id, in: scene, evaluator: evaluator) }
             }
-            guard !spec.isEmpty || spec.cullCoverage == 0 else { throw Self.invalid("Add a detail level before setting hideBelow.") }
+            if let given = args["screenPixels"] {
+                guard let value = given.intValue, value == 0 || GameAssetSpec.screenPixelRange.contains(value) else {
+                    throw Self.invalid("'screenPixels' must be a whole number from \(GameAssetSpec.screenPixelRange.lowerBound) to \(GameAssetSpec.screenPixelRange.upperBound), or 0 for the default.")
+                }
+                spec.screenPixels = value == 0 ? nil : value
+            }
+            guard !spec.levels.isEmpty || spec.cullCoverage == 0 else { throw Self.invalid("Add a detail level before setting hideBelow.") }
             let next = spec.isEmpty ? nil : spec
             if next != object.gameAsset { commands.append(.setGameAsset(objectID: id, spec: next)) }
         }
@@ -140,6 +153,8 @@ extension MCPToolRegistry {
             }
             if cloud == nil { cloud = try points() }
             var shape = try CollisionShape.fitting(fit, to: cloud!)
+            // Any number given by hand stays as it is.
+            shape.followsMesh = given.count == 1
             switch shape.geometry {
             case .box: if let size = given["size"]?.vec3Value { shape.geometry = .box(size: size) }
             case .sphere(let radius): shape.geometry = .sphere(radius: given["radius"]?.doubleValue ?? radius)
@@ -159,28 +174,31 @@ extension MCPToolRegistry {
 
     func handleGameAssetCheck(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let scene = await host.readSnapshot()
-        let ids = try assetObjects(args, in: scene) ?? scene.objectOrder.filter { scene.objects[$0]?.gameAsset != nil }
+        let ids = try assetObjects(args, in: scene) ?? scene.objectOrder.filter { scene.objects[$0]?.gameAsset != nil || Self.isBaked($0, in: scene) }
         guard !ids.isEmpty else {
-            throw Self.invalid("No object has detail levels or collision yet.", "Set them up with game_asset_set, or name the objects to check.")
+            throw Self.invalid("No object has detail levels, collision or a bake yet.", "Set them up with game_asset_set, or name the objects to check.")
         }
         let owners = ids.flatMap { Self.family(of: $0, in: scene) }.filter { scene.objects[$0]?.kind.meshData != nil }
-        let found = try assetReport(owners, in: scene)
+        let found = try assetReport(owners, in: scene, textures: true)
         var reply: [String: JSONValue] = ["assets": .array(found.assets)]
         var warnings = found.warnings, errors = found.errors, levelNotes = [String]()
         if args["engine"] != nil || args["format"] != nil {
             let (engine, format) = try target(args), scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: scene)), notes: &levelNotes)
-            var losses = [ExchangeLossItem](), notes = levelNotes
+            var losses = [ExchangeLossItem](), notes = levelNotes, materials = [JSONValue]()
             // As single files, the way that engines like it.
             for id in ids {
                 let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: SelectionState(selectedObjectIDs: [id]), gameAssets: engine)
                 warnings += report.warnings.map(Self.sentence)
                 errors += report.errors.map(Self.sentence)
+                if let join = report.materialJoin { materials.append(Self.describe(join, name: scene.objects[id]?.name ?? "")) }
                 losses += report.losses.filter { !$0.isSampledMotion }
                 if report.losses.contains(where: \.isSampledMotion) { notes.append(Self.sampledNote) }
+                if let step = report.engineStep { notes.append(step) }
                 if let object = scene.objects[id], object.parentID == nil, simd_length(object.transform.translation) > 1e-6 {
                     warnings.append("‘\(object.name)’ stands away from the origin and arrives off center. Export with outputDirectory and atOrigin to center it.")
                 }
             }
+            reply["materials"] = .array(materials)
             if !notes.isEmpty { reply["notes"] = .array(Self.unique(notes).map { .string($0) }) }
             reply["engine"] = .string(engine.rawValue)
             reply["format"] = .string(format.rawValue)
@@ -189,12 +207,36 @@ extension MCPToolRegistry {
         }
         reply["warnings"] = .array(Self.unique(warnings).map { .string($0) })
         reply["problems"] = .array(Self.unique(errors).map { .string($0) })
-        reply["ready"] = .bool(errors.isEmpty)
+        reply["ready"] = .bool(errors.isEmpty && !found.assets.contains { $0.objectValue?["outOfDate"] != nil })
         return .json(.object(reply))
     }
 
-    private func assetReport(_ ids: [ObjectID], in scene: DocumentSnapshot) throws -> (assets: [JSONValue], warnings: [String], errors: [String]) {
-        let made = GameAssetRealization(scene, owners: Set(ids))
+    // MARK: Textures
+
+    func handleGameAssetTextures(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let scene = await host.readSnapshot()
+        let named = try assetObjects(args, in: scene) ?? []
+        let ids = named.flatMap { Self.family(of: $0, in: scene) }.filter { scene.objects[$0]?.kind.meshData != nil }
+        guard !ids.isEmpty else { throw Self.invalid("Name at least one mesh object in 'objects'.") }
+        let evaluator = renderEngine.evaluator, before = TextureBudget.find(ids, in: scene, evaluator: evaluator)
+        let tooBig = Self.unique(ids.flatMap { before[$0]?.oversized ?? [] })
+        guard let command = try TextureBudget.fitting(ids, in: scene, evaluator: evaluator) else {
+            return .json(.object(["changed": .bool(false), "images": .array([]), "note": .string("No image can be brought down without a loss at the size on screen.")]))
+        }
+        _ = try await host.applyCommand(command, label: nil)
+        return .json(.object(["changed": .bool(true), "images": .array(tooBig.map(Self.describe)), "savedMB": Self.megabytes(tooBig.reduce(0) { $0 + $1.saving })]))
+    }
+
+    private static func describe(_ image: TextureBudget.Oversized) -> JSONValue {
+        .object(["image": .string(image.name), "id": .string(image.id.uuidString), "size": .array([.int(Int64(image.width)), .int(Int64(image.height))]),
+                 "enough": .array([.int(Int64(image.enoughWidth)), .int(Int64(image.enoughHeight))])])
+    }
+
+    private static func megabytes(_ bytes: Int) -> JSONValue { .double((Double(bytes) / 1_048_576 * 100).rounded() / 100) }
+
+    private func assetReport(_ ids: [ObjectID], in scene: DocumentSnapshot, textures: Bool = false) throws -> (assets: [JSONValue], warnings: [String], errors: [String]) {
+        let budgets = textures ? TextureBudget.find(ids, in: scene, evaluator: renderEngine.evaluator) : [:]
+        let made = GameAssetRealization(scene, owners: Set(ids)), old = OldBake.find(ids, in: scene, evaluator: renderEngine.evaluator)
         func triangles(_ id: ObjectID) -> JSONValue {
             guard let mesh = made.snapshot.objects[id]?.kind.meshData.flatMap({ made.snapshot.meshes[$0.meshID] }) else { return .null }
             return .int(Int64(mesh.cornerCount - 2 * mesh.faceCount))
@@ -213,13 +255,41 @@ extension MCPToolRegistry {
                     if let levels = built?.levels, levels.indices.contains(index) { entry["triangles"] = triangles(levels[index].objectID) }
                     return .object(entry)
                 }),
-                "collision": .array(spec.collisions.map { Self.describe($0, in: scene) })
+                "collision": .array(spec.collisions.map { shape in
+                    Self.describe(built?.collisions.first { $0.shape.id == shape.id }?.shape ?? shape, in: scene)
+                })
             ]
             item["triangles"] = triangles(id)
+            let bakes = old.filter { $0.objectIDs.contains(id) }
+            let late = (made.outdated.contains(id) ? ["collision"] : []) + (bakes.contains { !$0.isLight } ? ["textures"] : []) + (bakes.contains(where: \.isLight) ? ["light"] : [])
+            if !late.isEmpty { item["outOfDate"] = .array(late.map { .string($0) }) }
             if spec.cullCoverage > 0 { item["hideBelow"] = .double(spec.cullCoverage) }
+            if let pixels = spec.screenPixels { item["screenPixels"] = .int(Int64(pixels)) }
+            if let budget = budgets[id], !budget.images.isEmpty {
+                item["textureMB"] = Self.megabytes(budget.memory)
+                if !budget.oversized.isEmpty { item["tooBig"] = .array(budget.oversized.map(Self.describe)) }
+            }
             return .object(item)
         }
-        return (assets, made.warnings.map(Self.sentence), made.errors.map(Self.sentence))
+        let bakes = old.map { bake -> String in
+            let names = bake.objectIDs.prefix(8).map { "‘\(scene.objects[$0]?.name ?? "")’" }.joined(separator: ", ") + (bake.objectIDs.count > 8 ? " and \(bake.objectIDs.count - 8) more" : "")
+            guard bake.again != nil, let first = bake.objectIDs.first, let name = scene.objects[first]?.name else { return "\(names): \(bake.message)" }
+            return "\(names): \(bake.message) Bake again with \(bake.isLight ? "light_bake, objects [\"\(name)\"] and again true" : "detail_bake and again \"\(name)\""), which uses the same settings."
+        }
+        let heavy = ids.compactMap { id -> String? in
+            guard let budget = budgets[id], let name = scene.objects[id]?.name, !budget.oversized.isEmpty else { return nil }
+            let count = budget.oversized.count
+            return "‘\(name)’: \(count) image\(count == 1 ? " is" : "s are") too big for its size on screen. game_asset_textures with objects [\"\(name)\"] brings \(count == 1 ? "it" : "them") down."
+        }
+        return (assets, made.warnings.map(Self.sentence) + bakes + heavy, made.errors.map(Self.sentence))
+    }
+
+    private static func isBaked(_ id: ObjectID, in scene: DocumentSnapshot) -> Bool {
+        scene.objects[id]?.kind.meshData?.materialSlots.contains { slot in
+            slot.flatMap { scene.materials[$0] }.map { material in
+                [material.detailBake, material.bakedLight?.record].contains { $0?.parts.contains { $0.low.object == id } == true }
+            } == true
+        } == true
     }
 
     private static func describe(_ shape: CollisionShape, in scene: DocumentSnapshot) -> JSONValue {
@@ -229,8 +299,10 @@ extension MCPToolRegistry {
         case .sphere(let radius): (item["shape"], item["radius"]) = (.string("sphere"), .double(radius))
         case .capsule(let radius, let height): (item["shape"], item["radius"], item["height"]) = (.string("capsule"), .double(radius), .double(height))
         case .convexHull(let id): (item["shape"], item["object"]) = (.string("convex"), id.flatMap { scene.objects[$0] }.map { .string($0.name) })
+        case .fittedHull(let points): (item["shape"], item["corners"]) = (.string("hull"), .int(Int64(points.count)))
         case .mesh(let id): (item["shape"], item["object"]) = (.string("mesh"), id.flatMap { scene.objects[$0] }.map { .string($0.name) })
         }
+        if shape.followsMesh { item["followsMesh"] = .bool(true) }
         if shape.transform != .identity { item["center"] = .from(shape.transform.translation) }
         return .object(item)
     }
@@ -241,14 +313,14 @@ extension MCPToolRegistry {
         guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
         let (engine, format) = try target(args)
         var notes = [String]()
-        let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: await host.readSnapshot())), notes: &notes)
+        let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: args["blinking"]?.boolValue == false ? await host.readSnapshot().withoutBlinking() : await host.readSnapshot())), notes: &notes)
         let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
         let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
             guard let known = code.stringValue.flatMap(ExchangeLossCode.init(rawValue:)) else { throw Self.invalid("Unknown code in 'allowLoss'. Use \(ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")).") }
             return known
         })
-        let frame = args["frame"]?.intValue, overwrite = args["overwrite"]?.boolValue ?? false, atOrigin = args["atOrigin"]?.boolValue ?? false
+        let frame = args["frame"]?.intValue, overwrite = args["overwrite"]?.boolValue ?? false, atOrigin = args["atOrigin"]?.boolValue ?? false, joins = args["joinColors"]?.boolValue ?? false
 
         var jobs = [(url: URL, scene: DocumentSnapshot, ids: [ObjectID])](), refused = [ExportRefusal]()
         func refuse(_ ids: [ObjectID], _ error: MCPToolError, codes: Set<String> = []) {
@@ -280,7 +352,7 @@ extension MCPToolRegistry {
                 refuse(job.ids, MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there.", suggestedAction: "Pass overwrite, or choose another place."))
                 continue
             }
-            let report = ExchangeRegistry.preflight(format, snapshot: job.scene, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame, gameAssets: engine)
+            let report = ExchangeRegistry.preflight(format, snapshot: job.scene, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame, gameAssets: engine, joinsColors: joins)
             if report.isBlocked {
                 refuse(job.ids, MCPToolError(code: "EXPORT_BLOCKED", message: "\(job.url.lastPathComponent): " + report.errors.map(Self.sentence).joined(separator: " ")))
                 continue
@@ -298,10 +370,14 @@ extension MCPToolRegistry {
 
         var files = [JSONValue](), warnings = [String](), isSampled = false
         for (job, found, sampled) in ready {
+            var join: MaterialJoinReport?, beside = [String]()
             do {
                 try FileManager.default.createDirectory(at: job.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                _ = try ExchangeRegistry.write(format, snapshot: job.scene, to: job.url, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame,
-                                               approved: sampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine)
+                let report = try ExchangeRegistry.write(format, snapshot: job.scene, to: job.url, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame,
+                                               approved: sampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine, joinsColors: joins)
+                if joins { join = report.materialJoin }
+                beside = report.filesBeside ?? []
+                if let step = report.engineStep, !notes.contains(step) { notes.append(step) }
             } catch {
                 // A full disk or a closed folder stops the other files, too.
                 throw MCPToolError(code: "EXPORT_FAILED", message: "\(job.url.lastPathComponent): \(error.localizedDescription) \(files.count) of \(jobs.count) files were written.")
@@ -309,7 +385,10 @@ extension MCPToolRegistry {
             warnings += found
             isSampled = isSampled || sampled
             let size = (try? FileManager.default.attributesOfItem(atPath: job.url.path)[.size] as? NSNumber)?.int64Value ?? 0
-            files.append(.object(["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]))
+            var file: [String: JSONValue] = ["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]
+            if let join { file["materials"] = Self.describe(join) }
+            if !beside.isEmpty { file["pictures"] = .array(beside.map { .string(job.url.deletingLastPathComponent().appendingPathComponent($0).path) }) }
+            files.append(.object(file))
         }
         let clips = frame == nil ? scene.clips.values.map(\.name).sorted() : []
         let loops = frame == nil ? scene.clips.values.filter { $0.terminalKeyFrame != nil }.map(\.name).sorted() : []
@@ -322,6 +401,15 @@ extension MCPToolRegistry {
         // Every other loss of motion was refused above, so this is the only one left.
         return .json(.object(["files": .array(files), "refused": .array(refused.map(\.jsonValue)), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
                               "warnings": .array(Self.unique(warnings).map { .string($0) })]))
+    }
+
+    private static func describe(_ join: MaterialJoinReport, name: String? = nil) -> JSONValue {
+        var item: [String: JSONValue] = ["materials": .int(Int64(join.materials)), "drawCalls": .int(Int64(join.draws))]
+        if let name { item["object"] = .string(name) }
+        if join.isJoined { (item["joinedMaterials"], item["joinedDrawCalls"]) = (.int(Int64(join.joinedMaterials)), .int(Int64(join.joinedDraws))) }
+        else if join.saves { item["withJoinColors"] = .object(["materials": .int(Int64(join.joinedMaterials)), "drawCalls": .int(Int64(join.joinedDraws))]) }
+        if !join.kept.isEmpty { item["keptApart"] = .array(join.kept.map { .string($0) }) }
+        return .object(item)
     }
 
     /// Objects that have no file, and why.
@@ -372,6 +460,7 @@ extension MCPToolRegistry {
         // The light around the scene is no part of an asset, so leaving it out is no loss to ask about.
         result.environment.studioPreviewOverride = false
         result.environment.preset = .transparent
+        result.environment.sunSky = nil
         result.environment.exposureStops = 0
         guard engine == .godot else { return result }
         for (id, clip) in scene.clips where clip.terminalKeyFrame != nil {

@@ -19,6 +19,7 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var effects = EffectsService.live
     var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
     private(set) var volumeJobs: VolumeBakeJobs
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
@@ -99,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -249,11 +250,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
+            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
-                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "List what belongs to it, such as a held sword or a horse, so the copies stay together."),
+                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "More objects to copy in the same step, such as a horse beside its rider, so the copies stay together."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
                     "offset": MCPSchemaBuilder.vec3("How far to move the copy [dx,dy,dz] in meters (default: not at all).")
@@ -520,11 +521,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "uv_unwrap_and_pack",
-            description: "Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.",
+            description: "Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "autoMarkSeams": MCPSchemaBuilder.boolean("Automatically mark UV seams if none exist (default true)."),
+                    "autoMarkSeams": MCPSchemaBuilder.boolean("Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap."),
                     "textureSize": MCPSchemaBuilder.integer("Target texture resolution for packing padding (default 2048)."),
                     "paddingPixels": MCPSchemaBuilder.integer("Island gutter padding in pixels (default 4).")
                 ],
@@ -547,6 +548,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
+                "tintDepth": MCPSchemaBuilder.number("How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("Thin-film thickness in nanometers [100..1200] (default 420.0)."),
@@ -712,6 +714,7 @@ internal struct MCPToolRegistry: Sendable {
                     "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
+                    "blinking": MCPSchemaBuilder.boolean("Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -1180,7 +1183,8 @@ internal struct MCPToolRegistry: Sendable {
                     "chromaticAberration": MCPSchemaBuilder.number("Radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
                     "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
                     "filmGrain": MCPSchemaBuilder.number("Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
-                    "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
+                    "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6]."),
+                    "realisticSurfaces": MCPSchemaBuilder.boolean("Physically right reflections in final pictures. New scenes have it on.")
                 ]
             )
         ),
@@ -1348,7 +1352,7 @@ internal struct MCPToolRegistry: Sendable {
         // V2.4 Smart UV Auto-Seam & Texel Density Equalizer
         MCPToolSchema(
             name: "uv_smart_unwrap",
-            description: "One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.",
+            description: "One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID to unwrap."),
@@ -4337,7 +4341,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_add_particle_emitter",
-            description: "Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.",
+            description: "Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Emitter mesh object name or UUID."),
@@ -4586,6 +4590,7 @@ internal struct MCPToolRegistry: Sendable {
             case "curve_draw": return try await handleCurveDraw(arguments)
             case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "material_relief": return try await handleRelief(arguments)
             case "material_real_size": return try await handleRealSize(arguments)
             case "animation_curves": return try await handleAnimationCurves(arguments)
             case "animation_edit": return try await handleAnimationEdit(arguments)
@@ -4639,12 +4644,14 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_quad_remesh": return try await handleMeshQuadRemesh(arguments)
             case "mesh_decimate": return try await handleMeshDecimate(arguments)
             case "mesh_budget": return try await handleTriangleBudget(arguments)
+            case "volume_convert": return try await handleVolumeConvert(arguments)
             case "object_add_curve_sweep": return try await handleObjectAddCurveSweep(arguments)
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
             case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
             case "bake_maps": return try await handleBakeMaps(arguments)
             case "texture_set": return try await handleTextureSet(arguments)
             case "detail_bake": return try await handleDetailBake(arguments)
+            case "light_bake": return try await handleLightBake(arguments)
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
@@ -4655,9 +4662,11 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
+            case "rig_get_weights", "rig_set_weights": return try await handleExactWeights(name, arguments)
             case "character_hair": return try await handleHair(arguments)
+            case "character_dress": return try await handleDress(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
-            case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
+            case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_edit": return try await handleShapeKeyEdit(arguments)
             case "face_slider_edit": return try await handleFaceSliderEdit(arguments)
@@ -4692,11 +4701,19 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
+            case "light_edit": return try await handleLightEdit(arguments)
+            case "sky_edit": return try await handleSkyEdit(arguments)
+            case "light_mix": return try await handleLightMix(arguments)
+            case "object_particles": return try await handleObjectParticles(arguments)
+            case "force_field": return try await handleForceField(arguments)
+            case "object_shatter": return try await handleObjectShatter(arguments)
             case "object_physics": return try await handleObjectPhysics(arguments)
             case "camera_edit": return try await handleCameraEdit(arguments)
             case "mesh_paint_colors": return try await handleColorPaint(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
+            case "game_asset_textures": return try await handleGameAssetTextures(arguments)
+            case "game_asset_hollow": return try await handleHollowCollision(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
             case "game_asset_check": return try await handleGameAssetCheck(arguments)
@@ -5123,9 +5140,9 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot: DocumentSnapshot
         switch template {
         case "default":
-            snapshot = DocumentSnapshot.makeDefault(name: name)
+            snapshot = DocumentSnapshot.makeDefault(name: name).asNewScene()
         case "empty":
-            snapshot = DocumentSnapshot.makeEmpty(name: name)
+            snapshot = DocumentSnapshot.makeEmpty(name: name).asNewScene()
         default:
             throw MCPToolError(
                 code: "INVALID_TEMPLATE",
@@ -5260,6 +5277,7 @@ internal struct MCPToolRegistry: Sendable {
                 if !m.shapeKeys.isEmpty {
                     dict["shapeKeys"] = .array(m.shapeKeys.map { Self.describe($0, on: obj) })
                     if !m.faceControls.isEmpty { dict["faceSliders"] = .array(m.faceControls.map { Self.describe($0, on: obj) }) }
+                    if !m.blinkKeys.isEmpty || m.blinking != nil { dict["blinksByItself"] = .bool(m.blinking != nil) }
                 }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
@@ -5306,6 +5324,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": .double(mat.clearcoatRoughness),
                 "transmission": .double(mat.transmissionFactor),
                 "ior": .double(mat.ior),
+                "tintDepth": .double(mat.tintDepth),
                 "dispersion": .double(mat.dispersion),
                 "iridescence": .double(mat.iridescenceFactor),
                 "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
@@ -5815,6 +5834,12 @@ internal struct MCPToolRegistry: Sendable {
         if !others.isEmpty {
             let copies = dupSelection.selectedObjectIDs.filter { $0 != newID }.compactMap { finalSnap.objects[$0]?.name }
             result["alongside"] = .array(copies.map { .string($0) })
+        }
+        // What a character wears and holds came along by itself.
+        let known = Set(dupSelection.selectedObjectIDs), quiet = finalSnap.quietHelpers
+        let parts = finalSnap.objectOrder.filter { snapshot.objects[$0] == nil && !known.contains($0) && quiet[$0] == nil }.compactMap { finalSnap.objects[$0]?.name }
+        if !parts.isEmpty {
+            result["parts"] = .array(parts.map { .string($0) })
         }
         return .json(.object(result))
     }
@@ -6466,47 +6491,21 @@ internal struct MCPToolRegistry: Sendable {
         let textureSize = UInt32(max(64, min(8192, args["textureSize"]?.intValue ?? 2048)))
         let paddingPixels = UInt32(max(0, min(64, args["paddingPixels"]?.intValue ?? 4)))
 
-        var workingMesh = baseMesh
         var markedSeamCount = 0
-
+        let packed: MeshHandle
         if autoMarkSeams {
-            let seamFlag = UInt32(PG_EDGE_SEAM.rawValue)
-            let hasSeams = workingMesh.edges.contains { ($0.flags & seamFlag) != 0 }
-            if !hasSeams {
-                let candidateSeams = computeAutoSeamEdgeIDs(for: workingMesh)
-                if !candidateSeams.isEmpty {
-                    workingMesh = try workingMesh.setEdgeFlags(edgeIDs: candidateSeams, setFlags: seamFlag, clearFlags: 0).get().mesh
-                    markedSeamCount = candidateSeams.count
-                }
-            }
+            let hasSeams = baseMesh.edges.contains { ($0.flags & UInt32(PG_EDGE_SEAM.rawValue)) != 0 }
+            let marks = hasSeams ? [] : computeAutoSeamEdgeIDs(for: baseMesh)
+            // Pieces that would fold over themselves get further cuts.
+            let flat = try baseMesh.uvUnfolded(cutting: marks, textureSize: textureSize, paddingPixels: paddingPixels, texelsPerMeter: nil)
+            (packed, markedSeamCount) = (flat.mesh, flat.cuts.count)
+        } else {
+            packed = try baseMesh.uvUnwrapLSCM(faceIDs: nil).get().mesh.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels).get().mesh
         }
-
-        let unwrappedMesh: MeshHandle
-        switch workingMesh.uvUnwrapLSCM(faceIDs: nil) {
-        case .success(let res):
-            unwrappedMesh = res.mesh
-        case .failure(let err):
-            if autoMarkSeams {
-                // Fallback for closed smooth topologies: mark all edges as chart seams or box-project before pack
-                let allEdges = workingMesh.edges.map(\.id)
-                let seamFlag = UInt32(PG_EDGE_SEAM.rawValue)
-                let withAllSeams = try workingMesh.setEdgeFlags(edgeIDs: allEdges, setFlags: seamFlag, clearFlags: 0).get().mesh
-                if case .success(let retryRes) = withAllSeams.uvUnwrapLSCM(faceIDs: nil) {
-                    unwrappedMesh = retryRes.mesh
-                    markedSeamCount = allEdges.count
-                } else {
-                    unwrappedMesh = try workingMesh.uvProjectBox(faceIDs: nil, scale: 1.0).get().mesh
-                }
-            } else {
-                throw err
-            }
-        }
-
-        let packed = try unwrappedMesh.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels).get()
-        let analysis = try? packed.mesh.uvAnalyze().get()
+        let analysis = try? packed.uvAnalyze().get()
 
         _ = try await host.applyCommand(
-            .replaceMesh(meshID: meshID, newMesh: packed.mesh, label: "UV Unwrap & Pack"),
+            .replaceMesh(meshID: meshID, newMesh: packed, label: "UV Unwrap & Pack"),
             label: "UV Unwrap & Pack"
         )
 
@@ -6518,7 +6517,7 @@ internal struct MCPToolRegistry: Sendable {
             "islandCount": .int(Int64(analysis?.islandCount ?? 0)),
             "coverage": .double(analysis?.coverage ?? 0.0),
             "overlappingFaceCount": .int(Int64(analysis?.overlappingFaces.count ?? 0))
-        ].merging(paintWarnings(packed.mesh, in: snapshot)) { a, _ in a }))
+        ].merging(paintWarnings(packed, in: snapshot)) { a, _ in a }))
     }
 
     private func handleMaterialCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -6549,6 +6548,9 @@ internal struct MCPToolRegistry: Sendable {
         }
         if let ior = args["ior"]?.doubleValue {
             mat.ior = max(1.0, ior)
+        }
+        if let depth = args["tintDepth"]?.doubleValue {
+            mat.tintDepth = min(max(depth, 0.0), 1e6)
         }
         if let disp = args["dispersion"]?.doubleValue {
             mat.dispersion = min(max(disp, 0.0), 1.0)
@@ -6597,6 +6599,7 @@ internal struct MCPToolRegistry: Sendable {
             "clearcoatRoughness": .double(mat.clearcoatRoughness),
             "transmission": .double(mat.transmissionFactor),
             "ior": .double(mat.ior),
+            "tintDepth": .double(mat.tintDepth),
             "dispersion": .double(mat.dispersion),
             "iridescence": .double(mat.iridescenceFactor),
             "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
@@ -7194,7 +7197,7 @@ internal struct MCPToolRegistry: Sendable {
     private func handleExportGLB(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let outPath = try requireString("outputPath", in: args)
         let outURL = resolvePathURL(outPath)
-        for key in ["motionPivots", "overwrite"] {
+        for key in ["motionPivots", "overwrite", "blinking"] {
             if let value = args[key], value.boolValue == nil {
                 throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
             }
@@ -7216,7 +7219,8 @@ internal struct MCPToolRegistry: Sendable {
             evaluator: renderEngine.evaluator,
             useMotionPivots: args["motionPivots"]?.boolValue ?? false
         )
-        let snapshot = await host.readSnapshot()
+        var snapshot = await host.readSnapshot()
+        if args["blinking"]?.boolValue == false { snapshot = snapshot.withoutBlinking() }
         let report = try GLBExporter.exportGLB(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
 
@@ -9332,7 +9336,7 @@ internal struct MCPToolRegistry: Sendable {
             }
         }
 
-        // 1. Mark dihedral angle edges > 45° (cleanly cuts cubes, boxes, extruded props)
+        // Edges that turn by more than 45°. Smooth shapes have none and are cut where they would fold.
         let cosSharp = cos(45.0 * .pi / 180.0)
         var sharpEdges: [UInt64] = []
         for (edgeID, fIDs) in edgeFaces where fIDs.count == 2 {
@@ -9342,22 +9346,7 @@ internal struct MCPToolRegistry: Sendable {
                 sharpEdges.append(edgeID)
             }
         }
-        if !sharpEdges.isEmpty {
-            return sharpEdges.sorted()
-        }
-
-        // 2. Smooth closed mesh fallback: mark meridian edges along -Z where x crosses 0
-        let center = mesh.bounds.center
-        var meridianEdges: [UInt64] = []
-        for edge in mesh.edges {
-            guard let v0 = mesh.findVertex(id: edge.v0), let v1 = mesh.findVertex(id: edge.v1) else { continue }
-            let midX = ((v0.position.x + v1.position.x) * 0.5) - center.x
-            let midZ = ((v0.position.z + v1.position.z) * 0.5) - center.z
-            if midZ <= 0.0 && abs(midX) <= max(0.05, mesh.bounds.extents.x * 0.15) {
-                meridianEdges.append(edge.id)
-            }
-        }
-        return meridianEdges.sorted()
+        return sharpEdges.sorted()
     }
 
     private func makeMaterialPreset(_ rawPreset: String) throws -> MaterialResource {
@@ -9521,7 +9510,10 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["filmGrain"]?.doubleValue { env.postProcess.filmGrain = max(0.0, min(1.0, v)) }
         if let ev = args["exposureStops"]?.doubleValue { env.exposureStops = max(-6.0, min(6.0, ev)) }
 
-        let (updatedSnap, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Post-Process")
+        let realistic = args["realisticSurfaces"]?.boolValue ?? snapshot.realisticSurfaces
+        let change = realistic == snapshot.realisticSurfaces ? DocumentCommand.updateEnvironment(env)
+            : .batch(commands: [.updateEnvironment(env), .setRealisticSurfaces(realistic)], label: "Configure Post-Process")
+        let (updatedSnap, _, _) = try await host.applyCommand(change, label: "Configure Post-Process")
         let hist = await host.readHistorySummary()
         let pp = env.postProcess
         return .json(.object([
@@ -9540,6 +9532,7 @@ internal struct MCPToolRegistry: Sendable {
             "colorLook": .string(pp.colorLook.rawValue),
             "filmGrain": .double(pp.filmGrain),
             "exposureStops": .double(env.exposureStops),
+            "realisticSurfaces": .bool(updatedSnap.realisticSurfaces),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))
@@ -11932,7 +11925,9 @@ internal struct MCPToolRegistry: Sendable {
             "totalBundleTimeMs": .double(totalMs)
         ])
         let manifestURL = outDir.appendingPathComponent("bundle-manifest.json")
-        let manifestData = try JSONEncoder().encode(manifest)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let manifestData = try encoder.encode(manifest)
         try manifestData.write(to: manifestURL, options: .atomic)
 
         return .json(manifest)
@@ -12215,6 +12210,9 @@ internal struct MCPToolRegistry: Sendable {
         for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
             let isUsed = usedIDs.contains(mat.id)
             if !isUsed { unusedNames.append(mat.name) }
+            if snapshot.reliefInsideOut(mat) {
+                warnings.append("The bumps of '\(mat.name)' seem to be inside out. Turn them around with material_relief.")
+            }
             if mat.surfacePattern != .none { proceduralCount += 1 }
             if mat.transmissionFactor > 0.05 { transmissiveCount += 1 }
             if mat.subsurfaceFactor > 0.05 { sssCount += 1 }
@@ -12796,51 +12794,17 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneApplyStudioLook(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        let look = try requireString("look", in: args)
-        var env = snapshot.environment
-        var pp = env.postProcess
-        var atm = env.atmosphere
-        pp.toneMapper = .agx
-        pp.ssaoEnabled = true
-        pp.bloomEnabled = true
-        pp.fxaaEnabled = true
-
-        switch look {
-        case "mediterraneanSunset":
-            env.preset = .sunset; env.exposureStops = -0.25; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
-            pp.colorLook = .goldenHour; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.44; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
-            atm = AtmosphereSettings(fogDensity: 0.008, fogColor: SIMD3(0.86, 0.56, 0.34), fogHeightFalloff: 0.09, fogBaseHeight: 2.0, fogStartDistance: 12.0, fogMaxOpacity: 0.46)
-        case "cyberNoir":
-            env.preset = .cosmicNebula; env.exposureStops = -0.50; env.ambientIntensity = 0.08; env.hdriVisibleInBackground = true
-            pp.colorLook = .cyberNoir; pp.filmGrain = 0.14; pp.anamorphicGlare = 0.52; pp.chromaticAberration = 0.14; pp.vignetteIntensity = 0.30
-            atm = AtmosphereSettings(fogDensity: 0.014, fogColor: SIMD3(0.05, 0.09, 0.18), fogHeightFalloff: 0.10, fogBaseHeight: 1.8, fogStartDistance: 8.0, fogMaxOpacity: 0.58)
-        case "nordicForest":
-            env.preset = .emeraldForest; env.exposureStops = -0.28; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
-            pp.colorLook = .fujiVelvia; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.34; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
-            atm = AtmosphereSettings(fogDensity: 0.010, fogColor: SIMD3(0.30, 0.42, 0.38), fogHeightFalloff: 0.09, fogBaseHeight: 2.2, fogStartDistance: 12.0, fogMaxOpacity: 0.48)
-        case "marsFrontier":
-            env.preset = .marsDustSky; env.exposureStops = -0.45; env.ambientIntensity = 0.30; env.hdriVisibleInBackground = true
-            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.38; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.26
-            atm = AtmosphereSettings(fogDensity: 0.011, fogColor: SIMD3(0.58, 0.24, 0.11), fogHeightFalloff: 0.08, fogBaseHeight: 2.4, fogStartDistance: 9.5, fogMaxOpacity: 0.54)
-        case "palaceCandlelight":
-            env.preset = .studio; env.exposureStops = -0.22; env.ambientIntensity = 0.10; env.hdriVisibleInBackground = false
-            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.48; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.28
-            atm = AtmosphereSettings()
-        case "studioClean":
-            env.preset = .studio; env.exposureStops = 0.0; env.ambientIntensity = 0.45; env.hdriVisibleInBackground = false
-            pp.toneMapper = .neutral; pp.colorLook = .neutral; pp.filmGrain = 0.0; pp.anamorphicGlare = 0.0; pp.chromaticAberration = 0.0; pp.vignetteIntensity = 0.12
-            atm = AtmosphereSettings()
-        default:
-            throw MCPToolError(code: "INVALID_STUDIO_LOOK", message: "Unknown studio look '\(look)'.", suggestedAction: "Use mediterraneanSunset, cyberNoir, nordicForest, marsFrontier, palaceCandlelight, or studioClean.")
+        let name = try requireString("look", in: args)
+        guard let look = StudioLook(rawValue: name) else {
+            throw MCPToolError(code: "INVALID_STUDIO_LOOK", message: "Unknown studio look '\(name)'.", suggestedAction: "Use mediterraneanSunset, cyberNoir, nordicForest, marsFrontier, palaceCandlelight, or studioClean.")
         }
-        env.postProcess = pp
-        env.atmosphere = atm
-        let (updated, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Apply Studio Look (\(look))")
+        let env = snapshot.environment.with(look)
+        let (updated, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Apply Studio Look (\(name))")
         return .json(.object([
-            "look": .string(look),
+            "look": .string(name),
             "preset": .string(env.preset.rawValue),
-            "toneMapper": .string(pp.toneMapper.rawValue),
-            "colorLook": .string(pp.colorLook.rawValue),
+            "toneMapper": .string(env.postProcess.toneMapper.rawValue),
+            "colorLook": .string(env.postProcess.colorLook.rawValue),
             "revision": .int(Int64(updated.revision))
         ]))
     }
@@ -14792,7 +14756,9 @@ internal struct MCPToolRegistry: Sendable {
         ])
         let outURL = URL(fileURLWithPath: rawPath)
         try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try JSONEncoder().encode(manifest)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = try encoder.encode(manifest)
         try data.write(to: outURL, options: .atomic)
         return .json(.object([
             "path": .string(outURL.path),

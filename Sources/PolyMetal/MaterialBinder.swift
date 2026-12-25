@@ -15,6 +15,12 @@ final class SurfaceBinding: @unchecked Sendable {
     let doubleSided: Bool
     let isBlend: Bool
     let isCutout: Bool
+    /// Whether the material uses none of the parts that `kPlain` leaves out of the shader. A new optional part belongs in both places.
+    let isPlain: Bool
+    /// Glass and water, which the live view draws after everything solid. See `LiveGlass`.
+    let isClear: Bool
+    /// Clear, but not perfectly smooth.
+    let isFrosted: Bool
 
     static let defaultMaterial = MaterialResource(name: "Default")
 
@@ -25,7 +31,18 @@ final class SurfaceBinding: @unchecked Sendable {
         isBlend = material.alphaMode == .blend
         if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
         uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
+        isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
+            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil
+        isClear = Self.isClear(material)
+        isFrosted = isClear && (material.roughnessFactor > 0.02 || material.realSize != nil || material.surfacePattern != .none)
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
+    }
+
+    func part(glassApart: Bool) -> SurfacePart { isBlend ? .blended : glassApart && isClear ? .clear : .solid }
+
+    static func isClear(_ material: MaterialResource) -> Bool {
+        if case .blend = material.alphaMode { return false }
+        return material.transmissionFactor > 0.01 && material.metallicFactor < 1
     }
 
     private static func uniforms(_ material: MaterialResource, layout: SurfaceMapUniforms, roles: [MapRole]) -> MaterialUniforms {
@@ -94,6 +111,7 @@ extension MapRole {
         case .combined: MaterialUniforms.flagHasMetallicRoughnessTex
         case .emission: MaterialUniforms.flagHasEmissiveTex
         case .occlusion: MaterialUniforms.flagHasOcclusionTex
+        case .light: MaterialUniforms.flagHasBakedLight
         }
     }
 
@@ -104,8 +122,14 @@ extension MapRole {
         case .combined: ShaderTextureIndex.metallicRoughness
         case .emission: ShaderTextureIndex.emissive
         case .occlusion: ShaderTextureIndex.occlusion
+        case .light: ShaderTextureIndex.bakedLight
         }
     }
+}
+
+extension MapRole {
+    /// The slot after the texture of smoke belongs to baked light, but samplers have no gap.
+    var samplerSlot: Int { self == .light ? 7 : textureSlot }
 }
 
 /// Binds scene-wide textures when a pass begins, then only what differs between consecutive materials.
@@ -117,10 +141,11 @@ final class MaterialBinder {
     private let baseColorOnly: Bool
     private var current: SurfaceBinding?
     private var bound: (any MTLRenderPipelineState)?
+    typealias Choice = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)
     /// When set, the pipeline follows each material: `tested` for those that can discard pixels.
-    var pipelines: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)? { didSet { bound = nil } }
+    var pipelines: Choice? { didSet { bound = nil } }
     /// The same for meshes with point colors.
-    var painted: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)?
+    var painted: Choice?
 
     /// The stage's stand-in for objects without a material, and how many objects there are.
     var finish: (palette: StageFinish, count: Int)?
@@ -173,7 +198,7 @@ final class MaterialBinder {
         if let pipelines = surface.layout.pointColor.x == .max ? pipelines : painted ?? pipelines {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
-            let wanted = tested ? pipelines.tested : pipelines.opaque
+            let wanted = tested ? pipelines.tested : surface.isPlain ? pipelines.plain : pipelines.opaque
             if wanted !== bound {
                 encoder.setRenderPipelineState(wanted)
                 bound = wanted
@@ -183,7 +208,7 @@ final class MaterialBinder {
         encoder.setVertexBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
         encoder.setFragmentBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
         for role in roles where current?.samplers[role.rawValue] !== surface.samplers[role.rawValue] {
-            encoder.setFragmentSamplerState(surface.samplers[role.rawValue], index: role.textureSlot)
+            encoder.setFragmentSamplerState(surface.samplers[role.rawValue], index: role.samplerSlot)
         }
         var uniforms = baseColorOnly ? surface.baseColorUniforms : surface.uniforms
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)

@@ -407,6 +407,7 @@ public enum CinemaAutoLightRig {
         let powerScale = max(1.0, (distScale * distScale) * 0.55)
 
         var env = snapshot.environment
+        env.sunSky = nil
         let keyColor: SIMD3<Double>
         let rimColor: SIMD3<Double>
         let fillColor: SIMD3<Double>

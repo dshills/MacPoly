@@ -1,6 +1,12 @@
 # Real Materials
 
-MacPoly comes with 99 materials: woods, stones, bricks, walls, metals, fabrics, leather, ceramic, soil, bark, leaves, paint, plastic, glass, skin and water. They are in the [asset library](ASSET_LIBRARY.md). MacPoly draws every one of them itself, so there are no outside pictures or licenses to think about.
+MacPoly comes with 103 materials: woods, stones, bricks, walls, metals, fabrics, leather, ceramic, soil, bark, leaves, paint, plastic, glass, skin, water, honey, syrup and caramel. They are in the [asset library](ASSET_LIBRARY.md). MacPoly draws every one of them itself, so there are no outside pictures or licenses to think about.
+
+## Color that depends on depth
+
+Honey is almost clear in a thin thread and amber in a full jar. Any see-through material can do that. In **UV & Materials**, raise **Color depth**: it's the distance after which light has the material's color. Thin places are paler, and deep ones are darker. At 0 the surface is tinted once, however thick the object is.
+
+Scripts and agents set it as `tintDepth`.
 
 ## Real size
 
@@ -28,7 +34,11 @@ So that a large wall does not show the same knot again and again, stone, plaster
 
 ## For developers
 
-The surfaces are drawn by `Sources/PolyGeometry/src/pg_synth*.cpp`, and named in `Sources/PolyCore/RealMaterials.swift`. No pictures are kept in git. `Scripts/make_materials.sh` runs while the app is built. It draws the library once for each version of the maker, and keeps it in `~/Library/Caches/MacPoly/Materials`. To draw it by hand:
+The surfaces are drawn by `Sources/PolyGeometry/src/pg_synth*.cpp`, and named in `Sources/PolyCore/RealMaterials.swift`. No pictures are kept in git. `Scripts/make_materials.sh` runs while the app is built. It draws the library once for each version of the maker, and keeps it in `~/Library/Caches/MacPoly/Materials`.
+
+The library in the app carries pictures 256 pixels wide, about 8 MB for everything. `RealMaterialLibrary.finish` draws the full ones when a material is dragged, used or linked, and keeps the last twelve in memory. A project always holds the full pictures of the materials it uses. Opening a library project itself shows the small ones. `pg_jpeg_write` writes the pictures, because the system's JPEG writer halves the color channels, and that blurs relief.
+
+To draw the library by hand:
 
 ```bash
 macpoly make-materials --output ~/Desktop/Materials --family Wood

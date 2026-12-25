@@ -53,6 +53,7 @@ public enum USDExporter {
         let motion: [ObjectID: [MotionSample]]
         let shapes: [ObjectID: MeshMotionExport.Samples]
         let materials: [MaterialID: MaterialResource]
+        let particles: [ParticleExport.Track]
     }
 
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
@@ -140,8 +141,9 @@ public enum USDExporter {
         }
         let evaluator = options.evaluator ?? SceneEvaluator()
         let solved = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
-        let packet: RenderPacket
+        var packet: RenderPacket
         var shapes = [ObjectID: MeshMotionExport.Samples]()
+        var particles = [ParticleExport.Track]()
         do {
             let posed = try clip.map { try MeshMotionExport.posed(snapshot, solved, clip: $0, frame: frame ?? $0.startFrame) } ?? snapshot
             packet = evaluator.evaluate(snapshot: posed, clipID: clipID, frame: frame ?? clip?.startFrame ?? 0, quality: .full)
@@ -158,7 +160,16 @@ public enum USDExporter {
                     losses.append(.init(code: .animation, message: "USD keeps only the first frame of this solved motion. It is too large, drawn as placements, or its number of points changes. Shorten the clip or export one frame at a time.",
                                         affectedEntities: MeshMotionExport.names(tracks.frozen, snapshot)))
                 }
+                let flying = try ParticleExport.sample(snapshot, ids: payloadIDs, clip: activeClip, packet: packet, writing: writing)
+                particles = flying.tracks
+                packet = packet.withoutPlacements(of: Set(particles.map(\.emitter)))
+                if !particles.isEmpty { notes.append("Particles are written as point instancers with samples for \(particles.map(\.name).sorted().joined(separator: ", ")).") }
+                if !flying.frozen.isEmpty {
+                    losses.append(.init(code: .animation, message: "USD keeps only the first frame of these particles. More than 10,000 are alive at once, or the clip is too long. Lower the rate or export one frame at a time.",
+                                        affectedEntities: flying.frozen.sorted()))
+                }
             }
+            packet = packet.hangingParticlesOnEmitters(in: snapshot)
         } catch {
             errors.append(DiagnosticItem(code: "exchange.usd.motion", severity: .error,
                 message: "Unable to write solved motion. \(error.localizedDescription)"))
@@ -200,6 +211,8 @@ public enum USDExporter {
                 affectedEntities: animatedOptics.sorted()
             ))
         }
+
+        losses += LightExportLoss.items(snapshot, ids: payloadIDs)
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
@@ -300,14 +313,14 @@ public enum USDExporter {
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
-                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials))
+                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials, particles: particles))
     }
 
     public static func exportUSDA(
         snapshot: DocumentSnapshot,
         options: USDExportOptions = USDExportOptions()
     ) throws -> (usdaString: String, textures: [String: Data], report: ExchangeConversionReport) {
-        let (report, prepared) = prepare(snapshot: snapshot, options: options, writing: true)
+        var (report, prepared) = prepare(snapshot: snapshot, options: options, writing: true)
         try Task.checkCancellation()
         guard !report.isBlocked, let plan = prepared else {
             throw ExchangeError.blocked(report)
@@ -344,7 +357,7 @@ public enum USDExporter {
         lines.append("    defaultPrim = \"Scene\"")
         lines.append("    metersPerUnit = 1")
         lines.append("    upAxis = \"Y\"")
-        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty {
+        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty || !plan.particles.isEmpty {
             let lastFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
             let rate = clip.action?.frameRate.map { String($0.value) } ?? String(clip.fps)
             lines.append("    framesPerSecond = \(rate)")
@@ -405,6 +418,37 @@ public enum USDExporter {
                 tinted.append((tintName, material))
             }
         }
+        var instancers = [[(geometry: String, material: String?)]]()
+        for track in plan.particles {
+            var items = [(geometry: String, material: String?)]()
+            for look in track.prototypes {
+                guard let shape = track.shapes[look.source] else { continue }
+                let id = shape.slots.first ?? nil, base = id.flatMap { snapshot.materials[$0] }
+                let key = PrototypeKey(contentKey: shape.key, doubleSided: base?.doubleSided ?? false)
+                if prototypes[key] == nil {
+                    let name = "MacPolyPrototype_\(prototypes.count)"
+                    prototypes[key] = name
+                    lines.append("class Xform \"\(name)\"")
+                    lines.append("{")
+                    emitMeshGeometry(displayMesh: try shape.mesh.triangulateDisplay().get().displayMesh, materialSlots: [], materialPrimNames: [:],
+                                     doubleSided: key.doubleSided, indent: "    ", into: &lines)
+                    lines.append("}")
+                }
+                let tint = PlacementExport.Tint(material: id, color: look.color)
+                if tintNames[tint] == nil {
+                    if look.color == .one, let id, let existing = materialPrimNames[id] { tintNames[tint] = existing } else if look.color != .one || id != nil {
+                        let name = uniqueUSDIdentifier("Tint_\(tinted.count)", used: &usedMatNames, fallback: "Tint")
+                        var material = base ?? MaterialResource(baseColorFactor: .one)
+                        material.baseColorFactor *= SIMD4<Double>(look.color)
+                        if look.color.w < 1, material.alphaMode.isOpaque { material.alphaMode = .blend }
+                        tintNames[tint] = name
+                        tinted.append((name, material))
+                    }
+                }
+                items.append((prototypes[key]!, tintNames[tint]))
+            }
+            instancers.append(items)
+        }
         lines.append("def Xform \"Scene\"")
         lines.append("{")
 
@@ -412,6 +456,12 @@ public enum USDExporter {
         if !snapshot.materials.isEmpty || !tinted.isEmpty {
             lines.append("    def Scope \"Materials\"")
             lines.append("    {")
+            // MacPoly's green points down a relief picture and USD's points up. Some programs ignore a scale that says so, thus the pictures are turned.
+            var relief: [ImageID: ImageResource] = [:], turner = ReliefExport()
+            for id in Set(snapshot.materials.values.compactMap(\.normalTexture?.imageID)) {
+                if let image = snapshot.images[id], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty { relief[id] = turner.turned(image) ?? image }
+            }
+            report.warnings += turner.warnings
             for matID in snapshot.materials.keys.sorted() {
                 guard let mat = snapshot.materials[matID],
                       let primName = materialPrimNames[matID] else { continue }
@@ -419,12 +469,13 @@ public enum USDExporter {
                     mat,
                     primName: primName,
                     images: snapshot.images,
+                    relief: relief,
                     texturesOut: &textures,
                     into: &lines
                 )
             }
             for (name, material) in tinted {
-                emitMaterial(material, primName: name, images: snapshot.images,
+                emitMaterial(material, primName: name, images: snapshot.images, relief: relief,
                              texturesOut: &textures, into: &lines)
             }
             lines.append("    }")
@@ -439,9 +490,11 @@ public enum USDExporter {
             childrenByParent[effectiveParent, default: []].append(oid)
         }
 
+        var reserved: Set<String> = ["Materials"]
+        let instancerNames = plan.particles.map { uniqueUSDIdentifier($0.name + "_Particles", used: &reserved, fallback: "Particles") }
         func emitSubtree(parentID: ObjectID?, indent: String, into outLines: inout [String]) {
             let children = childrenByParent[parentID] ?? []
-            var usedNames: Set<String> = parentID == nil ? ["Materials"] : ["Mesh", "Camera", "Light"]
+            var usedNames: Set<String> = parentID == nil ? Set(["Materials"] + instancerNames) : ["Mesh", "Camera", "Light"]
             if let parentID, let batches = groups[parentID] {
                 for group in batches {
                     for p in group.placements {
@@ -479,6 +532,10 @@ public enum USDExporter {
         }
 
         emitSubtree(parentID: nil, indent: "    ", into: &lines)
+        // Beside the objects, because particles move in the world.
+        for (index, track) in plan.particles.enumerated() {
+            ParticleExport.write(track, prim: instancerNames[index], prototypes: instancers[index], indent: "    ", into: &lines)
+        }
 
         lines.append("}")
         lines.append("")
@@ -529,6 +586,7 @@ public enum USDExporter {
         _ mat: MaterialResource,
         primName: String,
         images: [ImageID: ImageResource],
+        relief: [ImageID: ImageResource],
         texturesOut: inout [String: Data],
         into lines: inout [String]
     ) {
@@ -557,13 +615,13 @@ public enum USDExporter {
             texturesOut[path] = image.encodedBytes
             packedPath = path
         }
-        func picture(_ binding: TextureBinding?) -> (path: String, binding: TextureBinding)? {
+        func picture(_ binding: TextureBinding?, from images: [ImageID: ImageResource]) -> (path: String, binding: TextureBinding)? {
             guard let binding, let image = images[binding.imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else { return nil }
             let path = "textures/\(image.sha256).\(image.format.fileExtension)"
             texturesOut[path] = image.encodedBytes
             return (path, binding)
         }
-        let normal = picture(mat.normalTexture), glow = picture(mat.emissiveTexture)
+        let normal = picture(mat.normalTexture, from: relief), glow = picture(mat.emissiveTexture, from: images)
         if hasBaseColorTex || packedPath != nil || normal != nil || glow != nil {
             lines.append("            def Shader \"STReader\"")
             lines.append("            {")
@@ -621,9 +679,8 @@ public enum USDExporter {
             lines.append("            }")
         }
         if let normal {
-            // MacPoly's green points down the image and USD's points up.
             let s = fmt(mat.normalScale), twice = fmt(2 * mat.normalScale)
-            emit("NormalTexture", normal, space: "raw", values: ["float4 inputs:scale = (\(twice), -\(twice), 2, 1)", "float4 inputs:bias = (-\(s), \(s), -1, 0)"])
+            emit("NormalTexture", normal, space: "raw", values: ["float4 inputs:scale = (\(twice), \(twice), 2, 1)", "float4 inputs:bias = (-\(s), -\(s), -1, 0)"])
         }
         if let glow {
             let e = mat.emissiveFactor
@@ -805,15 +862,30 @@ public enum USDExporter {
             let lightPrimType: String
             switch light.kind {
             case .directional: lightPrimType = "DistantLight"
-            case .area: lightPrimType = "RectLight"
+            case .area: lightPrimType = light.shaping.outline == .ellipse ? "DiskLight" : "RectLight"
             case .point, .spot: lightPrimType = "SphereLight"
             }
             lines.append("\(childIndent)def \(lightPrimType) \"Light\"")
             lines.append("\(childIndent){")
             let li = childIndent + "    "
-            lines.append("\(li)color3f inputs:color = (\(fmt(light.color.x)), \(fmt(light.color.y)), \(fmt(light.color.z)))")
-            lines.append("\(li)float inputs:intensity = \(fmt(pose.lightIntensities[obj.id] ?? light.intensity))")
-            if case .area(let width, let height) = light.kind {
+            let color = light.effectiveColor
+            lines.append("\(li)color3f inputs:color = (\(fmt(color.x)), \(fmt(color.y)), \(fmt(color.z)))")
+            let authored = pose.lightIntensities[obj.id] ?? light.intensity
+            lines.append("\(li)float inputs:intensity = \(fmt(light.shaping.exposureStops == 0 ? authored : authored * light.shaping.gain))")
+            switch light.kind {
+            case .directional where light.shaping.sunAngleDegrees > 0:
+                lines.append("\(li)float inputs:angle = \(fmt(light.shaping.sunAngleDegrees))")
+            case .point where light.shaping.sourceRadius > 0, .spot where light.shaping.sourceRadius > 0:
+                lines.append("\(li)float inputs:radius = \(fmt(light.shaping.sourceRadius))")
+            default: break
+            }
+            if case .area(let width, let height) = light.kind, light.shaping.outline == .ellipse {
+                lines.append("\(li)float inputs:radius = \(fmt(width / 2))")
+                if width != height, width > 0 {
+                    lines.append("\(li)double3 xformOp:scale = (1, \(fmt(height / width)), 1)")
+                    lines.append("\(li)uniform token[] xformOpOrder = [\"xformOp:scale\"]")
+                }
+            } else if case .area(let width, let height) = light.kind {
                 lines.append("\(li)float inputs:width = \(fmt(width))")
                 lines.append("\(li)float inputs:height = \(fmt(height))")
             }

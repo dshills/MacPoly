@@ -175,6 +175,8 @@ internal struct PTMaterial: Sendable {
 
     static let flagDoubleSided: UInt32 = 1 << 0
     static let flagAlphaMask: UInt32 = 1 << 1
+    /// The surface has no inside. See `OpenSurfaces`.
+    static let flagOpen: UInt32 = 1 << 4
 }
 
 internal struct PTFrameUniforms: Sendable {
@@ -261,7 +263,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         let submeshes: [GPUSubmeshRange]
         let vertices: [PTVertex]
         let indices: [UInt32]
+        let open = OpenSurfaces.Slots()
         var lastAccess: UInt64
+
+        func isOpen(_ slot: UInt32) -> Bool {
+            open.contains(slot) { OpenSurfaces.slots(vertices: vertices, indices: indices, submeshes: submeshes) }
+        }
     }
 
     private struct BLASCacheState: @unchecked Sendable {
@@ -299,6 +306,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let hdriTexture: any MTLTexture
         let maps: SurfaceMaps
         let baseColorSampler: any MTLSamplerState
+        /// Nil when every light is plain and there are few. The unchanged kernel then runs.
+        var lightShapes: (any MTLBuffer)?
         /// Nil without visible smoke, fire or fog. The unchanged kernel then runs.
         var volumes: VolumeBinding?
 
@@ -351,8 +360,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         var sampleCount: Int = 0
         var completed = 0
         private(set) var accumulation = LiveAccumulation()
-        /// How much of a picture with smoke goes into one band. Follows the measured time, unless a test sets it.
+        /// How much of a picture goes into one band. Follows the measured time, unless a test sets it.
         var bandPixels = 256 * 1024
+        var tracesSmoke = false
         var adaptsBands = true
 
         var lastPacketIdentity: UUID?
@@ -386,7 +396,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Waits for the work. Reports and throws when it was lost.
-    private func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
+    func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
         buffer.waitUntilCompleted()
         let simulated = simulatedFailure?(buffer)
         guard buffer.status != .completed || simulated != nil else { return }
@@ -503,9 +513,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         let start = ProcessInfo.processInfo.systemUptime
         var metrics = PathTraceTileMetrics()
         let shader = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
+        let groups = LightGroupPasses(packet: packet, enabled: settings.enableAOVExport)
         let previous = blasLock.withLock { Set($0.entries.keys) }
         let recovery = TraceRecovery(wait: recoveryWait)
-        let prepared = try prepareScene(packet: packet, forRender: true, transport: plan.transport,
+        let prepared = try prepareScene(packet: packet, forRender: true, transport: plan.transport, groups: groups,
                                         recovery: recovery, isCancelled: isCancelled)
         let hashes = Set((packet.instances + packet.instanceBatches.map(\.prototype)).compactMap {
             $0.renderVisible ? packet.meshes[$0.contentKey]?.renderCacheKey : nil
@@ -531,7 +542,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v6" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -539,7 +550,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let width = min(plan.width + plan.overscan, work.filmX + work.width + halo) - left
             let height = min(plan.height + plan.overscan, work.filmY + work.height + halo) - top
             let pixels = width * height
-            let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*shader.outputs.count : 0
+            let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*(shader.outputs.count + groups.passes.count) : 0
             let auditBytes = settings.enableAOVExport && prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
             let gpu = pixels * (80 + passBytes) + auditBytes + 512 * 1024
             let cpu = pixels * (128 + 2 * passBytes)
@@ -676,8 +687,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil ? .shared : .private
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
-                                  calibrated: packet.calibratedLighting || resident.plan.calibrated,
-                                  shader: resident.shader)
+                                  calibrated: packet.calibratedLighting || resident.plan.calibrated, surfaces: packet.realisticSurfaces,
+                                  shader: resident.shader, groups: LightGroupPasses(packet: packet, enabled: settings.enableAOVExport))
         }
 
         let accumBeauty = try makeTexture(
@@ -750,7 +761,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // outstanding write before releasing the buffers and their leases.
         let pixelCount = max(width * height, 1)
         // Smoke takes many more steps per ray, so each command buffer covers fewer pixels.
-        let pixelBudget = prepared.volumes.map { max(min(1024, pixelBudget), pixelBudget / $0.work(lights: Int(prepared.lightCount))) } ?? pixelBudget
+        let pixelBudget = prepared.volumes.map { max(min(1024, pixelBudget), pixelBudget / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? pixelBudget
         let maxBatch = 4
         // A successful command buffer can still have lost primary hits. Pass
         // exports record up to 32 accepted-surface bits per pixel and check
@@ -1052,12 +1063,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         )
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
 
-        // Bands give the GPU a place to pause for other work while smoke is traced. With `submitBand` each one is a command buffer
-        // of its own, committed before `commandBuffer` on the same queue, so the order stays the same.
-        let band = prepared.volumes == nil ? height : state.rowsPerBand(width: width, height: height)
+        // Bands give the GPU a place to pause for other work. One pass of a heavy scene can take more than 100 ms.
+        // With `submitBand` each band is a command buffer of its own, committed before `commandBuffer` on the same queue, so the
+        // order stays the same.
+        state.tracesSmoke = prepared.volumes != nil
+        let hasBands = submitBand != nil || prepared.volumes != nil
+        let band = hasBands ? state.rowsPerBand(width: width, height: height) : height
         for row in stride(from: 0, to: height, by: band) {
             var target = commandBuffer
-            if submitBand != nil, prepared.volumes != nil {
+            if submitBand != nil {
                 guard let own = commandBuffer.commandQueue.makeCommandBuffer() else {
                     throw PolyMetalError.commandExecutionFailed("Failed to create a command buffer for a band.")
                 }
@@ -1072,7 +1086,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 aovAlbedo: aovAlbedo,
                 aovNormal: aovNormal,
                 aovDepth: aovDepth,
-                rowRange: prepared.volumes == nil ? nil : row..<min(height, row + band),
+                rowRange: hasBands ? row..<min(height, row + band) : nil,
                 interactive: true
             )
             if target !== commandBuffer { submitBand?(target) }
@@ -1238,12 +1252,12 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Without `recovery`, as in the viewport, a failed build is thrown at once.
-    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(),
+    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(), groups: LightGroupPasses? = nil,
                               priority: ResourcePriority? = nil, recovery: TraceRecovery? = nil,
                               isCancelled: () -> Bool = { false }) throws -> PreparedScene {
         let uploadPriority = priority ?? (forRender ? .background : .foreground)
         return try GPUResourceCache.checkingUploads(for: packet.documentID, priority: uploadPriority) {
-            try encodeSceneResources(packet: packet, forRender: forRender, transport: transport) { step in
+            try encodeSceneResources(packet: packet, forRender: forRender, transport: transport, groups: groups) { step in
                 guard let recovery else { return try step() }
                 try recovery.run(cancelled: isCancelled, step)
                 recovery.progress()
@@ -1252,7 +1266,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// `build` runs one structure build. It may run it again after a reset.
-    private func encodeSceneResources(packet: RenderPacket, forRender: Bool, transport: TransportOptions,
+    private func encodeSceneResources(packet: RenderPacket, forRender: Bool, transport: TransportOptions, groups: LightGroupPasses?,
                                       build: (() throws -> Void) throws -> Void) throws -> PreparedScene {
         guard let maps = resourceCache.maps(packet) else {
             throw PolyMetalError.commandExecutionFailed("Failed to prepare path tracer material bindings.")
@@ -1261,7 +1275,11 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         // Resolve scene lights (preserving ray-traced shadows for ALL light kinds)
         let lights = buildLights(packet: packet, forRender: forRender)
-        let lightMasks = transport.receiverMasks(packet)
+        let shapes = LightShapes(packet.environment.studioPreviewOverride ? [] : LightShapes.used(in: packet, forRender: forRender), images: packet.images)
+        let (shapeWords, lightMasks) = shapes.packed(for: packet.instances.map(\.objectID) + packet.instanceBatches.map(\.prototype.objectID)
+                                                         + packet.volumes.map(\.objectID), transport: transport, groups: groups)
+        // The kernel for shaped lights counts mask rows from 1, and the first one holds every light.
+        let everyLight: UInt32 = shapeWords == nil ? .max : 1
         let lightBuffer = try makeSharedBuffer(array: lights.isEmpty ? [LightUniform()] : lights, label: "MacPoly.PT.Lights")
 
         // Gather visible instances and deduplicate BLAS/geometry per evaluatedMeshHash
@@ -1278,13 +1296,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         let materialIDs = Dictionary(uniqueKeysWithValues: packet.materials.keys.sorted().enumerated().map {
             ($0.element, UInt32($0.offset + 1))
         })
-        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
-            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
+        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none, false) }
+            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements), $0.isParticles) }
         func visible(_ host: RenderInstance) -> Bool { forRender ? host.renderVisible : host.viewportVisible }
         var capacity = 0
         var geometryKeys: [String] = []
         var seen = Set<String>()
-        for (host, placements) in hosts where visible(host) && placements?.isEmpty != true {
+        for (host, placements, _) in hosts where visible(host) && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else { continue }
             capacity += placements?.count ?? 1
             if seen.insert(mesh.renderCacheKey).inserted { geometryKeys.append(mesh.renderCacheKey) }
@@ -1311,7 +1329,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         var hasAnyAlphaMask: UInt32 = 0
 
         let portals = try packet.materials.compactMapValues { try $0.shaderGraph?.program?.rayPortal() }
-        func materialIndex(for instance: RenderInstance, slot: UInt32) -> UInt32 {
+        func materialIndex(for instance: RenderInstance, slot: UInt32, mesh: CachedBLASEntry) -> UInt32 {
             let slotIdx = Int(slot)
             if slotIdx >= 0 && slotIdx < instance.materialSlots.count,
                let matID = instance.materialSlots[slotIdx],
@@ -1331,6 +1349,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     metallicRoughnessTexIndex: mat.metallicRoughnessTexture == nil ? -1 : 0,
                     emissiveTexIndex: mat.emissiveTexture == nil || mat.realSize?.covered == true ? -1 : 0
                 )
+                if mesh.isOpen(slot) { packed.materialFlags |= PTMaterial.flagOpen }
                 if let portal = portals[matID] {
                     // Portal materials never enter PBR evaluation. Reuse the
                     // unused fields of that record to preserve the same GPU ABI.
@@ -1366,7 +1385,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return newIdx
         }
 
-        for (instance, placements) in hosts where visible(instance) && placements?.isEmpty != true {
+        for (instance, placements, isParticles) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
             guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh, build: build) else { continue }
 
@@ -1394,19 +1413,19 @@ public final class MetalPathTracer: @unchecked Sendable {
 
             let submeshBaseIndex = UInt32(flatSubmeshes.count)
             for sm in meshOffsets.submeshes {
-                let matIdx = materialIndex(for: instance, slot: sm.materialSlot)
+                let matIdx = materialIndex(for: instance, slot: sm.materialSlot, mesh: blasEntry)
                 flatSubmeshes.append(PTSubmeshMeta(
                     vertexOffset: meshOffsets.vertexOffset,
                     indexOffset: meshOffsets.indexOffset + UInt32(sm.indexOffset),
                     materialIndex: matIdx,
                     pad0: Int(sm.materialSlot) < instance.materialSlots.count
                         ? instance.materialSlots[Int(sm.materialSlot)].flatMap { materialIDs[$0] } ?? 0 : 0,
-                    lightMask: lightMasks[instance.objectID] ?? .max
+                    lightMask: lightMasks[instance.objectID] ?? everyLight
                 ))
                 if forRender {
                     let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
                     surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<max(first, end)],
-                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix]))
+                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix], isCrowd: isParticles))
                 }
             }
 
@@ -1539,8 +1558,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             maps: maps,
             baseColorSampler: baseColorSampler
         )
+        if let shapeWords { scene.lightShapes = try makeSharedBuffer(array: shapeWords, label: "MacPoly.PT.LightShapes") }
         if !packet.volumes.isEmpty {
-            scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { transport.volumeMask($0, packet: packet) }
+            scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { lightMasks[$0] ?? everyLight }
         }
         return scene
     }
@@ -1649,11 +1669,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return gpuLights
         }
 
-        for light in packet.lights {
-            let visible = forRender ? light.renderVisible : light.viewportVisible
-            guard visible, light.intensity > 0.0 else { continue }
-            guard gpuLights.count < ShaderConstants.maxLights else { break }
-
+        for light in LightShapes.used(in: packet, forRender: forRender) {
             let kindCode: UInt32
             var innerOrWidth = Float(light.innerCosine)
             var outerOrHeight = Float(light.outerCosine)
@@ -1841,7 +1857,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             seed: seed,
             hasAlphaMask: prepared.hasAlphaMask,
             tileInfo: SIMD4(0, 0, UInt32(width), UInt32(height)),
-            passInfo: SIMD4(0, 0, 0, packet.calibratedLighting ? 1 : 0),
+            passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse
         )
@@ -1861,7 +1877,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false
     ) throws {
         let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
-        let pipeline = try prepared.hasOverlaps ? rows.settlingTies() : rows.plain
+        var needs: TracingKernel.Needs = prepared.hasOverlaps ? .settlingTies : []
+        if prepared.lightShapes != nil { needs.insert(.shapedLights) }
+        if !(passes?.groups?.names.isEmpty ?? true) { needs.insert(.lightGroups) }
+        let pipeline = try rows.pipeline(for: needs)
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")
         }
@@ -1882,6 +1901,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setBuffer(prepared.instanceBuffer, offset: 0, index: 5)
         encoder.setBuffer(prepared.materialBuffer, offset: 0, index: 6)
         encoder.setBuffer(prepared.lightBuffer, offset: 0, index: 7)
+        encoder.setBuffer(prepared.lightShapes ?? dummyPasses.buffer, offset: 0, index: 15)
         encoder.setBuffer(passes?.program ?? dummyPasses.buffer, offset: 0, index: 14)
         encoder.setBuffer((passes ?? dummyPasses).buffer, offset: 0, index: 25)
         var visibilityMode: UInt32 = audit == nil ? 0 : (verifySamples > 0 ? 2 : 1)
@@ -1916,7 +1936,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
         if let volumes = prepared.volumes {
             let smooth = volumes.smooth(cache: resourceCache)
-            var set = volumes.set(interactive: interactive, lights: Int(prepared.lightCount), smooth: smooth != nil)
+            var set = volumes.set(interactive: interactive, lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)), smooth: smooth != nil)
             encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 26)
             encoder.setTextures(volumes.density, range: 13..<29)
             encoder.setTextures(volumes.heat, range: 29..<45)
@@ -1930,7 +1950,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
     }
 
-    private func encodeAtrousDenoiser(
+    func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
         pingTexture: any MTLTexture,
@@ -2307,7 +2327,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Low-Level Metal Resource Helpers
 
-    private func makeTexture(
+    func makeTexture(
         pixelFormat: MTLPixelFormat,
         width: Int,
         height: Int,

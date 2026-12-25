@@ -23,6 +23,8 @@ public enum ShapeKeyAction: Sendable {
     /// Moves points of one key. The base shape and the other keys stay.
     case movePoints(ShapeKeyID, [UInt64: SIMD3<Double>])
     case clear(ShapeKeyID)
+    /// Lets the key work in one part of the mesh only.
+    case limit(ShapeKeyID, to: ShapeKeyLimit)
     case remove([ShapeKeyID])
 }
 
@@ -31,6 +33,8 @@ public struct ShapeKeyEdit: Sendable {
     public var created: [ShapeKeyID] = []
     /// Something the artist should know about the result.
     public var note: String?
+    /// The vertex group that a new area made.
+    public var group: VertexGroupID?
 }
 
 public extension DocumentSnapshot {
@@ -39,7 +43,9 @@ public extension DocumentSnapshot {
         guard let object = objects[objectID], let data = object.kind.meshData, let mesh = meshes[data.meshID] else {
             throw fail("Shape keys need a mesh object.")
         }
+        // `shown` has the areas worked in. Edits of a key change `keys`, and results that outlive the area read `shown`.
         var keys = data.shapeKeys, created = [ShapeKeyID](), note: String?
+        let shown = data.shownShapeKeys()
         func index(_ id: ShapeKeyID) throws -> Int {
             guard let i = keys.firstIndex(where: { $0.id == id }) else { throw fail("This shape key no longer exists.") }
             return i
@@ -52,7 +58,7 @@ public extension DocumentSnapshot {
         switch action {
         case .add(let name, let mix):
             var deltas = [UInt64: SIMD3<Double>]()
-            for key in keys {
+            for key in shown {
                 guard let weight = mix[key.id], weight.isFinite, abs(weight) > 1e-9 else { continue }
                 deltas.merge(key.vertexDeltas.mapValues { $0 * weight }, uniquingKeysWith: +)
             }
@@ -75,7 +81,7 @@ public extension DocumentSnapshot {
         case .duplicate(let id):
             let i = try index(id), key = keys[i]
             insert(ShapeKey(name: keys.uniqueName(key.name), weight: key.weight, vertexDeltas: key.vertexDeltas, range: key.range,
-                            isMuted: key.isMuted, basis: key.basis), at: i + 1)
+                            isMuted: key.isMuted, basis: key.basis, area: key.area), at: i + 1)
             return done("Duplicate Shape Key")
 
         case .mute(let id, let on):
@@ -101,14 +107,17 @@ public extension DocumentSnapshot {
                     throw fail("‘\(keys[i].name)’ cannot be built on itself or on a key that is built on it.")
                 }
             }
-            var difference = keys.fullShape(id)
-            if let basis { difference.merge(keys.fullShape(basis).mapValues { -$0 }, uniquingKeysWith: +) }
+            var difference = shown.fullShape(id)
+            if let basis { difference.merge(shown.fullShape(basis).mapValues { -$0 }, uniquingKeysWith: +) }
+            // The same look with another start leaves nothing for the area to do.
+            if keys[i].area != nil { note = "‘\(keys[i].name)’ looks the same. Its area is now part of the shape." }
+            keys[i].area = nil
             keys[i].basis = basis
             keys[i].vertexDeltas = difference.filter { simd_length_squared($0.value) > 1e-20 }
             return done("Build Shape Key on Another")
 
         case .mirror(let id):
-            let i = try index(id), key = keys[i]
+            let i = try index(id), key = shown[i]
             let mirrored = mesh.mirroringShape(key.vertexDeltas)
             guard mirrored.missing == 0 || mirrored.missing * 4 <= key.vertexDeltas.count else {
                 throw fail("The two sides of this mesh do not match, so ‘\(key.name)’ has nowhere to go on the other side. Center the mesh on its X axis first.")
@@ -123,7 +132,7 @@ public extension DocumentSnapshot {
             return done("Mirror Shape Key")
 
         case .blend(let id, let target, let amount):
-            let key = keys[try index(id)]
+            let key = shown[try index(id)]
             guard amount.isFinite, ShapeKey.limits.contains(amount), amount != 0 else { throw fail("Choose how much of the key to blend.") }
             guard target != id else { throw fail("Choose another key, or the base shape.") }
             let share = key.vertexDeltas.mapValues { $0 * amount }
@@ -139,7 +148,8 @@ public extension DocumentSnapshot {
                                 note: "The base shape now includes ‘\(key.name)’. Every key keeps adding its own difference on top.")
 
         case .copy(let chosen, let targets):
-            let source = chosen.isEmpty ? keys : keys.filter { chosen.contains($0.id) }
+            // The other object has groups of its own, so the copy carries the shape as it shows.
+            let source = chosen.isEmpty ? shown : shown.filter { chosen.contains($0.id) }
             guard !source.isEmpty, source.count == (chosen.isEmpty ? keys.count : Set(chosen).count) else { throw fail("Choose shape keys to copy.") }
             let receivers = targets.filter { $0 != objectID }
             guard !receivers.isEmpty else { throw fail("Select another object to copy the shape keys to.") }
@@ -155,7 +165,7 @@ public extension DocumentSnapshot {
                 var list = receiving.shapeKeys
                 for key in source {
                     // What a key was built on may stay behind. Then the copy carries the whole shape.
-                    let basis = key.basis.flatMap { ids[$0] }, deltas = basis == nil ? keys.fullShape(key.id) : key.vertexDeltas
+                    let basis = key.basis.flatMap { ids[$0] }, deltas = basis == nil ? shown.fullShape(key.id) : key.vertexDeltas
                     list.append(ShapeKey(id: ids[key.id]!, name: list.uniqueName(key.name), weight: key.weight,
                         vertexDeltas: Dictionary(uniqueKeysWithValues: deltas.compactMap { id, d in match[id].map { ($0, d) } }),
                         range: key.range, isMuted: key.isMuted, basis: basis))
@@ -177,6 +187,28 @@ public extension DocumentSnapshot {
             keys[try index(id)].vertexDeltas = [:]
             return done("Reset Shape Key")
 
+        case .limit(let id, let limit):
+            let i = try index(id)
+            switch limit {
+            case .everywhere:
+                keys[i].area = nil
+                return done("Show Shape Everywhere")
+            case .group(let group, let inverted):
+                guard data.vertexGroups.contains(where: { $0.id == group }) else { throw fail("‘\(object.name)’ does not have this vertex group.") }
+                keys[i].area = ShapeKeyArea(group, inverted: inverted)
+                return done("Limit \(keys[i].name)")
+            case .points(let points, let fade, let inverted):
+                guard points.keys.allSatisfy({ mesh.findVertex(id: $0) != nil }) else { throw fail("‘\(object.name)’ does not have all of these points.") }
+                guard fade.map({ $0.isFinite && $0 >= 0 }) ?? true else { throw fail("The soft edge needs a width of 0 or more.") }
+                var weights = VertexWeights(points)
+                weights = weights.softened(by: fade ?? weights.fittingFade(on: mesh), on: mesh)
+                let name = VertexGroup.freeName(String(keys[i].name.prefix(120)), in: data.vertexGroups), group = VertexGroup(name: name, weights: weights)
+                keys[i].area = ShapeKeyArea(group.id, inverted: inverted)
+                return ShapeKeyEdit(command: .batch(commands: [.setVertexGroups(objectID: objectID, groups: data.vertexGroups + [group]),
+                                                               .setShapeKeys(objectID: objectID, keys: keys, label: "Limit Shape Key")], label: "Limit \(keys[i].name)"),
+                                    note: note, group: group.id)
+            }
+
         case .remove(let ids):
             guard !ids.isEmpty else { throw fail("Choose shape keys to remove.") }
             for id in ids {
@@ -191,6 +223,9 @@ public extension DocumentSnapshot {
     internal mutating func replaceShapeKeys(on objectID: ObjectID, with keys: [ShapeKey]) throws {
         guard var object = objects[objectID], var data = object.kind.meshData else { throw PolyCoreError.objectNotFound(objectID) }
         try keys.validateShapeKeys()
+        var next = data
+        next.shapeKeys = keys
+        try next.validateShapeAreas()
         let gone = Set(data.shapeKeys.map(\.id)).subtracting(keys.map(\.id))
         if !gone.isEmpty {
             let name = data.shapeKeys.first { gone.contains($0.id) }?.name ?? ""
@@ -212,6 +247,8 @@ public extension DocumentSnapshot {
                 propertyAnimation = animation.isEmpty ? nil : animation
             }
             for i in data.faceControls.indices { data.faceControls[i].links.removeAll { gone.contains($0.shapeKeyID) } }
+            data.blinking?.keys.removeAll(where: gone.contains)
+            if data.blinking?.keys.isEmpty == true { data.blinking = nil }
         }
         data.shapeKeys = keys
         object.kind = .mesh(data)
@@ -338,6 +375,7 @@ extension MeshObjectData {
                 ids[link.shapeKeyID].map { FaceControl.Link($0, link.direction, amount: link.amount) }
             }, value: old.value)
         }
+        blinking = blinking.map { Blinking(keys: $0.keys.compactMap { ids[$0] }) }
         return ids
     }
 }

@@ -334,8 +334,14 @@ public struct ViewportBackdrop: Sendable, Equatable {
         self.bottom = SIMD4(bottom, 1)
     }
 
+    public func dimmed(to share: Float) -> ViewportBackdrop {
+        ViewportBackdrop(top: SIMD3(top.x, top.y, top.z) * share, bottom: SIMD3(bottom.x, bottom.y, bottom.z) * share)
+    }
+
     /// Lines drawn on a light gradient have to be darker than it.
     var isLight: Bool { bottom.y > 0.2 }
+    /// Neither usual set of gray lines shows on it.
+    var isMiddle: Bool { !isLight && bottom.y > 0.08 }
 }
 
 public struct ViewportOverlayContext: Sendable {
@@ -436,6 +442,8 @@ public enum ShaderTextureIndex {
     public static let shadowMap: Int = 5
     public static let hdriEnv: Int = 6
     public static let skyLight: Int = 8 // Smoke's shadow is at 7.
+    public static let bakedLight: Int = 9
+    static let behindGlass = 10, behindGlassDepth = 11, glassExit = 12, glassExitDepth = 13
 }
 
 public enum ShaderConstants {
@@ -476,6 +484,8 @@ public struct FrameUniforms: Sendable {
     public static let flagStudioOverride: UInt32 = 1 << 1
     public static let flagHighContrast: UInt32 = 1 << 2
     public static let flagCalibrated: UInt32 = 1 << 3
+    /// Surfaces with baked light show that instead of the lamps.
+    public static let flagBakedLight: UInt32 = 1 << 4
 
     public var hdriRotationRadians: Float {
         get { hdriParams.x }
@@ -611,6 +621,7 @@ public struct MaterialUniforms: Sendable {
     public static let flagAlphaModeMask: UInt32 = 1 << 5
     public static let flagDoubleSided: UInt32 = 1 << 6
     public static let flagHasMissingTexture: UInt32 = 1 << 7
+    public static let flagHasBakedLight: UInt32 = 1 << 17
 
     public init(
         baseColorFactor: SIMD4<Float> = SIMD4<Float>(0.5, 0.5, 0.5, 1.0),

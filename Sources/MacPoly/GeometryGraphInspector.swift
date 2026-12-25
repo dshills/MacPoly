@@ -56,22 +56,23 @@ struct GeometryGraphInspector: View {
                     return
                 }
                 var next = graph
-                next.inputValues[input.id] = graph.clamped(value, for: input)
+                next.choose(graph.clamped(value, for: input), for: input.id)
                 editor.changeGeometryGraph(next, for: object.id, moving: moving)
             }
             if keyed { Image(systemName: "diamond.fill").font(.system(size: 8)).foregroundStyle(.tint).accessibilityLabel("Keyed") }
             Spacer(minLength: 0)
+            GeometryPaletteMenu(input: input, graph: graph, objectID: object.id, editor: editor)
             Menu {
-                Button("Reset to Default") { change(graph) { $0.inputValues[input.id] = nil } }.disabled(!chosen)
+                Button("Reset to Default") { change(graph) { $0.choose(nil, for: input.id) } }.disabled(!chosen)
                 let keys = GeometryNodeGraph.animationKeys(of: input)
                 Button(keys.isEmpty ? "Cannot Be Keyed" : "Add Key at Frame \(editor.currentFrame)") { editor.keyGeometryInput(input, value: value, of: object.id) }
                     .disabled(keys.isEmpty)
                 Divider()
                 Button("Name, Range and Heading…") { edited = input.id }
                 Button("Stop Showing") { change(graph) { $0.removeInput(input.id) } }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(input.name)") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More for \(input.name)").accessibilityLabel("More for \(input.name)")
+            .help("More for \(input.name)")
             .accessibilityIdentifier("macpoly.inspector.geometryNodes.inputMenu.\(input.id)")
         }
         .popover(isPresented: Binding(get: { edited == input.id }, set: { if !$0 { edited = nil } })) {
@@ -140,6 +141,15 @@ struct GeometryGraphInspector: View {
             .accessibilityIdentifier("macpoly.inspector.geometryNodes.share")
         AssetMenuButton(editor: editor, target: .nodes(graph.id)).controlSize(.small)
             .help("Use these nodes on objects in all your projects").accessibilityIdentifier("macpoly.inspector.geometryNodes.asset")
+        if !graph.directGroups.isEmpty {
+            Menu("Add Group to Library") {
+                ForEach(graph.directGroups) { group in
+                    Button(doc.asset(.group(group.id)) == nil ? "Add “\(group.name)”…" : "Edit “\(group.name)”…") { editor.editAsset(.group(group.id)) }
+                }
+            }
+            .controlSize(.small).fixedSize().disabled(editor.hasActivePreview || doc.isReadOnly)
+            .help("Keep one group of these nodes, and add it to objects in all your projects").accessibilityIdentifier("macpoly.inspector.geometryNodes.groupAsset")
+        }
     }
 }
 
@@ -209,9 +219,9 @@ struct GeometryInputForm: View {
                 .help("Leave it empty to show this setting \(inherited.map { "under “\($0)”, as in its group" } ?? "at the top").")
                 .accessibilityIdentifier("macpoly.geometryInput.heading")
             if !known.isEmpty {
-                Menu { ForEach(known, id: \.self) { title in Button(title) { heading = title } } } label: { Image(systemName: "chevron.down") }
+                Menu { ForEach(known, id: \.self) { title in Button(title) { heading = title } } } label: { Image(systemName: "chevron.down").accessibilityLabel("Headings in use") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("Use a heading that is already there").accessibilityLabel("Headings in use")
+                    .help("Use a heading that is already there")
             }
         }
     }

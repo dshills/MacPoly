@@ -9,13 +9,17 @@ enum AutomationRigging {
     static let fields: [String: Set<String>] = [
         "rigs.list": [], "rig.get": ["skeletonID"], "rig.remove": ["skeletonID"],
         "rig.lockBone": ["skeletonID", "boneID", "locked"], "rig.parentBone": ["skeletonID", "boneID", "parentBoneID"],
+        "rig.getWeights": ["id"], "rig.setWeights": ["id", "skeletonID", "bones", "joints", "weights", "indices"],
         "rig.mirrorBone": ["skeletonID", "boneID"], "rig.removePose": ["skeletonID", "poseID"],
         "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
-        "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils",
+        "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
         "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
-        "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "motion.check": ["skeletonID", "clipID", "speed"],
+        "character.blink": ["id", "enabled"],
+        "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
+        "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
+        "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
         "object.letGo": ["ids", "clipID", "frame"], "object.detachFromBone": ["ids", "clipID", "frame"],
         "motion.transfer": ["skeletonID", "sourceSkeletonID", "clipID", "name", "tempo", "travel", "facesForward", "plantFeet", "loops", "startFrame", "endFrame", "fps", "bones", "sourceBones", "stillBones", "replace"],
@@ -61,8 +65,17 @@ enum AutomationRigging {
             return outcome
         }
         if a.op.hasPrefix("mesh.") { return try layers(a, scene: scene) }
+        if a.op == "character.blink" {
+            guard let id = a.id, scene.objects[id]?.kind.meshData != nil else { throw AutomationError("\(a.op): 'id' must name a mesh with a face.") }
+            let on = a.enabled ?? true
+            var outcome = Outcome(command: try scene.blinkingCommand(on, for: id))
+            outcome.output = ["id": id.uuidString, "enabled": on]
+            return outcome
+        }
+        if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
+        if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
         if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
-        if ["character.add", "character.moves", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
+        if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 
         guard let id = a.skeletonID, var rig = scene.skeletons[id] else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
         func bone(_ id: JointID?, _ field: String = "boneID") throws -> JointNode {

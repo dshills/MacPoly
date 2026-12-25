@@ -14,11 +14,12 @@ public extension DocumentSnapshot {
     }
 
     /// The document with a changed palette. `meshes` are meshes that were tied to colors of the new palette along the way.
-    internal func applying(_ palette: ProjectPalette?, meshes tied: [MeshID: MeshHandle] = [:]) throws -> DocumentSnapshot {
+    internal func applying(_ palette: ProjectPalette?, meshes tied: [MeshID: MeshHandle] = [:], objects joined: [ObjectID: SceneObject]? = nil) throws -> DocumentSnapshot {
         guard !isReadOnly else { throw PolyCoreError.invalidOperation("This project is read-only.") }
         var next = self
         guard var palette else {
             next.palettes = []
+            next.objects = recoloringGraphs { $0.following(nil) }
             for (id, mesh) in meshes where mesh.followsPalette { next.meshes[id] = try mesh.withoutPaletteKeys() }
             return next
         }
@@ -27,6 +28,8 @@ public extension DocumentSnapshot {
         try palette.validate()
         next.palettes = [palette]
         next.meshes.merge(tied) { $1 }
+        if let joined { next.objects = joined }
+        next.objects = next.recoloringGraphs { $0.following(joined != nil || self.palette?.id == palette.id ? palette : nil) }
         if let old = self.palette, old.id == palette.id {
             for (id, mesh) in meshes where tied[id] == nil && mesh.followsPalette {
                 try Task.checkCancellation()
@@ -105,12 +108,20 @@ public extension DocumentSnapshot {
         for id in ids {
             guard let object = objects[id], let data = object.kind.meshData else { continue }
             for case let slot? in data.materialSlots {
-                guard let material = materials[slot], next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
+                guard let material = materials[slot], material.colorLink == nil, next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
                 // White under paint only lets the paint show.
                 let c = material.baseColorFactor
-                if c.x == 1, c.y == 1, c.z == 1, meshes[data.meshID]?.renderColorLayerID != nil { continue }
+                let isPainted = meshes[data.meshID]?.renderColorLayerID != nil || data.geometryGraph?.inputs.contains { $0.kind == .color } == true
+                if c.x == 1, c.y == 1, c.z == 1, isPainted { continue }
                 if !next.join(material, owner: object.name), !left.contains(material.name) { left.append(material.name) }
             }
+        }
+        linkHair(to: &next)
+        var joined = objects
+        for id in ids {
+            guard let object = objects[id], var data = object.kind.meshData, let graph = data.geometryGraph else { continue }
+            data.geometryGraph = try next.join(graph, owner: object.name, left: &left)
+            joined[id]?.kind = .mesh(data)
         }
         // Colors that fill whole faces are meant. The shades between them come from soft edges.
         let painted = ids.compactMap { objects[$0]?.kind.meshData?.meshID }.reduce(into: [MeshID]()) { if !$0.contains($1), meshes[$1]?.renderColorLayerID != nil { $0.append($1) } }
@@ -135,9 +146,9 @@ public extension DocumentSnapshot {
         }
         for id in painted { if let mesh = try meshes[id]?.tyingColors(to: next) { tied[id] = mesh } }
         guard !next.colors.isEmpty else {
-            throw PolyCoreError.invalidOperation("There are no plain colors to collect yet. Give an object a material without textures, or paint its points.")
+            throw PolyCoreError.invalidOperation("There are no plain colors to collect yet. Give an object a material without textures, paint its points, or add a building.")
         }
-        return (try applying(next, meshes: tied), left)
+        return (try applying(next, meshes: tied, objects: joined), left)
     }
 }
 

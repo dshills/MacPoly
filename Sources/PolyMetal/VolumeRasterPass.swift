@@ -8,19 +8,20 @@ import simd
 /// Shaders for raster pictures with volumes. Scenes without volumes never compile them.
 final class VolumePipelines: @unchecked Sendable {
     /// The usual surface shaders, which also look up the shadow of smoke.
-    let surfaces: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    let surfaces: SurfacePipelines
     /// The same on the canvas's stage.
-    let stage: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    let stage: SurfacePipelines
     let shade, open: any MTLComputePipelineState
     let volumes, averaged, rested: any MTLRenderPipelineState
     let pointColors: PointColorPipelines
+    let glass: LiveGlass
 
-    init(device: any MTLDevice) throws {
+    init(device: any MTLDevice, source: String = VolumeShaderSource.raster()) throws {
         let options = MTLCompileOptions()
         options.mathMode = .safe
         options.languageVersion = .version2_4
         let library: any MTLLibrary
-        do { library = try device.makeLibrary(source: VolumeShaderSource.raster(), options: options) } catch {
+        do { library = try device.makeLibrary(source: source, options: options) } catch {
             throw PolyMetalError.shaderLibraryCompilationFailed("Smoke and fog: \(error.localizedDescription)")
         }
         func function(_ name: String) throws -> any MTLFunction {
@@ -32,12 +33,14 @@ final class VolumePipelines: @unchecked Sendable {
         meshConstants.setConstantValue(&plain, type: .bool, index: 2)
         let mesh = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: library)
-        func surface(cutout: Bool, blends: Bool, stage: Bool = false) throws -> any MTLRenderPipelineState {
+        glass = LiveGlass(library: library)
+        func surface(cutout: Bool, blends: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLRenderPipelineState {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage
+            var cutout = cutout, stage = stage, simple = simple
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&plain, type: .bool, index: 2)
+            constants.setConstantValue(&simple, type: .bool, index: 4)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = "MacPoly.PBR.InSmoke"
             descriptor.vertexFunction = mesh
@@ -46,8 +49,10 @@ final class VolumePipelines: @unchecked Sendable {
             Self.target(descriptor, blends: blends)
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
-        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
-        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: true, blends: false, stage: true),
+        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: false, blends: false, simple: true),
+                    try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
+        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: false, blends: false, stage: true, simple: true),
+                 try surface(cutout: true, blends: false, stage: true),
                  try surface(cutout: true, blends: true, stage: true))
         shade = try device.makeComputePipelineState(function: try function("smoke_shade_kernel"))
         open = try device.makeComputePipelineState(function: try function("smoke_open_kernel"))
@@ -203,6 +208,8 @@ final class VolumeRasterPass: @unchecked Sendable {
 
     private let cache: GPUResourceCache
     private let last = OSAllocatedUnfairLock<VolumeOpenness?>(uncheckedState: nil)
+    /// Other shaders than the shared ones, so that tests can compare two versions.
+    var replacement: VolumePipelines?
     init(cache: GPUResourceCache) { self.cache = cache }
 
     /// Nil when the picture shows no volumes, so that the caller keeps its usual shaders.
@@ -211,7 +218,7 @@ final class VolumeRasterPass: @unchecked Sendable {
         guard !packet.volumes.isEmpty, frame.diagnosticMode == 0, shadingMode != .wireframe,
               let binding = VolumeBinding(packet: packet, forRender: forRender, cache: cache) else { return nil }
         let pipelines: VolumePipelines
-        do { pipelines = try SharedShaders.volumes(device: cache.device) } catch {
+        do { pipelines = try replacement ?? SharedShaders.volumes(device: cache.device) } catch {
             cache.recordFailure(error.localizedDescription)
             return nil
         }

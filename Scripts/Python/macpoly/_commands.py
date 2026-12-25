@@ -17,6 +17,8 @@ BUFFERS = {
     ('mesh.replace', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.positions', 'fields'): {'positions': 'f64x3'},
     ('mesh.paintColors', 'fields'): {'positions': 'f64x3'},
+    ('rig.getWeights', 'result'): {'joints': 'u32', 'weights': 'f32x4'},
+    ('rig.setWeights', 'fields'): {'joints': 'u32', 'weights': 'f32x4', 'indices': 'u32'},
 }
 
 
@@ -206,6 +208,38 @@ class Commands:
         """Takes a mesh out of the emitters and obstacles of smoke or fire."""
         return self.command('volume.removeSource', **{"id": id, "sourceID": source_id})
 
+    def particles_set(self, *, id: str, starter: Literal["sparks", "droplets", "snow", "bubbles", "embers", "burst"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further."""
+        return self.command('particles.set', **{"id": id, "starter": starter, "settings": settings})
+
+    def particles_remove(self, *, id: str) -> dict:
+        """Stops a mesh from giving off particles."""
+        return self.command('particles.remove', **{"id": id})
+
+    def force_add(self, *, id: str, name: str, kind: Literal["wind", "vortex", "attraction", "turbulence"], near_id: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it."""
+        return self.command('force.add', **{"id": id, "name": name, "kind": kind, "nearID": near_id, "settings": settings})
+
+    def force_set(self, *, id: str, kind: Literal["wind", "vortex", "attraction", "turbulence"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes a force, or turns an empty object into one."""
+        return self.command('force.set', **{"id": id, "kind": kind, "settings": settings})
+
+    def force_remove(self, *, id: str) -> dict:
+        """Makes a force a plain empty object again."""
+        return self.command('force.remove', **{"id": id})
+
+    def shatter_break_(self, *, id: str, settings: Mapping[str, Any] | None = None) -> dict:
+        """Breaks a closed mesh into solid pieces that are ready for physics, and hides the original."""
+        return self.command('shatter.break', **{"id": id, "settings": settings})
+
+    def shatter_set(self, *, id: str, settings: Mapping[str, Any]) -> dict:
+        """Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original."""
+        return self.command('shatter.set', **{"id": id, "settings": settings})
+
+    def shatter_restore(self, *, id: str) -> dict:
+        """Deletes the pieces and brings the original back as it was."""
+        return self.command('shatter.restore', **{"id": id})
+
     def rigs_list(self) -> dict:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
@@ -238,6 +272,14 @@ class Commands:
         """Protects the weights of a bone from changes, or frees them."""
         return self.command('rig.lockBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "locked": locked})
 
+    def rig_get_weights(self, *, id: str) -> dict:
+        """Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0."""
+        return self.command('rig.getWeights', **{"id": id})
+
+    def rig_set_weights(self, *, id: str, skeleton_id: str, bones: Sequence[str], joints: Sequence[int], weights: Sequence[float], indices: Sequence[int] | None = None) -> dict:
+        """Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."""
+        return self.command('rig.setWeights', **{"id": id, "skeletonID": skeleton_id, "bones": bones, "joints": joints, "weights": weights, "indices": indices})
+
     def rig_parent_bone(self, *, skeleton_id: str, bone_id: str, parent_bone_id: str | None = None) -> dict:
         """Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."""
         return self.command('rig.parentBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "parentBoneID": parent_bone_id})
@@ -262,17 +304,29 @@ class Commands:
         """Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."""
         return self.command('rig.driveShape', **{"skeletonID": skeleton_id, "id": id, "shapeKeyID": shape_key_id, "boneID": bone_id, "rotation": rotation, "falloffDegrees": falloff_degrees, "value": value, "enabled": enabled})
 
-    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, lips: Color | None = None, belt: Color | None = None, eye_whites: Color | None = None, pupils: Color | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
-        """Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."""
-        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "detail": detail, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "lips": lips, "belt": belt, "eyeWhites": eye_whites, "pupils": pupils, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
+    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, lips: Color | None = None, belt: Color | None = None, eye_whites: Color | None = None, pupils: Color | None = None, brows: Color | None = None, mouth: Color | None = None, expressions: bool | None = None, blinks: bool | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
+        """Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear."""
+        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "detail": detail, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "lips": lips, "belt": belt, "eyeWhites": eye_whites, "pupils": pupils, "brows": brows, "mouth": mouth, "expressions": expressions, "blinks": blinks, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
 
     def character_hair(self, *, id: str, skeleton_id: str, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, volume: float | None = None, parting: float | None = None, curl: float | None = None, mess: float | None = None, density: float | None = None, seed: int | None = None, color: Color | None = None) -> dict:
         """Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."""
         return self.command('character.hair', **{"id": id, "skeletonID": skeleton_id, "style": style, "finish": finish, "length": length, "volume": volume, "parting": parting, "curl": curl, "mess": mess, "density": density, "seed": seed, "color": color})
 
+    def character_blink(self, *, id: str, enabled: bool | None = None) -> dict:
+        """Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."""
+        return self.command('character.blink', **{"id": id, "enabled": enabled})
+
+    def character_dress(self, *, skeleton_id: str, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[str] | None = None, take_off: Sequence[str] | None = None, looseness: float | None = None, length: float | None = None, sleeves: float | None = None, color: Color | None = None, trim: Color | None = None, triangles: int | None = None, replace: bool | None = None) -> dict:
+        """Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear."""
+        return self.command('character.dress', **{"skeletonID": skeleton_id, "outfit": outfit, "pieces": pieces, "takeOff": take_off, "looseness": looseness, "length": length, "sleeves": sleeves, "color": color, "trim": trim, "triangles": triangles, "replace": replace})
+
     def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
-        """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."""
+        """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters."""
         return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
+
+    def character_gun(self, *, skeleton_id: str, ids: Sequence[str], gun: Literal["rifle", "pistol"], moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
+        """Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden."""
+        return self.command('character.gun', **{"skeletonID": skeleton_id, "ids": ids, "gun": gun, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
 
     def motion_check(self, *, skeleton_id: str, clip_id: str | None = None, speed: float | None = None) -> dict:
         """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
@@ -367,12 +421,20 @@ class Commands:
         return self.command('palette.edit', **{"collect": collect, "swatches": swatches, "looks": looks, "look": look, "links": links, "fills": fills, "remove": remove})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object."""
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        """Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
+
+    def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
+        return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
+
+    def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
+        """Takes baked light and its UV map away again."""
+        return self.command('textures.removeLight', **{"ids": ids})
 
     def modifiers_list(self, *, id: str) -> dict:
         """Lists the modifiers of an object, first to last."""
@@ -737,6 +799,7 @@ MATERIAL_SETTINGS = {
     'sheen_roughness': 'sheenRoughness',
     'transmission': 'transmission',
     'ior': 'ior',
+    'tint_depth': 'tintDepth',
     'dispersion': 'dispersion',
     'iridescence': 'iridescence',
     'iridescence_thickness_nm': 'iridescenceThicknessNM',

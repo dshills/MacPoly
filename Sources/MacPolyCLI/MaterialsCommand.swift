@@ -8,7 +8,8 @@ enum MaterialsCommand {
     Usage: macpoly make-materials --output <folder> [--family <name>] [--pixels N]
 
     Draw the materials that come with MacPoly and save one project per family into a
-    new folder. The app's build does this. --pixels makes every picture N points wide.
+    new folder. The app's build does this. The projects carry small pictures; MacPoly
+    draws the full ones when a material is used. --pixels draws them N points wide first.
     """
 
     static func run(_ args: [String]) -> CLIExitCode {

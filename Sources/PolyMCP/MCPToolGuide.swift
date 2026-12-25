@@ -50,7 +50,8 @@ enum MCPToolGuide {
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
         "mesh_inspect", "pose_evaluate", "animation_curves", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
         "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
-        "game_asset_check", "game_asset_export", "motion_check"
+        "game_asset_check", "game_asset_export", "motion_check",
+        "geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails"
     ]
     private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export"]
 
@@ -93,19 +94,26 @@ enum MCPToolGuide {
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "rig_set_weights": ["weights", "exact", "skin", "vertex", "bone", "influence", "bind"], "rig_get_weights": ["weights", "skin", "vertex", "bone", "influence"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe"],
+        "character_dress": ["clothes", "clothing", "outfit", "dress", "wear", "shirt", "jacket", "coat", "trousers", "pants", "jeans", "boots", "shoes", "hat", "costume", "garment", "undress"],
+        "character_gun": ["gun", "rifle", "pistol", "handgun", "shoot", "shooter", "fire", "reload", "magazine", "slide", "bolt", "aim", "weapon", "soldier"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
         "move_transfer": ["retarget", "retargeting", "mocap", "motion", "capture", "bvh", "mixamo", "video", "movie", "mp4", "film", "another", "skeleton", "armature", "copy", "animation", "transfer", "clip"],
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
         "texture_set": ["atlas", "combine", "merge", "shared", "share", "pack", "one", "material", "draw", "calls"],
+        "light_bake": ["lightmap", "shadow", "shadows", "lighting", "baked", "second", "uv", "ambient", "bounce", "game"],
         "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "project_palette": ["palette", "colors", "theme", "season", "summer", "winter", "night", "look", "looks", "recolor", "swap", "scheme"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
+        "material_relief": ["normal", "map", "bump", "bumps", "dents", "inverted", "inside", "out", "green", "directx", "opengl", "flip"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
+        "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
+        "game_asset_textures": ["texture", "image", "size", "resolution", "shrink", "downscale", "smaller", "memory", "budget", "optimize", "big"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
@@ -196,17 +204,21 @@ enum MCPToolGuide {
             }
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
-        case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "game_asset_set", "game_asset_check", "game_asset_hollow", "game_asset_textures": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_dress": return "Dressing \(settings["character"]?.stringValue ?? "a character")"
         case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
+        case "character_gun": return "Giving \(settings["skeleton"]?.stringValue ?? "a character") a \(settings["gun"]?.stringValue ?? "gun")"
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
         case "move_transfer": return "Teaching \(settings["to"]?.stringValue ?? "a character") a move"
         case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
         case "texture_set": return "Sharing one set of textures"
+        case "light_bake": return "Baking light and shadow"
         case "detail_bake": return "Drawing fine detail onto light models"
         case "game_asset_palette": return "Sharing one color palette"
         case "project_palette": return "Choosing the colors of the project"
+        case "material_relief": return "Checking which way the bumps point"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")

@@ -343,7 +343,7 @@ final class GLBCharacterTests: XCTestCase {
         // Two keys a second apart: halfway, a curve without slope is halfway too, and at a quarter it lags behind.
         character.rate = 1
         character.moves[0].poses = [2: { $0.turn = Quatd(axis: [0, 0, 1], angleDegrees: 60 * $1) }]
-        let doc = try GLBImporter.importGLB(data: character.data(), name: "Test").snapshot, clip = try XCTUnwrap(doc.clips.values.first)
+        let doc = try GLBImporter.importGLB(data: character.data(), name: "Test", options: .init(projectFPS: 24)).snapshot, clip = try XCTUnwrap(doc.clips.values.first)
         let track = try XCTUnwrap(clip.tracks.first { if case .jointRotation = $0.target { true } else { false } })
         XCTAssertEqual(track.keyframes.count, 25)
         func angle(_ frame: Int) -> Double { if case .quat(let q) = track.keyframes[frame].value { 2 * asin(abs(q.z)) * 180 / .pi } else { .nan } }
@@ -366,6 +366,32 @@ final class GLBCharacterTests: XCTestCase {
         XCTAssertEqual(GLBFrameRate.find((0...90).map { Double($0) / 90 }), 30)
         XCTAssertEqual(GLBFrameRate.find((0...900).map { Double(Float($0) / 30) }), 30)
         XCTAssertEqual(GLBFrameRate.find([0, 1.0 / 12, 1]), 24)
+    }
+
+    /// A straight move keeps only its first and last key, which fit several rates.
+    func testRunsComeBackOnTheirOwnFrames() throws {
+        for rate in [24, 30, 60] { for frames in [15, 20, 24] {
+            var scene = DocumentSnapshot.makeDefault()
+            let object = try XCTUnwrap(scene.objects.values.first { if case .mesh = $0.kind { true } else { false } }?.id)
+            func key(_ frame: Int) -> Keyframe {
+                Keyframe(tick: TimeClock.frameToTicks(frame: frame, fps: rate), value: .vec3([Double(frame) / 10, 0, 0]), interpolation: .linear)
+            }
+            let clip = AnimationClip(id: ClipID(), name: "Run", fps: rate, startFrame: 0, endFrame: frames - 1, terminalKeyFrame: frames,
+                                     tracks: [AnimationTrack(target: .objectTranslation(object), keyframes: [key(0), key(frames)])])
+            scene.clips = [clip.id: clip]
+            scene.renderSettings.activeClipID = clip.id
+            // Another project's rate must not win over the one in our own file.
+            for project in [nil, 24, 30, 60] {
+                let back = try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: scene, options: .init(approvedLosses: [.lighting])).data, name: "Run", options: .init(projectFPS: project))
+                let got = try XCTUnwrap(back.snapshot.clips.values.first)
+                XCTAssertEqual([got.fps, got.endFrame, got.terminalKeyFrame], [rate, frames - 1, frames], "\(frames) frames at \(rate)")
+            }
+            // Files of other programs carry no rate. The project's own fits, and without one 30 comes first.
+            let times = [0, Double(Float(frames) / Float(rate))]
+            XCTAssertEqual(GLBFrameRate.find(times, project: rate), rate)
+            XCTAssertEqual(GLBFrameRate.find(times), [30, 24, 60].first { frames * $0 % rate == 0 }, "\(frames) frames at \(rate)")
+        } }
+        XCTAssertEqual(GLBFrameRate.find((0...15).map { Double($0) / 30 }, project: 24), 30, "A project's rate that does not fit loses.")
     }
 
     func testShapeKeysPastFullStrengthGetAWiderRange() throws {

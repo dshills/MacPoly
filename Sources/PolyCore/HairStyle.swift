@@ -49,6 +49,14 @@ public struct HairStyle: Sendable, Hashable, Codable {
         self.seed = seed
     }
 
+    /// Whether the hair can be long enough to lie on clothes.
+    var reachesShoulders: Bool {
+        switch cut {
+        case .bob, .long, .ponytail, .braid: true
+        case .short, .swept, .spiky, .curly, .bun: length > 1.4
+        }
+    }
+
     /// What has to change before hair can be made, in words.
     public var problem: String? {
         guard (0.3...3).contains(length) else { return "The length goes from 0.3 to 3, where 1 is usual for the cut." }
@@ -68,14 +76,18 @@ public struct HairHead: Sendable {
     private let radii: [Double]
     /// How low hair starts around the head, in degrees. Where hair is painted on the forehead, it starts at the edge of the paint.
     private let line: [Double]
-    /// How far down a fringe goes: just above the eyes.
+    private let paintLine: [Double]
+    /// How far down a fringe goes: just above the brows when they are raised, or above the eyes of a head without brows.
     let brow: Double
     private static let turns = 48, tilts = 25
     private let body: MeshSurfaceIndex
     private let inverse: simd_double4x4
+    /// What the figure wears below its head. Long hair lies on it. In the space of the mesh.
+    var clothes: [MeshSurfaceIndex] = []
 
-    /// `isHead` picks the vertices that follow the head alone, `isPainted` the material slots with the color of hair, and `isEye` those of the eyes. The axes are those of the mesh.
-    public init(_ mesh: MeshHandle, isHead: (UInt64) -> Bool, isPainted: (UInt32) -> Bool = { _ in false }, isEye: (UInt32) -> Bool = { _ in false }, side: SIMD3<Double>, up: SIMD3<Double>, forward: SIMD3<Double>) throws {
+    /// `isHead` picks the vertices that follow the head alone, `isPainted` the material slots with the color of hair, `isEye` those of the eyes and `isBrow` those of the brows. `rise` is how far a vertex goes up when the brows do. The axes are those of the mesh.
+    public init(_ mesh: MeshHandle, isHead: (UInt64) -> Bool, isPainted: (UInt32) -> Bool = { _ in false }, isEye: (UInt32) -> Bool = { _ in false },
+                isBrow: (UInt32) -> Bool = { _ in false }, rise: (UInt64) -> Double = { _ in 0 }, side: SIMD3<Double>, up: SIMD3<Double>, forward: SIMD3<Double>) throws {
         let vertices = mesh.vertices, points = vertices.map { SIMD3<Double>(pgVec3d: $0.position) }, chosen = vertices.map { isHead($0.id) }
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         for (point, isIn) in zip(points, chosen) where isIn {
@@ -99,7 +111,7 @@ public struct HairHead: Sendable {
         inverse = place.inverse
 
         let all = mesh.corners
-        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32](), painted = [Bool](), eyes = -Double.infinity
+        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32](), painted = [Bool](), eyes = -Double.infinity, brows = -Double.infinity
         for (i, vertex) in vertices.enumerated() where chosen[i] { numbers[vertex.id] = UInt32(own.count); own.append(points[i]) }
         for face in mesh.faces {
             let ids = all[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
@@ -108,9 +120,10 @@ public struct HairHead: Sendable {
             counts.append(UInt32(mine.count))
             painted.append(isPainted(face.materialSlot))
             if isEye(face.materialSlot) { for i in mine { eyes = max(eyes, simd_dot(own[Int(i)] - center, up) / height) } }
+            if isBrow(face.materialSlot) { for (id, i) in zip(ids, mine) { brows = max(brows, (simd_dot(own[Int(i)] - center, up) + max(0, rise(id))) / height) } }
             corners += mine
         }
-        brow = eyes.isFinite ? min(max(eyes + 0.015, -0.12), 0.12) : -0.085
+        brow = brows.isFinite ? min(max(brows + 0.012, -0.12), 0.22) : eyes.isFinite ? min(max(eyes + 0.015, -0.12), 0.12) : -0.085
         guard !counts.isEmpty else { throw PolyCoreError.invalidOperation("The head has no faces of its own.") }
         let shell = try MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh, skull = try shell.makeSurfaceIndex().get()
         let marked = Set(zip(shell.faces, painted).filter(\.1).map(\.0.id))
@@ -129,6 +142,7 @@ public struct HairHead: Sendable {
 
         let space = place
         var edge = (0..<Self.turns).map { HairGrowth.hairline(Double($0) / Double(Self.turns) * 2 * .pi) }
+        var under = edge
         for i in 0..<Self.turns where !marked.isEmpty {
             let turn = Double(i) / Double(Self.turns) * 2 * .pi, off = abs(atan2(sin(turn), cos(turn))) * 180 / .pi
             func isMarked(_ tilt: Double) -> Bool {
@@ -139,11 +153,19 @@ public struct HairHead: Sendable {
             // Down to the edge of the paint, but never over the eyes, and not below the jaw or the nape.
             let lowest = off < 62 ? -8.0 : off < 115 ? -40 : -58
             while edge[i] > lowest, isMarked(edge[i] - 1) { edge[i] -= 1 }
+            under[i] = edge[i]
+            while under[i] > -72, isMarked(under[i] - 1) { under[i] -= 1 }
         }
         line = edge
+        paintLine = under
     }
 
-    func hairline(_ turn: Double) -> Double {
+    func hairline(_ turn: Double) -> Double { Self.along(line, turn) }
+
+    /// Where the painted hair of the head ends, which can be lower than hair grows.
+    func paint(_ turn: Double) -> Double { Self.along(paintLine, turn) }
+
+    private static func along(_ line: [Double], _ turn: Double) -> Double {
         let at = turn / (2 * .pi), a = (at - at.rounded(.down)) * Double(Self.turns), i = Int(a) % Self.turns
         return line[i] + (line[(i + 1) % Self.turns] - line[i]) * (a - a.rounded(.down))
     }
@@ -169,11 +191,37 @@ public struct HairHead: Sendable {
         if point.y > -0.5 {
             let skin = radius(way) + gap
             if distance < skin { point = way * skin }
-        } else if let hit = body.nearest(to: place.transformPoint(point)) {
-            let at = inverse.transformPoint(hit.point), out = simd_normalize(inverse.transformVector(hit.normal)), depth = simd_dot(point - at, out)
-            if depth < gap, simd_distance(point, at) < 0.35 { point += out * (gap - depth) }
+        } else if let hit = surface(body, near: point), hit.depth < gap { point += hit.out * (gap - hit.depth) }
+        if point.y < Self.collar {
+            for cloth in clothes { if let hit = surface(cloth, near: point), hit.depth < gap { point += hit.out * (gap - hit.depth) } }
         }
         return point
+    }
+
+    /// Above this no clothes but a hat are worn.
+    private static let collar = -0.35
+
+    /// How far a point lies above a surface, and which way is out there.
+    private func surface(_ index: MeshSurfaceIndex, near point: SIMD3<Double>) -> (depth: Double, out: SIMD3<Double>)? {
+        guard let hit = index.nearest(to: place.transformPoint(point)) else { return nil }
+        let at = inverse.transformPoint(hit.point), out = simd_normalize(inverse.transformVector(hit.normal))
+        return simd_distance(point, at) < 0.35 ? (simd_dot(point - at, out), out) : nil
+    }
+
+    /// The skin or cloth that a point below the chin is closest to, or deepest in.
+    func ground(_ point: SIMD3<Double>) -> (depth: Double, out: SIMD3<Double>)? {
+        guard point.y < Self.collar else { return nil }
+        let all = (point.y < -0.5 ? [body] : []) + clothes
+        return all.compactMap { surface($0, near: point) }.min { $0.depth < $1.depth }
+    }
+
+    /// Which way the skin of the head faces in this direction. A simple head has flat sides, so this is not the direction itself.
+    func normal(_ way: SIMD3<Double>) -> SIMD3<Double> {
+        let side = simd_normalize(simd_cross(abs(way.y) < 0.95 ? [0, 1, 0] : [1, 0, 0], way)), up = simd_cross(way, side)
+        func skin(_ v: SIMD3<Double>) -> SIMD3<Double> { let v = simd_normalize(v); return v * radius(v) }
+        let out = simd_cross(skin(way + side * 0.15) - skin(way - side * 0.15), skin(way + up * 0.15) - skin(way - up * 0.15))
+        guard simd_length(out) > 1e-9 else { return way }
+        return simd_dot(out, way) < 0 ? -simd_normalize(out) : simd_normalize(out)
     }
 }
 

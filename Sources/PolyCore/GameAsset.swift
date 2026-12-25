@@ -14,17 +14,54 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
     /// Belongs to the detail levels, so it needs at least one.
     public var cullCoverage: Double
     public var collisions: [CollisionShape]
+    /// Which mesh the fitted hulls belong to. They take a while to make, so a change marks them instead of moving them.
+    public var hullsFittedTo: String?
+    /// How many pixels the longest side of the object covers on screen at its closest. Its images need no more points than that. Nil means `usualScreenPixels`.
+    public var screenPixels: Int?
 
+    /// As tall as a Full HD screen.
+    public static let usualScreenPixels = 1080
+    public static let screenPixelRange = 16...8192
     public static let maximumLevels = 7
     public static let maximumCollisions = 64
 
-    public init(levels: [DetailLevel] = [], cullCoverage: Double = 0, collisions: [CollisionShape] = []) {
+    public init(levels: [DetailLevel] = [], cullCoverage: Double = 0, collisions: [CollisionShape] = [], hullsFittedTo: String? = nil,
+                screenPixels: Int? = nil) {
         self.levels = levels
         self.cullCoverage = cullCoverage
         self.collisions = collisions
+        self.hullsFittedTo = hullsFittedTo
+        self.screenPixels = screenPixels
     }
 
-    public var isEmpty: Bool { levels.isEmpty && collisions.isEmpty }
+    public var isEmpty: Bool { !hasParts && screenPixels == nil }
+    /// Whether there is anything to export beside the object itself.
+    public var hasParts: Bool { !levels.isEmpty || !collisions.isEmpty }
+    public var hasFittedHulls: Bool { collisions.contains { $0.geometry.isFittedHull } }
+
+    /// True when the mesh changed after the hulls were fitted. Projects from before this was noted say false.
+    public func hasOutdatedHulls(for mesh: MeshHandle) -> Bool {
+        guard let hullsFittedTo, hasFittedHulls else { return false }
+        return hullsFittedTo != Self.fingerprint(of: mesh)
+    }
+
+    /// The same for the same shape, whatever the order of its points. Differences below a hundredth of a millimeter do not count.
+    public static func fingerprint(of mesh: MeshHandle) -> String {
+        withExtendedLifetime(mesh) {
+            var sum: UInt64 = 0
+            for vertex in mesh.vertices {
+                let p = vertex.position
+                var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+                for value in [p.x, p.y, p.z] {
+                    let step = (value * 1e5).rounded()
+                    hash = (hash ^ UInt64(bitPattern: abs(step) < 9e18 ? Int64(step) : 0)) &* 0x9e37_79b9_7f4a_7c15
+                    hash ^= hash >> 29
+                }
+                sum &+= hash
+            }
+            return "\(mesh.vertexCount)-\(mesh.faceCount)-\(mesh.cornerCount)-" + String(sum, radix: 16)
+        }
+    }
 
     /// Scene objects that exist only to describe this asset.
     public var sourceObjectIDs: [ObjectID] {
@@ -73,6 +110,9 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
         guard Set(levels.map(\.id)).count == levels.count, Set(collisions.map(\.id)).count == collisions.count else {
             throw fail("Duplicate detail level or collision ID.")
         }
+        guard screenPixels.map(Self.screenPixelRange.contains) ?? true else {
+            throw fail("The largest size on screen must be from \(Self.screenPixelRange.lowerBound) to \(Self.screenPixelRange.upperBound) pixels.")
+        }
         guard cullCoverage.isFinite, (0..<1).contains(cullCoverage) else { throw fail("Culling size must be from 0 to below 1.") }
         guard cullCoverage == 0 || !levels.isEmpty else { throw fail("Add a detail level before setting a culling size.") }
         var previous = 1.0
@@ -91,7 +131,7 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
             guard id != owner, let source = snapshot.objects[id], source.kind.meshData != nil else {
                 throw fail("Choose another existing mesh object as the source.")
             }
-            guard source.gameAsset == nil else {
+            guard source.gameAsset?.hasParts != true else {
                 throw fail("‘\(source.name)’ has its own detail levels or collision and cannot be a source.")
             }
         }
@@ -139,6 +179,8 @@ public enum CollisionGeometry: Hashable, Sendable {
     case convexHull(source: ObjectID? = nil)
     /// Exact triangles. Engines accept these for static bodies only.
     case mesh(source: ObjectID? = nil)
+    /// The convex solid around these corners. Several of them follow a hollow shape.
+    case fittedHull(points: [SIMD3<Double>])
 
     public var sourceObjectID: ObjectID? {
         switch self {
@@ -154,7 +196,13 @@ public enum CollisionGeometry: Hashable, Sendable {
         case .capsule: return "Capsule"
         case .convexHull: return "Convex Hull"
         case .mesh: return "Mesh"
+        case .fittedHull: return "Fitted Hull"
         }
+    }
+
+    public var isFittedHull: Bool {
+        if case .fittedHull = self { return true }
+        return false
     }
 
     func replacingSource(_ id: ObjectID) -> CollisionGeometry {
@@ -172,11 +220,30 @@ public struct CollisionShape: Hashable, Sendable, Identifiable {
     public var geometry: CollisionGeometry
     /// Places the shape relative to the owner's pivot. Scale stays one: sizes belong to the geometry.
     public var transform: Transform
+    /// A box, sphere or capsule that is fitted to the mesh again whenever it is used. Off for a size set by hand.
+    /// The stored size is then only the one from the last fit.
+    public var followsMesh: Bool
 
-    public init(id: UUID = UUID(), geometry: CollisionGeometry, transform: Transform = .identity) {
+    public init(id: UUID = UUID(), geometry: CollisionGeometry, transform: Transform = .identity, followsMesh: Bool = false) {
         self.id = id
         self.geometry = geometry
         self.transform = transform
+        self.followsMesh = followsMesh
+    }
+
+    /// The same shape around these points if it follows the mesh, and itself otherwise.
+    public func refitted(to points: @autoclosure () -> [SIMD3<Double>]) -> CollisionShape {
+        guard followsMesh else { return self }
+        let kind: Fit
+        switch geometry {
+        case .box: kind = .box
+        case .sphere: kind = .sphere
+        case .capsule: kind = .capsule
+        case .convexHull, .mesh, .fittedHull: return self
+        }
+        guard var fresh = try? Self.fitting(kind, to: points()) else { return self }
+        fresh.id = id
+        return fresh
     }
 
     func validate() throws {
@@ -195,10 +262,26 @@ public struct CollisionShape: Hashable, Sendable, Identifiable {
                 throw PolyCoreError.invalidOperation("Hull and mesh collision follow their source geometry. Move the source instead.")
             }
             valid = true
+        case .fittedHull(let points):
+            guard (4...ConvexHull.gameVertexLimit).contains(points.count), points.allSatisfy(\.isFinite), Self.spansVolume(points) else {
+                throw PolyCoreError.invalidOperation("A fitted hull needs 4 to \(ConvexHull.gameVertexLimit) corners that do not lie in one plane. Fit it again.")
+            }
+            valid = true
         }
         guard valid else {
             throw PolyCoreError.invalidOperation("Collision sizes must be positive. A capsule is at least as tall as it is wide.")
         }
+    }
+
+    /// Cheaper than building the hull, because every edit checks this.
+    private static func spansVolume(_ points: [SIMD3<Double>]) -> Bool {
+        let a = points[0]
+        guard let b = points.max(by: { simd_distance_squared($0, a) < simd_distance_squared($1, a) }) else { return false }
+        let line = b - a, extent = simd_length(line)
+        guard extent > 1e-6 else { return false }
+        let normal = points.map { simd_cross(line, $0 - a) }.max { simd_length_squared($0) < simd_length_squared($1) } ?? .zero
+        guard simd_length(normal) > extent * extent * 1e-7 else { return false }
+        return points.contains { abs(simd_dot(simd_normalize(normal), $0 - a)) > extent * 1e-7 }
     }
 }
 
@@ -233,10 +316,10 @@ public extension CollisionShape {
         switch kind {
         case .convexHull: return .init(geometry: .convexHull())
         case .mesh: return .init(geometry: .mesh())
-        case .box: return .init(geometry: .box(size: simd_max(size, .init(repeating: thickness))), transform: place)
+        case .box: return .init(geometry: .box(size: simd_max(size, .init(repeating: thickness))), transform: place, followsMesh: true)
         case .sphere:
             let radius = points.map { simd_distance($0, centre) }.max() ?? 0
-            return .init(geometry: .sphere(radius: max(radius, thickness)), transform: place)
+            return .init(geometry: .sphere(radius: max(radius, thickness)), transform: place, followsMesh: true)
         case .capsule:
             let axis = size.y >= size.x && size.y >= size.z ? 1 : (size.x >= size.z ? 0 : 2)
             let offsets = points.map { p -> (along: Double, across: Double) in
@@ -255,7 +338,7 @@ public extension CollisionShape {
             default: turn = .identity
             }
             return .init(geometry: .capsule(radius: radius, height: 2 * (max(0, half) + radius)),
-                         transform: Transform(translation: centre, rotation: turn))
+                         transform: Transform(translation: centre, rotation: turn), followsMesh: true)
         }
     }
 
@@ -275,6 +358,10 @@ public extension CollisionShape {
             // Vertices borrow the mesh's memory.
             let cloud = withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
             let hull = try ConvexHull(of: cloud)
+            points = hull.points
+            for t in hull.triangles { face([t.x, t.y, t.z]) }
+        case .fittedHull(let corners):
+            let hull = try ConvexHull(of: corners)
             points = hull.points
             for t in hull.triangles { face([t.x, t.y, t.z]) }
         case .box(let size):
@@ -358,7 +445,7 @@ extension DetailLevel.Source: Codable {
 }
 
 extension CollisionShape: Codable {
-    private enum CodingKeys: String, CodingKey { case id, geometry, translation, rotation }
+    private enum CodingKeys: String, CodingKey { case id, geometry, translation, rotation, followsMesh }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -368,7 +455,8 @@ extension CollisionShape: Codable {
         }
         self.init(id: try c.decode(UUID.self, forKey: .id), geometry: try c.decode(CollisionGeometry.self, forKey: .geometry),
                   transform: Transform(translation: try c.decode(SIMD3<Double>.self, forKey: .translation),
-                                       rotation: Quatd(x: q[0], y: q[1], z: q[2], w: q[3])))
+                                       rotation: Quatd(x: q[0], y: q[1], z: q[2], w: q[3])),
+                  followsMesh: try c.decodeIfPresent(Bool.self, forKey: .followsMesh) ?? false)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -378,11 +466,12 @@ extension CollisionShape: Codable {
         try c.encode(transform.translation, forKey: .translation)
         let q = transform.rotation
         try c.encode([q.x, q.y, q.z, q.w], forKey: .rotation)
+        if followsMesh { try c.encode(true, forKey: .followsMesh) }
     }
 }
 
 extension CollisionGeometry: Codable {
-    private enum CodingKeys: String, CodingKey { case type, size, radius, height, objectID }
+    private enum CodingKeys: String, CodingKey { case type, size, radius, height, objectID, points }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -392,6 +481,7 @@ extension CollisionGeometry: Codable {
         case "capsule": self = .capsule(radius: try c.decode(Double.self, forKey: .radius), height: try c.decode(Double.self, forKey: .height))
         case "convex": self = .convexHull(source: try c.decodeIfPresent(ObjectID.self, forKey: .objectID))
         case "mesh": self = .mesh(source: try c.decodeIfPresent(ObjectID.self, forKey: .objectID))
+        case "hull": self = .fittedHull(points: try c.decode([SIMD3<Double>].self, forKey: .points))
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown collision type '\(other)'.")
         }
     }
@@ -415,6 +505,9 @@ extension CollisionGeometry: Codable {
         case .mesh(let id):
             try c.encode("mesh", forKey: .type)
             try c.encodeIfPresent(id, forKey: .objectID)
+        case .fittedHull(let points):
+            try c.encode("hull", forKey: .type)
+            try c.encode(points, forKey: .points)
         }
     }
 }

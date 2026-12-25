@@ -56,7 +56,7 @@ public enum GLBExporter {
         options: GLBExportOptions = GLBExportOptions()
     ) throws -> (data: Data, report: ExchangeConversionReport) {
         let plan = prepareExportPlan(snapshot: snapshot, options: options)
-        let report = plan.report
+        var report = plan.report
 
         if report.isBlocked {
             throw ExchangeError.blocked(report)
@@ -66,7 +66,8 @@ public enum GLBExporter {
             throw ExchangeError.unapprovedLosses(unapproved, report)
         }
 
-        let data = try encodeGLB(plan: plan)
+        let (data, warnings) = try encodeGLB(plan: plan)
+        report.warnings += warnings
         return (data: data, report: report)
     }
 
@@ -131,6 +132,7 @@ public enum GLBExporter {
     private struct BakedClipPlan {
         let name: String
         let tracks: [BakedTrackPlan]
+        let extras: [String: Any]
     }
 
     private struct PivotNode {
@@ -192,7 +194,7 @@ public enum GLBExporter {
         let evaluator = options.evaluator ?? SceneEvaluator()
         let convention = options.gameAssets ?? .gltf
         var scopeIDs = scope(snapshot, options)
-        let owners = scopeIDs.filter { snapshot.objects[$0]?.gameAsset != nil && snapshot.effectiveRenderVisible(objectID: $0) }
+        let owners = scopeIDs.filter { snapshot.objects[$0]?.gameAsset?.hasParts == true && snapshot.effectiveRenderVisible(objectID: $0) }
         let gameAssets = owners.isEmpty ? nil : GameAssetRealization(
             snapshot, owners: owners, collisionBesideOwner: convention.placesCollisionBesideOwner, evaluator: evaluator)
         if let gameAssets {
@@ -214,10 +216,12 @@ public enum GLBExporter {
         let evalClipID: ClipID?
         let evalFrame: Int
         if let frame = options.currentPoseFrame {
+            snapshot = ParticleExport.source(snapshot, clipID: options.clipID ?? snapshot.renderSettings.activeClipID, frame: frame)
             evalSnapshot = snapshot
             evalClipID = options.clipID ?? snapshot.renderSettings.activeClipID
             evalFrame = frame
         } else {
+            snapshot = ParticleExport.source(snapshot, clipID: nil, frame: nil)
             var restSnap = snapshot
             restSnap.renderSettings.activeClipID = nil
             // A shape driver cannot run after its target is removed. Validate
@@ -241,21 +245,17 @@ public enum GLBExporter {
             evalFrame = 0
         }
 
-        let packet = evaluator.evaluate(
+        var packet = evaluator.evaluate(
             snapshot: evalSnapshot,
             clipID: evalClipID,
             frame: evalFrame,
             quality: .full
-        )
+        ).hangingParticlesOnEmitters(in: evalSnapshot)
 
         warnings += packet.missingTargetWarnings
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }
-        let instancesByID: [ObjectID: RenderInstance] = Dictionary(
-            uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) }
-        )
-
         // 2. Determine exportable object scope in deterministic scene order
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
         // Partition into actively exported objects, lights without a punctual form, and hidden warnings
@@ -303,6 +303,21 @@ public enum GLBExporter {
                 "Excluded \(hiddenSkippedNames.count) viewport-hidden object(s): \(hiddenSkippedNames.joined(separator: ", "))."
             )
         }
+
+        var materialJoin: MaterialJoinReport?
+        do {
+            let drawn = activeExportIDs.filter { id in if case .collision? = gameAssets?.roles[id] { false } else { true } }
+            let join = try MaterialJoin(packet, ids: drawn, in: snapshot, surfacePicture: true, applies: options.joinsColors)
+            packet = join.packet
+            materialJoin = join.report
+            join.add(to: &snapshot)
+            join.add(to: &prepared)
+        } catch {
+            errors.append(DiagnosticItem(code: "GLB_JOIN_COLORS", severity: .error, message: error.localizedDescription))
+        }
+        let instancesByID: [ObjectID: RenderInstance] = Dictionary(
+            uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) }
+        )
 
         // Pull in required transform ancestors as empty nodes
         errors.append(contentsOf: PlacementExport.preflight(
@@ -360,6 +375,7 @@ public enum GLBExporter {
         var unsupportedMaterialEntities: [String] = []
         var portals: [String] = []
         var shadowlessLights: [String] = []
+        var shapedLights: [String] = []
         var projectedMaterials: [String] = []
         var checkedMeshPinIDs = Set<String>()
         var referencedSkeletonIDs: [SkeletonID] = []
@@ -499,6 +515,7 @@ public enum GLBExporter {
                         : packet.evaluatedPose.lightIntensities[oid] ?? data.intensity
                     light = PunctualLight(data, intensity: intensity, calibrated: snapshot.calibratedLighting == true)
                     if !data.castsShadows { shadowlessLights.append(obj.name) }
+                    if data.shaping.losesDetailAsPoint { shapedLights.append(obj.name) }
 
                 case .camera(let cam):
                     var lens = cam
@@ -600,6 +617,7 @@ public enum GLBExporter {
                     if evalMesh.displayMesh.indexCount > 0 {
                         meshContentKey = instancesByID[oid]?.contentKey
                         if options.currentPoseFrame == nil {
+                            let meshData = meshData.leavingOutHiddenPoints(of: baseMesh, shown: evalMesh.meshHandle)
                             if let sb = meshData.skinBinding,
                                let skel = snapshot.skeletons[sb.skeletonID],
                                !skel.joints.isEmpty {
@@ -795,7 +813,13 @@ public enum GLBExporter {
         if !shadowlessLights.isEmpty {
             informationalNotes.append("KHR_lights_punctual has no shadow switch. Turn shadows off again in the engine for \(shadowlessLights.joined(separator: ", ")).")
         }
+        if !shapedLights.isEmpty {
+            informationalNotes.append("KHR_lights_punctual keeps color temperature and exposure, but not the size, outline or chosen objects of a light. Set these again in the engine for \(shapedLights.joined(separator: ", ")).")
+        }
         informationalNotes += source.visualNodeNotes(checkedMaterialIDs)
+        if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
+            informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
+        }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
@@ -866,7 +890,8 @@ public enum GLBExporter {
             skeleton.carrier != nil || skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
                 skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.relations.contains(where: \.isActive) || skeleton.rigAuthoring?.correctives.isEmpty == false
         }
-        let driven = snapshot.propertyAnimation?.isEmpty == false
+        // Blinking follows from the time, so the file needs samples of it.
+        let driven = snapshot.propertyAnimation?.isEmpty == false || includedIDs.contains { snapshot.objects[$0]?.kind.meshData?.blinking != nil }
         if options.currentPoseFrame == nil {
             if (!controlled.isEmpty || driven) && sortedClips.isEmpty {
                 losses.append(ExchangeLossItem(code: .animation,
@@ -1107,7 +1132,7 @@ public enum GLBExporter {
 
                 if !bakedTracks.isEmpty {
                     let uniqueClipName = clipNameAllocator.allocate(clip.name, fallback: "Clip")
-                    bakedClips.append(BakedClipPlan(name: uniqueClipName, tracks: bakedTracks))
+                    bakedClips.append(BakedClipPlan(name: uniqueClipName, tracks: bakedTracks, extras: GLBFrameRate.extras(clip)))
                 }
             }
         }
@@ -1162,6 +1187,7 @@ public enum GLBExporter {
         }
 
         MeshMotionExport.appendLoss(snapshot, ids: includedIDs, format: "glTF", frame: options.currentPoseFrame, to: &losses)
+        ParticleExport.appendLoss(source, ids: includedIDs, format: "glTF", frame: options.currentPoseFrame, to: &losses)
         ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses, carriesGameAssets: true)
         var report = ExchangeConversionReport(
             losses: losses,
@@ -1169,6 +1195,7 @@ public enum GLBExporter {
             warnings: warnings,
             errors: errors
         )
+        report.materialJoin = materialJoin
         if !pivots.isEmpty && !report.isBlocked {
             // RigidMotionPivot accepts only roots. Use the actual allocated
             // names so collisions match both ordinary and pivot GLB files.
@@ -2088,6 +2115,41 @@ public enum GLBExporter {
             return idx
         }
 
+        /// Lists of a shape that moves nothing, by their length.
+        private var restingShapes = [Int: Int]()
+
+        /// The changes of a shape. Where most points rest, such as the body of a figure that smiles, only those that move are written.
+        mutating func appendShapeAccessor(_ values: [SIMD3<Float>]) -> Int {
+            // One entry at least, because some readers want a list that is not empty.
+            var moving = values.indices.filter { values[$0] != .zero }
+            let rests = moving.isEmpty
+            // Parts that rest in several shapes, such as shoes in a smile, share one list.
+            if rests, let known = restingShapes[values.count] { return known }
+            if rests, !values.isEmpty { moving = [0] }
+            let wide = values.count > 65_535, small = moving.count * (12 + (wide ? 4 : 2))
+            // The description of a short list takes about 400 bytes.
+            guard small + 400 < values.count * 12 else {
+                let whole = appendVec3Accessor(values, target: 34962, includeMinMax: true)
+                if rests { restingShapes[values.count] = whole }
+                return whole
+            }
+            var places = Data(capacity: moving.count * 4), changes = Data(capacity: moving.count * 12)
+            var low = SIMD3<Float>.zero, high = SIMD3<Float>.zero
+            for i in moving {
+                if wide { withUnsafeBytes(of: UInt32(i).littleEndian) { places.append(contentsOf: $0) } } else { withUnsafeBytes(of: UInt16(i).littleEndian) { places.append(contentsOf: $0) } }
+                for k in 0..<3 { appendFloatLE(values[i][k] == 0 ? 0 : values[i][k], to: &changes) }
+                low = simd_min(low, values[i])
+                high = simd_max(high, values[i])
+            }
+            let indexView = appendBufferView(bytes: places), valueView = appendBufferView(bytes: changes)
+            accessors.append(["componentType": 5126, "type": "VEC3", "count": values.count,
+                              "min": (0..<3).map { Double(low[$0]) }, "max": (0..<3).map { Double(high[$0]) },
+                              "sparse": ["count": moving.count, "indices": ["bufferView": indexView, "componentType": wide ? 5125 : 5123],
+                                         "values": ["bufferView": valueView]] as [String: Any]])
+            if rests { restingShapes[values.count] = accessors.count - 1 }
+            return accessors.count - 1
+        }
+
         mutating func appendVec4Accessor(_ values: [SIMD4<Float>], target: Int?) -> Int {
             var bytes = Data(capacity: values.count * 16)
             for v in values {
@@ -2207,7 +2269,7 @@ public enum GLBExporter {
         let uniqueOwnerObjectID: ObjectID?
     }
 
-    private static func encodeGLB(plan: ExportPlan) throws -> Data {
+    private static func encodeGLB(plan: ExportPlan) throws -> (data: Data, warnings: [DiagnosticItem]) {
         var builder = BufferBuilder()
 
         var imagesJSON: [[String: Any]] = []
@@ -2228,9 +2290,16 @@ public enum GLBExporter {
         var materialIndexByID: [MaterialKey: Int] = [:]
         var materialNameAllocator = UniqueNameAllocator()
         var extensionsUsed = Set<String>()
+        let lightMaps = plan.snapshot.bakedLightMaps
 
-        func ensureTexture(_ binding: TextureBinding?) -> Int? {
-            guard let binding, let img = plan.snapshot.images[binding.imageID] else { return nil }
+        var relief = ReliefExport()
+
+        func ensureTexture(_ binding: TextureBinding?, isRelief: Bool = false) throws -> Int? {
+            guard let binding, var img = plan.snapshot.images[binding.imageID] else { return nil }
+            if isRelief {
+                // Our green points down the picture and that of glTF points up.
+                img = relief.turned(img) ?? img
+            }
             let imageIdx: Int
             if let existing = imageIndexBySHA[img.sha256] {
                 imageIdx = existing
@@ -2281,7 +2350,7 @@ public enum GLBExporter {
             return texIdx
         }
 
-        func ensureMaterial(_ matID: MaterialID?, maps: [UInt32]) -> Int? {
+        func ensureMaterial(_ matID: MaterialID?, maps: [UInt32]) throws -> Int? {
             guard let matID, let mat = plan.snapshot.materials[matID] else { return nil }
             let key = MaterialKey(id: matID, maps: maps, tint: .one)
             if let existing = materialIndexByID[key] { return existing }
@@ -2302,10 +2371,10 @@ public enum GLBExporter {
                 "metallicFactor": clamp01(mat.metallicFactor),
                 "roughnessFactor": clamp01(mat.roughnessFactor)
             ]
-            if let bcTex = ensureTexture(mat.baseColorTexture) {
+            if let bcTex = try ensureTexture(mat.baseColorTexture) {
                 pbr["baseColorTexture"] = info(bcTex, mat.baseColorTexture)
             }
-            if let mrTex = ensureTexture(mat.metallicRoughnessTexture) {
+            if let mrTex = try ensureTexture(mat.metallicRoughnessTexture) {
                 pbr["metallicRoughnessTexture"] = info(mrTex, mat.metallicRoughnessTexture)
             }
 
@@ -2314,7 +2383,7 @@ public enum GLBExporter {
                 "pbrMetallicRoughness": pbr
             ]
 
-            if let nTex = ensureTexture(mat.normalTexture) {
+            if let nTex = try ensureTexture(mat.normalTexture, isRelief: true) {
                 var normalInfo: [String: Any] = info(nTex, mat.normalTexture)
                 if mat.normalScale.isFinite && abs(mat.normalScale - 1.0) > 1e-9 {
                     normalInfo["scale"] = mat.normalScale
@@ -2322,7 +2391,7 @@ public enum GLBExporter {
                 matObj["normalTexture"] = normalInfo
             }
 
-            if let occTex = ensureTexture(mat.occlusionTexture) {
+            if let occTex = try ensureTexture(mat.occlusionTexture) {
                 var occInfo: [String: Any] = info(occTex, mat.occlusionTexture)
                 let clampedStrength = clamp01(mat.occlusionStrength)
                 if abs(clampedStrength - 1.0) > 1e-9 {
@@ -2338,7 +2407,7 @@ public enum GLBExporter {
                 clamp01(mat.emissiveFactor.y / strength),
                 clamp01(mat.emissiveFactor.z / strength)
             )
-            if let emTex = ensureTexture(mat.emissiveTexture) {
+            if let emTex = try ensureTexture(mat.emissiveTexture) {
                 matObj["emissiveTexture"] = info(emTex, mat.emissiveTexture)
                 matObj["emissiveFactor"] = [em.x, em.y, em.z]
             } else if em.x > 0 || em.y > 0 || em.z > 0 {
@@ -2382,12 +2451,31 @@ public enum GLBExporter {
                 ]
                 extensionsUsed.insert("KHR_materials_transmission")
             }
+            if mat.tintDepth.isFinite && mat.tintDepth > 0, mat.transmissionFactor > 0 {
+                // The color then belongs to the inside, so the surface itself stays white.
+                matExtensions["KHR_materials_volume"] = [
+                    "thicknessFactor": mat.tintDepth, "attenuationDistance": mat.tintDepth,
+                    "attenuationColor": [clamp01(mat.baseColorFactor.x), clamp01(mat.baseColorFactor.y), clamp01(mat.baseColorFactor.z)]
+                ]
+                extensionsUsed.insert("KHR_materials_volume")
+                if var surface = matObj["pbrMetallicRoughness"] as? [String: Any] {
+                    surface["baseColorFactor"] = [1, 1, 1, clamp01(mat.baseColorFactor.w)]
+                    matObj["pbrMetallicRoughness"] = surface
+                }
+            }
             if mat.ior.isFinite && abs(mat.ior - 1.5) > 1e-6 {
                 let safeIOR = mat.ior <= 0.0 ? 0.0 : max(1.0, mat.ior)
                 matExtensions["KHR_materials_ior"] = [
                     "ior": safeIOR
                 ]
                 extensionsUsed.insert("KHR_materials_ior")
+            }
+            // Core glTF has no place for baked light. This extension is the usual one, and readers that do not know it skip it.
+            if let light = mat.bakedLight, let texture = try ensureTexture(light.texture) {
+                var lightInfo = info(texture, light.texture)
+                lightInfo["intensity"] = light.strength
+                matExtensions[Self.bakedLightExtension] = lightInfo
+                extensionsUsed.insert(Self.bakedLightExtension)
             }
             if !matExtensions.isEmpty {
                 matObj["extensions"] = matExtensions
@@ -2454,10 +2542,14 @@ public enum GLBExporter {
             }
 
             // Mesh attachment
-            if let contentKey = nodePlan.meshContentKey,
+            if let solid = plan.collisionRecord(oid).flatMap({ OMIPhysics.primitive($0.geometry) }) {
+                // A box or a sphere is described by its size, so its mesh would only lie around in the file.
+                nodeObj["extensions"] = OMIPhysics.body(shape: shapesJSON.count)
+                shapesJSON.append(solid)
+            } else if let contentKey = nodePlan.meshContentKey,
                let evalMesh = plan.packet.meshes[contentKey] {
-                let maps = mapOrder(evalMesh.meshHandle)
-                let resolvedSlotMaterials: [Int?] = nodePlan.materialSlots.map { ensureMaterial($0, maps: maps) }
+                let maps = mapOrder(evalMesh.meshHandle, lights: lightMaps)
+                let resolvedSlotMaterials: [Int?] = try nodePlan.materialSlots.map { try ensureMaterial($0, maps: maps) }
                 let hasSkinOrMorph = (nodePlan.skinBinding != nil) || !nodePlan.shapeKeys.isEmpty
                 let shareKey = MeshShareKey(
                     contentKey: contentKey,
@@ -2474,6 +2566,7 @@ public enum GLBExporter {
                 } else {
                     let primitives = try buildPrimitives(
                         mesh: evalMesh.meshHandle, displayMesh: evalMesh.displayMesh,
+                        maps: maps,
                         normalMaps: nodePlan.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } },
                         resolvedMaterials: resolvedSlotMaterials,
                         skinBinding: nodePlan.skinBinding,
@@ -2509,7 +2602,7 @@ public enum GLBExporter {
 
                 if gltfMeshIdx >= 0, let shape = plan.collisionRecord(oid) {
                     nodeObj["extensions"] = OMIPhysics.body(shape: shapesJSON.count)
-                    shapesJSON.append(OMIPhysics.primitive(shape.geometry) ?? OMIPhysics.mesh(shape.geometry, index: gltfMeshIdx))
+                    shapesJSON.append(OMIPhysics.mesh(shape.geometry, index: gltfMeshIdx))
                 } else if gltfMeshIdx >= 0, let asset = plan.gameAssets?.assets[oid], !asset.levels.isEmpty {
                     extensionsUsed.insert("MSFT_lod")
                     let detail: [String: Any] = ["MSFT_lod": ["ids": asset.levels.compactMap { nodeIndexByObjectID[$0.objectID] }]]
@@ -2589,10 +2682,10 @@ public enum GLBExporter {
         // A glTF mesh owns its primitive materials. Keep one set of vertex/index
         // accessors per prototype and vary only the lightweight mesh declarations.
         var tintMaterials: [MaterialKey: Int] = [:]
-        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>, maps: [UInt32]) -> Int? {
+        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>, maps: [UInt32]) throws -> Int? {
             let key = MaterialKey(id: id, maps: maps, tint: color)
             if let cached = tintMaterials[key] { return cached }
-            let original = ensureMaterial(id, maps: maps)
+            let original = try ensureMaterial(id, maps: maps)
             if color == .one { return original }
             var mat = original.map { materialsJSON[$0] } ?? [:]
             var pbr = mat["pbrMetallicRoughness"] as? [String: Any] ?? [
@@ -2615,12 +2708,12 @@ public enum GLBExporter {
                   plan.nodes[host.objectID]?.isAncestorOnlyEmpty == false,
                   let mesh = plan.packet.meshes[host.contentKey] else { continue }
             let slots = PlacementExport.slots(mesh)
-            let maps = mapOrder(mesh.meshHandle)
+            let maps = mapOrder(mesh.meshHandle, lights: lightMaps)
             let normalMaps = host.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } }
             let layout = host.contentKey + String(describing: normalMaps)
             if prototypes[layout] == nil {
                 prototypes[layout] = try buildPrimitives(
-                    mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
+                    mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, maps: maps, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
                     jointCount: 0, shapeKeys: [], quantizer: plan.quantizers[host.contentKey], builder: &builder)
             }
             guard let primitives = prototypes[layout], primitives.count == slots.count else {
@@ -2636,7 +2729,7 @@ public enum GLBExporter {
                     var parts = primitives
                     for i in slots.indices {
                         let material = PlacementExport.material(host, slot: slots[i])
-                        if let index = tintedMaterial(material, color: p.color, maps: maps) {
+                        if let index = try tintedMaterial(material, color: p.color, maps: maps) {
                             parts[i]["material"] = index
                         }
                     }
@@ -2812,7 +2905,8 @@ public enum GLBExporter {
                 animationsJSON.append([
                     "name": clipPlan.name,
                     "channels": channelsJSON,
-                    "samplers": samplersAnimJSON
+                    "samplers": samplersAnimJSON,
+                    "extras": clipPlan.extras
                 ])
             }
         }
@@ -2907,16 +3001,19 @@ public enum GLBExporter {
             glb.append(builder.binData)
         }
 
-        return glb
+        return (glb, relief.warnings)
     }
 
-    private static func mapOrder(_ mesh: MeshHandle) -> [UInt32] {
-        let first = mesh.renderUVLayerID
-        return [first] + mesh.uvLayers.map(\.id).filter { $0 != first }.sorted()
+    static let bakedLightExtension = "MOZ_lightmap"
+
+    /// The render map comes first and baked light second, because that is where engines look for them.
+    private static func mapOrder(_ mesh: MeshHandle, lights: Set<UInt32>) -> [UInt32] {
+        let first = mesh.renderUVLayerID, others = mesh.uvLayers.map(\.id).filter { $0 != first }.sorted()
+        return [first] + others.filter(lights.contains) + others.filter { !lights.contains($0) }
     }
 
     private static func buildPrimitives(
-        mesh: MeshHandle, displayMesh: DisplayMeshHandle,
+        mesh: MeshHandle, displayMesh: DisplayMeshHandle, maps: [UInt32],
         normalMaps: [UInt32?],
         resolvedMaterials: [Int?],
         skinBinding: MeshSkinBinding?,
@@ -2925,7 +3022,6 @@ public enum GLBExporter {
         quantizer: DracoMesh.Quantizer?,
         builder: inout BufferBuilder
     ) throws -> [[String: Any]] {
-        let maps = mapOrder(mesh)
         let extraUVs = maps.dropFirst().compactMap { mesh.uvCoordinates(layerID: $0) }
         let colors = mesh.colorLayers.sorted { a, b in
             a.render != b.render ? a.render : a.id < b.id
@@ -2999,8 +3095,9 @@ public enum GLBExporter {
                         fallback: SIMD3<Float>(0, 1, 0)
                     )
                     let t = tangentDisplay?.vertices[Int(srcIdx)].tangent ?? v.tangent
+                    // The second direction of glTF runs up the picture, and ours runs down.
                     let tan = sanitizeTangent(
-                        SIMD4<Float>(t.x, t.y, t.z, t.w),
+                        SIMD4<Float>(t.x, t.y, t.z, t.w < 0 ? 1 : -1),
                         normal: norm
                     )
                     let uv = SIMD2<Float>(
@@ -3097,7 +3194,7 @@ public enum GLBExporter {
                 var targetsJSON: [[String: Int]] = []
                 targetsJSON.reserveCapacity(shapeKeys.count)
                 for skIdx in 0..<shapeKeys.count {
-                    let deltaAcc = builder.appendVec3Accessor(primTargetDeltas[skIdx], target: 34962, includeMinMax: true)
+                    let deltaAcc = builder.appendShapeAccessor(primTargetDeltas[skIdx])
                     targetsJSON.append(["POSITION": deltaAcc])
                 }
                 prim["targets"] = targetsJSON

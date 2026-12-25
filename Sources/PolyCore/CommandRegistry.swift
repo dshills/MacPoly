@@ -485,6 +485,7 @@ public final class CommandRegistry: @unchecked Sendable {
 
         for (id, title, tooltip) in [
             ("asset.addPose", "Add Pose to Library", "Keep the pose of the armature you are posing, so you can use it on other characters."),
+            ("asset.addGroup", "Add Node Group to Library", "Keep a group of geometry nodes of the selected object, so you can add it to other objects."),
             ("asset.addNodes", "Add Geometry Nodes to Library", "Keep the geometry nodes of the selected object, so you can use them on other objects.")
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Library", tooltip: tooltip, scope: .global, menuPath: "Edit > \(title)")) { ctx in
@@ -733,7 +734,7 @@ public final class CommandRegistry: @unchecked Sendable {
             id: "model.bevel",
             title: "Bevel Edges",
             category: "Modeling",
-            tooltip: "Bevel selected manifold edges with configurable width and segments.",
+            tooltip: "Round or cut off the selected edges.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "b", modifiers: [.command])
         )) { ctx in
@@ -787,7 +788,9 @@ public final class CommandRegistry: @unchecked Sendable {
             ("shapes.new", "New Shape Key", "Add a shape to the selected mesh and start moving its points."),
             ("shapes.edit", "Edit Shape Key", "Move points or sculpt into the chosen shape key. Run again when done."),
             ("shapes.mirror", "Mirror Shape Key", "Make the chosen shape key again for the other side."),
-            ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face.")
+            ("shapes.limit", "Limit Shape Key to an Area", "Let the chosen shape key work only on the selected points, or paint where it works."),
+            ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face."),
+            ("shapes.blink", "Blink by Itself", "Let the face blink about every four seconds, or stop it.")
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport)) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
@@ -887,7 +890,7 @@ public final class CommandRegistry: @unchecked Sendable {
         ]
         for (id, title, domain) in edits {
             reg.register(CommandDescriptor(id: id, title: title, category: "Modeling",
-                tooltip: title + " on each selected edit cage.", scope: .editMode)) { ctx in
+                tooltip: title + " on each selected object.", scope: .editMode)) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
                 guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode first.") }
                 if id == "model.bridge", ctx.domain != .edge {
@@ -961,6 +964,7 @@ public final class CommandRegistry: @unchecked Sendable {
         reg.registerCurveCommands(requireEditable: requireEditable)
         reg.registerSceneFiles()
         reg.registerPhysics()
+        reg.registerEffects()
         reg.registerVolumes()
         reg.registerCameras()
         reg.registerColors()

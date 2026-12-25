@@ -720,6 +720,10 @@ PGStatus pg_mesh_inset_individual(
     PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
 );
 
+// The largest thickness that fits these faces, rounded down to three digits.
+// 0 if they cannot be inset at any thickness.
+double pg_mesh_widest_inset(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, bool eachFace);
+
 PGStatus pg_mesh_loop_cut(
     PGMeshRef mesh,
     uint64_t startEdgeID,
@@ -1442,6 +1446,16 @@ PGStatus pg_mesh_extrude_2d_polygons(
     PGDiagnosticList* outDiagnostics
 );
 
+// The closed surface around the share `keep`, between 0 and 1, of what fills a box of nx x ny x nz values, centred on the origin.
+// `detail` is the number of cells along its longest side, from 8 to 256, and `smoothing` softens the values first, up to 20 times.
+PGStatus pg_volume_surface(const float* values, int32_t nx, int32_t ny, int32_t nz, PGVec3d size, double keep, uint32_t detail,
+                           uint32_t smoothing, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// How full of a shape each of nx x ny x nz cells is, from 0 to 1. Points are in cells from the corner of the grid. `softness` says how often
+// the result is softened, up to 512 times: n times blurs it by about the root of n / 2 cells.
+PGStatus pg_volume_fill(const PGVec3d* points, size_t pointCount, const int32_t* triangles, size_t triangleCount,
+                        int32_t nx, int32_t ny, int32_t nz, uint32_t softness, float* values);
+
 // SDF Voxel Remesh (Surface Nets / Dual-Grid SDF remesher producing clean watertight manifold quads/tris).
 PGStatus pg_mesh_voxel_remesh(
     PGMeshRef mesh,
@@ -1765,6 +1779,31 @@ PGStatus pg_mesh_auto_repair(
     PGDiagnosticList* outDiagnostics
 );
 
+typedef struct PGShatterBond {
+    uint32_t a, b; // Indices of two pieces.
+    double area;   // Of the face their pieces share, in the mesh's units.
+} PGShatterBond;
+
+typedef struct PGShatterBondList {
+    PGShatterBond* items;
+    size_t count;
+} PGShatterBondList;
+
+typedef struct PGShatterPieceList {
+    PGMeshRef* items;
+    size_t count;
+} PGShatterPieceList;
+
+// Cuts a closed mesh of up to 200,000 triangles into the Voronoi cells of 2 to 500 seeds. Broken faces get `insideSlot`.
+// A cell that misses the mesh gives no piece, and one that cuts off several loose parts gives several, up to 500 in all.
+// The pieces carry the UUID of the mesh. Retain those that outlive the list, and free it with pg_shatter_pieces_free.
+// `keepGoing` may be null. It is asked often on the calling thread. False ends the work with PG_ERR_CANCELLED.
+// On an error there are no pieces and no bonds. Free the bonds with pg_shatter_bonds_free.
+PGStatus pg_mesh_shatter(PGMeshRef mesh, const PGVec3d* seeds, size_t count, uint32_t insideSlot, bool (*keepGoing)(void* context),
+                         void* context, PGShatterPieceList* outPieces, PGShatterBondList* outBonds, PGDiagnosticList* outDiagnostics);
+void pg_shatter_pieces_free(PGShatterPieceList* pieces);
+void pg_shatter_bonds_free(PGShatterBondList* bonds);
+
 // Bounded Zstandard decoder. Sizing returns zero for unreadable, unknown,
 // empty or excessive expansions. Decode requires exactly that many bytes.
 size_t pg_zstd_decoded_size(const uint8_t* input, size_t length);
@@ -1808,6 +1847,10 @@ typedef struct PGSynthBall {
 
 // Draws the pictures on a ball, for a library picture. RGBA8, size x size.
 PGStatus pg_synth_ball(const PGSynthBall* surface, uint32_t size, uint8_t* out);
+
+// Writes RGBA8 pixels as a JPEG file with every channel at full sharpness. Quality goes from 1 to 100.
+// Free the result with pg_byte_buffer_free.
+PGStatus pg_jpeg_write(const uint8_t* rgba, uint32_t width, uint32_t height, float quality, PGByteBuffer* out);
 
 // ============================================================================
 // Edit tools that return everything in one result

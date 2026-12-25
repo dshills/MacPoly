@@ -104,9 +104,8 @@ struct SurfacePanelView: View {
                         Divider()
                     }
                     Button("Delete Unused Materials and Images") { _ = editorState.commit(.removeUnusedResources) }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").accessibilityLabel("Material Actions") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Material Actions")
             }
             if materials.isEmpty {
                 StudioHint("There are no materials yet. Choose New to make one.")
@@ -122,6 +121,7 @@ struct SurfacePanelView: View {
         PaletteSection(editor: editorState, place: .materials)
         // It works on many materials at once, so it follows the list of them and not the one being edited.
         TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
+        LightBakeSection(editor: editorState)
         if let mat { editor(for: mat) } else { shapeSections }
     }
 
@@ -178,6 +178,7 @@ struct SurfacePanelView: View {
                         .accessibilityIdentifier("macpoly.materials.letGo")
                 }
             }
+            if let source = mat.colorLink.flatMap({ editorState.snapshot.materials[$0.material] }) { StudioHint("Follows the color of ‘\(source.name)’ until you choose another one.") }
             Group {
                 ColorPicker("Color", selection: Binding(
                     get: { Color(linear: SIMD3(mat.baseColorFactor.x, mat.baseColorFactor.y, mat.baseColorFactor.z)) },
@@ -213,6 +214,7 @@ struct SurfacePanelView: View {
                 slider("Opacity", mat.baseColorFactor.w) { value in update(mat) { $0.baseColorFactor.w = value } }
             }
             Toggle("Show both sides", isOn: Binding(get: { mat.doubleSided }, set: { on in update(mat) { $0.doubleSided = on } }))
+                .help("For games: engines hide the backs of thin shapes such as leaves and cloth unless this is on. MacPoly always shows them.")
         }
 
         StudioSection("Ready-Made Looks", systemImage: "square.grid.2x2", open: true) {
@@ -264,6 +266,7 @@ struct SurfacePanelView: View {
         textureSlotPicker("Bumps", binding: mat.normalTexture, images: images) { new in update(mat) { $0.normalTexture = new } }
             .help("A normal map")
             .disabled(paint != nil)
+        ReliefHint(material: mat, editor: editorState)
         if mat.normalTexture != nil {
             slider("Bump strength", mat.normalScale, range: 0...2) { value in update(mat) { $0.normalScale = value } }
         }

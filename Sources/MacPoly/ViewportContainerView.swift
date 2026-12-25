@@ -104,6 +104,7 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                LightHandlesOverlay(editor: editorState).coordinateSpace(name: "lights")
                 if editorState.agent?.isQuiet != true {
                     if let bone = editorState.boneAttach.label(editorState, in: geo.size) { BoneNameTag(name: bone.name).position(bone.at) }
                     if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
@@ -221,6 +222,12 @@ struct ViewportContainerView: View {
             notice(String(format: "Soft Select, %.2f m", editorState.proportionalRadius), "circle.circle",
                    help: "Click to turn off. [ and ] change the reach.") { editorState.toggleProportionalEditing() }
                 .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
+        }
+        if case .solving(let done) = editorState.effects.state(in: editorState.snapshot) {
+            notice("Solving particles, \(ParticleRunState.percent(done))", "sparkles", help: "Click to stop. Particles, on the right, goes on with it.") {
+                editorState.effects.stopParticles()
+            }
+            .accessibilityIdentifier("macpoly.viewport.particlesBadge")
         }
         if editorState.rig.trails.isOn {
             notice("Motion Trails", "point.topleft.down.to.point.bottomright.curvepath", help: "Click to turn off") { editorState.rig.run("animate.motionTrails", editor: editorState) }
@@ -375,6 +382,8 @@ struct ViewportContainerView: View {
             return editorState.meshToolSummary(tool, values)
         case .budget(let budget):
             return budget.summary
+        case .volumeMesh(let session):
+            return session.summary
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }

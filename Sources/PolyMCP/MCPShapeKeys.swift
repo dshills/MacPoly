@@ -13,40 +13,43 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."),
                     "shapeKey": S.string("Shape key name or UUID."),
-                    "action": S.string("move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.",
+                    "action": S.string("move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only.",
                                        enumValues: ShapeKeyOrder.allCases.map(\.rawValue)),
                     "name": S.string("New name for rename."),
                     "place": S.integer("Position in the list for reorder, from 0."),
-                    "on": S.boolean("For mute and solo. Default true."),
+                    "on": S.boolean("For mute, solo and limit. Default true. With limit, false lets the key work everywhere again."),
                     "minimum": S.number("Lowest weight for range, from -10. Default: as it is."),
                     "maximum": S.number("Highest weight for range, up to 10. Default: as it is."),
                     "other": S.string("Other shape key for build_on and blend. Leave out for the base shape."),
                     "amount": S.number("Share to blend. Default 1."),
                     "targets": texts("Objects that get the key with copy. They need the same points."),
                     "points": .object(["type": .string("object"), "description": .string("For move_points: offsets by vertex ID, as {\"12\": [0, 0.1, 0]}.")]),
-                    "center": S.vec3("For move_points without points: middle of the area, in the object's space."),
-                    "radius": S.number("Size of that area. The move fades out toward its edge."),
+                    "group": S.string("For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge."),
+                    "inverted": S.boolean("For limit: true to work everywhere but in the area. Default false."),
+                    "center": S.vec3("For move_points without points, or limit without group: middle of the area, in the object's space."),
+                    "radius": S.number("Size of that area. It fades out toward its edge. limit makes a vertex group from it."),
                     "offset": S.vec3("How far the middle of the area moves.")
                 ], required: ["object", "shapeKey", "action"])),
-            MCPToolSchema(name: "face_slider_edit", description: "Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.",
+            MCPToolSchema(name: "face_slider_edit", description: "Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.",
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."),
-                    "action": S.string("add makes sliders for keys that have none.", enumValues: ["add", "move", "rename", "place", "remove"]),
-                    "slider": S.string("Slider name or UUID. Needed for every action but add."),
+                    "action": S.string("add makes sliders for keys that have none. blink turns automatic blinking on or off.", enumValues: ["add", "move", "rename", "place", "remove", "blink"]),
+                    "slider": S.string("Slider name or UUID. Needed for every action but add and blink."),
                     "shapeKeys": texts("Shape keys for add. Default all. A left and a right key share one pad."),
                     "x": S.number("Knob from -1 (left) to 1 (right) for move. Default: as it is."),
                     "y": S.number("Knob from -1 (down) to 1 (up) for move. Default: as it is."),
                     "clip": S.string("With move: write a keyframe into this clip."),
                     "frame": S.integer("Frame of the keyframe. Needs clip."),
                     "name": S.string("New name for rename."),
-                    "position": S.vec3("New place in the object's space for place.")
+                    "position": S.vec3("New place in the object's space for place."),
+                    "on": S.boolean("With blink: true to blink by itself, false to stop.")
                 ], required: ["object", "action"]))
         ]
     }()
 
     private enum ShapeKeyOrder: String, CaseIterable {
         case movePoints = "move_points", rename, reorder, duplicate, mute, solo, range, mirror, blend
-        case buildOn = "build_on", copy, clear, remove
+        case buildOn = "build_on", limit, copy, clear, remove
 
         var settings: Set<String> {
             switch self {
@@ -57,6 +60,7 @@ extension MCPToolRegistry {
             case .range: ["minimum", "maximum"]
             case .blend: ["other", "amount"]
             case .buildOn: ["other"]
+            case .limit: ["group", "inverted", "center", "radius", "on"]
             case .copy: ["targets"]
             case .duplicate, .mirror, .clear, .remove: []
             }
@@ -135,6 +139,7 @@ extension MCPToolRegistry {
         case .mirror: action = .mirror(key.id)
         case .blend: action = .blend(key.id, into: other, amount: args["amount"]?.doubleValue ?? 1)
         case .buildOn: action = .build(key.id, on: other)
+        case .limit: action = .limit(key.id, to: try area(args, object, mesh))
         case .copy:
             let names = args["targets"]?.arrayValue?.compactMap(\.stringValue) ?? []
             guard !names.isEmpty else { throw problem("copy needs targets, the objects that get the key.") }
@@ -154,6 +159,34 @@ extension MCPToolRegistry {
         return .json(.object(result))
     }
 
+    /// Where a key should work: a group, a round area that becomes a group, or everywhere.
+    private func area(_ args: [String: JSONValue], _ object: SceneObject, _ mesh: MeshHandle) throws -> ShapeKeyLimit {
+        let groups = object.kind.meshData?.vertexGroups ?? [], inverted = args["inverted"]?.boolValue ?? false
+        if args["on"]?.boolValue == false {
+            guard args["group"] == nil, args["center"] == nil, args["radius"] == nil, args["inverted"] == nil else { throw problem("limit with on false takes the area away. Leave the other settings out.") }
+            return .everywhere
+        }
+        if let name = args["group"]?.stringValue {
+            guard args["center"] == nil, args["radius"] == nil else { throw problem("Give group, or center with radius, not both.") }
+            let found = groups.first { $0.id.uuidString == name.uppercased() } ?? groups.first { $0.name == name } ?? groups.first { $0.name.lowercased() == name.lowercased() }
+            guard let found else {
+                throw problem("‘\(object.name)’ has no vertex group ‘\(name)’.", groups.isEmpty ? "Make one with group_edit, or give center and radius." : "Choose one of \(groups.map(\.name).joined(separator: ", ")).")
+            }
+            return .group(found.id, inverted: inverted)
+        }
+        guard let center = args["center"]?.vec3Value, let radius = args["radius"]?.doubleValue, radius > 0 else {
+            throw problem("limit needs group, or center and radius.", "Set on to false to let the key work everywhere again.")
+        }
+        // Full in the inner half, then a soft edge.
+        var weights = [UInt64: Float]()
+        for v in mesh.vertices {
+            let t = min(1, (1 - simd_distance(SIMD3(pgVec3d: v.position), center) / radius) * 2)
+            if t > 0 { weights[v.id] = Float(t * t * (3 - 2 * t)) }
+        }
+        guard !weights.isEmpty else { throw problem("No points lie within \(radius) of the center.", "Move the center onto the mesh or use a larger radius.") }
+        return .points(weights, fade: 0, inverted: inverted)
+    }
+
     private func steps(_ args: [String: JSONValue], _ key: ShapeKey, _ object: SceneObject, _ mesh: MeshHandle) throws -> [UInt64: SIMD3<Double>] {
         if let points = args["points"]?.objectValue {
             guard args["center"] == nil, args["radius"] == nil, args["offset"] == nil else { throw problem("Give points, or center with radius and offset, not both.") }
@@ -168,7 +201,7 @@ extension MCPToolRegistry {
             throw problem("move_points needs points, or center, radius and offset.")
         }
         // Distances are measured on the shape as the key shows it, so that several moves build on each other.
-        let shape = (object.kind.meshData?.shapeKeys ?? []).fullShape(key.id)
+        let shape = (object.kind.meshData?.shownShapeKeys(whole: key.id) ?? []).fullShape(key.id)
         var result = [UInt64: SIMD3<Double>]()
         for v in mesh.vertices {
             let far = simd_distance(SIMD3(pgVec3d: v.position) + (shape[v.id] ?? .zero), center) / radius
@@ -185,6 +218,9 @@ extension MCPToolRegistry {
         if key.isMuted { result["muted"] = .bool(true) }
         if key.isSolo { result["solo"] = .bool(true) }
         if let basis = key.basis, let name = object.kind.meshData?.shapeKeys.key(basis)?.name { result["builtOn"] = .string(name) }
+        if let area = key.area, let group = object.kind.meshData?.vertexGroups.first(where: { $0.id == area.group }) {
+            result["area"] = .object(["group": .string(group.name), "inverted": .bool(area.inverted), "vertexCount": .int(Int64(group.weights.count))])
+        }
         return .object(result)
     }
 
@@ -201,8 +237,8 @@ extension MCPToolRegistry {
         let args = args.filter { !$0.value.isNull }
         let action = try requireString("action", in: args)
         let uses: [String: Set<String>] = ["add": ["shapeKeys"], "move": ["slider", "x", "y", "clip", "frame"], "rename": ["slider", "name"],
-                                           "place": ["slider", "position"], "remove": ["slider"]]
-        guard let settings = uses[action] else { throw problem("There is no action “\(action)”.", "Use add, move, rename, place or remove.") }
+                                           "place": ["slider", "position"], "remove": ["slider"], "blink": ["on"]]
+        guard let settings = uses[action] else { throw problem("There is no action “\(action)”.", "Use add, move, rename, place, remove or blink.") }
         try check(args, tool: "face_slider_edit", action: action, uses: settings.union(["object", "action"]))
         let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         guard let data = object.kind.meshData else { throw problem("‘\(object.name)’ is not a mesh.") }
@@ -214,6 +250,14 @@ extension MCPToolRegistry {
             guard !added.isEmpty else { throw problem("These shape keys already have sliders.", "Move them with the action move.") }
             _ = try await run(.setFaceControls(objectID: object.id, controls: controls + added, label: "Add Face Sliders"), "Add Face Sliders", from: snapshot)
             return .json(.object(["objectID": .string(object.id.uuidString), "sliders": .array(added.map { Self.describe($0, on: object) })]))
+        }
+        if action == "blink" {
+            guard let on = args["on"]?.boolValue else { throw problem("blink needs on, true or false.") }
+            guard !on || !data.blinkKeys.isEmpty else {
+                throw problem("‘\(object.name)’ has no shape key that closes the eyes.", "Make one with shape_key_add and put blink in its name, such as eyeBlinkLeft.")
+            }
+            _ = try await run(try snapshot.blinkingCommand(on, for: object.id), on ? "Blink by Itself" : "Stop Blinking", from: snapshot)
+            return .json(.object(["objectID": .string(object.id.uuidString), "blinksByItself": .bool(on)]))
         }
         let name = try requireString("slider", in: args)
         guard let i = controls.firstIndex(where: { $0.id.uuidString.lowercased() == name.lowercased() }) ?? controls.firstIndex(where: { $0.name == name })

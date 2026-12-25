@@ -235,6 +235,8 @@ public final class SceneEvaluator: Sendable {
         let meshHash: String
         let directDisplay: Bool
         let shapeKeys: [ShapeKey]
+        /// The keys only name their areas. Painting changes these.
+        let shapeAreas: [String]
         let weights: [Double]
         let binding: MeshSkinBinding?
         let joints: [JointNode]?
@@ -276,14 +278,16 @@ public final class SceneEvaluator: Sendable {
     public let mode: SceneEvaluationMode
     public let resourceBroker: ResourceBroker
     public let priority: ResourcePriority
+    public let particles: ParticlePlayback
     private let scheduler: MeshBranchScheduler
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
     private let meshMotions = MeshMotionPlayback()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
                 maxConcurrentBranches: Int = 8, resourceBroker: ResourceBroker = .shared,
-                priority: ResourcePriority = .foreground) {
+                priority: ResourcePriority = .foreground, particles: ParticlePlayback = .waits) {
         self.mode = mode
+        self.particles = particles
         self.resourceBroker = resourceBroker
         self.priority = priority
         self.scheduler = MeshBranchScheduler(width: maxConcurrentBranches)
@@ -412,7 +416,7 @@ public final class SceneEvaluator: Sendable {
         }
         let instances = packet.instances.map(rebased)
         let batches = packet.instanceBatches.map {
-            RenderInstanceBatch(prototype: rebased($0.prototype), placements: $0.placements, generation: $0.generation)
+            RenderInstanceBatch(prototype: rebased($0.prototype), placements: $0.placements, generation: $0.generation, isParticles: $0.isParticles)
         }
         let lights = packet.lights.map { light in
             var result = light
@@ -431,13 +435,14 @@ public final class SceneEvaluator: Sendable {
             evaluatedTick: packet.evaluatedTick, clipID: packet.clipID, quality: packet.quality,
             cameraPositionWorld: camera.position, activeCamera: camera, lights: lights,
             environment: packet.environment, shaderAOVs: packet.shaderAOVs, filmColor: packet.filmColor,
-            calibratedLighting: packet.calibratedLighting, meshes: packet.meshes, instances: instances,
+            calibratedLighting: packet.calibratedLighting, realisticSurfaces: packet.realisticSurfaces, meshes: packet.meshes, instances: instances,
             pickIDToObjectID: packet.pickIDToObjectID, materials: packet.materials, images: packet.images,
             sceneBounds: packet.sceneBounds, hasBlockingErrors: packet.hasBlockingErrors,
             diagnostics: packet.diagnostics, stats: stats, evaluatedPose: packet.evaluatedPose,
             worldMatrices: packet.worldMatrices, skeletons: packet.skeletons, instanceBatches: batches,
             realizedSources: packet.realizedSources, volumes: packet.volumes)
         result.sceneIdentity = packet.sceneIdentity
+        result.awaitsParticles = packet.awaitsParticles
         return result
     }
 
@@ -490,6 +495,7 @@ public final class SceneEvaluator: Sendable {
             tick: tick
         )
         let pose = animResult.pose
+        let document = snapshot
         let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clipID, tick: tick, reference: reference)
         // Meshes that a simulation moves, as they were modelled.
         let authored = Dictionary(uniqueKeysWithValues: snapshot.meshMotions.keys.compactMap { id in
@@ -531,7 +537,7 @@ public final class SceneEvaluator: Sendable {
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
                 evaluatedTick: tick, clipID: clipID, quality: quality, cameraPositionWorld: camera.position,
-                activeCamera: camera, lights: [], environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, meshes: [:],
+                activeCamera: camera, lights: [], environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces, meshes: [:],
                 instances: [], pickIDToObjectID: [:], materials: snapshot.materials, images: snapshot.images,
                 sceneBounds: .empty, hasBlockingErrors: true, diagnostics: diagnostics,
                 stats: EvaluationStats(lastEvaluationMilliseconds: (CFAbsoluteTimeGetCurrent() - startTime) * 1000),
@@ -589,6 +595,7 @@ public final class SceneEvaluator: Sendable {
         var prototypeBytes = 0
         var pickIDToObjectID: [UInt32: ObjectID] = [:]
         var sceneBounds = BoundingBox3d.empty
+        var materials = snapshot.materials
 
         var protectedStackKeys = Set<String>()
         var protectedDisplayKeys = Set<String>()
@@ -974,6 +981,95 @@ public final class SceneEvaluator: Sendable {
             }
         }
 
+        var awaitsParticles = false
+        // 4f. Particles. They need the evaluated meshes of the objects they look like.
+        if particles != .hidden {
+            var alive = 0
+            for id in ParticleInstancing.emitters(in: document, quality: quality) {
+                guard let object = snapshot.objects[id], let host = instances.first(where: { $0.objectID == id }) else { continue }
+                let isOutput = quality == .full ? host.renderVisible : host.viewportVisible
+                func report(_ code: String, _ message: String, _ action: String?, isError: Bool = true) {
+                    diagnostics.append(.init(code: code, severity: isError ? .error : .warning, message: message, targetEntity: id.uuidString, suggestedAction: action))
+                    if isError, isOutput { hasBlockingErrors = true }
+                }
+                do {
+                    let shown = try ParticleStore.shared.frame(document, clipID: clipID, emitter: id, tick: tick, waits: particles == .waits) {
+                        cancellation?.isCancelled != true && !Task.isCancelled
+                    }
+                    if particles == .nearest, let problem = ParticleStore.shared.problem(document.documentID, id, clipID: clipID) {
+                        report("PARTICLES_FAILED", problem, nil)
+                    }
+                    awaitsParticles = awaitsParticles || !shown.isExact
+                    alive += shown.count
+                    guard alive <= ParticleEmitter.maximumAliveInScene, alive <= GeometryInstanceSet.limit - placementCount else {
+                        report("PARTICLES_LIMIT", "The particles of ‘\(object.name)’ are not shown, because the scene has more than 250,000 at once.",
+                               "Lower the rate or the life of an emitter.")
+                        break
+                    }
+                    if ParticleStore.shared.dropped(document, clipID: clipID, emitter: id, tick: tick) > 0 {
+                        report("PARTICLES_DROPPED", "‘\(object.name)’ can keep 100,000 particles alive at once. More were due, and those were left out.",
+                               "Lower the rate or the life.", isError: false)
+                    }
+                    var place = matrix_identity_double4x4
+                    place.columns.3 = SIMD4(shown.anchor, 1)
+                    for group in shown.groups {
+                        let key: String, mesh: MeshHandle, slots: [MaterialID?], fit: simd_float4x4?
+                        switch group.source {
+                        case .ball:
+                            (mesh, slots, fit) = (ParticleInstancing.ball, [host.materialSlots.first ?? nil], nil)
+                            let hash = mesh.contentHashHex
+                            key = "prototype:" + hash
+                            protectedDisplayKeys.insert(scope + hash)
+                            if packetMeshes[key] == nil {
+                                guard let display = resolveDisplayMesh(mesh: mesh, meshHash: scope + hash, documentID: snapshot.documentID,
+                                    reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes, displayTriangulations: &displayTriangulations,
+                                    displayCacheHits: &displayCacheHits, diagnostics: &diagnostics) else { continue }
+                                packetMeshes[key] = EvaluatedRenderMesh(contentKey: key, evaluatedMeshHash: hash, meshHandle: mesh, displayMesh: display.displayMesh,
+                                    localBounds: mesh.bounds, triangleCount: display.triangleCount, vertexCount: mesh.vertexCount, isReadOnlyPreview: false)
+                                prototypeBytes += mesh.estimatedMemoryBytes
+                            }
+                        case .object(let source):
+                            guard let look = instances.first(where: { $0.objectID == source }), let found = packetMeshes[look.contentKey],
+                                  let matrix = ParticleInstancing.fit(found.meshHandle, world: look.worldMatrix) else {
+                                report("PARTICLES_SOURCE", "Particles of ‘\(object.name)’ cannot look like ‘\(snapshot.objects[source]?.name ?? "")’, which has no mesh of its own or no size.",
+                                       "Realize its copies, scale it up, or choose another object.")
+                                continue
+                            }
+                            (key, mesh, slots, fit) = (look.contentKey, found.meshHandle, look.materialSlots, matrix)
+                        }
+                        for batch in ParticleInstancing.split(group, mesh: mesh, slots: slots, fit: fit, tick: tick, materials: &materials) {
+                            let bounds = batch.bounds.transformed(by: place)
+                            if isOutput {
+                                visibleTriangleCount += (packetMeshes[key]?.triangleCount ?? 0) * batch.placements.count
+                                sceneBounds = sceneBounds.union(bounds)
+                            }
+                            let prototype = RenderInstance(objectID: id, pickID: nextPickID, name: object.name, contentKey: key, worldMatrix: place,
+                                cameraRelativeModelMatrix: RenderMathHelpers.cameraRelativeModelMatrix(worldMatrix: place, cameraPositionWorld: cameraPosWorld),
+                                normalMatrix: matrix_identity_float3x3, hasNegativeScale: false, worldBounds: bounds, materialSlots: batch.slots,
+                                viewportVisible: host.viewportVisible, renderVisible: host.renderVisible, locked: host.locked, isSelected: host.isSelected,
+                                isActive: host.isActive, hasInvalidModifier: false, firstFailingModifierID: nil, usedReducedViewportLevel: false, editCageContentKey: nil)
+                            var placed = batch.placements
+                            placed.withUnsafeMutableBufferPointer { placed in
+                                for i in placed.indices {
+                                    placed[i].pickID = nextPickID &+ UInt32(i)
+                                    placed[i].isSelected = host.isSelected
+                                }
+                            }
+                            var signature = Hasher()
+                            for value in [batch.generation, UInt64(nextPickID), host.isSelected ? 1 : 0] { signature.combine(value) }
+                            nextPickID += UInt32(placed.count)
+                            instanceBatches.append(RenderInstanceBatch(prototype: prototype, placements: placed, generation: UInt64(truncatingIfNeeded: signature.finalize()), isParticles: true))
+                            placementCount += placed.count
+                        }
+                    }
+                } catch is CancellationError {
+                    if cancellation?.isCancelled == true { return nil }
+                    report("PARTICLES_CANCELLED", "The particles of ‘\(object.name)’ were not solved, because the work was stopped.", nil)
+                } catch { report("PARTICLES_FAILED", error.localizedDescription, nil) }
+            }
+            instances.removeAll { document.objects[$0.objectID]?.particles.map { $0.isEnabled && !$0.showsEmitter } ?? false }
+        }
+
         // Smoke, fire and fog count for framing and shadows like the objects of this quality.
         let volumes = EvaluatedVolume.all(in: snapshot, worlds: worldMatrices, clipID: clipID, tick: tick)
         for volume in volumes where quality == .full ? volume.renderVisible : volume.viewportVisible {
@@ -1031,7 +1127,7 @@ public final class SceneEvaluator: Sendable {
         diagnostics.append(contentsOf: surfaceNotes)
         if surfaceNotes.contains(where: { $0.severity == .error }) { hasBlockingErrors = true }
 
-        return RenderPacket(
+        var packet = RenderPacket(
             documentID: snapshot.documentID,
             documentRevision: snapshot.revision,
             packetSerial: serial,
@@ -1041,11 +1137,11 @@ public final class SceneEvaluator: Sendable {
             cameraPositionWorld: cameraPosWorld,
             activeCamera: activeCamera,
             lights: lights,
-            environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting,
+            environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces,
             meshes: packetMeshes,
             instances: instances,
             pickIDToObjectID: pickIDToObjectID,
-            materials: snapshot.materials,
+            materials: materials,
             images: snapshot.images,
             sceneBounds: sceneBounds,
             hasBlockingErrors: hasBlockingErrors,
@@ -1056,6 +1152,8 @@ public final class SceneEvaluator: Sendable {
             skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources,
             volumes: volumes
         )
+        packet.awaitsParticles = awaitsParticles
+        return packet
     }
 
     // MARK: - Frustum Culling (REND-01, Metal NDC z in [0, 1])
@@ -1137,7 +1235,7 @@ public final class SceneEvaluator: Sendable {
                                   matrices: [ObjectID: simd_double4x4], skeletons: [SkeletonID: EvaluatedSkeleton]) -> MeshHandle? {
         guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID], let world = matrices[id] else { return nil }
         return SkinningEvaluator.deformForEvaluation(
-            baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+            baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shownShapeKeys(), skinBinding: data.skinBinding,
             evaluatedSkeleton: data.skinBinding.flatMap { skeletons[$0.skeletonID] }, pose: pose,
             skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }).mesh
     }
@@ -1189,7 +1287,7 @@ public final class SceneEvaluator: Sendable {
             let input = DeformationInput(
                 documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex,
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
-                shapeKeys: meshData.shapeKeys,
+                shapeKeys: meshData.shapeKeys, shapeAreas: meshData.shapeAreaDigests,
                 weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
                 world: hasActiveSkinning ? worldMatrix : nil)
@@ -1207,9 +1305,10 @@ public final class SceneEvaluator: Sendable {
                 }
             } else {
                 deformation = .computed
+                let shownKeys = meshData.shownShapeKeys()
                 let deformed = SkinningEvaluator.deformForEvaluation(
                     baseMesh: baseMesh, meshWorldMatrix: worldMatrix,
-                    shapeKeys: sculpt?.carrying(meshData.shapeKeys, cage: cage, onto: baseMesh) ?? meshData.shapeKeys,
+                    shapeKeys: sculpt?.carrying(shownKeys, cage: cage, onto: baseMesh) ?? shownKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh
@@ -1878,10 +1977,18 @@ public final class SceneEvaluator: Sendable {
                 Float(worldPos.z - cameraPositionWorld.z)
             )
             // Lights shine along local -Z (matching cameras and glTF KHR_lights_punctual).
-            let worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
+            var worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
             let worldRight = worldMat.transformDirection(SIMD3<Double>(1, 0, 0)).normalized() ?? SIMD3<Double>(1, 0, 0)
             let worldUp = worldMat.transformDirection(SIMD3<Double>(0, 1, 0)).normalized() ?? SIMD3<Double>(0, 1, 0)
-            let intensity = pose.lightIntensities[oid] ?? lightData.intensity
+            let authored = pose.lightIntensities[oid] ?? lightData.intensity
+            var intensity = lightData.shaping.exposureStops == 0 ? authored : authored * lightData.shaping.gain
+            var color = lightData.effectiveColor
+            if let sky = snapshot.environment.sunSky, sky.sunLightID == oid, case .directional = lightData.kind {
+                let toSun = sky.directionToSun, sunlight = ScatteredSky.sunlight(toSun: toSun, haze: sky.haze)
+                worldDir = -toSun
+                color *= sunlight
+                if sunlight == .zero { intensity = 0 }
+            }
 
             let innerCos: Double
             let outerCos: Double
@@ -1912,7 +2019,7 @@ public final class SceneEvaluator: Sendable {
                 worldDirection: worldDir,
                 worldRight: worldRight,
                 worldUp: worldUp,
-                linearColor: lightData.color,
+                linearColor: color,
                 intensity: intensity,
                 range: lightData.range,
                 innerCosine: innerCos,
@@ -1922,7 +2029,8 @@ public final class SceneEvaluator: Sendable {
                 castsShadows: lightData.castsShadows,
                 // The lights of the scene keep shining on isolated objects.
                 viewportVisible: snapshot.viewportVisibleIgnoringIsolation(objectID: oid),
-                renderVisible: snapshot.effectiveRenderVisible(objectID: oid)
+                renderVisible: snapshot.effectiveRenderVisible(objectID: oid),
+                shaping: lightData.shaping
             ))
         }
         return result

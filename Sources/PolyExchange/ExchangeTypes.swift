@@ -47,6 +47,12 @@ public struct GLBMotionPathChange: Sendable, Hashable, Codable {
 
 public struct ExchangeConversionReport: Sendable, Hashable, Codable {
     public var motionPathChanges: [GLBMotionPathChange]?
+    /// What sharing one material between plain colors saves. Only for GLB, glTF and FBX.
+    public var materialJoin: MaterialJoinReport?
+    /// What a person still does by hand in the game engine, in one sentence. Only for FBX files with pictures beside them.
+    public var engineStep: String?
+    /// Files written next to an FBX file, as paths seen from it.
+    public var filesBeside: [String]?
     public var losses: [ExchangeLossItem]
     public var informationalNotes: [String]
     public var warnings: [DiagnosticItem]
@@ -134,6 +140,8 @@ public struct GLBExportOptions: Sendable {
     public var dracoBits: Int?
     /// Spelling of detail levels and collision. Nil uses glTF extensions.
     public var gameAssets: GameAssetConvention?
+    /// Put plain colors into one small picture, so that they share one material.
+    public var joinsColors = false
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
@@ -161,14 +169,18 @@ public struct GLBExportOptions: Sendable {
 public struct GLBImportOptions: Sendable, Hashable, Codable {
     /// glTF keeps time in seconds. Without a rate, the importer finds the one that the keys were made for.
     public var defaultFPS: Int?
+    /// The rate of the scene that the file joins. It wins when the keys fit several rates.
+    public var projectFPS: Int?
     public var allowPartialPreview: Bool
     public var allowSkinsAndMorphs: Bool
 
     public init(
         defaultFPS: Int? = nil,
         allowPartialPreview: Bool = false,
-        allowSkinsAndMorphs: Bool = true
+        allowSkinsAndMorphs: Bool = true,
+        projectFPS: Int? = nil
     ) {
+        self.projectFPS = projectFPS.map { min(max($0, TimeClock.minFPS), TimeClock.maxFPS) }
         self.defaultFPS = defaultFPS.map { min(max($0, TimeClock.minFPS), TimeClock.maxFPS) }
         self.allowPartialPreview = allowPartialPreview
         self.allowSkinsAndMorphs = allowSkinsAndMorphs

@@ -9,7 +9,7 @@ Physics does not test the visible mesh of a moving object. It uses a simpler sha
 | Capsule, Cylinder | Rods, cans, wheels. A capsule runs along the longest side of the object, and a cylinder the way it fits closest. Cylinders are truly round, so they roll smoothly |
 | Hull | Anything else without deep hollows. It wraps the object like cling film, with up to 128 corners |
 | Exact surface | Obstacles only: floors, stairs, bowls, terrain |
-| Game Asset shapes | Objects with hollows that move, such as a mug or a chair. Add boxes, balls and hulls in **Game Asset** and they act as one body. Where they overlap, their weight counts once |
+| Game Asset shapes | Objects with hollows that move, such as a mug or a chair. Choose **Keep Openings Free** in **Game Asset** to fit hulls to the hollows, or add boxes, balls and hulls yourself. They act as one body. Where they overlap, their weight counts once |
 
 Shapes follow the evaluated mesh and the object's scale, also when it is uneven or mirrored.
 

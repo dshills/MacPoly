@@ -18,11 +18,13 @@ struct ExchangeStudioView: View {
     @State private var direction = ExchangeDirection.write
     @State private var sidecars = false
     @State private var draco = false
+    @State private var joins = false
     @State private var engine: GameAssetConvention?
     @State private var precision = 14
     @State private var svgCurves = false
     @State private var selected = false
     @State private var pose = false
+    @State private var includesBlinking = true
     @State private var root: URL?
     @State private var check: ExchangeConversionReport?
     @State private var approvals = Set<ExchangeLossCode>()
@@ -32,13 +34,14 @@ struct ExchangeStudioView: View {
     @State private var showBatch = false
     @State private var readSource = false
 
-    init(snapshot: DocumentSnapshot, selection: SelectionState, frame: Int, source: (format: ExchangeFormat, url: URL)? = nil,
+    init(snapshot: DocumentSnapshot, selection: SelectionState, frame: Int, source: (format: ExchangeFormat, url: URL)? = nil, writes: ExchangeFormat? = nil,
          close: @escaping () -> Void) {
         self.snapshot = snapshot
         self.selection = selection
         self.frame = frame
         self.source = source?.url
         self.close = close
+        if let writes { _format = State(initialValue: writes) }
         if let source {
             _format = State(initialValue: source.format)
             _direction = State(initialValue: .read)
@@ -59,9 +62,18 @@ struct ExchangeStudioView: View {
         return engine
     }
     private var showsEngine: Bool {
-        direction == .write && !GameAssetConvention.supported(by: format).isEmpty && snapshot.objects.values.contains { $0.gameAsset != nil }
+        direction == .write && !GameAssetConvention.supported(by: format).isEmpty
+            && (snapshot.objects.values.contains { $0.gameAsset?.hasParts == true } || format == .fbx && hasSurfacePictures)
     }
-    private var reviewKey: String { "\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    /// FBX puts these beside the file, in another order for each engine.
+    private var hasSurfacePictures: Bool {
+        snapshot.materials.values.contains { $0.metallicRoughnessTexture != nil || $0.occlusionTexture != nil }
+    }
+    private var joinsColors: Bool { joins && canJoin }
+    private var canJoin: Bool { direction == .write && !GameAssetConvention.supported(by: format).isEmpty }
+    private var reviewKey: String { "\(joinsColors)/\(includesBlinking)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var showsBlinking: Bool { !pose && [.glb, .gltf, .fbx].contains(format) && snapshot.hasBlinking && !snapshot.clips.isEmpty }
+    private var scene: DocumentSnapshot { showsBlinking && !includesBlinking ? snapshot.withoutBlinking() : snapshot }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -104,13 +116,19 @@ struct ExchangeStudioView: View {
                         }
                     }
                 }
+                if canJoin { JoinColorsOption(isOn: $joins, report: check?.materialJoin) }
+                if showsBlinking {
+                    Toggle("Include automatic blinking", isOn: $includesBlinking)
+                        .help("Turn this off when your game blinks the eyes itself")
+                        .accessibilityIdentifier("macpoly.exchange.profileBlinking")
+                }
                 if showsEngine {
-                    Picker("Detail levels and collision", selection: Binding(
+                    Picker("Game engine", selection: Binding(
                         get: { gameAssets ?? GameAssetConvention.standard(for: format) ?? .gltf }, set: { engine = $0 })) {
                         ForEach(GameAssetConvention.supported(by: format), id: \.self) { Text($0.displayName).tag($0) }
                     }
                     .frame(maxWidth: 340)
-                    .help("Each engine finds lower detail levels and collision by different names.")
+                    .help("Each engine reads detail levels, collision and surface pictures in its own way.")
                     .accessibilityIdentifier("macpoly.exchange.engine")
                 }
             } else {
@@ -136,6 +154,7 @@ struct ExchangeStudioView: View {
                         if direction == .read, let imported {
                             Text("Ready to import \(imported.snapshot.objects.count) objects and \(imported.snapshot.meshes.count) meshes.")
                         } else if check.losses.isEmpty && !check.isBlocked { Text("No approval required.") }
+                        if let step = check.engineStep { EngineStepNote(text: step) }
                         ForEach(Array(check.errors + check.warnings), id: \.id) { diagnostic in
                             Text(diagnostic.message).foregroundStyle(diagnostic.severity == .error ? Color.red : .orange)
                         }
@@ -175,9 +194,9 @@ struct ExchangeStudioView: View {
                 }
                 return
             }
-            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets
-            let report = await Task.detached { [snapshot] in
-                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets)
+            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors
+            let report = await Task.detached { [snapshot = scene] in
+                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets, joinsColors: joined)
             }.value
             if !Task.isCancelled { check = report }
         }
@@ -239,17 +258,17 @@ struct ExchangeStudioView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true
         failure = nil
-        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets
+        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors
         let approved = approvals, copy = imported?.snapshot
         Task {
             defer { busy = false }
             do {
-                try await Task.detached { [snapshot] in
+                try await Task.detached { [snapshot = scene] in
                     if let copy {
                         try PackageWriter().publishImport(copy, to: url)
                     } else {
                         try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
-                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets)
+                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets, joinsColors: joined)
                     }
                 }.value
                 close()

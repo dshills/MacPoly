@@ -77,7 +77,9 @@ enum PhysicsColliders {
         guard !shapes.isEmpty else { throw SimulationCacheError("Add collision shapes in Game Asset first, or choose another shape.") }
         guard simd_reduce_min(simd_abs(scale)) > 1e-9 else { throw SimulationCacheError("The object has no size along one axis. Scale it up first.") }
         var solids = [PhysicsConvexCollider](), surfaces = [PhysicsMeshCollider]()
-        for shape in shapes {
+        let around = shapes.contains(where: \.followsMesh) ? points.map { $0 / scale } : []
+        for stored in shapes {
+            let shape = stored.refitted(to: around)
             let r = shape.transform.rotation
             let q = simd_quatd(ix: r.x, iy: r.y, iz: r.z, r: r.w)
             guard shape.transform.translation.isFinite, simd_length(q).isFinite, simd_length(q) > 1e-6 else {
@@ -107,6 +109,7 @@ enum PhysicsColliders {
                 if square, even(lengths.x, lengths.z), even(lengths.x, lengths.y) {
                     solids.append(.capsule(radius: radius * lengths.x, halfLine: line * lengths.y, center: center, basis: basis))
                 } else { solids.append(try stretched(radius, line, center, axes)) }
+            case .fittedHull(let corners): solids.append(try .hull(corners.map { center + axes * $0 }))
             case .convexHull(let id), .mesh(let id):
                 var cloud = points, faces = triangles
                 if let id {

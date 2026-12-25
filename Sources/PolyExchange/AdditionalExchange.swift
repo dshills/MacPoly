@@ -62,7 +62,7 @@ public enum AdditionalExchange {
                          native: [.geometry, .normals, .uvSets, .colors, .skin, .morph, .instances, .hierarchy],
                          partial: [.animation, .timing, .materials, .alpha, .cameras],
                          notes: ["Binary FBX 7.4 scene with cameras, bones, skin weights, blend shapes, sampled clips, detail levels and collision for game engines. A chosen frame freezes the pose.",
-                                 "Materials carry base color, normal and emission. Lights are omitted."], available: true)
+                                 "Materials carry base color, normal and emission. Roughness, metal and occlusion pictures go beside the file, packed for the engine. Lights are omitted."], available: true)
         }
         if format == .fbx {
             return .init(format: format, direction: direction, units: "UnitScaleFactor", axes: "Any, converted to right handed +Y up",
@@ -216,6 +216,7 @@ public enum AdditionalExchange {
             }.sorted()
             loss(.animation, "Skin and morph channels baked into geometry.", morphs)
             MeshMotionExport.appendLoss(snapshot, ids: Set(included), format: format.rawValue.uppercased(), frame: frame ?? 0, to: &result.report.losses)
+            ParticleExport.appendLoss(snapshot, ids: Set(included), format: format.rawValue.uppercased(), frame: frame ?? 0, to: &result.report.losses)
             loss(.hierarchy, "These editing resources cannot be represented in this file.", extras)
             loss(.animation, "Animation sampled at frame \(frame ?? 0).", snapshot.clips.values.map(\.name).sorted())
             let detail = format == .svg ? " Depth is removed by front projection." :
@@ -243,28 +244,34 @@ public enum AdditionalExchange {
     }
 
     private static func fbx(_ snapshot: DocumentSnapshot, _ selection: SelectionState?, _ frame: Int?, _ expand: Bool,
-                            _ convention: GameAssetConvention?) -> FBXExporter {
+                            _ convention: GameAssetConvention?, _ joins: Bool) -> FBXExporter {
         FBXExporter(snapshot, options: .init(selection: selection.map { Set($0.selectedObjectIDs) }, expandSelection: expand, frame: frame,
-                                             convention: convention ?? .unreal))
+                                             convention: convention ?? .unreal, joinsColors: joins))
     }
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot, selection: SelectionState?,
-                                 frame: Int?, expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil) -> ExchangeConversionReport {
-        if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets).report }
+                                 frame: Int?, expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil,
+                                 joinsColors: Bool = false) -> ExchangeConversionReport {
+        if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors).report }
         if format == .abc { return alembic(snapshot, selection, frame, expandObjectSelection).report }
         return plan(format, snapshot, selection, frame).report
     }
 
     public static func write(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL, selection: SelectionState?,
                              frame: Int?, approved: Set<ExchangeLossCode>, overwrite: Bool = false,
-                             expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil) throws -> ExchangeConversionReport {
+                             expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil,
+                             joinsColors: Bool = false) throws -> ExchangeConversionReport {
         if format == .fbx {
-            let export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets)
+            var export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors)
             if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
             let missing = export.report.requiredLossCodes.subtracting(approved)
             if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, export.report) }
-            try ExchangeFiles(url).publish(try export.scene.encoded(), overwrite: overwrite)
-            return export.report
+            let output = try ExchangeFiles(url)
+            try export.addSurfacePictures(folder: output.prefix)
+            try output.publish(try export.scene.encoded(), resources: export.files, overwrite: overwrite)
+            var report = export.report
+            if !export.files.isEmpty { report.filesBeside = export.files.keys.sorted().map { output.prefix + $0 } }
+            return report
         }
         if format == .abc {
             let export = alembic(snapshot, selection, frame, expandObjectSelection)

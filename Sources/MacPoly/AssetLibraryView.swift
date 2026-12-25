@@ -35,7 +35,7 @@ struct AssetLibraryView: View {
         var hint: String {
             switch self {
             case .examples: "Finished projects. Click one to open it in a new window."
-            case .assets: "Things you made, ready for every project. Click or drag one."
+            case .assets: "Your own things and MacPoly’s, ready for every project. Click or drag one."
             case .props: "Click a model to add it, or drag it to where it should stand."
             case .materials: "Click a material for the selected object, or drag it onto any object."
             case .studios: "Click a set to light and stage your scene."

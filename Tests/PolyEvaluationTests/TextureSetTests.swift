@@ -422,13 +422,13 @@ final class TextureSetTests: XCTestCase {
         XCTAssertEqual(reasons[bowl], "another clear coat")
         XCTAssertEqual(reasons[bottle], "another transmission and transparency")
         XCTAssertEqual(reasons[stand], "locked")
-        // Baking makes one set, so there everything has to fit.
+        // A bake gives each kind a set too. Only what cannot be drawn at all is refused.
         var bake = DetailBakeSettings(maps: [.color], size: 256, padding: 4)
         bake.packs = true
         let high = scene.add("High", try fresh(shared), [paint])
-        XCTAssertThrowsError(try TextureSetMaker.bake(ids.dropLast().map { DetailPair(low: $0, high: [high]) }, settings: bake, in: scene.doc)) { error in
-            for misfit in misfits where misfit.id != stand { XCTAssertTrue("\(error)".contains("‘\(misfit.name)’"), "\(error)") }
-        }
+        let kinds = try TextureSetMaker.bake(ids.dropLast().map { DetailPair(low: $0, high: [high]) }, settings: bake, in: scene.doc)
+        XCTAssertEqual(kinds.sets.map(\.objectIDs), [[vase], [crate, box, twin], [bowl], [bottle]])
+        XCTAssertThrowsError(try TextureSetMaker.bake(ids.map { DetailPair(low: $0, high: [high]) }, settings: bake, in: scene.doc), "A locked object cannot change.")
         // What the button leaves has to go through.
         let rest = ids.filter { reasons[$0] == nil }
         XCTAssertTrue(TextureSetMaker.misfits(rest, splits: false, in: scene.doc).isEmpty)
@@ -477,6 +477,113 @@ final class TextureSetTests: XCTestCase {
         XCTAssertNoThrow(try apply(TextureSetMaker.combine(ids, settings: once, in: scene.doc).command, scene.doc))
     }
 
+    /// The glass of a lantern goes to the glass of the others, and its metal to the metal, while it stays one object with one mesh.
+    func testMaterialsOfOneObjectGoToDifferentSets() throws {
+        var scene = Scene()
+        let dots = try image("Dots", srgb: true) { x, y in [UInt8(120 + x), UInt8(80 + y * 2), 60, 255] }
+        var brass = MaterialResource(name: "Brass", metallicFactor: 1, roughnessFactor: 0.3)
+        brass.baseColorTexture = TextureBinding(imageID: dots.id)
+        let iron = MaterialResource(name: "Iron", baseColorFactor: [0.2, 0.2, 0.25, 1], metallicFactor: 1, roughnessFactor: 0.6), wood = MaterialResource(name: "Wood", baseColorFactor: [0.5, 0.3, 0.1, 1])
+        var glass = MaterialResource(name: "Glass", baseColorFactor: [0.7, 0.9, 1, 0.3], roughnessFactor: 0.1)
+        glass.alphaMode = .blend
+        var amber = MaterialResource(name: "Amber", baseColorFactor: [1, 0.6, 0.1, 0.4], roughnessFactor: 0.1)
+        amber.alphaMode = .blend
+        // Smooth, so that normals at the border of glass and metal come from both sides.
+        var round = try MeshHandle.uvSphere(radius: 1, segments: 16)
+        round = try round.setFaceAttributes(faceIDs: withExtendedLifetime(round) { round.faces.map(\.id) }, smooth: true).get().mesh
+        let (middle, foot) = withExtendedLifetime(round) {
+            let count = round.faces.count
+            return (round.faces.enumerated().filter { $0.offset >= count / 4 && $0.offset < count * 3 / 4 }.map(\.element.id), round.faces.suffix(count / 8).map(\.id))
+        }
+        round = try round.setFaceAttributes(faceIDs: middle, materialSlot: 1).get().mesh
+        round = try round.setFaceAttributes(faceIDs: foot, materialSlot: 2).get().mesh
+        let lantern = scene.add("Lantern", round, [brass, glass, iron], images: [dots]), twin = scene.add("Twin", round, [iron, amber, iron], at: Transform(translation: [3, 0, 0]))
+        let crate = scene.add("Crate", try fresh(cube()), [wood], at: Transform(translation: [6, 0, 0])), pane = scene.add("Pane", try fresh(cube()), [glass, wood], at: Transform(translation: [9, 0, 0]))
+        let ids = [lantern, twin, crate, pane], plan = TextureSetMaker.plan(ids, in: scene.doc)
+        XCTAssertEqual(plan.misfits, [])
+        XCTAssertEqual(plan.sets, 2)
+        XCTAssertEqual(plan.differences, "transparency")
+        XCTAssertEqual(TextureSetMaker.misfits([lantern], splits: false, in: scene.doc).map(\.reason), ["materials with a different transparency"])
+
+        for keeps in [true, false] {
+            let result = try TextureSetMaker.combine(ids, settings: settings(512) { $0.keepsMaps = keeps }, in: scene.doc), after = try apply(result.command, scene.doc)
+            XCTAssertEqual(result.sets.map(\.objectIDs), [[lantern, twin, crate], [lantern, twin, pane]])
+            XCTAssertEqual(result.objectIDs, ids, "Each object counts once.")
+            let solid = result.sets[0].materialID, clear = result.sets[1].materialID
+            XCTAssertEqual(after.materials[solid]?.alphaMode, .opaque)
+            XCTAssertEqual(after.materials[clear]?.alphaMode, .blend)
+            for id in [lantern, twin] {
+                let data = try XCTUnwrap(after.objects[id]?.kind.meshData), mesh = try XCTUnwrap(after.meshes[data.meshID])
+                XCTAssertEqual(data.materialSlots, [solid, clear, solid])
+                XCTAssertEqual(withExtendedLifetime(mesh) { Set(mesh.faces.map(\.materialSlot)) }, [0, 1], "One slot for each set.")
+                XCTAssertEqual(mesh.faceCount, round.faceCount)
+                XCTAssertEqual(mesh.vertexCount, round.vertexCount, "It stays in one piece.")
+                XCTAssertEqual(mesh.uvLayers.count, keeps ? round.uvLayers.count + 1 : 1)
+            }
+            XCTAssertEqual(after.objects[pane]?.kind.meshData?.materialSlots, [clear, clear])
+            XCTAssertNotEqual(after.objects[lantern]?.kind.meshData?.meshID, after.objects[twin]?.kind.meshData?.meshID)
+            for id in ids { XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id)), 0.03, scene.doc.objects[id]?.name ?? "") }
+
+            let again = try TextureSetMaker.combine(ids, settings: settings(512) { $0.keepsMaps = keeps }, in: after)
+            XCTAssertEqual(again.sets.map(\.materialID), [solid, clear])
+            XCTAssertEqual(try apply(again.command, after).materials.count, after.materials.count)
+        }
+    }
+
+    /// The glass and the metal of a simple lantern get images each, with and without a new UV map, and are made again together.
+    func testDetailGoesToTheSetOfEachMaterial() throws {
+        var scene = Scene()
+        let brass = MaterialResource(name: "Brass", baseColorFactor: [0.8, 0.6, 0.2, 1], metallicFactor: 1, roughnessFactor: 0.3), wood = MaterialResource(name: "Wood", baseColorFactor: [0.5, 0.3, 0.1, 1])
+        var glass = MaterialResource(name: "Glass", baseColorFactor: [0.6, 0.9, 1, 0.3], roughnessFactor: 0.1)
+        glass.alphaMode = .blend
+        let gray = MaterialResource(name: "Gray")
+        var clear = MaterialResource(name: "Clear")
+        clear.alphaMode = .blend
+        var shape = try MeshHandle.cube().uvSmartUnwrap().get().mesh
+        shape = try shape.setFaceAttributes(faceIDs: withExtendedLifetime(shape) { shape.faces.prefix(4).map(\.id) }, materialSlot: 1).get().mesh
+        let away = Transform(translation: [3, 0, 0])
+        let high = scene.add("Lantern_high", shape.clone(withNewID: MeshID()), [brass, glass]), low = scene.add("Lantern_low", shape, [gray, clear])
+        let crateHigh = scene.add("Crate_high", try fresh(cube()), [wood], at: away), crate = scene.add("Crate_low", try fresh(cube()), [nil], at: away)
+        let pairs = [DetailPair(low: low, high: [high]), DetailPair(low: crate, high: [crateHigh])]
+        for packs in [true, false] {
+            for maps in [Set(DetailMap.allCases), [.color, .roughness, .metal]] {
+                var bake = DetailBakeSettings(maps: maps, size: 256, padding: 4)
+                (bake.packs, bake.name, bake.occlusionSamples) = (packs, "Lantern", 4)
+                // Without a new map the crate would lie on the metal, so it stays out.
+                let some = packs ? pairs : [pairs[0]]
+                let result = try TextureSetMaker.bake(some, settings: bake, in: scene.doc), after = try apply(result.command, scene.doc)
+                XCTAssertEqual(result.sets.map(\.objectIDs), [packs ? [low, crate] : [low], [low]])
+                XCTAssertEqual(result.sets.map(\.name), ["Lantern", "Lantern 2"])
+                XCTAssertEqual(result.overlapping, [])
+                guard result.sets.count == 2 else { return }
+                let solid = result.sets[0].materialID, seeThrough = result.sets[1].materialID
+                XCTAssertEqual(after.materials[solid]?.alphaMode, .opaque)
+                XCTAssertEqual(after.materials[seeThrough]?.alphaMode, .blend)
+                XCTAssertEqual(after.objects[low]?.kind.meshData?.materialSlots, [solid, seeThrough])
+                let mesh = try XCTUnwrap(after.meshes[XCTUnwrap(after.objects[low]?.kind.meshData?.meshID)])
+                XCTAssertEqual(mesh.faceCount, shape.faceCount)
+                XCTAssertEqual(mesh.uvLayers.count, packs ? shape.uvLayers.count + 1 : shape.uvLayers.count)
+                XCTAssertLessThan(difference(try look(scene.doc, high), try look(after, low)), 0.03)
+
+                XCTAssertNotNil(after.materials[solid]?.detailBake)
+                XCTAssertEqual(after.materials[solid]?.detailBake, after.materials[seeThrough]?.detailBake)
+                XCTAssertTrue(OldBake.find(in: after).isEmpty)
+                var changed = after
+                changed.materials[seeThrough]?.name = "Panes"
+                let key = try XCTUnwrap(changed.objects[high]?.kind.meshData?.meshID)
+                changed = try apply(.replaceMesh(meshID: key, newMesh: XCTUnwrap(changed.meshes[key]).applyTransform(Transform(scale: [1, 1.01, 1]).matrix).get().mesh, label: "Taller"), changed)
+                let old = OldBake.find(in: changed)
+                XCTAssertEqual(old.map { Set($0.materialIDs) }, [[solid, seeThrough]], "One bake, whichever of its materials is asked for.")
+                guard case .detail(let again, let settings)? = old.first?.again else { return XCTFail("Cannot be made again.") }
+                XCTAssertEqual(again, some)
+                let renewed = try TextureSetMaker.bake(again, settings: settings, in: changed)
+                XCTAssertEqual(renewed.sets.map(\.materialID), [solid, seeThrough])
+                XCTAssertEqual(renewed.sets.map(\.name), ["Lantern", "Panes"])
+                XCTAssertTrue(OldBake.find(in: try apply(renewed.command, changed)).isEmpty)
+            }
+        }
+    }
+
     // MARK: - Surface patterns
 
     private func patterned(_ pattern: ProceduralSurfacePattern, scale: Double = 0.6, color: SIMD4<Double> = [0.6, 0.45, 0.3, 1]) -> MaterialResource {
@@ -515,6 +622,137 @@ final class TextureSetTests: XCTestCase {
         XCTAssertEqual(meshes[0], meshes[1])
         XCTAssertNotEqual(meshes[0], meshes[2])
         for id in ids { XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id), within: 0.05), 0.05) }
+    }
+
+    /// A bake says when faces of one object share their place, and packing takes them apart.
+    func testABakeNamesFacesThatLieOnEachOther() throws {
+        let box = try cube(), quarter = try XCTUnwrap(box.uvCoordinates(layerID: box.renderUVLayerID))
+        // Every side of the box shows the whole square, as a crate with one repeated plank picture does.
+        var stacked = quarter
+        for face in box.faces {
+            for (i, c) in (Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)).enumerated() {
+                stacked[c] = [SIMD2(0.1, 0.1), SIMD2(0.9, 0.1), SIMD2(0.9, 0.9), SIMD2(0.1, 0.9)][i % 4]
+            }
+        }
+        var scene = Scene()
+        let red = MaterialResource(name: "Red", baseColorFactor: [0.8, 0.1, 0.1, 1])
+        let high = scene.add("Box_high", try fresh(cube()), [red]), low = scene.add("Box_low", try fresh(box).replacingActiveUVs(stacked), [nil])
+        var bake = DetailBakeSettings()
+        bake.size = 256
+        bake.maps = [.color]
+        bake.packs = false
+        let folded = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc)
+        XCTAssertEqual(folded.overlapping, [low])
+        XCTAssertTrue(folded.notes.contains { $0.contains("6 of 6 faces of ‘Box_low’") }, "\(folded.notes)")
+        bake.packs = true
+        let apart = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc)
+        XCTAssertEqual(apart.overlapping, [])
+        XCTAssertFalse(apart.notes.contains { $0.contains("lie on each other") }, "\(apart.notes)")
+    }
+
+    /// A bake remembers its models. Changing one of them marks it, moving both together does not.
+    func testABakeKnowsWhenItsModelChanged() throws {
+        var scene = Scene()
+        let red = MaterialResource(name: "Red", baseColorFactor: [0.8, 0.1, 0.1, 1]), away = Transform(translation: [2, 0, 0.3])
+        let high = scene.add("Box_high", try fresh(cube()), [red], at: away), low = scene.add("Box_low", try fresh(cube()), [nil], at: away)
+        let other = scene.add("Other", try fresh(cube()), [red])
+        var bake = DetailBakeSettings()
+        (bake.size, bake.maps) = (64, [.color])
+        let made = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc)
+        let baked = try apply(made.command, scene.doc)
+        XCTAssertEqual(baked.materials[made.materialID]?.detailBake?.parts.map(\.low.object), [low])
+        XCTAssertTrue(OldBake.find(in: baked).isEmpty)
+        XCTAssertEqual(OldBake.find([low], current: true, in: baked).first?.again, .detail([DetailPair(low: low, high: [high])], bake))
+
+        func change(_ id: ObjectID, _ make: (MeshHandle) throws -> MeshHandle) throws -> DocumentSnapshot {
+            let key = try XCTUnwrap(baked.objects[id]?.kind.meshData?.meshID)
+            return try apply(.replaceMesh(meshID: key, newMesh: make(XCTUnwrap(baked.meshes[key])), label: "Change"), baked)
+        }
+        let taller: (MeshHandle) throws -> MeshHandle = { try $0.applyTransform(Transform(scale: [1, 1.2, 1]).matrix).get().mesh }
+        let shape = try change(low, taller), detail = try change(high, taller)
+        XCTAssertEqual(OldBake.find(in: shape).map(\.reasons), [[.shape]])
+        XCTAssertEqual(OldBake.find(in: detail).map(\.reasons), [[.detail]])
+        XCTAssertEqual(OldBake.find([low], light: false, in: shape).first?.objectIDs, [low])
+        XCTAssertTrue(OldBake.find([other], in: shape).isEmpty)
+        XCTAssertTrue(OldBake.find([low], light: true, in: shape).isEmpty)
+        let map = try change(low) { mesh in try mesh.replacingActiveUVs(XCTUnwrap(mesh.uvCoordinates()).map { $0 * 0.5 }) }
+        XCTAssertEqual(OldBake.find(in: map).map(\.reasons), [[.shape]], "The images no longer lie where the map says.")
+
+        let turned = Transform(translation: [-1, 4, 0.7], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 33), scale: [2, 2, 2])
+        let both = try apply(.transformObjects(transforms: [low: turned, high: turned], label: "Move"), baked)
+        XCTAssertTrue(OldBake.find(in: both).isEmpty)
+        let one = try apply(.setTransform(objectID: high, transform: turned), baked)
+        XCTAssertEqual(OldBake.find(in: one).map(\.reasons), [[.detail]])
+
+        // Without its detailed model a bake still fits, but it cannot be made again.
+        let alone = try apply(.deleteObjects(objectIDs: [high], keepChildren: false), baked)
+        XCTAssertTrue(OldBake.find(in: alone).isEmpty)
+        let gone = try apply(.deleteObjects(objectIDs: [high], keepChildren: false), shape), stuck = try XCTUnwrap(OldBake.find(in: gone).first)
+        XCTAssertNil(stuck.again)
+        XCTAssertTrue(stuck.message.contains("no longer in the project"), stuck.message)
+        XCTAssertTrue(OldBake.find(in: try apply(OldBake.keeping(stuck, in: gone), gone)).isEmpty)
+
+        // Made again under a new name, it is the same material.
+        var renamed = shape
+        renamed.materials[made.materialID]?.name = "Crate Look"
+        guard case .detail(let pairs, let settings)? = OldBake.find(in: renamed).first?.again else { return XCTFail("Cannot be made again.") }
+        let again = try apply(try TextureSetMaker.bake(pairs, settings: settings, in: renamed).command, renamed)
+        XCTAssertEqual(again.objects[low]?.kind.meshData?.materialSlots.first, made.materialID)
+        XCTAssertTrue(OldBake.find(in: again).isEmpty)
+
+        // Projects from before this have no record.
+        var earlier = shape
+        earlier.materials[made.materialID]?.detailBake = nil
+        XCTAssertTrue(OldBake.find(in: earlier).isEmpty)
+    }
+
+    func testBakedLightKnowsWhenItsSceneChanged() throws {
+        var scene = Scene()
+        let floor = scene.add("Floor", try fresh(cube()), [MaterialResource(name: "Gray")], at: Transform(scale: [4, 0.1, 4]))
+        let box = scene.add("Box", try fresh(cube()), [MaterialResource(name: "Gray")], at: Transform(translation: [0, 0.6, 0]))
+        let lamp = SceneObject(name: "Lamp", collectionID: scene.doc.rootCollectionID, transform: Transform(translation: [0, 3, 0]), kind: .light(LightData(kind: .point, intensity: 10)))
+        scene.doc = try apply(.addObject(object: lamp, mesh: nil), scene.doc)
+        let settings = LightBakeSettings(size: 64, samples: 1, bounces: 0, padding: 2)
+        func bake(_ ids: [ObjectID], _ settings: LightBakeSettings, _ doc: DocumentSnapshot) throws -> DocumentSnapshot {
+            try apply(LightBaker.bake(ids, settings: settings, in: doc) { points, _ in points.map { _ in SIMD4(0.5, 0.5, 0.5, 1) } }.command, doc)
+        }
+        let baked = try bake([floor, box], settings, scene.doc)
+        XCTAssertTrue(OldBake.find(in: baked).isEmpty)
+
+        let moved = try apply(.setTransform(objectID: box, transform: Transform(translation: [1, 0.6, 0])), baked), old = try XCTUnwrap(OldBake.find(in: moved).first)
+        XCTAssertEqual(old.objectIDs, [box])
+        XCTAssertEqual(old.reasons, [.place])
+        XCTAssertEqual(old.again, .light([floor, box], settings), "Both share one image, so both are traced again.")
+        XCTAssertTrue(OldBake.find([floor], in: moved).isEmpty)
+        let dark = try apply(.setTransform(objectID: lamp.id, transform: Transform(translation: [0, 5, 0])), baked)
+        XCTAssertEqual(OldBake.find(in: dark).map(\.reasons), [[.lamps]])
+        XCTAssertEqual(Set(OldBake.find(in: dark).flatMap(\.objectIDs)), [floor, box])
+        var renamed = baked
+        renamed.objects[lamp.id]?.name = "Sun"
+        XCTAssertTrue(OldBake.find(in: renamed).isEmpty)
+        XCTAssertTrue(OldBake.find(in: try bake([floor, box], settings, moved)).isEmpty)
+
+        // The size, warmth and reach of a lamp change what it lights. The group it is mixed in does not.
+        func shaped(_ change: (inout LightShaping) -> Void) throws -> [Set<OldBake.Reason>] {
+            var next = baked
+            guard case .light(var light) = try XCTUnwrap(next.objects[lamp.id]).kind else { return [] }
+            change(&light.shaping)
+            next.objects[lamp.id]?.kind = .light(light)
+            return OldBake.find(in: next).map(\.reasons)
+        }
+        XCTAssertEqual(try shaped { $0.sourceRadius = 0.2 }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.temperatureKelvin = 3000 }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.exposureStops = 1 }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.reach = .except([box]) }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.group = "Warm" }, [])
+        var outside = baked
+        outside.environment.sunSky = SunSky()
+        XCTAssertEqual(OldBake.find(in: outside).map(\.reasons), [[.lamps]])
+        let sunny = try bake([floor, box], settings, outside)
+        XCTAssertTrue(OldBake.find(in: sunny).isEmpty)
+        var evening = sunny
+        evening.environment.sunSky?.placement = .angles(elevation: 5, azimuth: 135)
+        XCTAssertEqual(OldBake.find(in: evening).map(\.reasons), [[.lamps]])
     }
 
     func testPatternsAreBakedFromDetail() throws {
@@ -567,7 +805,8 @@ final class TextureSetTests: XCTestCase {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let shader = root.appending(path: "Sources/PolyMetal/Shaders/MacPolyShaders.metal"), copy = root.appending(path: "Sources/PolyGeometry/src/pg_surface_pattern_shader.hpp")
         guard FileManager.default.fileExists(atPath: shader.path) else { throw XCTSkip("The source is not on this Mac.") }
-        let metal = try String(contentsOf: shader, encoding: .utf8)
+        // This line only tells the Metal compiler how exact its math must be. It is no part of the pattern, and C++ has no use for it.
+        let metal = try String(contentsOf: shader, encoding: .utf8).replacingOccurrences(of: "#pragma METAL fp math_mode(relaxed)\n", with: "")
         let functions = try String(contentsOf: copy, encoding: .utf8).components(separatedBy: "\n}\n").map { $0 + "\n}\n" }.dropLast()
         XCTAssertEqual(functions.count, 7)
         for function in functions {

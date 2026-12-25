@@ -141,11 +141,14 @@ public struct InspectorView: View {
                             case .mesh(let mData):
                                 let hair = HairSection(editor: editorState, object: obj)
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
+                                OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
                                 VertexGroupsSection(editor: editorState, object: obj, data: mData).onlyActive(in: editorState)
                                 PhysicsSection(editor: editorState)
+                                ParticleSection(editor: editorState)
+                                ShatterSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 ShapeKeyPanel(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
@@ -157,9 +160,11 @@ public struct InspectorView: View {
                                 CameraInspector(editor: editorState, id: obj.id, camera: cam).id(obj.id)
                                     .environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .light(let light):
-                                lightSection(obj: obj, light: light).environment(\.shared, editorState.sharing.context(.settings, in: editorState))
+                                LightSection(editor: editorState, object: obj, light: light).id(obj.id)
+                                    .environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .empty:
                                 if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume).onlyActive(in: editorState) }
+                                else { ForceSection(editor: editorState) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj).onlyActive(in: editorState) }
                             objectConstraintsSection(obj).onlyActive(in: editorState)
@@ -250,7 +255,7 @@ public struct InspectorView: View {
                             onChange: @escaping @MainActor @Sendable (Double) -> Void) -> some View {
         let binding = Binding(get: { value }, set: { onChange($0) })
         return HStack {
-            Text(title)
+            Text(title).fixedSize()
             Slider(value: binding, in: range).accessibilityLabel(title)
             TextField(title, value: binding, format: .number.precision(.fractionLength(0...5)))
                 .textFieldStyle(.roundedBorder)
@@ -285,23 +290,13 @@ public struct InspectorView: View {
                             .font(.caption.monospacedDigit())
                     }
                 case .inset(_, _, let thick, let depth, let each):
-                    HStack {
-                        Text("Thickness")
-                        Slider(value: Binding(
-                            get: { thick },
-                            set: { editorState.updateInsetPreview(thickness: $0, depth: depth) }
-                        ), in: 0.005...0.8)
-                        Text(editorState.snapshot.displayUnit.format(thick))
-                            .font(.caption.monospacedDigit())
+                    // The slider ends at the widest inset that fits. A typed value may go past it and is told so.
+                    let unit = editorState.snapshot.displayUnit, widest = editorState.insetWidest ?? max(0.8, thick)
+                    editFactor("Thickness (\(unit.symbol))", unit.fromMeters(thick), range: unit.fromMeters(widest / 200)...unit.fromMeters(widest)) {
+                        editorState.updateInsetPreview(thickness: unit.toMeters($0), depth: depth)
                     }
-                    HStack {
-                        Text("Depth")
-                        Slider(value: Binding(
-                            get: { depth },
-                            set: { editorState.updateInsetPreview(thickness: thick, depth: $0) }
-                        ), in: -1.0...1.0)
-                        Text(editorState.snapshot.displayUnit.format(depth))
-                            .font(.caption.monospacedDigit())
+                    editFactor("Depth (\(unit.symbol))", unit.fromMeters(depth), range: unit.fromMeters(-1)...unit.fromMeters(1)) {
+                        editorState.updateInsetPreview(thickness: thick, depth: unit.toMeters($0))
                     }
                     Toggle("Each Face", isOn: Binding(
                         get: { each },
@@ -331,6 +326,8 @@ public struct InspectorView: View {
                     MeshToolControls(editor: editorState, tool: tool, values: values)
                 case .budget(let budget):
                     TriangleBudgetControls(editor: editorState, session: budget)
+                case .volumeMesh(let session):
+                    VolumeMeshControls(editor: editorState, session: session)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
@@ -586,6 +583,7 @@ public struct InspectorView: View {
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
             case .empty:
                 if let kind = obj.volume?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, kind.title) }
+                if let kind = obj.forceField?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, "Force") }
                 return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
             }
         }()
@@ -1469,6 +1467,7 @@ public struct InspectorView: View {
             .font(.caption)
 
         case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
+            StudioHint("A ready-made loop that ignores forces and obstacles. For particles that react to the scene, use Particles further down.")
             Picker("Preset", selection: Binding(
                 get: { preset },
                 set: { p in
@@ -1678,7 +1677,21 @@ public struct InspectorView: View {
 
                     Divider()
 
-                    // 5. High-to-Low Map Baker
+                    // 5. Fog in the shape of the mesh
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Into Fog")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Button("Turn into Fog…") { editorState.executeCommand(id: "volume.fromMesh") }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .help("Turns the selected meshes into fog of the same shape. You see it at once.")
+                            .accessibilityIdentifier("macpoly.inspector.meshToFog")
+                    }
+
+                    Divider()
+
+                    // 6. High-to-Low Map Baker
                     VStack(alignment: .leading, spacing: 5) {
                         Text("High-to-Low Map Baker")
                             .font(.caption.weight(.semibold))
@@ -1773,7 +1786,7 @@ public struct InspectorView: View {
                         Text("Smart UV Auto-Seam & Equalize")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text("Automatically marks sharp-angle seams (45°), runs LSCM unwrap, equalizes texel density, and packs UV islands cleanly.")
+                        Text("Cuts at sharp corners, and wherever a piece would fold over itself. Then gives every piece the same detail and packs them.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         Button {
@@ -2344,123 +2357,6 @@ public struct InspectorView: View {
                     }
                     .environment(\.shared, editorState.sharing.context(.material(slot: slot), in: editorState))
                 }
-            }
-        }
-    }
-
-    // MARK: - Camera & Light Sections (SURF-03)
-
-    private func lightSection(obj: SceneObject, light: LightData) -> some View {
-        let kindIndex: Int = {
-            switch light.kind {
-            case .directional: return 0
-            case .point: return 1
-            case .spot: return 2
-            case .area: return 3
-            }
-        }()
-
-        return StudioSection("Light", systemImage: "sun.max", open: true) {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Type", selection: Binding(
-                    get: { kindIndex },
-                    set: { idx in
-                        var copy = light
-                        switch idx {
-                        case 0: copy.kind = .directional
-                        case 1: copy.kind = .point
-                        case 2: copy.kind = .spot(innerConeDegrees: 20, outerConeDegrees: 35)
-                        default: copy.kind = .area(width: 2.0, height: 1.5)
-                        }
-                        editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
-                    }
-                )) {
-                    Text("Sun").tag(0)
-                    Text("Point").tag(1)
-                    Text("Spot").tag(2)
-                    Text("Area").tag(3)
-                }
-                .labelsHidden()
-                .shared("kind", type: true)
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-
-                let unitLabel = (kindIndex == 0) ? "lux" : "cd"
-                HStack {
-                    Text("Intensity (\(unitLabel))").font(.caption)
-                    SharedSlider(value: Binding(
-                        get: { light.intensity },
-                        set: { v in
-                            var copy = light
-                            copy.intensity = v
-                            editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
-                        }
-                    ), in: 0...100).shared("intensity")
-                    Text(String(format: "%.1f", light.intensity)).font(.caption.monospacedDigit())
-                }
-
-                if case .spot(let inner, let outer) = light.kind {
-                    HStack {
-                        Text("Core").font(.caption2)
-                        SharedSlider(value: Binding(
-                            get: { inner },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .spot(innerConeDegrees: min(v, outer - 1), outerConeDegrees: outer)
-                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
-                            }
-                        ), in: 1...85).shared("kind.spot.innerConeDegrees")
-                        Text(String(format: "%.0f°", inner)).font(.caption2.monospacedDigit())
-                    }
-                    HStack {
-                        Text("Cone").font(.caption2)
-                        SharedSlider(value: Binding(
-                            get: { outer },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .spot(innerConeDegrees: min(inner, v - 1), outerConeDegrees: v)
-                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
-                            }
-                        ), in: 2...89).shared("kind.spot.outerConeDegrees")
-                        Text(String(format: "%.0f°", outer)).font(.caption2.monospacedDigit())
-                    }
-                } else if case .area(let width, let height) = light.kind {
-                    HStack {
-                        Text("Width (m)").font(.caption2)
-                        SharedSlider(value: Binding(
-                            get: { width },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .area(width: max(0.05, v), height: height)
-                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
-                            }
-                        ), in: 0.1...10.0).shared("kind.area.width")
-                        Text(String(format: "%.2f", width)).font(.caption2.monospacedDigit())
-                    }
-                    HStack {
-                        Text("Height (m)").font(.caption2)
-                        SharedSlider(value: Binding(
-                            get: { height },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .area(width: width, height: max(0.05, v))
-                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
-                            }
-                        ), in: 0.1...10.0).shared("kind.area.height")
-                        Text(String(format: "%.2f", height)).font(.caption2.monospacedDigit())
-                    }
-                }
-
-                Toggle("Cast Shadows", isOn: Binding(
-                    get: { light.castsShadows },
-                    set: { v in
-                        var copy = light
-                        copy.castsShadows = v
-                        editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
-                    }
-                ))
-                .shared("castsShadows")
-                .font(.caption)
             }
         }
     }

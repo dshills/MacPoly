@@ -37,13 +37,16 @@ public struct GameAssetRealization: Sendable {
     public private(set) var consumed = Set<ObjectID>()
     public private(set) var warnings = [DiagnosticItem]()
     public private(set) var errors = [DiagnosticItem]()
+    /// Owners whose mesh changed after their hulls were fitted.
+    public private(set) var outdated = Set<ObjectID>()
+    private var unlitMaterials = [MaterialID: MaterialID]()
 
     /// - Parameter collisionBesideOwner: Place collision next to the owner instead of below it.
     ///   Unreal only matches collision that shares the render mesh's parent.
     public init(_ source: DocumentSnapshot, owners: Set<ObjectID>, collisionBesideOwner: Bool = false,
-                evaluator: SceneEvaluator = SceneEvaluator()) {
+                evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) {
         snapshot = source
-        let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset != nil }
+        let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset?.hasParts == true }
         guard !hosts.isEmpty else { return }
         var needed = Set(hosts)
         for id in hosts { needed.formUnion(source.objects[id]?.gameAsset?.sourceObjectIDs ?? []) }
@@ -63,7 +66,13 @@ public struct GameAssetRealization: Sendable {
                     roles[object.id] = .level(owner: id, index: offset + 1)
                 } catch { fail(owner, "LOD\(offset + 1): \(error.localizedDescription)") }
             }
-            for (offset, shape) in spec.collisions.enumerated() {
+            if spec.hasOutdatedHulls(for: base) {
+                outdated.insert(id)
+                warn(owner, "changed after its collision was fitted. Fit it again with the round arrow in Game Asset, or with game_asset_hollow.")
+            }
+            let around = spec.collisions.contains(where: \.followsMesh) ? Self.points(base) : []
+            for (offset, stored) in spec.collisions.enumerated() {
+                let shape = stored.refitted(to: around)
                 do {
                     let object = try makeCollision(shape, owner: owner, base: base, evaluated: evaluated,
                                                    source: source, beside: collisionBesideOwner)
@@ -142,16 +151,27 @@ public struct GameAssetRealization: Sendable {
     }
 
     /// Points of the evaluated mesh at rest, for fitting collision to it.
-    public static func restPoints(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) throws -> [SIMD3<Double>] {
+    public static func restPoints(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> [SIMD3<Double>] {
         guard let mesh = restMeshes([id], in: source, evaluator: evaluator)[id], mesh.vertexCount > 0 else {
             throw PolyCoreError.invalidOperation("The object has no evaluated mesh.")
         }
-        return withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+        return points(mesh)
+    }
+
+    private static func points(_ mesh: MeshHandle) -> [SIMD3<Double>] {
+        withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+    }
+
+    /// Whether the mesh changed after the object's hulls were fitted.
+    public static func hasOutdatedHulls(_ id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) -> Bool {
+        guard let spec = source.objects[id]?.gameAsset, spec.hullsFittedTo != nil, spec.hasFittedHulls,
+              let mesh = restMeshes([id], in: source, evaluator: evaluator)[id] else { return false }
+        return spec.hasOutdatedHulls(for: mesh)
     }
 
     /// Turns a generated level into a mesh object beside its owner that can be edited by hand.
     public static func editableLevel(_ levelID: UUID, of owner: ObjectID, in source: DocumentSnapshot,
-                                     evaluator: SceneEvaluator = SceneEvaluator()) throws -> DocumentCommand {
+                                     evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> DocumentCommand {
         guard let host = source.objects[owner], var spec = host.gameAsset, let index = spec.levels.firstIndex(where: { $0.id == levelID }),
               case .reduced = spec.levels[index].source else {
             throw PolyCoreError.invalidOperation("Choose a generated detail level.")
@@ -203,6 +223,15 @@ public struct GameAssetRealization: Sendable {
         return object
     }
 
+    /// The material without its baked light, once for all levels that need it.
+    private mutating func unlit(_ material: MaterialResource) -> MaterialID {
+        if let known = unlitMaterials[material.id] { return known }
+        let copy = material.withoutBakedLight.copied(id: MaterialID(), name: "\(material.name) Unlit")
+        snapshot.materials[copy.id] = copy
+        unlitMaterials[material.id] = copy.id
+        return copy.id
+    }
+
     private mutating func makeLevel(_ level: DetailLevel, index: Int, owner: SceneObject, data: MeshObjectData, base: MeshHandle,
                                     evaluated: [ObjectID: MeshHandle], source: DocumentSnapshot) throws -> SceneObject {
         let id = MeshID(), name = "\(owner.name)_LOD\(index)"
@@ -212,8 +241,14 @@ public struct GameAssetRealization: Sendable {
         switch level.source {
         case .reduced(let ratio, let preserve):
             let extra = Set(base.uvLayers.map(\.id)).subtracting([base.renderUVLayerID])
+            // Baked light belongs to the exact shape it was traced on.
+            for (slot, material) in data.materialSlots.enumerated() {
+                guard let material, let lit = source.materials[material], lit.bakedLight != nil else { continue }
+                result.materialSlots[slot] = unlit(lit)
+                warn(owner, "LOD\(index) has no baked light. To light it, choose Make Editable for this level and bake that object too.")
+            }
             let used = Set(data.materialSlots.compactMap { $0.flatMap { source.materials[$0] } }
-                .flatMap { $0.allTextureBindings.compactMap(\.uvLayerID) })
+                .flatMap { $0.withoutBakedLight.allTextureBindings.compactMap(\.uvLayerID) })
             // Reduction carries the active map into the new mesh's only layer, which is map 0.
             guard base.renderUVLayerID == base.activeUVLayerID,
                   used.isEmpty || (used == [0] && base.activeUVLayerID == 0) else {
@@ -236,7 +271,7 @@ public struct GameAssetRealization: Sendable {
             result.materialSlots = otherData.materialSlots
             result.skinBinding = otherData.skinBinding
             // Shapes pair by name so that the owner's animation drives both meshes.
-            result.shapeKeys = otherData.shapeKeys.map { key in
+            result.shapeKeys = otherData.shownShapeKeys().map { key in
                 guard let match = data.shapeKeys.first(where: { $0.name == key.name }) else { return key }
                 return ShapeKey(id: match.id, name: key.name, weight: match.weight, vertexDeltas: key.vertexDeltas, range: match.range,
                                 isMuted: match.isMuted, isSolo: match.isSolo)
@@ -261,7 +296,7 @@ public struct GameAssetRealization: Sendable {
                                      to: mesh, world: transform.matrix, skeleton: skeleton)
         }
         if !data.shapeKeys.isEmpty, result.shapeKeys.isEmpty {
-            result.shapeKeys = try Self.transfer(data.shapeKeys, from: base, to: mesh, scale: transform.scale)
+            result.shapeKeys = try Self.transfer(data.shownShapeKeys(), from: base, to: mesh, scale: transform.scale)
         }
         return insert(mesh, name: name, owner: owner, transform: transform, data: result)
     }
