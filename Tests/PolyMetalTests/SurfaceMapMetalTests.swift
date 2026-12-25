@@ -60,17 +60,25 @@ final class SurfaceMapMetalTests: XCTestCase {
         return PolyCore.ImageResource(name: "Patch", format: .png, width: size, height: size, encodedBytes: png)
     }
 
-    private func packet(_ mesh: MeshHandle, _ material: MaterialResource, _ images: [PolyCore.ImageResource], reflected: Bool = false) -> RenderPacket {
+    private func packet(_ mesh: MeshHandle, _ material: MaterialResource, _ images: [PolyCore.ImageResource], reflected: Bool = false, lit: Bool = false) -> RenderPacket {
         let root = CollectionID()
         let host = SceneObject(name: "Quad", collectionID: root, transform: Transform(scale: SIMD3(reflected ? -1 : 1, 1, 1)), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
         let camera = SceneObject(name: "Camera", collectionID: root,
             transform: CameraMath.cameraWorldTransform(eye: SIMD3(0, 0, 3), target: .zero),
             kind: .camera(CameraData(projection: .orthographic(width: 2))))
-        let scene = DocumentSnapshot(rootCollectionID: root,
+        var scene = DocumentSnapshot(rootCollectionID: root,
             collections: [root: CollectionNode(id: root, name: "Scene", objectIDs: [host.id, camera.id])],
             objects: [host.id: host, camera.id: camera], objectOrder: [host.id, camera.id],
             meshes: [mesh.meshID: mesh], materials: [material.id: material],
             images: Dictionary(uniqueKeysWithValues: images.map { ($0.id, $0) }))
+        if lit {
+            let lamp = SceneObject(name: "Lamp", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: [1, 1.5, 3], target: .zero),
+                                   kind: .light(LightData(kind: .directional, intensity: 2)))
+            scene.objects[lamp.id] = lamp
+            scene.objectOrder.append(lamp.id)
+            scene.collections[root]?.objectIDs.append(lamp.id)
+            scene.environment.ambientIntensity = 0.6
+        }
         return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
     }
 
@@ -256,6 +264,7 @@ final class SurfaceMapMetalTests: XCTestCase {
         let small = 8, large = 24
         func texel(_ role: MapRole, _ x: Int, _ y: Int) -> SIMD4<UInt8> {
             let a = UInt8(20 + 30 * x), b = UInt8(20 + 30 * y)
+            if role == .occlusion { return SIMD4(repeating: UInt8(15 + 14 * x + 14 * y)) }
             return role == .normal ? SIMD4(UInt8(86 + 12 * x), UInt8(86 + 12 * y), 230, 255) : SIMD4(a, b, UInt8(230 - 25 * x), x + 2 * y > 9 ? 255 : 0)
         }
         func at(_ i: Int, _ wrap: SamplerWrap) -> Int {
@@ -282,9 +291,9 @@ final class SurfaceMapMetalTests: XCTestCase {
                 (material.emissiveTexture, material.emissiveFactor, material.baseColorFactor) = (binding, .one, [0, 0, 0, 1])
             }
             if cutout { material.alphaMode = .mask(cutoff: 0.5) } else if role == .base { material.alphaMode = .opaque }
-            let scene = packet(mesh, material, [image])
+            let scene = packet(mesh, material, [image], lit: true)
             return try [live.renderFrame(packet: scene, settings: .init(width: 72, height: 72, samplesPerPixel: 1, transparentBackground: true)).rgba8SRGBBytes,
-                        tracer.renderFrame(packet: scene, width: 72, height: 72, settings: .init(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false),
+                        tracer.renderFrame(packet: scene, width: 72, height: 72, settings: .init(samplesPerPixel: 16, maxBounces: 2, enableDenoiser: false),
                                            transparentBackground: true).rgba8SRGBBytes]
         }
         /// The mean difference away from the rim, where the large image itself repeats.
