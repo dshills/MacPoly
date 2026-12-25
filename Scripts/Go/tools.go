@@ -7,6 +7,89 @@ package macpoly
 // Objects are named by their ID or their name.
 type Tools struct{ scene *Scene }
 
+// CadLinkLoadTool holds the settings of Tools.CadLinkLoad.
+type CadLinkLoadTool struct {
+	// Local .cadlink file from MacCad.
+	Path string `json:"path"`
+}
+
+// CadLinkLoad: Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+func (t Tools) CadLinkLoad(settings CadLinkLoadTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_load", settings)
+}
+
+// CadLinkRefreshTool holds the settings of Tools.CadLinkRefresh.
+type CadLinkRefreshTool struct {
+	// Local .cadlink file from MacCad.
+	Path string `json:"path"`
+}
+
+// CadLinkRefresh: Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+func (t Tools) CadLinkRefresh(settings CadLinkRefreshTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_refresh", settings)
+}
+
+// CadLinkStatus: Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+func (t Tools) CadLinkStatus() (*ToolReply, error) {
+	return t.scene.Tool("cad_link_status", nil)
+}
+
+// CadLinkFinishTool holds the settings of Tools.CadLinkFinish.
+type CadLinkFinishTool struct {
+	// MacCad part UUID from cad_link_status.
+	ID string `json:"id"`
+	// sRGB [red, green, blue], each from 0 to 1.
+	Color *Vector `json:"color,omitempty"`
+	// Metallic factor from 0 to 1.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// Opacity from 0 to 1.
+	Opacity *float64 `json:"opacity,omitempty"`
+	// Roughness from 0 to 1.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// CadLinkFinish: Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+func (t Tools) CadLinkFinish(settings CadLinkFinishTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_finish", settings)
+}
+
+// CadLinkStudioTool holds the settings of Tools.CadLinkStudio.
+type CadLinkStudioTool struct {
+	// Composition. Defaults to hero. One of: hero, square, profile.
+	View *string `json:"view,omitempty"`
+}
+
+// CadLinkStudio: Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+func (t Tools) CadLinkStudio(settings CadLinkStudioTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_studio", settings)
+}
+
+// CadLinkSculptTool holds the settings of Tools.CadLinkSculpt.
+type CadLinkSculptTool struct {
+	// MacCad part UUID from cad_link_status.
+	ID string `json:"id"`
+	// Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+	AmountMm *float64 `json:"amountMM,omitempty"`
+	// Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+	ControlsMm *[4]float64 `json:"controlsMM,omitempty"`
+}
+
+// CadLinkSculpt: Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+func (t Tools) CadLinkSculpt(settings CadLinkSculptTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_sculpt", settings)
+}
+
+// CadLinkReturnTool holds the settings of Tools.CadLinkReturn.
+type CadLinkReturnTool struct {
+	// New local file ending in .cadreturn. Existing files are protected.
+	Path string `json:"path"`
+}
+
+// CadLinkReturn: Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+func (t Tools) CadLinkReturn(settings CadLinkReturnTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_return", settings)
+}
+
 // GeoNodesCreateForestTool holds the settings of Tools.GeoNodesCreateForest.
 type GeoNodesCreateForestTool struct {
 	// Host mesh object name or UUID.
@@ -3597,89 +3680,6 @@ type MeshBudgetTool struct {
 // MeshBudget: Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
 func (t Tools) MeshBudget(settings MeshBudgetTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_budget", settings)
-}
-
-// CadLinkLoadTool holds the settings of Tools.CadLinkLoad.
-type CadLinkLoadTool struct {
-	// Local .cadlink file from MacCad.
-	Path string `json:"path"`
-}
-
-// CadLinkLoad: Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
-func (t Tools) CadLinkLoad(settings CadLinkLoadTool) (*ToolReply, error) {
-	return t.scene.Tool("cad_link_load", settings)
-}
-
-// CadLinkRefreshTool holds the settings of Tools.CadLinkRefresh.
-type CadLinkRefreshTool struct {
-	// Local .cadlink file from MacCad.
-	Path string `json:"path"`
-}
-
-// CadLinkRefresh: Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
-func (t Tools) CadLinkRefresh(settings CadLinkRefreshTool) (*ToolReply, error) {
-	return t.scene.Tool("cad_link_refresh", settings)
-}
-
-// CadLinkStatus: Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
-func (t Tools) CadLinkStatus() (*ToolReply, error) {
-	return t.scene.Tool("cad_link_status", nil)
-}
-
-// CadLinkFinishTool holds the settings of Tools.CadLinkFinish.
-type CadLinkFinishTool struct {
-	// MacCad part UUID from cad_link_status.
-	ID string `json:"id"`
-	// sRGB [red, green, blue], each from 0 to 1.
-	Color *Vector `json:"color,omitempty"`
-	// Metallic factor from 0 to 1.
-	Metallic *float64 `json:"metallic,omitempty"`
-	// Opacity from 0 to 1.
-	Opacity *float64 `json:"opacity,omitempty"`
-	// Roughness from 0 to 1.
-	Roughness *float64 `json:"roughness,omitempty"`
-}
-
-// CadLinkFinish: Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
-func (t Tools) CadLinkFinish(settings CadLinkFinishTool) (*ToolReply, error) {
-	return t.scene.Tool("cad_link_finish", settings)
-}
-
-// CadLinkStudioTool holds the settings of Tools.CadLinkStudio.
-type CadLinkStudioTool struct {
-	// Composition. Defaults to hero. One of: hero, square, profile.
-	View *string `json:"view,omitempty"`
-}
-
-// CadLinkStudio: Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
-func (t Tools) CadLinkStudio(settings CadLinkStudioTool) (*ToolReply, error) {
-	return t.scene.Tool("cad_link_studio", settings)
-}
-
-// CadLinkSculptTool holds the settings of Tools.CadLinkSculpt.
-type CadLinkSculptTool struct {
-	// MacCad part UUID from cad_link_status.
-	ID string `json:"id"`
-	// Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
-	AmountMm *float64 `json:"amountMM,omitempty"`
-	// Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
-	ControlsMm *[4]float64 `json:"controlsMM,omitempty"`
-}
-
-// CadLinkSculpt: Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
-func (t Tools) CadLinkSculpt(settings CadLinkSculptTool) (*ToolReply, error) {
-	return t.scene.Tool("cad_link_sculpt", settings)
-}
-
-// CadLinkReturnTool holds the settings of Tools.CadLinkReturn.
-type CadLinkReturnTool struct {
-	// New local file ending in .cadreturn. Existing files are protected.
-	Path string `json:"path"`
-}
-
-// CadLinkReturn: Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
-func (t Tools) CadLinkReturn(settings CadLinkReturnTool) (*ToolReply, error) {
-	return t.scene.Tool("cad_link_return", settings)
 }
 
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.

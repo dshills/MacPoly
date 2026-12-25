@@ -19,6 +19,20 @@ public:
     mp_scene *raw;
     explicit Tools(const Scene &scene) : raw(scene.raw) {}
 
+    /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+    mp_tool_reply cad_link_load(mp_tool_cad_link_load_settings settings) const { auto reply = mp_tool_cad_link_load(raw, settings); check(raw); return reply; }
+    /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+    mp_tool_reply cad_link_refresh(mp_tool_cad_link_refresh_settings settings) const { auto reply = mp_tool_cad_link_refresh(raw, settings); check(raw); return reply; }
+    /// Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+    mp_tool_reply cad_link_status() const { auto reply = mp_tool_cad_link_status(raw); check(raw); return reply; }
+    /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+    mp_tool_reply cad_link_finish(mp_tool_cad_link_finish_settings settings) const { auto reply = mp_tool_cad_link_finish(raw, settings); check(raw); return reply; }
+    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+    mp_tool_reply cad_link_studio(mp_tool_cad_link_studio_settings settings = {}) const { auto reply = mp_tool_cad_link_studio(raw, settings); check(raw); return reply; }
+    /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+    mp_tool_reply cad_link_sculpt(mp_tool_cad_link_sculpt_settings settings) const { auto reply = mp_tool_cad_link_sculpt(raw, settings); check(raw); return reply; }
+    /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+    mp_tool_reply cad_link_return(mp_tool_cad_link_return_settings settings) const { auto reply = mp_tool_cad_link_return(raw, settings); check(raw); return reply; }
     /// Attach a seeded tree prototype with editable density and coverage fields.
     mp_tool_reply geo_nodes_create_forest(mp_tool_geo_nodes_create_forest_settings settings) const { auto reply = mp_tool_geo_nodes_create_forest(raw, settings); check(raw); return reply; }
     /// Update a socket, mute a geometry node, or install a typed field program on any node that reads fields, as one undoable edit.
@@ -247,20 +261,6 @@ public:
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
-    /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
-    mp_tool_reply cad_link_load(mp_tool_cad_link_load_settings settings) const { auto reply = mp_tool_cad_link_load(raw, settings); check(raw); return reply; }
-    /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
-    mp_tool_reply cad_link_refresh(mp_tool_cad_link_refresh_settings settings) const { auto reply = mp_tool_cad_link_refresh(raw, settings); check(raw); return reply; }
-    /// Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
-    mp_tool_reply cad_link_status() const { auto reply = mp_tool_cad_link_status(raw); check(raw); return reply; }
-    /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
-    mp_tool_reply cad_link_finish(mp_tool_cad_link_finish_settings settings) const { auto reply = mp_tool_cad_link_finish(raw, settings); check(raw); return reply; }
-    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
-    mp_tool_reply cad_link_studio(mp_tool_cad_link_studio_settings settings = {}) const { auto reply = mp_tool_cad_link_studio(raw, settings); check(raw); return reply; }
-    /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
-    mp_tool_reply cad_link_sculpt(mp_tool_cad_link_sculpt_settings settings) const { auto reply = mp_tool_cad_link_sculpt(raw, settings); check(raw); return reply; }
-    /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
-    mp_tool_reply cad_link_return(mp_tool_cad_link_return_settings settings) const { auto reply = mp_tool_cad_link_return(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.

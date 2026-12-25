@@ -12,6 +12,83 @@
 #include "macpoly_private.h"
 
 typedef struct {
+    const char *path; /* Required. Local .cadlink file from MacCad. */
+} mp_tool_cad_link_load_settings;
+/* Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
+static inline mp_tool_reply mp_tool_cad_link_load(mp_scene *scene, mp_tool_cad_link_load_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "cad_link_load", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. Local .cadlink file from MacCad. */
+} mp_tool_cad_link_refresh_settings;
+/* Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work. */
+static inline mp_tool_reply mp_tool_cad_link_refresh(mp_scene *scene, mp_tool_cad_link_refresh_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "cad_link_refresh", mp_end(&w));
+}
+
+/* Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters. */
+static inline mp_tool_reply mp_tool_cad_link_status(mp_scene *scene) {
+    return mp_tool(scene, "cad_link_status", NULL);
+}
+
+typedef struct {
+    const char *id; /* Required. MacCad part UUID from cad_link_status. */
+    mp_vector color; /* sRGB [red, green, blue], each from 0 to 1. */
+    mp_number metallic; /* Metallic factor from 0 to 1. */
+    mp_number opacity; /* Opacity from 0 to 1. */
+    mp_number roughness; /* Roughness from 0 to 1. */
+} mp_tool_cad_link_finish_settings;
+/* Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
+static inline mp_tool_reply mp_tool_cad_link_finish(mp_scene *scene, mp_tool_cad_link_finish_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "id", settings.id);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_number(&w, "metallic", settings.metallic);
+    mp_set_number(&w, "opacity", settings.opacity);
+    mp_set_number(&w, "roughness", settings.roughness);
+    return mp_tool(scene, "cad_link_finish", mp_end(&w));
+}
+
+typedef struct {
+    const char *view; /* Composition. Defaults to hero. One of: hero, square, profile. */
+} mp_tool_cad_link_studio_settings;
+/* Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
+static inline mp_tool_reply mp_tool_cad_link_studio(mp_scene *scene, mp_tool_cad_link_studio_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "view", settings.view);
+    return mp_tool(scene, "cad_link_studio", mp_end(&w));
+}
+
+typedef struct {
+    const char *id; /* Required. MacCad part UUID from cad_link_status. */
+    mp_number amount_mm; /* Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
+    mp_doubles controls_mm; /* Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */
+} mp_tool_cad_link_sculpt_settings;
+/* Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */
+static inline mp_tool_reply mp_tool_cad_link_sculpt(mp_scene *scene, mp_tool_cad_link_sculpt_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "id", settings.id);
+    mp_set_number(&w, "amountMM", settings.amount_mm);
+    mp_set_numbers(&w, "controlsMM", settings.controls_mm);
+    return mp_tool(scene, "cad_link_sculpt", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. New local file ending in .cadreturn. Existing files are protected. */
+} mp_tool_cad_link_return_settings;
+/* Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged. */
+static inline mp_tool_reply mp_tool_cad_link_return(mp_scene *scene, mp_tool_cad_link_return_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "cad_link_return", mp_end(&w));
+}
+
+typedef struct {
     const char *object; /* Required. Host mesh object name or UUID. */
     mp_integer count; /* Requested point count, 1 to 1000000. */
     mp_number coverage; /* Coverage threshold from 0 to 1. */
@@ -3150,83 +3227,6 @@ static inline mp_tool_reply mp_tool_mesh_budget(mp_scene *scene, mp_tool_mesh_bu
     mp_set_number(&w, "protection", settings.protection);
     mp_set_flag(&w, "symmetric", settings.symmetric);
     return mp_tool(scene, "mesh_budget", mp_end(&w));
-}
-
-typedef struct {
-    const char *path; /* Required. Local .cadlink file from MacCad. */
-} mp_tool_cad_link_load_settings;
-/* Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
-static inline mp_tool_reply mp_tool_cad_link_load(mp_scene *scene, mp_tool_cad_link_load_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "path", settings.path);
-    return mp_tool(scene, "cad_link_load", mp_end(&w));
-}
-
-typedef struct {
-    const char *path; /* Required. Local .cadlink file from MacCad. */
-} mp_tool_cad_link_refresh_settings;
-/* Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work. */
-static inline mp_tool_reply mp_tool_cad_link_refresh(mp_scene *scene, mp_tool_cad_link_refresh_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "path", settings.path);
-    return mp_tool(scene, "cad_link_refresh", mp_end(&w));
-}
-
-/* Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters. */
-static inline mp_tool_reply mp_tool_cad_link_status(mp_scene *scene) {
-    return mp_tool(scene, "cad_link_status", NULL);
-}
-
-typedef struct {
-    const char *id; /* Required. MacCad part UUID from cad_link_status. */
-    mp_vector color; /* sRGB [red, green, blue], each from 0 to 1. */
-    mp_number metallic; /* Metallic factor from 0 to 1. */
-    mp_number opacity; /* Opacity from 0 to 1. */
-    mp_number roughness; /* Roughness from 0 to 1. */
-} mp_tool_cad_link_finish_settings;
-/* Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
-static inline mp_tool_reply mp_tool_cad_link_finish(mp_scene *scene, mp_tool_cad_link_finish_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "id", settings.id);
-    mp_set_vector(&w, "color", settings.color);
-    mp_set_number(&w, "metallic", settings.metallic);
-    mp_set_number(&w, "opacity", settings.opacity);
-    mp_set_number(&w, "roughness", settings.roughness);
-    return mp_tool(scene, "cad_link_finish", mp_end(&w));
-}
-
-typedef struct {
-    const char *view; /* Composition. Defaults to hero. One of: hero, square, profile. */
-} mp_tool_cad_link_studio_settings;
-/* Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
-static inline mp_tool_reply mp_tool_cad_link_studio(mp_scene *scene, mp_tool_cad_link_studio_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "view", settings.view);
-    return mp_tool(scene, "cad_link_studio", mp_end(&w));
-}
-
-typedef struct {
-    const char *id; /* Required. MacCad part UUID from cad_link_status. */
-    mp_number amount_mm; /* Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
-    mp_doubles controls_mm; /* Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */
-} mp_tool_cad_link_sculpt_settings;
-/* Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */
-static inline mp_tool_reply mp_tool_cad_link_sculpt(mp_scene *scene, mp_tool_cad_link_sculpt_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "id", settings.id);
-    mp_set_number(&w, "amountMM", settings.amount_mm);
-    mp_set_numbers(&w, "controlsMM", settings.controls_mm);
-    return mp_tool(scene, "cad_link_sculpt", mp_end(&w));
-}
-
-typedef struct {
-    const char *path; /* Required. New local file ending in .cadreturn. Existing files are protected. */
-} mp_tool_cad_link_return_settings;
-/* Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged. */
-static inline mp_tool_reply mp_tool_cad_link_return(mp_scene *scene, mp_tool_cad_link_return_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "path", settings.path);
-    return mp_tool(scene, "cad_link_return", mp_end(&w));
 }
 
 typedef struct {
