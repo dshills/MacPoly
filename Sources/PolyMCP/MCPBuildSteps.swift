@@ -212,7 +212,7 @@ extension MCPToolRegistry {
             description: "Run many steps in one call. They become one undo step, and if one is refused, nothing changes. "
                 + "Best for several parts at once, such as walls, a door and windows. Names work wherever a command wants an ID, also for things that earlier steps add. "
                 + "See build_commands for every command. Lengths are in meters and Y is up. "
-                + #"Example steps: [{"op":"material.add","name":"Oak","settings":{"baseColor":[0.6,0.4,0.2,1],"roughness":0.6}},{"op":"object.add","name":"Top","primitive":"cube"},{"op":"object.transform","id":"Top","translation":[0,0.7,0],"scale":[1.2,0.05,0.7]},{"op":"material.assign","id":"Top","materialID":"Oak"}]"#,
+                + #"Example steps: [{"op":"material.add","name":"Oak","settings":{"baseColor":[0.6,0.4,0.2,1],"roughness":0.6}},{"op":"object.add","name":"Top","primitive":"cube","size":[1.2,0.05,0.7]},{"op":"object.transform","id":"Top","translation":[0,0.7,0]},{"op":"mesh.edit","id":"Top","operation":"bevel","part":"top rim","settings":{"width":0.01}},{"op":"material.assign","id":"Top","materialID":"Oak"}]"#,
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "steps": .object(["type": .string("array"), "minItems": .int(1), "maxItems": .int(Int64(AutomationRegistry.maxCommands)),
                                   "items": .object(["type": .string("object"), "properties": .object(["op": MCPSchemaBuilder.string("Command name.")]),
