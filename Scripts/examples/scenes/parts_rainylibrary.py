@@ -928,7 +928,7 @@ def book(m, w, h, d, design, move, whole=False):
     # The rim of the cover, then paper a little lower and further back.
     t, low, front = min(.0025, w * .16), .003, d / 2 - r - .001
     top = [move((x, h, z)) for x, z in line + [(w / 2 - t, -d / 2), (w / 2 - t, front), (-w / 2 + t, front), (-w / 2 + t, -d / 2)]]
-    m.add(top, [(0, 8, 7, 1), (3, 6, 5, 4), (1, 7, 6, 3, 2)], [[flat(0, .5)] * n for n in (4, 4, 5)], 0, False)
+    m.add(top, [(1, 7, 8, 0), (4, 5, 6, 3), (2, 3, 6, 7, 1)], [[flat(0, .5)] * n for n in (4, 4, 5)], 0, False)
     page = [paper(0, 0), paper(1, 0), paper(1, 1), paper(0, 1)]
     q = [move((x, h - low, z)) for x, z in ((-w / 2 + t, front), (w / 2 - t, front), (w / 2 - t, -d / 2 + .003), (-w / 2 + t, -d / 2 + .003))]
     m.add(q, [(0, 1, 2, 3)], [page], 0, False)
