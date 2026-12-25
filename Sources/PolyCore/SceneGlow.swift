@@ -24,8 +24,11 @@ public struct SceneGlow: Sendable, Equatable {
 
     /// How far the rounds of blur reach, for a blurred picture that is `scale` times smaller than the full one.
     public static func steps(spread: Float, height: Int, scale: Float) -> [Float] {
-        let wanted = max(spread / 2, narrow) * Float(height) / scale
-        guard wanted > round else { return [wanted / round] }
+        let full = max(spread / 2, narrow) * Float(height) / scale
+        // Making the picture smaller and larger again softens it too, which shows in a small picture.
+        let wanted = max(full * full - 0.25, 0.01).squareRoot()
+        // A round of a smaller step loses less at its ends, so it is a little wider for its step.
+        guard wanted > round else { return [wanted / (3.594 - 0.214 * pow(wanted / round, 4))] }
         // Wider ones double the step, which smooths far without more samples, and stop where the glow has the width that was asked for.
         var steps: [Float] = [1], next: Float = 2, sum: Float = 1
         while round * sum.squareRoot() < wanted, steps.count < 9 {

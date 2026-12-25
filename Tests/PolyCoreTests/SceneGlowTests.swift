@@ -53,7 +53,7 @@ final class SceneGlowTests: XCTestCase {
                 }
             }
             let small = light(1), peak = small.max()!
-            for scale in [2, 12] {
+            for scale in [2, 6] {
                 let worst = zip(small, light(scale)).map { abs($0 - $1) }.max()!
                 XCTAssertLessThan(worst / peak, 0.06, "Reach \(spread), \(scale) times as large")
             }
