@@ -4017,7 +4017,7 @@ impl Scene {
         self.command("composite.get", &NoFields)
     }
 
-    /// Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
+    /// Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
     pub fn composite_look(&self, fields: CompositeLookFields) -> Result<()> {
         self.command("composite.look", &fields).map(|_: Json| ())
     }

@@ -3587,6 +3587,7 @@ typedef struct {
     mp_integer frame; /* For render, pick and look. Default 0. */
     const char *from_; /* Node whose result goes in, for connect. For insert: connect only this node to the new one. */
     mp_integer height; /* For render. Default follows the width. */
+    mp_flag include_image; /* Put the picture in the reply. For look the default is true, for render only without path. */
     const char *input; /* Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs. */
     const char *inputs; /* JSON. */
     const char *layer; /* For source: view layer name or UUID. */
@@ -3597,9 +3598,9 @@ typedef struct {
     const char *node; /* Node name or UUID. */
     const char *nodes; /* JSON. For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere. */
     mp_texts objects; /* Objects of an objectMask, or what the look objectInColor keeps. */
-    mp_flag on; /* For activate and mute. Default true. */
+    mp_flag on; /* For activate and mute, default true. For look: whether renders use it. Default is yes, unless activate switched the graph off. */
     const char *operation; /* Operation type from the operations action, such as glare or colorBalance. */
-    const char *path; /* PNG file to write, for render. */
+    const char *path; /* PNG file to write, for render. Without it the picture comes back in the reply. */
     const char *picture; /* For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
@@ -3612,7 +3613,7 @@ typedef struct {
     mp_number x; /* Place of the card. For pick: place in the picture, 0 at the left to 1. */
     mp_number y; /* Place of the card. For pick: place in the picture, 0 at the top to 1. */
 } mp_tool_composite_graph_settings;
-/* Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
+/* Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
 static inline mp_tool_reply mp_tool_composite_graph(mp_scene *scene, mp_tool_composite_graph_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -3626,6 +3627,7 @@ static inline mp_tool_reply mp_tool_composite_graph(mp_scene *scene, mp_tool_com
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_text(&w, "from", settings.from_);
     mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeImage", settings.include_image);
     mp_set_text(&w, "input", settings.input);
     mp_set_json(&w, "inputs", settings.inputs);
     mp_set_text(&w, "layer", settings.layer);
@@ -8293,7 +8295,7 @@ static inline mp_tool_reply mp_tool_scene_clone_object_grid(mp_scene *scene, mp_
 typedef struct {
     const char *look; /* Required. Curated studio mood preset. One of: mediterraneanSunset, cyberNoir, nordicForest, marsFrontier, palaceCandlelight, studioClean. */
 } mp_tool_scene_apply_studio_look_settings;
-/* 1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). */
+/* Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph. */
 static inline mp_tool_reply mp_tool_scene_apply_studio_look(mp_scene *scene, mp_tool_scene_apply_studio_look_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "look", settings.look);

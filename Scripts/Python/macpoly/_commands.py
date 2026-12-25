@@ -393,7 +393,7 @@ class Commands:
         return self.command('composite.get', **{})
 
     def composite_look(self, *, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"], object_i_ds: Sequence[str] | None = None, distance: float | None = None) -> dict:
-        """Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."""
+        """Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."""
         return self.command('composite.look', **{"look": look, "objectIDs": object_i_ds, "distance": distance})
 
     def composite_add(self, *, node_id: str, operation: Literal["input", "solid", "colorBalance", "hueSaturation", "brightnessContrast", "exposure", "curves", "colorRamp", "vignette", "filmGrain", "glare", "defocus", "sharpen", "blur", "lens", "motionBlur", "denoise", "objectMask", "materialMask", "depthMask", "ellipse", "evenMask", "combineMasks", "refineMask", "invertMask", "opacityMask", "greenScreen", "brightnessKey", "blend", "over", "mix", "cutOut", "depthCombine", "separateChannel", "combineChannels", "transform"], name: str | None = None, settings: Mapping[str, Any] | None = None, object_i_ds: Sequence[str] | None = None, material_i_ds: Sequence[str] | None = None, after_id: str | None = None, from_id: str | None = None, x: float | None = None, y: float | None = None) -> dict:

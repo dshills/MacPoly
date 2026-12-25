@@ -1736,7 +1736,7 @@ type CompositeLookFields struct {
 	Distance  *float64 `json:"distance,omitempty"`
 }
 
-// CompositeLook: Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
+// CompositeLook: Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
 func (s *Scene) CompositeLook(fields CompositeLookFields) error {
 	return s.Command("composite.look", fields, nil)
 }
