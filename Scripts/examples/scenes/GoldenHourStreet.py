@@ -7,6 +7,7 @@ TILT = 180 / pi * atan2(SLOPE, 1)
 EDGE = 3.2           # house fronts stand this far from the middle
 AZIMUTH, HEIGHT = 10.0, 12.7   # the sun, degrees to the right of the street and above the horizon
 
+POOLS = ((0, .004, 3, (-.002, 0)), (-6, .010, 8, (.012, .003)), (-13.5, .004, 5, (-.012, 0)), (-27, .002, 11, (.008, 0)))      # Z, height over the street, seed, lean.
 PAINTS = {"teal": "Shutters Teal", "sea": "Shutters Sea", "olive": "Shutters Olive", "brown": "Shutters Brown"}
 
 
@@ -14,6 +15,9 @@ def ground(z): return -SLOPE * z
 
 
 def rad(d): return d * pi / 180
+
+
+def mul3(a, b): return tuple(x * y for x, y in zip(a, b))
 
 
 class Stock:
@@ -113,16 +117,17 @@ def materials(s):
     s.material("Bougainvillea Petals", (0.74, 0.06, 0.3), .6, doubleSided=True, emissive=[0.17, 0.012, 0.055])
     s.material("Bark", (.13, .09, .06), .85)
     for i, c in enumerate(((.185, .172, .155), (.140, .134, .128), (.25, .228, .195), (.100, .098, .098), (.205, .150, .115))):
-        s.material(f"Wet Granite {i + 1}", c, .34, clearcoat=.9, clearcoatRoughness=.16)
+        s.material(f"Wet Granite {i + 1}", mul3(c, (.88, .81, .70)), .60, ior=1.5, clearcoat=.24, clearcoatRoughness=.46)
         dress(s, f"Wet Granite {i + 1}", baked["Granite"])
     for i, c in enumerate(((.092, .085, .077), (.072, .069, .066), (.120, .109, .093), (.052, .051, .051), (.102, .076, .059))):
-        s.material(f"Soaked Granite {i + 1}", c, .24, clearcoat=1, clearcoatRoughness=.10)
+        s.material(f"Soaked Granite {i + 1}", mul3(c, (.95, .88, .77)), .52, ior=1.5, clearcoat=.34, clearcoatRoughness=.40)
         dress(s, f"Soaked Granite {i + 1}", baked["Granite"])
     s.material("Joint Moss", (.040, .062, .016), .85)
-    s.material("Wet Slabs", (.23, .205, .17), .5, clearcoat=.35, clearcoatRoughness=.32)
+    s.material("Wet Slabs", (.20, .176, .145), .88, ior=1.25)
     dress(s, "Wet Slabs", baked["Granite"])
     s.material("Wet Sand", (.045, .037, .029), .4)
-    s.material("Rain Water", (.016, .012, .009), .03, ior=1.6)
+    for i in range(len(POOLS)): s.material(f"Rain Water {i + 1}", (.016, .012, .009), .03, ior=1.6, emissive=[.07] * 3)
+    s.material("Damp Rim", (.020, .016, .012), .85, ior=1.2)
     s.material("Canvas Cream", (.72, .62, .46), .85, doubleSided=True)
     s.material("Canvas Terracotta", (.62, .24, .11), .85, doubleSided=True)
     s.material("Marble Top", (.62, .59, .54), .18, clearcoat=.5, clearcoatRoughness=.1)
@@ -185,8 +190,9 @@ def street(s):
             if not i and e < 0: put(s, name, kerb_slabs(length=3.0).bend(lambda x, y, z_: (x, y + .083, z_)), "Wet Slabs", at, rot)
             else: s.instance("Paving Left 01", name, at, rot)
     s.mesh("Street Bed", box(7.4, .3, 62), "Wet Sand", (0, ground(-21) - .378, -21), (TILT, 0, 0))
-    for i, (z, deep) in enumerate(DIPS.items()):
-        put(s, f"Puddle {i + 1}", puddle(i * 3.7, 1.75, 1.5), "Rain Water", ((.12, -.18, .1)[i % 3], ground(z) - deep + .024, z), (TILT, 0, 0))
+    for i, (z, level, seed, lean) in enumerate(POOLS):
+        water_pictures(s, f"Rain Water {i + 1}", z, ground(z) + level, (.5, 1.62 + ground(7.2), 7.2))
+        put(s, f"Puddle {i + 1}", puddle(z, level, seed, lean), [f"Rain Water {i + 1}", "Damp Rim"], (0, ground(z) + level, z), (TILT, 0, 0), uv=lambda p, n: (p[0] / 3.6 + .5, p[2] / 3.6 + .5))
 
 
 def far_house(s, name, side, z0, w, floors, colour, trim, seed, front=3, balconies=.4, height=3.0):

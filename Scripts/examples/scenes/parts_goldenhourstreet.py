@@ -576,12 +576,52 @@ def kerb_slabs(width=.75, length=3.0, seed=1):
     return m
 
 
-def puddle(seed, rx, rz):
-    """One flat sheet of still water. It ends below the stones around it, so the street itself draws the shore."""
-    m = Mesh()
-    ring = [m.point((rx * r * cos(tau * i / 28), 0, rz * r * sin(tau * i / 28))) for i in range(28) for r in (1 + .22 * noise(cos(tau * i / 28) * 1.3, sin(tau * i / 28) * 1.3, seed),)]
-    m.face(ring[::-1], 0, False)
+def puddle(z, level, seed, lean=(0, 0)):
+    """Still water around (0, z), flat along the street, `level` above it. The shore is one smooth line where the sunken street
+    comes up to the water, moved by `lean`. The stones dip under it there, and it rolls off between them. Slots: 0 water, 1 rim."""
+    m, n = Mesh(), 64
+    def depth(x, dz): return level - (camber(x) - dip(z + dz)) - .010 + lean[0] * x + lean[1] * dz
+    reach = []
+    for i in range(n):
+        a = tau * i / n
+        r = next((k * .02 for k in range(5, 120) if depth(k * .02 * cos(a), k * .02 * sin(a)) + .008 * noise(1.5 * cos(a), 1.5 * sin(a), seed) + .004 * noise(3.4 * cos(a), 3.4 * sin(a), seed + 4) < 0), 2.4)
+        reach.append(r)
+    for _ in range(10): reach = [(reach[i - 1] + 2 * reach[i] + reach[(i + 1) % n]) / 4 for i in range(n)]
+    def ring(out, y): return [((r + out) * cos(tau * i / n), y, (r + out) * sin(tau * i / n)) for i, r in enumerate(reach)]
+    m.face([m.point(p) for p in ring(0, 0)][::-1], 0, False)
+    m.grid([ring(o, y) for o, y in ((0, 0), (.014, -.008), (.042, -.040))], closed_u=True, slot=1, flip=True)
     return m
+
+
+def mirrored(x, y, z, eye):
+    """How much open sky the water at a place mirrors toward the eye, from 0 to 1. The street is a gap between two rows of houses."""
+    d = unit(sub((x, y, z), eye))
+    n = unit((0, 1, .06))
+    r = sub(d, mul(n, 2 * dot(d, n)))
+    far = (3.2 - x * (1 if r[0] > 0 else -1)) / max(abs(r[0]), 1e-3)
+    roof = 8.6 - .06 * (z + r[2] * far) - y
+    return smoothstep(-3, 3, r[1] * far - roof)
+
+
+def water_pictures(s, name, z, y, eye, size=48):
+    """Two small pictures for 3.6 m of water: its gloss, whose red part shades only the live view, where houses would stand
+    in the mirror, and the faint colour of those houses."""
+    folder = s._temp / "pictures"
+    folder.mkdir(exist_ok=True)
+    gloss, glow = [], []
+    for j in range(size):
+        a, b = bytearray(b"\0"), bytearray(b"\0")
+        for i in range(size):
+            k = mirrored(3.6 * ((i + .5) / size - .5), y, z + 3.6 * ((j + .5) / size - .5), eye)
+            a += bytes((round(255 * (.14 + .72 * k)), 255, 0))
+            b += bytes(round(255 * srgb(v)) for v in mix((1, .46, .20), (1, .60, .27), k))
+        gloss.append(bytes(a)), glow.append(bytes(b))
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    for label, rows in (("Gloss", gloss), ("Glow", glow)):
+        png = folder / f"{name} {label}.png"
+        png.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+        s.tool("image_add", name=f"{name} {label}", path=str(png))
+    dress(s, name, {"metallicRoughness": f"{name} Gloss", "emissive": f"{name} Glow"})
 
 
 def awning(w=4.6, reach=1.5, drop=.52, stripes=16):
