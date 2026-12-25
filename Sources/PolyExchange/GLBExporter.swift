@@ -2542,7 +2542,11 @@ public enum GLBExporter {
             }
 
             // Mesh attachment
-            if let contentKey = nodePlan.meshContentKey,
+            if let solid = plan.collisionRecord(oid).flatMap({ OMIPhysics.primitive($0.geometry) }) {
+                // A box or a sphere is described by its size, so its mesh would only lie around in the file.
+                nodeObj["extensions"] = OMIPhysics.body(shape: shapesJSON.count)
+                shapesJSON.append(solid)
+            } else if let contentKey = nodePlan.meshContentKey,
                let evalMesh = plan.packet.meshes[contentKey] {
                 let maps = mapOrder(evalMesh.meshHandle, lights: lightMaps)
                 let resolvedSlotMaterials: [Int?] = try nodePlan.materialSlots.map { try ensureMaterial($0, maps: maps) }
@@ -2598,7 +2602,7 @@ public enum GLBExporter {
 
                 if gltfMeshIdx >= 0, let shape = plan.collisionRecord(oid) {
                     nodeObj["extensions"] = OMIPhysics.body(shape: shapesJSON.count)
-                    shapesJSON.append(OMIPhysics.primitive(shape.geometry) ?? OMIPhysics.mesh(shape.geometry, index: gltfMeshIdx))
+                    shapesJSON.append(OMIPhysics.mesh(shape.geometry, index: gltfMeshIdx))
                 } else if gltfMeshIdx >= 0, let asset = plan.gameAssets?.assets[oid], !asset.levels.isEmpty {
                     extensionsUsed.insert("MSFT_lod")
                     let detail: [String: Any] = ["MSFT_lod": ["ids": asset.levels.compactMap { nodeIndexByObjectID[$0.objectID] }]]
