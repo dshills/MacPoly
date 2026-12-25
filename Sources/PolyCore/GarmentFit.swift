@@ -329,7 +329,9 @@ extension Garment {
         }
 
         // Outward, then drawn tight like cloth: hollows and steps fill up, and nothing comes closer to the skin than it should.
-        let isGlove = kind == .gloves, least = u * (isGlove ? 0.0009 + 0.0014 * looseness : 0.006 + 0.004 * looseness), room = least + u * (isGlove ? 0.0006 : 0.012) * looseness, skin = points
+        // On a small hand, a glove has less room as well, or the leather would fold between the fingers.
+        let small = zip(body.arms, body.fingers).compactMap { arm, fingers in fingers.count > 1 ? simd_distance(arm[2], fingers[1][0]) / (u * 0.0476) : nil }.min().map { min($0, 1) } ?? 1
+        let isGlove = kind == .gloves, least = u * (isGlove ? small * (0.0009 + 0.0014 * looseness) : 0.006 + 0.004 * looseness), room = least + u * (isGlove ? 0.0006 * small : 0.012) * looseness, skin = points
         // What is worn already lies between the skin and this piece.
         let under = ClothSearch(worn.map { ($0.points, $0.faces) }, cell: u * 0.03)
         var below = worn.isEmpty ? [Double](repeating: 0, count: points.count) : points.indices.map { i in
@@ -359,7 +361,7 @@ extension Garment {
                 let open = min(max((1.94 - t) / max(0.30 * length - 0.06, 0.02), 0), 1)
                 // Around the wrist the leather stands off a little, so that the hand does not look pinched.
                 let ease = max(0, 1 - abs(t - 1.97) / 0.14)
-                let more = u * looseness * (0.0055 * open + 0.0030 * ease * ease * (3 - 2 * ease))
+                let more = u * small * looseness * (0.0055 * open + 0.0030 * ease * ease * (3 - 2 * ease))
                 below[i] += more
                 points[i] += normals[i] * more
             }

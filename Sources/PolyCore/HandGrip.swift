@@ -12,6 +12,11 @@ public struct HandGrip: Sendable {
     private static let fingerLimits: [ClosedRange<Double>] = [-10...95, 0...110, 0...75, -12...12]
     private static let thumbLimits: [ClosedRange<Double>] = [0...100, -35...30, -10...60, -10...75]
 
+    /// How far a handle must at least lie diagonally in the hand, in radians. Straight across the palm, a thick one is in the way of the thumb.
+    public static func leastSlant(_ radius: Double) -> Double { -0.15 + 0.53 * min(max((radius - 0.42) / 0.16, 0), 1) }
+    /// How much closer to the wrist a thick handle lies, so that the thumb still reaches around it. In palm units, as the radius.
+    public static func depth(_ radius: Double) -> Double { min(max(radius - 0.42, 0) * 0.6, 0.35) }
+
     /// The pose closest to `start` in which the fingers touch. `last` is the pose of a moment before, when the thing has hardly moved since.
     public func closed(from start: HandPose = HandPose.Ready.hold.pose, last: HandPose? = nil) -> HandPose {
         var pose = last ?? start
@@ -31,6 +36,8 @@ public struct HandGrip: Sendable {
             let now = f == 0 ? pose.thumb : pose.fingers[f - 1], own = f == 0 ? start.thumb : start.fingers[f - 1], d = (now - own) / 90
             // The tip bends along with the middle joint, as sinews make it.
             let coupled = f == 0 ? pow((now.w - 40) / 90, 2) * 0.10 : pow((now.z - now.y * 0.55) / 90, 2) * 0.10
+            // A thumb closes from the other side. Beside the palm it would touch a thick handle as well, but hold nothing.
+            if f == 0 { sum += 1.5 * pow(max(0, start.thumb.x - now.x - 30) / 45, 2) }
             // The tip of the thumb looks for the tips of the first two fingers, as in a closed hand.
             if f == 0, let near = tips.map({ simd_distance($0, at[3]) / s - 0.42 }).min(), near > 0 { sum += 0.5 * near * near / (1 + near * near) }
             return sum + (f == 0 ? 0.06 : 0.012) * simd_dot(d, d) + (f == 0 ? 0 : 0.6 * pow(d.w, 2)) + coupled

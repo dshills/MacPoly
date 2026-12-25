@@ -55,11 +55,10 @@ struct HandSeating {
         if isLong, radius < 2.2 * s {
             if axis.z < 0 { axis = -axis }
             // Flat in the palm, and only as slanted as the roots of the fingers allow.
-            let slant = min(max(atan2(axis.x, max(axis.z, 1e-6)), -0.15), 0.60), wanted = V(sin(slant), 0, cos(slant)), across = simd_cross(axis, wanted), sine = simd_length(across)
+            let slant = min(max(atan2(axis.x, max(axis.z, 1e-6)), HandGrip.leastSlant(radius / s)), 0.60), wanted = V(sin(slant), 0, cos(slant)), across = simd_cross(axis, wanted), sine = simd_length(across)
             if sine > 1e-9 { turn = Quatd(axis: across / sine, angleRadians: atan2(sine, simd_dot(axis, wanted))) }
             to.y -= radius
-            // A thick handle lies deeper in the hand, so that the thumb still reaches around it.
-            to.x -= min(max(radius - 0.42 * s, 0), 0.35 * s)
+            to.x -= HandGrip.depth(radius / s) * s
         } else {
             // Anything else only comes up to the palm as it lies.
             from = first

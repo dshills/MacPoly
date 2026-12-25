@@ -159,4 +159,23 @@ final class HandTests: XCTestCase {
             XCTAssertEqual(try turned(Quatd(axis: simd_normalize(simd_cross(along, [0, 0, 1])), angleDegrees: 50)).angularDistanceRadians(to: .identity), 0, accuracy: 0.05)
         }
     }
+
+    /// Beside the palm a thumb touches a thick handle as well, but holds nothing.
+    func testTheThumbComesAroundEveryHandle() {
+        typealias V = SIMD3<Double>
+        for thickness in [1.0, 1.16] {
+            var look = HandModel.Look.ordinary
+            look.size = 1.08; look.fingerLength = 0.94; look.fingerThickness = thickness
+            let hand = HandModel(look), s = look.size
+            for radius in [0.40, 0.48, 0.55, 0.6, 0.66, 0.72, 0.8] { for wish in [-0.15, 0.2, 0.55] { for off in [-0.08, 0, 0.08] {
+                let slant = max(wish, HandGrip.leastSlant(radius)), way = V(sin(slant), 0, cos(slant)), middle = V(1.72 + off - HandGrip.depth(radius), -0.36 - radius, 0) * s
+                func side(_ p: V) -> V { let q = p - middle; return q - way * simd_dot(q, way) }
+                let grip = HandGrip(hand) { p in simd_length(side(p)) - radius * s }, pose = grip.closed(), tip = side(pose.placed(hand)[0].points[3])
+                // 0 is at the palm, half a turn on the far side.
+                let around = abs(atan2(-tip.x, tip.y)) * 180 / .pi
+                XCTAssertGreaterThan(around, 75, "\(thickness) \(radius) \(wish) \(off)")
+                XCTAssertGreaterThanOrEqual(grip.touching(pose), 4, "\(thickness) \(radius) \(wish) \(off)")
+            } } }
+        }
+    }
 }
