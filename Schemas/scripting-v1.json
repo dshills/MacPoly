@@ -3861,6 +3861,140 @@
       "summary" : "Protects the weights of a bone from changes, or frees them."
     },
     {
+      "changes" : false,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.getWeights",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "bones",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "joints",
+          "required" : true,
+          "type" : "u32"
+        },
+        {
+          "name" : "weights",
+          "required" : true,
+          "type" : "f32x4"
+        }
+      ],
+      "summary" : "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "bones",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "joints",
+          "required" : true,
+          "type" : "u32"
+        },
+        {
+          "name" : "weights",
+          "required" : true,
+          "type" : "f32x4"
+        },
+        {
+          "name" : "indices",
+          "required" : false,
+          "type" : "u32"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "indices" : {
+            "contentEncoding" : "base64",
+            "type" : "string"
+          },
+          "joints" : {
+            "contentEncoding" : "base64",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "weights" : {
+            "contentEncoding" : "base64",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID",
+          "bones",
+          "joints",
+          "weights"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.setWeights",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "changed",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."
+    },
+    {
       "changes" : true,
       "fields" : [
         {
@@ -7160,7 +7294,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object."
     },
     {
       "changes" : true,
@@ -7237,7 +7371,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
+      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."
     },
     {
       "changes" : true,
@@ -8075,6 +8209,11 @@
     },
     {
       "name" : "ior",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "tintDepth",
       "required" : false,
       "type" : "number"
     },
@@ -9900,6 +10039,7 @@
       "property.set",
       "rig.driveShape",
       "rig.get",
+      "rig.getWeights",
       "rig.lockBone",
       "rig.matchIK",
       "rig.mirrorBone",
@@ -9907,6 +10047,7 @@
       "rig.remove",
       "rig.removeIK",
       "rig.removePose",
+      "rig.setWeights",
       "rigs.list",
       "scene.arrange",
       "shatter.break",
@@ -11116,7 +11257,7 @@
     "color" : "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
     "colorCurve" : "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
     "f32x2" : "Base64 of little-endian 32-bit floats, two for each corner.",
-    "f32x4" : "Base64 of little-endian 32-bit floats, four for each corner.",
+    "f32x4" : "Base64 of little-endian 32-bit floats, four for each corner, or for each point in weights.",
     "f64x3" : "Base64 of little-endian 64-bit floats, three for each point.",
     "flag" : "true or false.",
     "id" : "A UUID as text. A script picks a new one for anything it creates.",

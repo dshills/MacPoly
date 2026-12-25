@@ -55,7 +55,7 @@ public struct MeshEditTransform: Sendable {
             result = simd_double4x4(SIMD4(m.columns.0, 0), SIMD4(m.columns.1, 0),
                                     SIMD4(m.columns.2, 0), SIMD4(0, 0, 0, 1))
         }
-        guard result.isFinite else { throw PolyCoreError.invalidOperation("Transform contains non-finite values.") }
+        guard result.isFinite else { throw PolyCoreError.invalidOperation("This move needs ordinary numbers.") }
         return result
     }
 }
@@ -220,10 +220,10 @@ public enum MeshEditOperation: Sendable {
                 throw PolyCoreError.invalidOperation("Convert an editable curve or text copy to mesh before baking or editing its vertices.")
             }
             guard seen.insert(data.meshID).inserted else {
-                throw PolyCoreError.invalidOperation("Choose one edit cage per linked mesh.")
+                throw PolyCoreError.invalidOperation("Two selected objects share the same mesh. Select only one of them.")
             }
             guard ids.allSatisfy({ mesh.containsComponent($0, in: input) }) else {
-                throw PolyCoreError.invalidOperation("The component selection no longer matches the edit cage.")
+                throw PolyCoreError.invalidOperation("The selected parts are not there any more. Select them again.")
             }
             // Hidden parts take no part in an edit of the whole mesh.
             let shown = snapshot.sculpts[data.meshID] == nil ? mesh.visibleComponents() : nil
@@ -243,7 +243,7 @@ public enum MeshEditOperation: Sendable {
             case .transform(let request):
                 let world = worldMatrices[id] ?? snapshot.worldMatrix(objectID: id)
                 let inverse = world.inverse
-                guard inverse.isFinite else { throw PolyCoreError.invalidOperation("Cannot edit a singular transform.") }
+                guard inverse.isFinite else { throw PolyCoreError.invalidOperation("This object has a size of 0. Give it a size above 0 first.") }
                 let vertices = try mesh.componentVertices(input, ids: ids)
                 let center = request.individualOrigins ? mesh.componentCenter(vertices, world: world) : request.pivot
                 let local = inverse * Transform(translation: center).matrix * (try request.matrix())
@@ -254,7 +254,7 @@ public enum MeshEditOperation: Sendable {
             case .extrudeEdges(let delta):
                 let inverse = (worldMatrices[id] ?? snapshot.worldMatrix(objectID: id)).inverse
                 guard inverse.isFinite && delta.isFinite else {
-                    throw PolyCoreError.invalidOperation("Choose a finite offset and a nonsingular object transform.")
+                    throw PolyCoreError.invalidOperation("This move needs ordinary numbers, and the object a size above 0.")
                 }
                 output = try mesh.extrudeBoundaryEdges(edgeIDs: ids, delta: inverse.transformDirection(delta)).get()
             case .vertexSlide(let factor, let index):
@@ -567,7 +567,7 @@ private extension DocumentSnapshot {
     func requireUnboundVertices(_ meshID: MeshID) throws {
         for id in objectsUsingMesh(meshID) {
             if let data = objects[id]?.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty {
-                throw PolyCoreError.invalidOperation("Changing vertex topology would invalidate skin weights or shape keys.")
+                throw PolyCoreError.invalidOperation("This shape has bones or shape keys that follow its vertices, so vertices cannot be added or removed.")
             }
         }
     }

@@ -34,6 +34,34 @@ final class RiggingToolTests: XCTestCase {
 
     private func v(_ x: Double, _ y: Double, _ z: Double) -> JSONValue { .array([.double(x), .double(y), .double(z)]) }
 
+    func testExactWeights() async throws {
+        let (registry, host, rig) = try setup(), first = rig.joints[0].name, second = rig.joints[1].name
+        func group(_ ids: [Int64]?, _ bones: [String: Double]) -> JSONValue {
+            var fields: [String: JSONValue] = ["bones": .object(bones.mapValues { .double($0) })]
+            if let ids { fields["vertexIDs"] = .array(ids.map { .int($0) }) }
+            return .object(fields)
+        }
+        await refused(registry, "rig_set_weights", ["object": .string("Arm"), "weights": .array([group(nil, [first: 1])])])
+        await refused(registry, "rig_set_weights", ["object": .string("Arm"), "skeleton": .string(rig.name), "weights": .array([group([1], [first: 1])])])
+        await refused(registry, "rig_get_weights", ["object": .string("Arm")])
+        let made = try await call(registry, "rig_set_weights", ["object": .string("Arm"), "skeleton": .string(rig.name), "weights": .array([group(nil, [first: 1]), group([1, 2], [first: 1, second: 3])])])
+        XCTAssertEqual(made["changedVertexCount"]?.intValue, 8)
+        let read = try await call(registry, "rig_get_weights", ["object": .string("Arm"), "bone": .string(second)])
+        XCTAssertEqual(read["matching"]?.intValue, 2)
+        XCTAssertEqual(read["points"]?.arrayValue?.first?["vertexID"]?.intValue, 1)
+        XCTAssertEqual(read["points"]?.arrayValue?.first?["bones"]?[second]?.doubleValue, 0.75)
+        let part = try await call(registry, "rig_get_weights", ["object": .string("Arm"), "limit": .int(3)])
+        XCTAssertEqual(part["continueAfter"]?.intValue, 3)
+        XCTAssertEqual(part["points"]?.arrayValue?.count, 3)
+        let revision = await host.readSnapshot().revision
+        for wrong in [group([0], [first: 1]), group([9], [first: 1]), group([1], [:]), group([1], [first: -1]), group([1], ["Nobody": 1]), group([1], [first: 0])] {
+            await refused(registry, "rig_set_weights", ["object": .string("Arm"), "weights": .array([wrong])])
+        }
+        await refused(registry, "rig_get_weights", ["object": .string("Arm"), "limit": .int(0)])
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(after, revision)
+    }
+
     func testWeightsByShapeToolsAndStroke() async throws {
         let (registry, host, rig) = try setup()
         for name in ["rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "motion_trails"] {

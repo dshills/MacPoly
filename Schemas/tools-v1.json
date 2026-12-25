@@ -193,7 +193,7 @@
       "summary" : "Insert a non-destructive Realize Instances node before output."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_nodes_catalog",
       "settings" : {
         "properties" : {
@@ -207,7 +207,7 @@
       "summary" : "List every geometry node with its purpose, sockets, settings and the fields it reads, and every field operation."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_nodes_get",
       "settings" : {
         "properties" : {
@@ -414,7 +414,7 @@
       "summary" : "Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_group_list",
       "settings" : {
         "properties" : {
@@ -425,7 +425,7 @@
       "summary" : "List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "geo_group_get",
       "settings" : {
         "properties" : {
@@ -601,6 +601,17 @@
             "minimum" : 2,
             "type" : "number"
           },
+          "doorColor" : {
+            "description" : "Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "floors" : {
             "description" : "Number of floors. By default 5.",
             "maximum" : 64,
@@ -612,6 +623,17 @@
             "maximum" : 64,
             "minimum" : 1,
             "type" : "integer"
+          },
+          "glassColor" : {
+            "description" : "Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
           },
           "groundColor" : {
             "description" : "Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].",
@@ -636,6 +658,17 @@
             "minimum" : 0,
             "type" : "number"
           },
+          "litColor" : {
+            "description" : "Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "name" : {
             "description" : "Name of the new object. By default Building.",
             "type" : "string"
@@ -659,6 +692,17 @@
             },
             "maxItems" : 3,
             "minItems" : 3,
+            "type" : "array"
+          },
+          "roofColor" : {
+            "description" : "Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
             "type" : "array"
           },
           "seed" : {
@@ -1472,6 +1516,28 @@
         "type" : "object"
       },
       "summary" : "Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures."
+    },
+    {
+      "changes" : true,
+      "name" : "material_relief",
+      "settings" : {
+        "properties" : {
+          "materials" : {
+            "description" : "Leave out to check every material with bumps. Required with turn.",
+            "items" : {
+              "description" : "Material name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "turn" : {
+            "description" : "Turn the bumps of these materials around, whatever their pictures show.",
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit."
     },
     {
       "changes" : false,
@@ -2699,6 +2765,9 @@
                     ],
                     "type" : "string"
                   },
+                  "tintDepth" : {
+                    "type" : "number"
+                  },
                   "transmission" : {
                     "type" : "number"
                   }
@@ -3156,13 +3225,17 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step."
+      "summary" : "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step."
     },
     {
       "changes" : true,
       "name" : "detail_bake",
       "settings" : {
         "properties" : {
+          "again" : {
+            "description" : "Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.",
+            "type" : "string"
+          },
           "cut" : {
             "description" : "Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.",
             "type" : "boolean"
@@ -3206,7 +3279,7 @@
             "type" : "integer"
           },
           "pack" : {
-            "description" : "Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.",
+            "description" : "Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names.",
             "type" : "boolean"
           },
           "padding" : {
@@ -3249,13 +3322,17 @@
         },
         "type" : "object"
       },
-      "summary" : "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step."
+      "summary" : "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step."
     },
     {
       "changes" : true,
       "name" : "light_bake",
       "settings" : {
         "properties" : {
+          "again" : {
+            "description" : "Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).",
+            "type" : "boolean"
+          },
           "bounces" : {
             "description" : "How often light passes on from surface to surface, 0 to 16 (default 3).",
             "type" : "integer"
@@ -3451,7 +3528,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method."
+      "summary" : "Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named."
     },
     {
       "changes" : true,
@@ -3525,7 +3602,7 @@
             "type" : "string"
           },
           "vertexIDs" : {
-            "description" : "Only these vertices. Default all.",
+            "description" : "Only these vertices. IDs start at 1. Default all.",
             "items" : {
               "type" : "integer"
             },
@@ -3924,7 +4001,7 @@
       "summary" : "Create bones, IK and weights inside a mesh of a standing person who faces +Z, in one undo step. Markers are guessed from the mesh when omitted. With preview, only the markers are returned."
     },
     {
-      "changes" : true,
+      "changes" : false,
       "name" : "motion_trails",
       "settings" : {
         "properties" : {
@@ -3962,6 +4039,90 @@
         "type" : "object"
       },
       "summary" : "Report the path of objects and bones through a clip with key positions. Nothing is added to the document."
+    },
+    {
+      "changes" : false,
+      "name" : "rig_get_weights",
+      "settings" : {
+        "properties" : {
+          "after" : {
+            "description" : "Go on behind this vertex ID, for long lists.",
+            "type" : "integer"
+          },
+          "bone" : {
+            "description" : "Only points that this bone moves. Name or UUID.",
+            "type" : "string"
+          },
+          "limit" : {
+            "description" : "1 to 5000 points, default 500.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Bound mesh name or UUID.",
+            "type" : "string"
+          },
+          "vertexIDs" : {
+            "description" : "Only these. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools."
+    },
+    {
+      "changes" : true,
+      "name" : "rig_set_weights",
+      "settings" : {
+        "properties" : {
+          "object" : {
+            "description" : "Mesh name or UUID.",
+            "type" : "string"
+          },
+          "skeleton" : {
+            "description" : "Armature name or UUID. Default: the one the mesh follows.",
+            "type" : "string"
+          },
+          "weights" : {
+            "description" : "Groups of points. A later group wins.",
+            "items" : {
+              "properties" : {
+                "bones" : {
+                  "additionalProperties" : {
+                    "type" : "number"
+                  },
+                  "description" : "One to four bone names or UUIDs with their shares, such as {\"Hand.L\": 0.7, \"Forearm.L\": 0.3}. They are brought to a sum of 1.",
+                  "type" : "object"
+                },
+                "vertexIDs" : {
+                  "description" : "Points that get these weights. IDs start at 1. Leave out for all points.",
+                  "items" : {
+                    "type" : "integer"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "bones"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object",
+          "weights"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points."
     },
     {
       "changes" : true,
@@ -6070,6 +6231,278 @@
     },
     {
       "changes" : true,
+      "name" : "light_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "set changes the light. inspect only reports it.",
+            "enum" : [
+              "set",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "castsShadows" : {
+            "description" : "Whether objects block this light.",
+            "type" : "boolean"
+          },
+          "color" : {
+            "description" : "Linear RGB color. The temperature multiplies it.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "exceptObjects" : {
+            "description" : "The light falls on everything but these. An empty list means everything.",
+            "items" : {
+              "description" : "Object name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "exposure" : {
+            "description" : "Stops, -20 to 20. Each step up doubles the light.",
+            "type" : "number"
+          },
+          "group" : {
+            "description" : "Name shared by lights that are mixed together after rendering. null leaves the group.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "height" : {
+            "description" : "Height of an area light in meters.",
+            "type" : "number"
+          },
+          "innerCone" : {
+            "description" : "Half angle in degrees where a spot light starts to fade.",
+            "type" : "number"
+          },
+          "intensity" : {
+            "description" : "Strength before exposure. 0 or more.",
+            "type" : "number"
+          },
+          "light" : {
+            "description" : "Light name or UUID.",
+            "type" : "string"
+          },
+          "onlyObjects" : {
+            "description" : "The light falls on these objects only. An empty list means none.",
+            "items" : {
+              "description" : "Object name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "outerCone" : {
+            "description" : "Half angle in degrees where a spot light ends, up to 90.",
+            "type" : "number"
+          },
+          "outline" : {
+            "description" : "Outline of an area light.",
+            "enum" : [
+              "rectangle",
+              "ellipse"
+            ],
+            "type" : "string"
+          },
+          "picturePath" : {
+            "description" : "Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.",
+            "type" : "string"
+          },
+          "profile" : {
+            "description" : "How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "profilePath" : {
+            "description" : "Path to an .ies file from a lamp maker, instead of profile.",
+            "type" : "string"
+          },
+          "size" : {
+            "description" : "Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.",
+            "type" : "number"
+          },
+          "sunAngle" : {
+            "description" : "Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.",
+            "type" : "number"
+          },
+          "temperature" : {
+            "description" : "Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone.",
+            "type" : [
+              "number",
+              "null"
+            ]
+          },
+          "width" : {
+            "description" : "Width of an area light in meters.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action",
+          "light"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes."
+    },
+    {
+      "changes" : true,
+      "name" : "sky_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "set uses this sky. remove goes back to the preset sky. inspect only reports it.",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "azimuth" : {
+            "description" : "Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.",
+            "type" : "number"
+          },
+          "date" : {
+            "description" : "Date there, as YYYY-MM-DD.",
+            "type" : "string"
+          },
+          "elevation" : {
+            "description" : "Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.",
+            "type" : "number"
+          },
+          "haze" : {
+            "description" : "0 is mountain air, 1 a milky summer day. The default is 0.25.",
+            "type" : "number"
+          },
+          "latitude" : {
+            "description" : "Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.",
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Place in degrees, positive to the east.",
+            "type" : "number"
+          },
+          "north" : {
+            "description" : "Turns north clockwise from -Z, in degrees. East is +X at 0.",
+            "type" : "number"
+          },
+          "sunLight" : {
+            "description" : "Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "time" : {
+            "description" : "Time on clocks there, as HH:MM from 00:00 to 23:59.",
+            "type" : "string"
+          },
+          "utcOffset" : {
+            "description" : "Hours that clocks there are ahead of UTC, with daylight saving time.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together."
+    },
+    {
+      "changes" : true,
+      "name" : "light_mix",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.",
+            "enum" : [
+              "inspect",
+              "picture",
+              "apply"
+            ],
+            "type" : "string"
+          },
+          "camera" : {
+            "description" : "Camera name or UUID. The shot camera by default.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame. The first by default.",
+            "type" : "integer"
+          },
+          "height" : {
+            "description" : "Height in pixels.",
+            "type" : "integer"
+          },
+          "includeImage" : {
+            "description" : "Return the picture in the reply too.",
+            "type" : "boolean"
+          },
+          "mixes" : {
+            "description" : "Changes, one for each group. Groups that are left out stay as they are.",
+            "items" : {
+              "properties" : {
+                "group" : {
+                  "description" : "Group name. 'Other Light' is the sky, glowing surfaces and lights without a group.",
+                  "type" : "string"
+                },
+                "on" : {
+                  "description" : "false turns the group off.",
+                  "type" : "boolean"
+                },
+                "stops" : {
+                  "description" : "Change in stops, -8 to 8. Each step up doubles the light.",
+                  "type" : "number"
+                },
+                "tint" : {
+                  "description" : "Linear RGB that multiplies the color of the light.",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "group"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "outputPath" : {
+            "description" : "Path of a .png or .exr file for the picture. An .exr also holds each light group.",
+            "type" : "string"
+          },
+          "samples" : {
+            "description" : "Samples for each pixel, 1 to 4096. More gives less grain.",
+            "type" : "integer"
+          },
+          "width" : {
+            "description" : "Width in pixels.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick."
+    },
+    {
+      "changes" : true,
       "name" : "scene_volume",
       "settings" : {
         "properties" : {
@@ -7132,7 +7565,7 @@
       "settings" : {
         "properties" : {
           "collision" : {
-            "description" : "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.",
+            "description" : "Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.",
             "items" : {
               "properties" : {
                 "center" : {
@@ -7229,6 +7662,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "screenPixels" : {
+            "description" : "How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.",
+            "type" : "integer"
           }
         },
         "required" : [
@@ -7237,6 +7674,27 @@
         "type" : "object"
       },
       "summary" : "Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level."
+    },
+    {
+      "changes" : true,
+      "name" : "game_asset_textures",
+      "settings" : {
+        "properties" : {
+          "objects" : {
+            "description" : "Mesh objects whose images to bring down, each with everything below it.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step."
     },
     {
       "changes" : false,
@@ -7271,7 +7729,7 @@
             "type" : "string"
           },
           "objects" : {
-            "description" : "Objects to check, each with everything below it. By default all objects with detail levels or collision.",
+            "description" : "Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.",
             "items" : {
               "description" : "Object name or UUID.",
               "type" : "string"
@@ -7281,7 +7739,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing."
+      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing."
     },
     {
       "changes" : false,
@@ -7406,7 +7864,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step."
+      "summary" : "Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step."
     },
     {
       "changes" : true,
@@ -9056,7 +9514,7 @@
       "settings" : {
         "properties" : {
           "alongside" : {
-            "description" : "List what belongs to it, such as a held sword or a horse, so the copies stay together.",
+            "description" : "More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.",
             "items" : {
               "description" : "Object name or UUID.",
               "type" : "string"
@@ -9090,7 +9548,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands."
+      "summary" : "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword."
     },
     {
       "changes" : true,
@@ -10012,7 +10470,7 @@
       "settings" : {
         "properties" : {
           "autoMarkSeams" : {
-            "description" : "Automatically mark UV seams if none exist (default true).",
+            "description" : "Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap.",
             "type" : "boolean"
           },
           "object" : {
@@ -10033,7 +10491,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly."
+      "summary" : "Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts."
     },
     {
       "changes" : true,
@@ -10173,6 +10631,10 @@
               "celestialStarfield"
             ],
             "type" : "string"
+          },
+          "tintDepth" : {
+            "description" : "How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).",
+            "type" : "number"
           },
           "transmission" : {
             "description" : "Light through glass, 0 to 1.",
@@ -13222,7 +13684,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding."
+      "summary" : "One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding."
     },
     {
       "changes" : true,

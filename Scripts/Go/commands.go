@@ -1045,6 +1045,48 @@ func (s *Scene) RigLockBone(fields RigLockBoneFields) error {
 	return s.Command("rig.lockBone", fields, nil)
 }
 
+// RigGetWeightsFields are the fields of rig.getWeights.
+type RigGetWeightsFields struct {
+	ID string `json:"id"`
+}
+
+// RigGetWeightsResult is what rig.getWeights returns.
+type RigGetWeightsResult struct {
+	SkeletonID string   `json:"skeletonID"`
+	Bones      []string `json:"bones"`
+	Joints     Uint32s  `json:"joints"`
+	Weights    Float32s `json:"weights"`
+}
+
+// RigGetWeights: Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+func (s *Scene) RigGetWeights(fields RigGetWeightsFields) (RigGetWeightsResult, error) {
+	var result RigGetWeightsResult
+	err := s.Command("rig.getWeights", fields, &result)
+	return result, err
+}
+
+// RigSetWeightsFields are the fields of rig.setWeights.
+type RigSetWeightsFields struct {
+	ID         string   `json:"id"`
+	SkeletonID string   `json:"skeletonID"`
+	Bones      []string `json:"bones"`
+	Joints     Uint32s  `json:"joints"`
+	Weights    Float32s `json:"weights"`
+	Indices    Uint32s  `json:"indices,omitempty"`
+}
+
+// RigSetWeightsResult is what rig.setWeights returns.
+type RigSetWeightsResult struct {
+	Changed int `json:"changed"`
+}
+
+// RigSetWeights: Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+func (s *Scene) RigSetWeights(fields RigSetWeightsFields) (RigSetWeightsResult, error) {
+	var result RigSetWeightsResult
+	err := s.Command("rig.setWeights", fields, &result)
+	return result, err
+}
+
 // RigParentBoneFields are the fields of rig.parentBone.
 type RigParentBoneFields struct {
 	SkeletonID   string  `json:"skeletonID"`
@@ -1736,7 +1778,7 @@ type TexturesCombineResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
 func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
 	var result TexturesCombineResult
 	err := s.Command("textures.combine", fields, &result)
@@ -1759,7 +1801,7 @@ type TexturesBakeResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
 func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
 	var result TexturesBakeResult
 	err := s.Command("textures.bake", fields, &result)
@@ -1950,6 +1992,7 @@ type MaterialSettings struct {
 	SheenRoughness         *float64 `json:"sheenRoughness,omitempty"`
 	Transmission           *float64 `json:"transmission,omitempty"`
 	Ior                    *float64 `json:"ior,omitempty"`
+	TintDepth              *float64 `json:"tintDepth,omitempty"`
 	Dispersion             *float64 `json:"dispersion,omitempty"`
 	Iridescence            *float64 `json:"iridescence,omitempty"`
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`

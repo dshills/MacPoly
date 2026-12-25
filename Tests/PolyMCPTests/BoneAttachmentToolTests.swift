@@ -126,7 +126,7 @@ final class BoneAttachmentToolTests: XCTestCase {
         XCTAssertEqual(row?["characterID"]?.stringValue?.uppercased(), rule.targetBone?.characterID?.uuidString.uppercased())
     }
 
-    /// An agent copies a character with what it holds, or without.
+    /// An agent copies a character, and what it holds comes along, whether the agent names it or not.
     func testDuplicatingAHeroWithTheSword() async throws {
         var doc = DocumentSnapshot.makeEmpty()
         let hero = ObjectID(), made = try doc.characterCommand(.init(), name: "Hero", objectID: hero, moves: .init(moves: [.walk]))
@@ -148,11 +148,12 @@ final class BoneAttachmentToolTests: XCTestCase {
             let result = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), after = await host.readSnapshot()
             XCTAssertEqual(result["name"]?.stringValue, "Guard")
             XCTAssertEqual(result["alongside"]?.arrayValue?.compactMap(\.stringValue), together ? ["Sword.001"] : nil)
+            XCTAssertEqual(result["parts"]?.arrayValue?.compactMap(\.stringValue), together ? nil : ["Sword.001"])
             let copy = try XCTUnwrap(after.objects.values.first { $0.name == "Guard" }), rig = try XCTUnwrap(copy.kind.meshData?.skinBinding?.skeletonID)
             XCTAssertNotEqual(rig, made.skeletonID)
             let held = after.objects.values.filter { $0.constraints.contains { $0.bone?.skeletonID == rig } }
-            XCTAssertEqual(held.map(\.name), together ? ["Sword.001"] : [])
-            XCTAssertEqual(held.first?.constraints.first?.bone?.characterID, together ? copy.id : nil)
+            XCTAssertEqual(held.map(\.name), ["Sword.001"])
+            XCTAssertEqual(held.first?.constraints.first?.bone?.characterID, copy.id)
             XCTAssertEqual(after.objects[sword.id], before.objects[sword.id])
             for _ in 0..<2 { _ = try await host.undo() }
             let back = await host.readSnapshot()

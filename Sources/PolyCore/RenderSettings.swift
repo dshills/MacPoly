@@ -102,19 +102,59 @@ public struct LightData: Sendable, Hashable, Codable {
     /// Optional finite attenuation range in meters for punctual lights.
     public var range: Double?
     public var castsShadows: Bool
+    /// Kept outside the light, because the editing code holds many temporary copies of objects on small stacks.
+    /// Nil is the standard shaping, so that equal lights are always stored alike.
+    private var shapingStore: Outside<LightShaping>?
+    public var shaping: LightShaping {
+        get { shapingStore?.value ?? .standard }
+        set { shapingStore = newValue == .standard ? nil : Outside(value: newValue) }
+    }
+
+    private final class Outside<Value: Sendable & Hashable>: Sendable, Hashable {
+        let value: Value
+        init(value: Value) { self.value = value }
+        static func == (a: Outside, b: Outside) -> Bool { a === b || a.value == b.value }
+        func hash(into hasher: inout Hasher) { hasher.combine(value) }
+    }
 
     public init(
         kind: LightKind = .directional,
         color: SIMD3<Double> = SIMD3<Double>(1, 1, 1),
         intensity: Double = 5.0,
         range: Double? = nil,
-        castsShadows: Bool = true
+        castsShadows: Bool = true,
+        shaping: LightShaping = .standard
     ) {
         self.kind = kind
         self.color = color
         self.intensity = intensity
         self.range = range
         self.castsShadows = castsShadows
+        self.shaping = shaping
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, color, intensity, range, castsShadows, shaping
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(LightKind.self, forKey: .kind)
+        color = try c.decode(SIMD3<Double>.self, forKey: .color)
+        intensity = try c.decode(Double.self, forKey: .intensity)
+        range = try c.decodeIfPresent(Double.self, forKey: .range)
+        castsShadows = try c.decode(Bool.self, forKey: .castsShadows)
+        shaping = try c.decodeIfPresent(LightShaping.self, forKey: .shaping) ?? .standard
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(color, forKey: .color)
+        try c.encode(intensity, forKey: .intensity)
+        try c.encodeIfPresent(range, forKey: .range)
+        try c.encode(castsShadows, forKey: .castsShadows)
+        if shaping != .standard { try c.encode(shaping, forKey: .shaping) }
     }
 }
 
@@ -413,6 +453,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var postProcess: PostProcessSettings
     /// Physically-based analytical height fog & atmospheric haze (V2.9).
     public var atmosphere: AtmosphereSettings
+    /// A calculated sky with its sun. Replaces the preset and the picture while it is set.
+    public var sunSky: SunSky?
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -425,8 +467,10 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriBackgroundBlur: Double = 0.15,
         hdriVisibleInBackground: Bool = false,
         postProcess: PostProcessSettings = PostProcessSettings(),
-        atmosphere: AtmosphereSettings = AtmosphereSettings()
+        atmosphere: AtmosphereSettings = AtmosphereSettings(),
+        sunSky: SunSky? = nil
     ) {
+        self.sunSky = sunSky
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -443,7 +487,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere
+        case postProcess, atmosphere, sunSky
     }
 
     public init(from decoder: any Decoder) throws {
@@ -459,6 +503,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriVisibleInBackground = try c.decodeIfPresent(Bool.self, forKey: .hdriVisibleInBackground) ?? false
         postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
         atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
+        sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -478,6 +523,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         if atmosphere != AtmosphereSettings() {
             try c.encode(atmosphere, forKey: .atmosphere)
         }
+        try c.encodeIfPresent(sunSky, forKey: .sunSky)
     }
 }
 

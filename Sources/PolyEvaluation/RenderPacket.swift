@@ -208,6 +208,8 @@ public struct EvaluatedLight: Sendable, Equatable {
     public let castsShadows: Bool
     public let viewportVisible: Bool
     public let renderVisible: Bool
+    /// The color and intensity above already include its temperature and exposure.
+    public let shaping: LightShaping
 
     public init(
         objectID: ObjectID,
@@ -227,8 +229,10 @@ public struct EvaluatedLight: Sendable, Equatable {
         areaHeight: Double = 0.0,
         castsShadows: Bool,
         viewportVisible: Bool,
-        renderVisible: Bool
+        renderVisible: Bool,
+        shaping: LightShaping = .standard
     ) {
+        self.shaping = shaping
         self.objectID = objectID
         self.name = name
         self.kind = kind

@@ -244,8 +244,8 @@ struct VertexGroupsSection: View {
                 }
                 Divider()
                 Button("Remove Group", role: .destructive) { editor.removeGroup(group.id, of: object.id) }
-            } label: { Image(systemName: "ellipsis.circle") }
-                .menuIndicator(.hidden).fixedSize().accessibilityLabel("More for \(group.name)")
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(group.name)") }
+                .menuIndicator(.hidden).fixedSize()
         }
         .buttonStyle(.borderless)
     }

@@ -6,16 +6,19 @@ public struct BakedLight: Sendable, Hashable, Codable {
     public var texture: TextureBinding
     /// What white in the image stands for. A white wall in full light of strength 1 shows as white.
     public var strength: Double
+    /// What the light was traced for. Nil for light from other apps and earlier projects.
+    public var record: BakeRecord?
 
-    public init(texture: TextureBinding, strength: Double) {
+    public init(texture: TextureBinding, strength: Double, record: BakeRecord? = nil) {
         self.texture = texture
         self.strength = strength
+        self.record = record
     }
 
     public static let strengths = 0.0001...10_000.0
 }
 
-public struct LightBakeSettings: Sendable, Equatable {
+public struct LightBakeSettings: Sendable, Hashable, Codable {
     /// Name of the image and of the new UV map.
     public var name = "Light"
     /// Width of the image. Light is soft, so it needs far fewer points than color.

@@ -85,6 +85,17 @@ final class ModelingToolsUITests: XCTestCase {
         search.typeKey(.delete, modifierFlags: [])
     }
 
+    /// Scrolls until the item is well inside the window. A panel also calls items below its visible part hittable, and clicks on them go nowhere.
+    @MainActor
+    private func scroll(_ panel: XCUICoordinate, to item: XCUIElement) {
+        let window = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 90)
+        for _ in 0..<20 {
+            if item.exists, !item.frame.isEmpty, window.contains(CGPoint(x: item.frame.midX, y: item.frame.midY)) { return }
+            panel.scroll(byDeltaX: 0, deltaY: -120)
+        }
+        XCTFail("Scrolling must bring the item into view.")
+    }
+
     @MainActor
     private func value(_ name: String) -> Double {
         let field = app.textFields["macpoly.meshTool.\(name).value"].firstMatch
@@ -348,7 +359,7 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertTrue(position.waitForExistence(timeout: 5))
         let inspector = position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 200))
         // The headings are below the visible part of the inspector.
-        for _ in 0..<12 where !(heading.exists && heading.isHittable) { inspector.scroll(byDeltaX: 0, deltaY: -120) }
+        scroll(inspector, to: heading)
         XCTAssertTrue(heading.waitForExistence(timeout: 5), "The inspector must show the headings of the group.")
         XCTAssertTrue(width.exists)
         heading.click()
@@ -380,6 +391,45 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertTrue(building.waitForNonExistence(timeout: 5), "One undo must take the building away.")
     }
 
+    /// The colors of a building go into the palette from command search, and the button beside a color lets go of it and undoes in one step.
+    @MainActor
+    func testABuildingColorFollowsThePaletteAndLetsGo() throws {
+        app = isolatedMacPolyApp()
+        app.launch()
+        XCTAssertTrue(element("macpoly.sceneTree.object.Cube").waitForExistence(timeout: 12))
+        for words in ["building", "collect palette"] {
+            app.typeKey("p", modifierFlags: [.command, .shift])
+            let search = element("macpoly.commandPalette.searchField")
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            search.typeText(words + "\r")
+            XCTAssertTrue(search.waitForNonExistence(timeout: 5), "Return must run the command.")
+            XCTAssertTrue(element("macpoly.sceneTree.object.Building").waitForExistence(timeout: 10))
+        }
+        let floors = element("macpoly.inspector.geometryNodes.input.floors"), walls = element("macpoly.inspector.geometryNodes.palette.wallColor")
+        XCTAssertTrue(floors.waitForExistence(timeout: 8))
+        let inspector = floors.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        scroll(inspector, to: walls)
+        XCTAssertTrue(walls.waitForExistence(timeout: 5), "A color setting must have the palette button.")
+        waitForLabel(walls, "follows")
+        // A "…" menu says what it is for, not only "More".
+        waitForLabel(element("macpoly.sceneTree.branches"), "Scene panel options")
+        walls.click()
+        let stop = app.menuItems["Stop Following"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "The menu must offer to let go.")
+        stop.click()
+        waitForLabel(walls, "Palette color for")
+        app.typeKey("z", modifierFlags: .command)
+        waitForLabel(walls, "follows")
+    }
+
+    @MainActor
+    private func waitForLabel(_ item: XCUIElement, _ words: String) {
+        let said = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { "\(item.label) \(item.title)".contains(words) }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: 6), .completed, "The button must say \(words), not \(item.label) \(item.title).")
+    }
+
     /// Inset on a whole cube starts with Each Face on, because its faces have no common border, and the switch can be clicked.
     @MainActor
     func testInsetGivesEveryFaceItsOwnBorder() throws {
@@ -390,6 +440,12 @@ final class ModelingToolsUITests: XCTestCase {
         let each = element("macpoly.modal.inset.eachFace")
         XCTAssertTrue(each.waitForExistence(timeout: 5), "Inset must offer Each Face.")
         XCTAssertEqual("\(each.value ?? "")", "1", "A whole cube can only be inset face by face.")
+        // The slider ends at the widest inset that fits, so its far end still makes one.
+        let slider = app.sliders.matching(NSPredicate(format: "label BEGINSWITH 'Thickness'")).firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        slider.adjust(toNormalizedSliderPosition: 1)
+        let message = element("macpoly.status.message")
+        XCTAssertFalse(message.exists && message.label.contains("wider than the face"))
         apply()
         waitForParts("3", 30, "Every face must have a border of four.")
         undo("Inset Faces")
