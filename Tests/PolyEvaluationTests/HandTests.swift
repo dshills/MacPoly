@@ -25,9 +25,9 @@ final class HandTests: XCTestCase {
         // Under the roots of the fingers, against the palm.
         let middle = hand.outward([1.75, -0.42 - radius / hand.unit, 0]), across = simd_normalize(hand.outward([1.75, 0, 1]) - hand.outward([1.75, 0, 0]))
         let axis = simd_cross([0, 0, 1], across), turn = simd_length(axis) < 1e-9 ? .identity : Quatd(axis: axis, angleRadians: acos(min(max(across.z, -1), 1)))
-        // The hand shows in the still pose of the character, not at rest.
+        // Attaching looks at the first frame of the animation, so the bar lies where the hand is then.
         let link = BoneLink(skeletonID: rig, jointID: hand.hand, characterID: scene.character(of: rig)), rest = try XCTUnwrap(skeleton.restWorldMatrices()[hand.hand])
-        let there = try BoneAttachmentMotion.Shown(scene, clipID: nil, tick: 0).bone(link) * rest.inverse * Transform(translation: middle + away, rotation: turn).matrix
+        let there = try BoneAttachmentMotion.Shown(scene, clipID: BoneAttachmentMotion.Moment.first(of: scene).clipID, tick: 0).bone(link) * rest.inverse * Transform(translation: middle + away, rotation: turn).matrix
         var after = try run(.addObject(object: SceneObject(id: object, name: "Bar", collectionID: scene.rootCollectionID, transform: try Transform.decompose(matrix: there, shearTolerance: 1e-6), kind: .mesh(MeshObjectData(meshID: mesh))), mesh: handle), scene)
         if isCarried { after = try run(try BoneAttachmentMotion.command(for: .init(action: .attach, objectIDs: [object], skeletonID: rig, jointID: hand.hand, movesOntoBone: false, frame: 0), in: after).command, after) }
         return (after, object)
