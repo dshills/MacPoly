@@ -75,6 +75,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
+    case straps = "straps.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
 
@@ -82,7 +83,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .projectPalette, .hairStyles, .outfits, .straps, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -119,6 +120,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .particles: return "Keep particle settings, force fields and the bonds of shattered pieces."
         case .hairStyles: return "Keep hairstyles adjustable."
         case .outfits: return "Keep clothes adjustable."
+        case .straps: return "Keep straps and lacing adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
@@ -229,6 +231,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
+        if snapshot.objects.values.contains(where: { $0.strap != nil }) { features.append(.straps) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }

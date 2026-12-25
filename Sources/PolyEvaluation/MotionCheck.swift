@@ -342,7 +342,7 @@ private struct Shape: Sendable {
         unbind = rig.joints.map { (worlds[$0.id] ?? matrix_identity_double4x4).inverse }
         var parts = [Int](), names = [String]()
         for object in scene.objects.values.sorted(by: { $0.id < $1.id }) {
-            guard object.hair == nil, object.garment == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene.meshes[data.meshID] else { continue }
+            guard object.hair == nil, object.garment == nil, object.strap == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene.meshes[data.meshID] else { continue }
             let world = scene.matrix(of: object.id, asSeenBy: rig), base = points.count
             var place = [UInt64: Int]()
             for vertex in mesh.vertices {

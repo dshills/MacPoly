@@ -1,0 +1,52 @@
+#if DEBUG
+import AppKit
+import PolyCore
+import SwiftUI
+import simd
+
+/// Pictures of straps, lacing and what hangs from them.
+@MainActor
+extension InterfacePicture {
+    private static func geared(_ build: CharacterBody.Build, _ outfit: [Garment], _ sets: [StrapSet]) -> @MainActor () -> DocumentSnapshot {
+        {
+            var scene = DocumentSnapshot.makeEmpty(name: "Gear"), id = ObjectID()
+            func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+            do {
+                try run(scene.characterCommand(CharacterBody(build), name: "Hero", objectID: id, at: .zero, turn: 0, moves: .init(moves: [.run])).command)
+                if !outfit.isEmpty { try run(scene.dressCommand(outfit, on: id).command) }
+                for set in sets {
+                    let made = try scene.strapSetCommand(set, on: id)
+                    try run(made.command)
+                    print("GEAR \(build) \(set.rawValue): \(made.triangles) triangles")
+                }
+            } catch { print("GEAR failed: \(error.localizedDescription)") }
+            return scene
+        }
+    }
+
+    private static func gear(_ name: String, _ scene: @escaping @MainActor () -> DocumentSnapshot, at center: SIMD3<Double>, distance: Double, yaw: Double, frame: Int? = nil) -> InterfacePicture {
+        var result = InterfacePicture(name, size: NSSize(width: 1280, height: 1080), appearance: .dark, settle: 6000) { controller in
+            let state = controller.macPolyDocument.editorState
+            state.stopPlayback()
+            state.shadingMode = .materialPreview
+            _ = state.commit(.selectObjects(ids: []))
+            state.editorCamera.target = center
+            state.editorCamera.distance = distance
+            state.editorCamera.yaw = yaw
+            state.editorCamera.pitch = 0.05
+            if let frame { state.currentFrame = frame }
+            state.reevaluateScene()
+        }
+        result.scene = scene
+        return result
+    }
+
+    static var strapPictures: [InterfacePicture] {
+        let clothes = [Garment(.shirt, color: [0.72, 0.68, 0.60], trim: [0.5, 0.45, 0.38]), Garment(.trousers, looseness: 0.1, color: [0.30, 0.03, 0.045], trim: [0.2, 0.02, 0.03]), Garment(.boots, looseness: 0.2, length: 1.1)]
+        let full = geared(.realistic, clothes, StrapSet.allCases)
+        return [gear("strap-figure", full, at: [0, 0.95, 0], distance: 2.9, yaw: 0.35), gear("strap-belt", full, at: [0, 1.05, 0], distance: 1.1, yaw: -0.35),
+                gear("strap-boots", full, at: [0, 0.32, 0], distance: 1.1, yaw: 0.3), gear("strap-back", full, at: [0, 0.95, 0], distance: 2.9, yaw: 3.3),
+                gear("strap-run", full, at: [0, 0.95, 0], distance: 2.9, yaw: 0.7, frame: 8), gear("strap-hero", geared(.hero, [], StrapSet.allCases), at: [0, 0.8, 0], distance: 2.6, yaw: 0.35)]
+    }
+}
+#endif
