@@ -4544,19 +4544,47 @@ inline InkPlace inkPlace(texture2d<uint, access::read> guide, int2 pixel, consta
 // Lines get thinner with distance, once a material asks for it.
 inline float inkFar(AnimeLook a, float away) { return a.fade > 0.0f ? min(1.0f, a.fade / max(away, 1e-3f)) : 1.0f; }
 
+// How far one surface stands off from its neighbor, as a part of the distance to the camera. The last pixel of a rim jumps in depth and
+// direction from pixel to pixel, so both sides are measured a little farther in. Between them, any evenly bent surface runs at a right
+// angle to its mean direction, which leaves the step alone.
+inline float inkGap(texture2d<uint, access::read> guide, InkPlace p, InkPlace q, int2 at, int2 way, constant InkUniforms& ink, thread float& facing) {
+    facing = 0.0f;
+    if (p.empty || q.empty) return 1e9f;
+    InkPlace a = p, b = q;
+    float step = abs(q.away - p.away);
+    for (int k = 1; k <= 2; ++k) {
+        InkPlace next = inkPlace(guide, at - way * k, ink);
+        if (next.empty || next.object != p.object || next.look != p.look || abs(next.away - a.away) > max(step, 0.002f * p.away)) break;
+        // The line belongs to the place of the largest step.
+        if (k == 1 && p.look == q.look && p.object == q.object && abs(next.away - p.away) > step) return 0.0f;
+        a = next;
+    }
+    for (int k = 1; k <= 2; ++k) {
+        InkPlace next = inkPlace(guide, at + way * (k + 1), ink);
+        if (next.empty || next.object != q.object || next.look != q.look || abs(next.away - b.away) > max(step, 0.002f * p.away)) break;
+        if (k == 1 && p.look == q.look && p.object == q.object && abs(next.away - q.away) > step) return 0.0f;
+        b = next;
+    }
+    facing = min(max(a.normal.z, p.normal.z), max(b.normal.z, q.normal.z));
+    if (facing > 0.2f && dot(p.normal, q.normal) < 0.95f) {
+        // A groove gets a line where its sides run on evenly for a few widths of a line, not between thin strands of hair.
+        int far = max(4, int(round(ink.more.w * 3.0f)));
+        InkPlace u = inkPlace(guide, at - way * far, ink), v = inkPlace(guide, at + way * (far + 1), ink);
+        float even = min(u.object == p.object && u.look == p.look ? dot(u.normal, a.normal) : 0.0f,
+                         v.object == q.object && v.look == q.look ? dot(v.normal, b.normal) : 0.0f);
+        facing *= smoothstep(0.55f, 0.85f, even);
+    }
+    return abs(dot(safeNormalize(a.normal + b.normal, a.normal), b.at - a.at)) / max(min(p.away, q.away), 1e-6f);
+}
+
 // How strong a line between two neighbors is, and whose line it is. 1 is a full outer line.
-inline float inkBetween(InkPlace p, InkPlace q, device const uint2* tiles, thread uint& owner, thread bool& mine) {
+inline float inkBetween(InkPlace p, InkPlace q, float gap, float facing, device const uint2* tiles, thread uint& owner, thread bool& mine) {
     owner = 0u;
     if (p.empty && q.empty) return 0.0f;
     mine = q.empty || (!p.empty && p.away <= q.away);
     InkPlace near = p, far = q;
     if (!mine) { near = q; far = p; }
     bool same = !far.empty && near.object == far.object;
-    float gap = 1e9f;
-    if (!far.empty) {
-        float3 way = far.at - near.at;
-        gap = min(abs(dot(near.normal, way)), abs(dot(far.normal, way))) / max(near.away, 1e-6f);
-    }
     bool flush = false;
     if (near.look == 0u) {
         // A plain thing in front of a drawn one keeps its own edge. Side by side, the drawn one brings the line.
@@ -4581,10 +4609,9 @@ inline float inkBetween(InkPlace p, InkPlace q, device const uint2* tiles, threa
         if (agreed) weight = max(weight, a.inner * 0.85f);
         else if (gap < 0.004f) weight = 0.0f;
     }
-    float facing = min(near.normal.z, far.normal.z);
-    if (a.folds > 0.0f && facing > 0.2f) {
+    if (a.folds > 0.0f && facing > 0.0f) {
         float bend = 1.0f - dot(p.normal, q.normal), least = mix(0.45f, 0.06f, a.folds);
-        weight = max(weight, a.inner * 0.8f * smoothstep(least, least * 1.6f, bend));
+        weight = max(weight, a.inner * 0.8f * smoothstep(least, least * 1.6f, bend) * smoothstep(0.1f, 0.3f, facing));
     }
     return weight;
 }
@@ -4657,7 +4684,8 @@ kernel void ink_edges_kernel(
         InkPlace other = inkPlace(guide, next, ink);
         uint owner;
         bool mine = true;
-        float weight = inkBetween(here, other, tiles, owner, mine);
+        float facing, gap = inkGap(guide, here, other, int2(gid), steps[k], ink, facing);
+        float weight = inkBetween(here, other, gap, facing, tiles, owner, mine);
         if (weight > most) {
             most = weight;
             look = owner;
@@ -4678,7 +4706,14 @@ kernel void ink_edges_kernel(
         AnimeLook a = animeLook(look, tiles);
         reach = most * a.line * inkFar(a, here.look == look ? here.away : away) * ink.more.w * mix(1.18f, 0.82f, saturate(0.5f + 0.5f * normal.y)) * pen;
         // Outlines against the background keep a thin line even on the narrowest leaf.
-        if (reach > 0.0f && any(inward != 0)) reach *= mix(0.45f * smoothstep(0.6f, 1.0f, most), 1.0f, smoothstep(1.0f, 6.0f, inkBreadth(guide, from, inward, reach, ink) / reach));
+        if (reach > 0.0f && any(inward != 0)) {
+            float breadth = inkBreadth(guide, from, inward, reach, ink);
+            // At the small steps of a slanted strand the way inward runs along it, so the way across counts as well. Otherwise dots appear.
+            if (breadth > reach) breadth = min(breadth, inkBreadth(guide, from, inward.yx, reach, ink) + inkBreadth(guide, from, -inward.yx, reach, ink) - 1.0f);
+            // Between thin strands a line would only be clutter, so it fades there. An outline stays.
+            float outline = smoothstep(0.6f, 1.0f, most);
+            reach *= mix(0.45f * outline, 1.0f, smoothstep(mix(2.5f, 1.0f, outline), mix(9.0f, 6.0f, outline), breadth / reach));
+        }
     }
     // Haze takes weight from a line as well as color.
     float air = reach > 0.0f && ink.fog.w > 1e-6f ? inkAir(inkPlace(guide, from, ink), ink) : 0.0f;
@@ -4752,8 +4787,9 @@ kernel void ink_lines_kernel(
     uint folded = 0u;
     float shade = inkFoldShade(guide, clamp(near, int2(0), size - 1), ink, tiles, folded);
     if (shade > 0.0f) color.rgb *= mix(float3(1.0f), animeLook(folded, tiles).shadow, shade);
-    float cover = 0.0f, outer = 1.0f, air = 0.0f, closed = 0.0f, looked = 0.0f;
+    float cover = 0.0f, outer = 1.0f, air = 0.0f, closed = 0.0f, looked = 0.0f, company = 0.0f;
     uint look = 0u;
+    int2 best = near;
     for (int y = -reach; y <= reach; ++y) {
         for (int x = -reach; x <= reach; ++x) {
             int2 at = near + int2(x, y);
@@ -4762,10 +4798,13 @@ kernel void ink_lines_kernel(
             closed += float(edge.x >> 24);
             looked += 1.0f;
             if (edge.y == 0u) continue;
+            company += min(1.0f, float(as_type<half>(ushort(edge.x & 0xffffu))));
             float over = (float(as_type<half>(ushort(edge.x & 0xffffu))) - length(float2(at) - middle)) / scale + 0.5f - 0.5f / scale;
-            if (over > cover) { cover = over; look = inkLook(edge.y); outer = float(edge.y >> 24) / 255.0f; air = float((edge.x >> 16) & 0xffu) / 255.0f; }
+            if (over > cover) { cover = over; best = at; look = inkLook(edge.y); outer = float(edge.y >> 24) / 255.0f; air = float((edge.x >> 16) & 0xffu) / 255.0f; }
         }
     }
+    // A line inside a shape runs on through its surroundings. Dots do not, and fade. Its ends get a finer point as well.
+    if (cover > 0.0f && outer < 0.95f && (guide.read(uint2(clamp(best, int2(0), size - 1))).w & 0x800000u) == 0u) cover *= smoothstep(0.8f, 1.6f, company / float(2 * reach + 1));
     uint owned = inkLook(guide.read(uint2(clamp(near, int2(0), size - 1))).w);
     if (closed > 0.0f && owned != 0u) color.rgb *= mix(float3(1.0f), animeLook(owned, tiles).shadow, closed / (looked * 255.0f));
     float valley = 0.0f;
