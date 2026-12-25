@@ -132,30 +132,105 @@ enum MCPToolGuide {
         "build_steps": ["mesh", "custom", "vertices", "faces", "parts", "batch"]
     ]
 
+    /// What people say when they want something done, in their words, with the tools that do it. These count like the name of a tool.
+    /// Every new feature adds the words a person would use here, and one sentence to ToolGuideTests.
+    static let sayings: [String: Set<String>] = [
+        "object_transform": ["bigger", "smaller", "larger", "taller", "higher", "lower", "wider", "narrower", "thinner", "thicker", "size", "resize", "left", "right", "up", "down", "closer", "apart", "turn", "rotate", "upside", "around", "move"],
+        "object_delete": ["rid", "remove", "erase", "delete", "gone", "away"],
+        "object_duplicate": ["copies", "another", "twice", "row", "several"],
+        "scene_undo": ["undo", "back", "wrong", "revert", "before", "mistake", "oops"],
+        "object_add_3d_text": ["write", "words", "letters", "sign"],
+        "scene_new": ["start", "over", "scratch", "fresh", "blank"],
+        "scene_open": ["open", "load"],
+        "render_frame": ["picture", "photo", "image", "render", "quality", "final", "photorealistic", "poster", "wallpaper", "grainy", "noisy", "show", "see", "look"],
+        "camera_frame_subject": ["zoom", "closer", "closeup", "above", "below", "behind", "angle", "view", "side", "see", "shoot", "camera", "frame"],
+        "camera_edit": ["blur", "blurry", "background", "lens", "focus"],
+        "asset_library": ["real", "realistic", "photorealistic", "lifelike", "believable", "fake", "plastic", "texture", "textures", "materials", "wood", "wooden", "oak", "walnut", "pine", "planks", "stone", "brick", "bricks",
+                          "marble", "concrete", "plaster", "tiles", "metal", "steel", "copper", "gold", "golden", "rust", "rusty", "leather", "linen", "wool", "velvet", "fabric", "snow", "water", "sea", "ice", "sand", "soil", "grass", "moss",
+                          "bark", "glass", "wax", "skin", "paper", "shiny", "shinier", "worn", "weathered", "dirty", "old"],
+        "material_create": ["red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "brown", "gray", "gold", "golden", "silver", "paint", "shiny", "shinier", "matte", "glow", "glowing", "transparent", "color"],
+        "material_assign": ["paint", "color"],
+        "environment_set": ["weather", "storm", "stormy", "rain", "rainy", "day", "daytime", "night", "nighttime", "sunny", "morning", "evening", "sunset", "sunrise", "bright", "brighter", "dark", "darker", "mood", "beach"],
+        "sky_edit": ["day", "daytime", "night", "nighttime", "stars", "moon", "moonlight", "sun", "sunny", "sunset", "sunrise", "noon", "morning", "evening", "dusk", "dawn"],
+        "light_edit": ["bright", "brighter", "dark", "darker", "dim", "dimmer", "warm", "warmer", "cooler", "softer", "shadow", "shadows"],
+        "object_particles": ["rain", "snow", "sparks", "dust", "confetti", "leaves"], "object_add_particle_emitter": ["snow", "snowing", "sparks", "fireflies", "embers"],
+        "scene_volume": ["smoke", "fire", "flames", "breathe", "steam", "mist"],
+        "object_physics": ["fall", "falls", "falling", "bounce", "bouncing", "topple", "collapse", "drop", "crash", "throw", "collide"],
+        "object_shatter": ["break", "broken", "smash", "pieces", "explode"],
+        "physics_simulate_cloth": ["flag", "cape", "cloak", "curtain", "blanket", "tablecloth"], "force_field": ["wind", "windy", "breeze"],
+        "character_add": ["girl", "boy", "woman", "man", "lady", "guy", "child", "kid", "people", "somebody", "king", "queen", "princess", "wizard", "witch", "knight", "warrior", "pirate", "elf"],
+        "character_face": ["sad", "happy", "angry", "smile", "smiling", "frown", "laugh", "surprised", "mood"], "face_slider_edit": ["sad", "happy", "angry", "smile", "smiling", "frown", "laugh", "surprised", "blink"],
+        "character_moves": ["runs", "running", "walks", "walking", "jumps", "jumping", "dance", "dancing"],
+        "rig_pose_edit": ["sit", "sitting", "head", "arm", "arms", "leg", "legs", "bend", "raise", "lean"],
+        "build_steps": ["car", "vehicle", "truck", "bus", "spaceship", "rocket", "robot", "sword", "shield", "axe", "furniture", "sofa", "couch", "table", "bed", "shelf", "toy", "machine", "cup"],
+        "mesh_bevel": ["edges", "softer", "rounder", "sharp"],
+        "scene_reference_picture": ["photo", "guide", "reference", "drawing", "sketch"],
+        "export_glb": ["blender", "web", "website", "send"], "export_usdz": ["iphone", "ipad", "ar", "vision", "quicklook"],
+        "mesh_decimate": ["fewer", "lighter", "simpler"]
+    ]
+
     /// Words that only the search reads. In the text of the tool they would repeat its choices and make the short list longer.
     private static let searchWords = [
         "modifier_add": "mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray"
     ]
 
+    /// Words of a sentence that say nothing about the tool. People and agents search with whole sentences.
+    private static let small: Set<String> = [
+        "a", "an", "the", "this", "that", "these", "those", "it", "its", "i", "me", "my", "we", "us", "our", "you", "your", "he", "him", "his", "she", "her", "they", "them", "their",
+        "to", "of", "with", "and", "or", "for", "in", "on", "into", "onto", "by", "as", "so", "if", "than", "then", "but", "is", "are", "was", "be", "am", "s", "m", "t", "d", "ll", "re", "ve",
+        "make", "makes", "making", "add", "create", "some", "any", "please", "can", "could", "would", "should", "will", "want", "wants", "need", "needs", "let", "lets", "do", "does", "did", "have", "has",
+        "more", "very", "too", "much", "really", "just", "now", "bit", "little", "nice", "like", "who", "what", "how", "there", "here"
+    ]
+    /// Words that count, but less than the thing they stand beside: "look" in "make it look old".
+    private static let weak: Set<String> = ["look", "looks", "looking", "show", "see", "put", "use", "using", "get", "give", "take", "go", "from", "at", "other", "side", "one", "old", "new", "whole", "change", "all", "not", "object", "scene", "thing"]
+
+    /// The choices that a tool offers, in single words, so that "noir" or "brick" finds the tool that has it.
+    private static let choices: [String: Set<String>] = Dictionary(MCPToolRegistry.allSchemas.map { schema in
+        var words = Set<String>()
+        func read(_ value: JSONValue) {
+            if let list = value.arrayValue { list.forEach(read) }
+            for (key, inner) in value.objectValue ?? [:] {
+                if key == "enum" { for choice in inner.arrayValue ?? [] { words.formUnion(split(spaced(choice.stringValue ?? ""))) } } else { read(inner) }
+            }
+        }
+        read(schema.inputSchema)
+        return (schema.name, words)
+    }, uniquingKeysWith: { first, _ in first })
+
+    /// "auroraNight" as "aurora Night".
+    private static func spaced(_ text: String) -> String {
+        var result = "", small = false
+        for letter in text {
+            if letter.isUppercase, small { result.append(" ") }
+            result.append(letter); small = letter.isLowercase || letter.isNumber
+        }
+        return result
+    }
+
     static func search(_ query: String) -> [MCPToolSchema] {
-        let small: Set<String> = ["a", "an", "the", "to", "of", "with", "and", "for", "in", "on", "my", "make", "add", "create", "some"]
-        let terms = split(query).filter { !small.contains($0) }
+        let all = split(query), telling = all.filter { !small.contains($0) }
+        let terms = telling.isEmpty ? all : telling
         guard !terms.isEmpty else { return [] }
+        let onlyWeak = terms.allSatisfy(weak.contains)
         let ranked: [(MCPToolSchema, Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
             let name = split(schema.name), text = Set(split(schema.description + " " + (searchWords[schema.name] ?? ""))), nicknames = nicknames[schema.name] ?? []
+            let choices = choices[schema.name] ?? [], sayings = sayings[schema.name] ?? []
             var score = 0
             for term in terms {
                 // One letter less finds "games" and "clips" by the name of one.
                 let single = term.count > 3 && term.hasSuffix("s") ? String(term.dropLast()) : term
-                if name.contains(term) || name.contains(single) { score += 12 }
-                else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
-                else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
-                else if text.contains(term) || text.contains(term + "s") { score += 4 }
+                var points = 0
+                if sayings.contains(term) { points = 13 }
+                else if name.contains(term) || name.contains(single) { points = 12 }
+                else if nicknames.contains(term) || nicknames.contains(single) { points = 11 }
+                else if name.contains(where: { term.count > 3 && $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { points = 8 }
+                else if text.contains(term) || text.contains(term + "s") || choices.contains(term) || choices.contains(single) { points = 4 }
                 else if let family = alike.first(where: { $0.contains(term) }) {
-                    if name.contains(where: family.contains) { score += 6 } else if !text.isDisjoint(with: family) { score += 2 }
+                    if name.contains(where: family.contains) { points = 6 } else if !text.isDisjoint(with: family) { points = 2 }
                 }
+                score += points * (weak.contains(term) && !onlyWeak ? 3 : 10)
             }
-            return score == 0 ? nil : (schema, score * 10 + (everyday.contains(schema.name) ? 5 : 0))
+            return score == 0 ? nil : (schema, score + (everyday.contains(schema.name) ? 5 : 0))
         }
         return ranked.sorted { ($1.1, $0.0.name) < ($0.1, $1.0.name) }.map(\.0)
     }
@@ -165,7 +240,7 @@ enum MCPToolGuide {
         let found = search(query)
         guard !found.isEmpty else {
             throw MCPToolError(code: "NO_TOOL_FOUND", message: "No tool matches '\(query)'.",
-                               suggestedAction: "Try one plain word for the thing or the action, such as 'stairs' or 'smooth'. Simple shapes come from object_add_primitive.")
+                               suggestedAction: "Try one plain word for the thing or the action, such as 'stairs' or 'smooth'. Things without a tool of their own are built from parts with build_steps. Real materials such as wood and stone are in asset_library.")
         }
         let full = min(10, max(1, settings["limit"]?.intValue ?? 4))
         var reply: [String: JSONValue] = [

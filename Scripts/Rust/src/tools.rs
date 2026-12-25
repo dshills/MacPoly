@@ -14581,7 +14581,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    /// Find and add real materials, models, worlds, poses, geometry nodes and node groups. MacPoly brings about a hundred real materials, such as oak planks, bricks, marble, rust, leather, snow and car paint: the first step when something should look more realistic. list with search finds them, use gives one to an object. Also takes parts from other projects, or offers parts of this one to them. Each change is one undo step.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }

@@ -56,6 +56,122 @@ final class ToolGuideTests: XCTestCase {
         }
     }
 
+    /// Whole sentences, as a person says them to an agent. One of the first three answers has to be the tool that does it.
+    /// Every new feature adds a sentence here, and the words a person would use to `sayings` in MCPToolGuide.
+    func testWhatPeopleSayFindsTheTool() {
+        for (sentence, tool) in [
+            ("make it more realistic", "asset_library"),
+            ("make this look real", "asset_library"),
+            ("can you make it look more photorealistic", "render_frame"),
+            ("wood texture", "asset_library"),
+            ("real wood", "asset_library"),
+            ("put real materials on the house", "asset_library"),
+            ("make her wave", "character_hands"),
+            ("make it rain", "environment_set"),
+            ("what's the weather like, make it stormy", "environment_set"),
+            ("make the car red and shiny", "material_create"),
+            ("paint it red", "material_create"),
+            ("make a girl with long hair and a blue dress", "character_add"),
+            ("add a woman", "character_add"),
+            ("I need a boy who runs", "character_add"),
+            ("make it bigger", "object_transform"),
+            ("make the chair a bit smaller", "object_transform"),
+            ("move it to the left", "object_transform"),
+            ("turn it around", "object_transform"),
+            ("make it brighter", "environment_set"),
+            ("it is too dark", "environment_set"),
+            ("make a video of the camera flying around it", "render_turntable_mp4"),
+            ("undo that, I liked it better before", "scene_undo"),
+            ("go back", "scene_undo"),
+            ("export it for my game", "game_asset_export"),
+            ("put it in Unity", "game_asset_export"),
+            ("I want to 3D print it", "scene_print_prep_check"),
+            ("put a dragon on the roof", "object_add_guardian_dragon"),
+            ("show me a picture", "render_frame"),
+            ("let me see it from the other side", "camera_frame_subject"),
+            ("zoom in on her face", "camera_frame_subject"),
+            ("blur the background", "camera_edit"),
+            ("make it snow", "object_add_particle_emitter"),
+            ("add some fog", "configure_atmosphere"),
+            ("make it look old and rusty", "asset_library"),
+            ("make the floor marble", "asset_library"),
+            ("delete the tree", "object_delete"),
+            ("make ten copies of it", "object_duplicate"),
+            ("make a car", "build_steps"),
+            ("make a vehicle", "build_steps"),
+            ("write my name in 3D letters", "object_add_3d_text"),
+            ("make the water look real", "asset_library"),
+            ("save it", "scene_save"),
+            ("make a sword", "build_steps"),
+            ("give him a hat", "character_dress"),
+            ("sunset at the beach", "environment_set"),
+            ("make the edges softer", "mesh_bevel"),
+            ("use a photo of my dog as a guide", "scene_reference_picture"),
+            ("print", "scene_print_prep_check"),
+            ("make a movie", "render_movie"),
+            ("build a little castle for my daughter", "object_add_castle_tower"),
+            ("I want a spooky forest", "scene_create_pine_forest"),
+            ("could you give the knight a cape", "physics_simulate_cloth"),
+            ("the stone wall looks fake", "asset_library"),
+            ("make the metal shinier", "asset_library"),
+            ("make it golden", "material_create"),
+            ("please make the lamp glow", "material_create"),
+            ("now make it daytime", "environment_set"),
+            ("let's make it nighttime with stars", "sky_edit"),
+            ("make him walk", "character_moves"),
+            ("make the robot jump", "character_moves"),
+            ("spin the logo slowly", "animation_create_turntable"),
+            ("take a nice picture of it", "render_frame"),
+            ("I need a high quality final picture", "render_frame"),
+            ("send it to Blender", "export_glb"),
+            ("open it on my iPhone", "export_usdz"),
+            ("make the character sad", "character_face"),
+            ("change her hair to red", "character_hair"),
+            ("make her hair shorter", "character_hair"),
+            ("fill the room with furniture", "build_steps"),
+            ("make the roof higher", "object_transform"),
+            ("get rid of the lamp", "object_delete"),
+            ("that was wrong, take it back", "scene_undo"),
+            ("make the wall look like brick", "asset_library"),
+            ("make the ball bounce", "object_physics"),
+            ("let the tower fall over", "object_physics"),
+            ("make the flag move in the wind", "force_field"),
+            ("I want soft leather on the sofa", "asset_library"),
+            ("shoot it from above", "camera_frame_subject"),
+            ("I want a living room with a fireplace", "object_add_fireplace"),
+            ("make the sea calmer", "asset_library"),
+            ("the ground should be grass", "scene_scatter_objects"),
+            ("make the woman turn her head", "rig_pose_edit"),
+            ("is it ready for Unreal", "game_asset_check"),
+            ("make the file smaller", "game_asset_textures"),
+            ("the picture is grainy", "render_frame"),
+            ("make the shadows softer", "light_edit"),
+            ("warmer light please", "light_edit"),
+            ("throw a stone at the window", "object_physics"),
+            ("break the vase into pieces", "object_shatter"),
+            ("make the coat longer", "character_dress"),
+            ("put them in a row", "object_duplicate"),
+            ("make a poster of this", "render_frame"),
+            ("start over", "scene_new"),
+            ("make him look angry", "character_face"),
+            ("make the dragon breathe fire", "scene_volume"),
+            ("write Happy Birthday on the cake", "object_add_3d_text")
+        ] {
+            let found = MCPToolGuide.search(sentence).prefix(3).map(\.name)
+            XCTAssertTrue(found.contains(tool), "\(sentence): \(tool) is not among \(found)")
+        }
+    }
+
+    /// The choices of a setting count too, and words that say nothing about a tool do not.
+    func testChoicesAreFoundAndFillerIsNot() {
+        XCTAssertTrue(MCPToolGuide.search("noir").contains { $0.name == "composite_graph" })
+        XCTAssertEqual(MCPToolGuide.search("could you please make me some stairs").map(\.name), MCPToolGuide.search("stairs").map(\.name))
+    }
+
+    func testEverySayingNamesATool() {
+        for tool in MCPToolGuide.sayings.keys { XCTAssertNotNil(MCPToolGuide.byName[tool], "\(tool) does not exist.") }
+    }
+
     /// An agent that only sees the listed tools can find another, learn its settings and run it.
     func testFindThenRunNeedsNothingElse() async throws {
         let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty())

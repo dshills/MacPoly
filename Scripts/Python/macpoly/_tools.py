@@ -1684,7 +1684,7 @@ class Tools:
         return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
 
     def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, group: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, picture: bool | None = None, pose: str | None = None, position: Vector | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
-        """Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+        """Find and add real materials, models, worlds, poses, geometry nodes and node groups. MacPoly brings about a hundred real materials, such as oak planks, bricks, marble, rust, leather, snow and car paint: the first step when something should look more realistic. list with search finds them, use gives one to an object. Also takes parts from other projects, or offers parts of this one to them. Each change is one undo step.
 
         action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
         asset: use: name or ID from list. Required for use.
