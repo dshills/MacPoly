@@ -1157,11 +1157,13 @@ export interface CharacterAddTool {
   readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
   /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
   readonly expressions?: boolean;
+  /** natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. */
+  readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
@@ -1238,16 +1240,24 @@ export interface CharacterHairTool {
   readonly density?: number;
   /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
   readonly finish?: "locks" | "cards" | "strands";
+  /** Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
+  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
   /** 0.3 to 3, where 1 is usual for the style. */
   readonly length?: number;
   /** 0 tidy to 1 wild. */
   readonly mess?: number;
   /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
   readonly part?: number;
+  /** For drawn styles: the color of the ribbons, such as #8c0f1e. */
+  readonly ribbonColor?: string;
   /** Another number lays the locks a little differently. */
   readonly seed?: number;
-  /** The cut. Default short. Another style brings its own curl, mess and part. */
-  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  /** For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
+  readonly stiffness?: number;
+  /** The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail";
+  /** For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
+  readonly swing?: number;
   /** 0.3 to 2.5, where 1 is usual for the style. */
   readonly volume?: number;
 }
@@ -1275,6 +1285,61 @@ export interface CharacterDressTool {
   readonly triangles?: number;
   /** The color of collars, cuffs, soles and hat bands. */
   readonly trim?: string;
+}
+
+export interface CharacterFaceTool {
+  /** Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
+  readonly character: string;
+  /** How strong the look is, 0 to 1. Default 1. */
+  readonly amount?: number;
+  /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
+  readonly browHeight?: number;
+  /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
+  readonly browThickness?: number;
+  /** -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
+  readonly browTilt?: number;
+  /** -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
+  readonly cheeks?: number;
+  /** -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
+  readonly chin?: number;
+  /** -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
+  readonly eyeHeight?: number;
+  /** -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
+  readonly eyeLevel?: number;
+  /** -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
+  readonly eyeSpacing?: number;
+  /** -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
+  readonly eyeTilt?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider eyes. */
+  readonly eyeWidth?: number;
+  /** -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
+  readonly faceLength?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
+  readonly faceWidth?: number;
+  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
+  readonly highlight?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger iris. */
+  readonly iris?: number;
+  /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
+  readonly jaw?: number;
+  /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
+  readonly lashes?: number;
+  /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
+  readonly lips?: number;
+  /** An expression, set with the face sliders. calm puts every slider back to its middle. */
+  readonly look?: "calm" | "smirk" | "fierce";
+  /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
+  readonly mouthLevel?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
+  readonly mouthWidth?: number;
+  /** -1 to 1, 0 is the plain style. The nose lower or higher. */
+  readonly noseLevel?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
+  readonly noseSize?: number;
+  /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
+  readonly reset?: boolean;
+  /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
+  readonly upperLid?: number;
 }
 
 export interface MoveTransferTool {
@@ -7657,6 +7722,11 @@ export class Tools {
   /** Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
   characterDress(settings: CharacterDressTool): Promise<ToolReply> {
     return this.session.tool("character_dress", settings);
+  }
+
+  /** Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
+  characterFace(settings: CharacterFaceTool): Promise<ToolReply> {
+    return this.session.tool("character_face", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */

@@ -4233,6 +4233,15 @@
           ]
         },
         {
+          "name" : "faceStyle",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "anime"
+          ]
+        },
+        {
           "name" : "skin",
           "required" : false,
           "type" : "color"
@@ -4406,6 +4415,13 @@
             "minItems" : 4,
             "type" : "array"
           },
+          "faceStyle" : {
+            "enum" : [
+              "natural",
+              "anime"
+            ],
+            "type" : "string"
+          },
           "fps" : {
             "type" : "integer"
           },
@@ -4563,7 +4579,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear."
     },
     {
       "changes" : true,
@@ -4591,7 +4607,11 @@
             "long",
             "ponytail",
             "bun",
-            "braid"
+            "braid",
+            "twin_braids",
+            "flowing",
+            "layered",
+            "high_ponytail"
           ]
         },
         {
@@ -4643,6 +4663,26 @@
           "name" : "color",
           "required" : false,
           "type" : "color"
+        },
+        {
+          "name" : "layers",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "swing",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "stiffness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "ribbonColor",
+          "required" : false,
+          "type" : "color"
         }
       ],
       "input" : {
@@ -4674,6 +4714,12 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "layers" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
           "length" : {
             "type" : "number"
           },
@@ -4683,12 +4729,23 @@
           "parting" : {
             "type" : "number"
           },
+          "ribbonColor" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "seed" : {
             "type" : "integer"
           },
           "skeletonID" : {
             "format" : "uuid",
             "type" : "string"
+          },
+          "stiffness" : {
+            "type" : "number"
           },
           "style" : {
             "enum" : [
@@ -4700,9 +4757,16 @@
               "long",
               "ponytail",
               "bun",
-              "braid"
+              "braid",
+              "twin_braids",
+              "flowing",
+              "layered",
+              "high_ponytail"
             ],
             "type" : "string"
+          },
+          "swing" : {
+            "type" : "number"
           },
           "volume" : {
             "type" : "number"
@@ -4726,9 +4790,109 @@
           "name" : "triangles",
           "required" : true,
           "type" : "integer"
+        },
+        {
+          "name" : "layers",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "swing",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "stiffness",
+          "required" : false,
+          "type" : "number"
         }
       ],
-      "summary" : "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."
+      "summary" : "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself, to one side or the other. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. tuft: How long the loose end of a braid is. 1 is the height of the head."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "calm",
+            "smirk",
+            "fierce"
+          ]
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "reset",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "amount" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "look" : {
+            "enum" : [
+              "calm",
+              "smirk",
+              "fierce"
+            ],
+            "type" : "string"
+          },
+          "reset" : {
+            "type" : "boolean"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.face",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "look",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : true,
+          "type" : "record"
+        }
+      ],
+      "summary" : "Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1."
     },
     {
       "changes" : true,
@@ -9857,6 +10021,7 @@
       "character.add",
       "character.blink",
       "character.dress",
+      "character.face",
       "character.gun",
       "character.hair",
       "character.moves",
