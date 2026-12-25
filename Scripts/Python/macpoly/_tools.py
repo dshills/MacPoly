@@ -975,7 +975,7 @@ class Tools:
         layers: Tiers above each other, 1 to 8.
         length: How long it is, where 1 is usual for the place. 0.3 to 2.0.
         lift: Lets the hems fly up, as in a turn. 0.0 to 1.0.
-        opening: How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
+        opening: How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
         place: For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.
         points: How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
         print: A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.
@@ -984,7 +984,7 @@ class Tools:
         seed: Another number gives other folds, 0 to 1000000.
         slit: Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
         spread: How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
-        start: How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.
+        start: How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
         stitches: A line of stitches above the edge.
         swirl: How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
         top: How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.

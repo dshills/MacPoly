@@ -38,6 +38,6 @@ The panel shows how many triangles the clothes have. **Limit** sets the most tha
 
 Each piece is a mesh of its own on the bones of the character. The skin under the clothes is left out, so it cannot show through and costs no triangles. Take a piece off and the skin comes back.
 
-There are no skirts, capes, shorts or moving cloth among the ready pieces.
+Skirts, overskirts, collars, puffed sleeves and cuffs are made as ruffles. They follow the bones and are no moving cloth. There are no capes or shorts among the ready pieces.
 
-Agents use `character_dress`, and scripts use `character.dress`. Leave out a setting to keep it.
+Agents use `character_dress`, and scripts use `character.dress`. Leave out a setting to keep it. Ruffles have `character_ruffle` and `character.ruffle`, see [the agent guide](MCP.md).

@@ -1332,7 +1332,7 @@ export interface CharacterRuffleTool {
   readonly length?: number;
   /** Lets the hems fly up, as in a turn. 0.0 to 1.0. */
   readonly lift?: number;
-  /** How much of the way around stays open in front, for an overskirt. 0.0 to 0.7. */
+  /** How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
   readonly opening?: number;
   /** For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. */
   readonly place?: "waist" | "neck" | "sleeves" | "wrists";
@@ -1350,7 +1350,7 @@ export interface CharacterRuffleTool {
   readonly slit?: number;
   /** How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
   readonly spread?: number;
-  /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0. */
+  /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
   readonly start?: number;
   /** A line of stitches above the edge. */
   readonly stitches?: boolean;
