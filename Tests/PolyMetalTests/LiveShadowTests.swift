@@ -12,13 +12,14 @@ final class LiveShadowTests: XCTestCase {
 
     /// Snow of the given width with a small post in the middle and, if asked, a sheet of some material 1 m above it.
     /// The low sun shines along x.
-    private func packet(width: Double, sheet: MaterialResource? = nil, eye: SIMD3<Double> = [0, 1.6, 3], height: Double = 25) throws -> RenderPacket {
+    private func packet(width: Double, sheet: MaterialResource? = nil, eye: SIMD3<Double> = [0, 1.6, 3], height: Double = 25, glow: Double = 0) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeDefault()
         let camera = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.cameraData != nil })
-        for id in scene.objectOrder where id != camera { scene.objects[id]?.renderVisible = false; scene.objects[id]?.viewportVisible = false }
+        scene = try DocumentReducer.apply(command: .deleteObjects(objectIDs: scene.objectOrder.filter { $0 != camera }, keepChildren: false),
+                                          to: scene, selection: SelectionState()).get().snapshot
         scene.objects[camera]?.transform = CameraMath.cameraWorldTransform(eye: eye, target: .zero)
         scene.environment.ambientIntensity = 0
-        let snow = MaterialResource(name: "Snow", baseColorFactor: [0.8, 0.8, 0.8, 1], roughnessFactor: 1)
+        let snow = MaterialResource(name: "Snow", baseColorFactor: [0.8, 0.8, 0.8, 1], roughnessFactor: 1, subsurfaceFactor: glow)
         let ground = MeshHandle.plane(width: width, depth: width), post = MeshHandle.cube(size: SIMD3(repeating: 0.1)), pane = MeshHandle.plane(width: 3, depth: 3)
         func object(_ name: String, _ mesh: MeshHandle, _ material: MaterialResource, _ place: Transform) -> DocumentCommand {
             .addObject(object: SceneObject(name: name, collectionID: scene.rootCollectionID, transform: place,
@@ -73,7 +74,7 @@ final class LiveShadowTests: XCTestCase {
         let open = [SIMD3(-0.4, 0, 0), SIMD3(0.4, 0, 0.3)]
         let bare = try light(packet(width: 20, height: 70), at: open)
         func sheet(_ name: String, _ color: SIMD4<Double>, blend: Bool = false, clear: Double = 0) -> MaterialResource {
-            MaterialResource(name: name, baseColorFactor: color, metallicFactor: 0, roughnessFactor: 0, alphaMode: blend ? .blend : .opaque, doubleSided: true, transmissionFactor: clear)
+            MaterialResource(name: name, baseColorFactor: color, metallicFactor: 0, roughnessFactor: 0, doubleSided: true, alphaMode: blend ? .blend : .opaque, transmissionFactor: clear)
         }
         for (material, expected) in [(sheet("Water", [0, 0, 0, 0.01], blend: true), SIMD3<Float>(repeating: 0.99)),
                                      (sheet("Gauze", [1, 1, 1, 0.5], blend: true), SIMD3(repeating: 0.5)),
@@ -89,6 +90,14 @@ final class LiveShadowTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(bare[0].y, 0.05)
+    }
+
+    /// Snow and skin glow a little under the surface. A shadow on their sunny side must take that light too.
+    func testAShadowTakesTheGlowUnderTheSurface() throws {
+        let glowing = try packet(width: 20, glow: 1)
+        let seen = try light(glowing, at: [[0.4, 0, 0], [-0.4, 0, 0]])
+        XCTAssertGreaterThan(seen[1].y, 0.05)
+        XCTAssertLessThan(seen[0].y, seen[1].y * 0.02)
     }
 
     func testSharperPicturesStayWhileTheyServe() throws {
@@ -119,9 +128,16 @@ final class LiveShadowTests: XCTestCase {
             renderer.currentPacket = evaluator.reproject(first, cameraOverride: .lookAt(eye: [0.02 * Double(step), 1.6, 3], target: .zero))
             view.draw()
         }
+        let drawn = renderer.diagnostics().renderedFrameCount
+        XCTAssertGreaterThan(drawn, 1)
         XCTAssertEqual(renderer.shadowPassCount, 1)
         renderer.currentPacket = evaluator.reproject(first, cameraOverride: .lookAt(eye: [20, 1.6, 3], target: [20, 0, 0]))
-        view.draw()
+        // A frame is left out while the graphics chip still has enough to do.
+        for _ in 0..<100 where renderer.diagnostics().renderedFrameCount == drawn {
+            view.draw()
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        XCTAssertGreaterThan(renderer.diagnostics().renderedFrameCount, drawn)
         XCTAssertEqual(renderer.shadowPassCount, 2, "Somewhere else the sharper pictures must follow")
     }
 }

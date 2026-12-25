@@ -3741,7 +3741,9 @@ fragment float4 pbr_fragment_instanced(
                 float terminator = pow(saturate(1.0f - abs(rawNdotL)), 2.0f) * wrapDiff;
                 float3 Hback = safeNormalize(L + N * 0.35f, L);
                 float backTrans = pow(saturate(dot(V, -Hback)), 3.0f) * sssFactor * 0.85f;
-                float3 sssRad = lightColor * (intensity * attenuation * mix(1.0f, shadowFactor, 0.35f));
+                // Where the surface faces the light, a shadow takes the glow with it. From behind, thin parts keep glowing.
+                float shaded = mix(0.35f, 1.0f, smoothstep(0.0f, 0.2f, dot(geomN, L)));
+                float3 sssRad = lightColor * (intensity * attenuation * mix(1.0f, shadowFactor, shaded));
                 Lo += (sssColor * baseColor.rgb * terminator * 0.42f + sssColor * backTrans * 0.55f) / kPI * sssRad;
             }
 
