@@ -240,7 +240,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         jitterPixels: SIMD2<Float> = .zero,
         forRender: Bool = false,
         highContrast: Bool = false,
-        keptShadows: [SIMD4<Float>] = []
+        keptShadows: KeptShadows? = nil
     ) -> (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool) {
         let env = packet.environment
         let useStudioRig = (shadingMode == .materialPreview) || env.studioPreviewOverride

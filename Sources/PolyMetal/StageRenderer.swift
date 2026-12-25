@@ -111,7 +111,7 @@ final class StageRenderer {
 
     /// Replaces the frame's lights with the stage's, and returns what the scene pass needs. Nil leaves the frame alone.
     func prepare(_ stage: ViewStage, packet: RenderPacket, turn: Float = 0, fewerSamples: Bool = false,
-                 keptShadows: [SIMD4<Float>] = [],
+                 keptShadows: KeptShadows? = nil,
                  setup: inout (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool)) -> StageFrame? {
         guard prepareShaders(), let pipeline, let depthSampler, let panorama = texture(for: stage) else { return nil }
         let light = light(for: stage)

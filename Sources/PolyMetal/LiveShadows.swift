@@ -144,17 +144,37 @@ enum ShadowWindows {
     }
 }
 
+/// The sharper pictures that a view has already drawn for this scene and light.
+public final class KeptShadows {
+    let windows: [SIMD4<Float>]
+    /// While the view moves, pictures that no longer fit quite well stay for a moment. They are still right, and drawing them again
+    /// in every frame would slow the view down. Places outside them use the first picture.
+    let waits: Bool
+    /// True when better ones are due.
+    fileprivate(set) var isBehind = false
+    static let time = 0.25
+
+    init(windows: [SIMD4<Float>], waits: Bool) {
+        self.windows = windows
+        self.waits = waits
+    }
+}
+
 extension FrameUniforms {
-    /// Places the shadow pictures of a light. `kept` are the sharper ones that are already drawn for this scene and light.
-    mutating func placeShadows(_ space: ShadowSpace, packet: RenderPacket, forRender: Bool, kept: [SIMD4<Float>]) {
+    /// Places the shadow pictures of a light.
+    mutating func placeShadows(_ space: ShadowSpace, packet: RenderPacket, forRender: Bool, kept: KeptShadows?) {
         lightViewProjMatrix = space.matrix(from: packet.cameraPositionWorld)
         let pixel = Float(space.width) / Float(ShaderConstants.shadowMapSize)
         shadowUse.x = 1 / Float(space.depth)
         shadowUse.y = pixel
         // Smoke looks up only the first picture. Its margin is three pixels, or less in small scenes.
         shadowParams.z = min(0.0018, 3 * pixel * shadowUse.x)
-        var windows = ShadowWindows.fit(ShadowWindows.needs(packet, space: space, forRender: forRender), kept: kept)
+        var windows = ShadowWindows.fit(ShadowWindows.needs(packet, space: space, forRender: forRender), kept: kept?.windows ?? [])
         for index in windows.indices { windows[index].w = pixel / windows[index].z }
+        if let kept, kept.waits, !kept.windows.isEmpty, kept.windows != windows {
+            windows = kept.windows
+            kept.isBehind = true
+        }
         shadowWindow0 = windows.first ?? .zero
         shadowWindow1 = windows.count > 1 ? windows[1] : .zero
     }
