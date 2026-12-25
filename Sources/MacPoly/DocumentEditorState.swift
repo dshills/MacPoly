@@ -1268,7 +1268,8 @@ public final class DocumentEditorState {
     ) -> Bool {
         switch result {
         case .committed(_, _, let outcome):
-            registerNSUndoStep(label: outcome.label)
+            // A step that was too large to keep has nothing to go back to.
+            if history.canUndo { registerNSUndoStep(label: outcome.label) }
             if !outcome.diagnostics.isEmpty {
                 statusBannerMessage = Self.note(outcome.diagnostics)
             } else {
@@ -1300,25 +1301,19 @@ public final class DocumentEditorState {
     private func presentOversizedEditConfirmation(warning: OversizedEditWarning) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Edit Exceeds Undo History Budget"
-        let mb = Double(warning.estimatedBytes) / (1024.0 * 1024.0)
-        let budgetMB = Double(warning.budgetBytes) / (1024.0 * 1024.0)
-        alert.informativeText = String(
-            format: "The operation '%@' requires approximately %.1f MiB, exceeding the %.0f MiB undo history budget. Proceeding will clear undo history so no edits are silently lost.",
-            warning.label, mb, budgetMB
-        )
+        alert.messageText = "This Step Is Too Large to Undo"
+        alert.informativeText = "“\(warning.label)” would need \(OversizedEditWarning.size(warning.estimatedBytes)) to undo, and MacPoly keeps up to \(OversizedEditWarning.size(warning.budgetBytes)) for that. If you go on, this step and the ones before it cannot be undone. A copy keeps the project as it is now."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Save Copy and Continue")
-        let response = alert.runModal()
-        if response == .alertSecondButtonReturn {
-            if let saveCopy = onRequestSaveCopy {
-                let saved = saveCopy()
-                if !saved { return false }
-            }
-            undoManager?.removeAllActions()
-            return true
+        alert.addButton(withTitle: "Continue Without Undo")
+        switch alert.runModal() {
+        case .alertSecondButtonReturn:
+            if let saveCopy = onRequestSaveCopy, !saveCopy() { return false }
+        case .alertThirdButtonReturn: break
+        default: return false
         }
-        return false
+        undoManager?.removeAllActions()
+        return true
     }
 
     func showCommittedScene() {

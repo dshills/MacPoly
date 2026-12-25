@@ -62,7 +62,7 @@ This document records the foundational engineering decisions established at Mile
   - Long-running evaluation, modifier execution, export, save staging, and offscreen rendering execute off the main actor on immutable snapshots.
   - Before publishing any async preview or commit delta back to the document, the main-actor authority verifies `(documentUUID, baseRevision, requestSerial)`. Stale completions are discarded without mutating state or touching reused views after window close.
   - Main-actor locks are never held across disk I/O or GPU command buffer waits.
-  - Undo history enforces an explicit **512 MiB** budget (retaining ≥ 100 ordinary reference-prop edits), evicting oldest entries first and warning with **Cancel** or **Save Copy and Continue** before accepting any single operation that would exceed the undo budget.
+  - Undo history enforces an explicit **512 MiB** budget (retaining ≥ 100 ordinary reference-prop edits), evicting oldest entries first and warning with **Cancel**, **Save Copy and Continue** or **Continue Without Undo** before accepting any single operation that would exceed the undo budget. An import counts only what it replaces: what it adds is held by the scene already.
 
 ---
 
