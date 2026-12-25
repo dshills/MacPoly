@@ -55,7 +55,7 @@ public enum GameAssetConvention: String, Codable, CaseIterable, Sendable {
             case .box: prefix = "UBX"
             case .sphere: prefix = "USP"
             case .capsule: prefix = "UCP"
-            case .convexHull, .mesh: prefix = "UCX"
+            case .convexHull, .mesh, .fittedHull: prefix = "UCX"
             }
             return "\(prefix)_\(render)_\(number)"
         case .godot:
@@ -83,7 +83,7 @@ public enum GameAssetConvention: String, Codable, CaseIterable, Sendable {
                 add("Unreal may keep custom collision for only the first mesh when one file holds several.", "Export one asset per file.")
             }
             if colliding.contains(where: { $0.collisions.contains { if case .mesh = $0.shape.geometry { return true }; return false } }) {
-                add("Unreal treats every UCX mesh as convex. Mesh collision with hollows will be filled.", "Use several convex hulls, or enable complex collision in Unreal.")
+                add("Unreal treats every UCX mesh as convex. Mesh collision with hollows will be filled.", "Use Keep Openings Free, or enable complex collision in Unreal.")
             }
         case .unity:
             if !colliding.isEmpty {
@@ -131,7 +131,7 @@ enum OMIPhysics {
         switch geometry {
         case .box(let size): return ["type": "box", "box": ["size": [size.x, size.y, size.z]]]
         case .sphere(let radius): return ["type": "sphere", "sphere": ["radius": radius]]
-        case .capsule, .convexHull, .mesh: return nil
+        case .capsule, .convexHull, .mesh, .fittedHull: return nil
         }
     }
 

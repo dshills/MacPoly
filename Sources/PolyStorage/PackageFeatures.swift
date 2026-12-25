@@ -71,6 +71,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryGroups = "geometry-groups.v1"
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
+    case hollowCollision = "hollow-collision.v1"
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
@@ -85,7 +86,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -150,6 +151,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
+        case .hollowCollision: return "Keep the hulls that follow hollow collision shapes."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .bakedLight: return "Keep light and shadow baked for games."
@@ -224,6 +226,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.boneAttachments)
         }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
+        if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
