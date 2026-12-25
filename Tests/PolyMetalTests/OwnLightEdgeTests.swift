@@ -18,6 +18,7 @@ final class OwnLightEdgeTests: XCTestCase {
         return scene
     }
 
+    @MainActor
     private final class Canvas {
         let renderer: MetalViewportRenderer, view: MTKView
         init(_ width: Int, _ height: Int, _ shading: ShadingMode = .sceneLit) throws {
@@ -38,7 +39,7 @@ final class OwnLightEdgeTests: XCTestCase {
             renderer.currentPacket = packet
             let target = try XCTUnwrap(view.currentDrawable?.texture)
             view.draw()
-            let commands = try XCTUnwrap(renderer.commandQueue?.makeCommandBuffer())
+            let queue = try XCTUnwrap(renderer.commandQueue), commands = try XCTUnwrap(queue.makeCommandBuffer())
             let row = target.width * 4, buffer = reads ? try XCTUnwrap(target.device.makeBuffer(length: row * target.height, options: .storageModeShared)) : nil
             if let buffer {
                 let copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
@@ -63,7 +64,11 @@ final class OwnLightEdgeTests: XCTestCase {
             let large = try Canvas(side * 4, side * 4, shading).draw(packet, reads: true)
             let truth = (0..<side * side * 4).map { index -> UInt8 in
                 let x = index / 4 % side, y = index / 4 / side, channel = index % 4
-                let sum = (0..<16).reduce(0) { $0 + Int(large[((y * 4 + $1 / 4) * side * 4 + x * 4 + $1 % 4) * 4 + channel]) }
+                var sum = 0
+                for part in 0..<16 {
+                    let row = y * 4 + part / 4, column = x * 4 + part % 4
+                    sum += Int(large[(row * side * 4 + column) * 4 + channel])
+                }
                 return UInt8(sum / 16)
             }
             let canvas = try Canvas(side, side, shading)
@@ -95,8 +100,8 @@ final class OwnLightEdgeTests: XCTestCase {
         }, aspectRatio: 1)
         let canvas = try Canvas(96, 96)
         for _ in 0...StageRefiner.frames { try canvas.draw(packet) }
-        let middle = try canvas.draw(packet, reads: true)[(48 * 96 + 48) * 4 + 1]
-        XCTAssertGreaterThan(middle, 240)
+        let picture = try canvas.draw(packet, reads: true), middle = (48 * 96 + 48) * 4
+        XCTAssertGreaterThan(picture[middle + 1], 240)
     }
 
     func testNothingToShowNeedsNoAverage() throws {
