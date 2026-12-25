@@ -2425,6 +2425,8 @@ impl Fields for CharacterHairTool<'_> {
 pub struct CharacterDressTool<'a> {
     /// Name or UUID of the character, its armature or a piece of its clothing.
     pub character: &'a str,
+    /// For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe. One of: soft, heeled.
+    pub boot_shape: Option<&'a str>,
     /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
     pub color: Option<&'a str>,
     /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
@@ -2449,6 +2451,7 @@ pub struct CharacterDressTool<'a> {
 impl Fields for CharacterDressTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("character", &self.character);
+        out.optional("bootShape", &self.boot_shape);
         out.optional("color", &self.color);
         out.optional("length", &self.length);
         out.optional("looseness", &self.looseness);

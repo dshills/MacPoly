@@ -48,6 +48,19 @@ final class OutfitToolTests: XCTestCase {
         XCTAssertEqual(scene.objects[hero.id]?.kind.meshData?.modifiers.count, 0, "the skin comes back")
     }
 
+    func testBootsGetABlockHeel() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
+        try await call("character_dress", #"{"character":"Hero","pieces":["boots","shirt"],"bootShape":"heeled"}"#)
+        var scene = await host.readSnapshot()
+        let hero = try XCTUnwrap(scene.objects.values.first { $0.name == "Hero" }).id
+        XCTAssertEqual(scene.wardrobe(on: hero).map(\.bootShape), [.soft, .heeled])
+        try await call("character_dress", #"{"character":"Hero","bootShape":"high"}"#, fails: true)
+        try await call("character_dress", #"{"character":"Hero","pieces":["shirt"],"bootShape":"soft"}"#, fails: true)
+        try await call("character_dress", #"{"character":"Hero","bootShape":"soft"}"#)
+        scene = await host.readSnapshot()
+        XCTAssertEqual(scene.wardrobe(on: hero).map(\.bootShape), [.soft, .soft])
+    }
+
     func testAnOutfitKeepsToItsTriangles() async throws {
         try await call("character_add", #"{"name":"Hero","detail":"medium","moves":["run"]}"#)
         let made = try await call("character_dress", #"{"character":"Hero","outfit":"explorer","triangles":4000}"#)

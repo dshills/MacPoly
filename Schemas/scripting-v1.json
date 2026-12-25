@@ -5684,6 +5684,15 @@
           "type" : "number"
         },
         {
+          "name" : "bootShape",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "soft",
+            "heeled"
+          ]
+        },
+        {
           "name" : "color",
           "required" : false,
           "type" : "color"
@@ -5707,6 +5716,13 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "bootShape" : {
+            "enum" : [
+              "soft",
+              "heeled"
+            ],
+            "type" : "string"
+          },
           "color" : {
             "items" : {
               "type" : "number"
@@ -5783,7 +5799,7 @@
           "type" : "integer"
         }
       ],
-      "summary" : "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear."
+      "summary" : "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. bootShape heeled gives boots a block heel, a slim ankle and a worn toe. Colors are linear."
     },
     {
       "changes" : true,

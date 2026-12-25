@@ -472,9 +472,15 @@ extension Garment {
             }
         }
 
+        let heeled = isHeeled ? HeeledBoot(points, body: body, floor: floor) : nil
+        heeled?.shape(&points, skin: skin, normals: normals, closest: below.map { $0 + least * 0.6 })
+
         var result = FittedGarment(points: points, pulls: pulls, faces: faces, slots: [UInt32](repeating: 0, count: faces.count))
         for (loop, way) in zip(loops, ways) { finish(loop, way, skin: skin, normals: normals, height: u, body: body, into: &result) }
-        if kind == .boots { result.paint(result.points.map { simd_dot($0, body.up) - floor - u * 0.011 }) }
+        if let heeled {
+            result.paint(heeled.worn(result.points), slot: 2)
+            heeled.addSoles(to: &result, slot: 1)
+        } else if kind == .boots { result.paint(result.points.map { simd_dot($0, body.up) - floor - u * 0.011 }) }
         // A band around the wrist.
         if isGlove, length > 0.45 {
             result.paint(result.points.map { p in
@@ -644,7 +650,7 @@ extension FittedGarment {
     }
 
     /// Everything where the value is below zero becomes trim. Faces are cut there.
-    mutating func paint(_ value: [Double]) {
+    mutating func paint(_ value: [Double], slot new: UInt32 = 1) {
         var between = [SIMD2<Int>: Int](), all = [[Int]](), parts = [UInt32]()
         for (face, slot) in zip(faces, slots) {
             guard face.contains(where: { value[$0] < 0 }) else { all.append(face); parts.append(slot); continue }
@@ -664,7 +670,7 @@ extension FittedGarment {
                 low.append(between[edge]!)
                 high.append(between[edge]!)
             }
-            if low.count > 2 { all.append(low); parts.append(1) }
+            if low.count > 2 { all.append(low); parts.append(new) }
             if high.count > 2 { all.append(high); parts.append(slot) }
         }
         faces = all

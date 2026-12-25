@@ -75,7 +75,7 @@ struct OutfitSection: View {
 
     private func isWorn(_ outfit: Outfit, _ worn: [Garment]) -> Bool {
         let own = outfit.pieces
-        return own.count == worn.count && own.allSatisfy { piece in worn.contains { $0.kind == piece.kind && $0.looseness == piece.looseness && $0.length == piece.length && $0.sleeves == piece.sleeves } }
+        return own.count == worn.count && own.allSatisfy { piece in worn.contains { $0.kind == piece.kind && $0.looseness == piece.looseness && $0.length == piece.length && $0.sleeves == piece.sleeves && $0.bootShape == piece.bootShape } }
     }
 
     @ViewBuilder private func settings(_ worn: [Garment], _ wearer: ObjectID) -> some View {
@@ -90,6 +90,12 @@ struct OutfitSection: View {
         slider("Looseness", piece.looseness, 0...1, wearer) { change(piece.kind, wearer) { $0.looseness = $1 } ($0) }
         slider(piece.kind.lengthTitle, piece.length, 0.3...1.2, wearer) { change(piece.kind, wearer) { $0.length = $1 } ($0) }
         if [.shirt, .jacket, .gloves].contains(piece.kind) { slider(piece.kind == .gloves ? "Fingers" : "Sleeves", piece.sleeves, 0...1, wearer) { change(piece.kind, wearer) { $0.sleeves = $1 } ($0) } }
+        if piece.kind == .boots {
+            Picker("Shape", selection: Binding(get: { piece.bootShape }, set: { shape in change(.boots, wearer) { boots, _ in boots.bootShape = shape } (0) })) {
+                ForEach(Garment.BootShape.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).help("Soft boots follow the foot. Block Heel has a heel, a slim ankle and a worn toe.").accessibilityIdentifier("macpoly.outfit.bootShape")
+        }
         HStack(spacing: 12) {
             color("Cloth", piece.color, "cloth") { value in change(piece.kind, wearer) { piece, _ in piece.color = value } (0) }
             color(piece.kind.trimTitle, piece.trim, "trim") { value in change(piece.kind, wearer) { piece, _ in piece.trim = value } (0) }

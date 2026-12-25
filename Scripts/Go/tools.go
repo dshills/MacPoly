@@ -2118,6 +2118,8 @@ func (t Tools) CharacterHair(settings CharacterHairTool) (*ToolReply, error) {
 type CharacterDressTool struct {
 	// Name or UUID of the character, its armature or a piece of its clothing.
 	Character string `json:"character"`
+	// For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe. One of: soft, heeled.
+	BootShape *string `json:"bootShape,omitempty"`
 	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
 	Color *string `json:"color,omitempty"`
 	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.

@@ -18,6 +18,7 @@ extension MCPToolRegistry {
                 "looseness": S.number("0 close to the body to 1 wide."),
                 "length": S.number("0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm."),
                 "sleeves": S.number("For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands."),
+                "bootShape": S.string("For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe.", enumValues: Garment.BootShape.allCases.map(\.rawValue)),
                 "color": S.string("Such as #6b3a1e. Default: the colors of the outfit, or of the project palette."), "trim": S.string("The color of collars, cuffs, soles and hat bands."),
                 "triangles": S.integer("A limit for all clothes together. If it is too small, the reply names the smallest that works.")
             ], required: ["character"]))]
@@ -45,6 +46,10 @@ extension MCPToolRegistry {
             request.takeOff = try OutfitRequest.kinds(args["takeOff"]?.arrayValue?.compactMap(\.stringValue))
             request.replaces = args["replace"]?.boolValue ?? false
             (request.looseness, request.length, request.sleeves) = (args["looseness"]?.doubleValue, args["length"]?.doubleValue, args["sleeves"]?.doubleValue)
+            if let name = args["bootShape"]?.stringValue {
+                guard let shape = Garment.BootShape(rawValue: name) else { throw refused("'\(name)' is not a boot shape. Use \(Garment.BootShape.allCases.map(\.rawValue).joined(separator: " or ")).") }
+                request.bootShape = shape
+            }
             if let color = args["color"]?.stringValue { request.color = try Self.color(color, "cloth") }
             if let trim = args["trim"]?.stringValue { request.trim = try Self.color(trim, "trim") }
             let limit = args["triangles"]?.intValue

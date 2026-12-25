@@ -7,6 +7,7 @@ public struct OutfitRequest: Sendable {
     public var pieces = [Garment.Kind](), takeOff = [Garment.Kind]()
     public var looseness: Double?, length: Double?, sleeves: Double?
     public var color: SIMD3<Double>?, trim: SIMD3<Double>?
+    public var bootShape: Garment.BootShape?
     /// Everything that is worn and not named comes off.
     public var replaces = false
 
@@ -15,7 +16,7 @@ public struct OutfitRequest: Sendable {
     /// What the character wears afterward.
     public func wardrobe(from worn: [Garment]) throws -> [Garment] {
         if let both = pieces.first(where: takeOff.contains) { throw PolyCoreError.invalidOperation("“\(both.rawValue)” is to be put on and taken off. Name it once.") }
-        let settings = looseness != nil || length != nil || sleeves != nil || color != nil || trim != nil
+        let settings = looseness != nil || length != nil || sleeves != nil || color != nil || trim != nil || bootShape != nil
         guard outfit != nil || !pieces.isEmpty || !takeOff.isEmpty || !worn.isEmpty else {
             throw PolyCoreError.invalidOperation("Name an outfit (\(Outfit.allCases.map(\.rawValue).joined(separator: ", "))) or pieces (\(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", "))).")
         }
@@ -28,12 +29,14 @@ public struct OutfitRequest: Sendable {
         for kind in takeOff { all[kind] = nil }
         guard settings else { return Garment.Kind.allCases.compactMap { all[$0] } }
         let changed = pieces.isEmpty ? Set(all.keys) : Set(pieces)
+        if bootShape != nil, !changed.contains(.boots) { throw PolyCoreError.invalidOperation("bootShape changes boots. Add boots to pieces.") }
         return Garment.Kind.allCases.compactMap { kind in
             guard var piece = all[kind] else { return nil }
             guard changed.contains(kind) else { return piece }
             piece.looseness = looseness ?? piece.looseness
             piece.length = length ?? piece.length
             if kind == .shirt || kind == .jacket { piece.sleeves = sleeves ?? piece.sleeves }
+            if kind == .boots, let bootShape { piece.bootShape = bootShape }
             piece.color = color ?? piece.color
             piece.trim = trim ?? piece.trim
             return piece
@@ -67,6 +70,10 @@ enum AutomationOutfit {
             request.pieces = try OutfitRequest.kinds(a.pieces)
             request.takeOff = try OutfitRequest.kinds(a.takeOff)
             (request.looseness, request.length, request.sleeves, request.replaces) = (a.looseness, a.length, a.sleeves, a.replace ?? false)
+            if let name = a.bootShape {
+                guard let shape = Garment.BootShape(rawValue: name) else { throw AutomationError("\(a.op): 'bootShape' must be one of \(Garment.BootShape.allCases.map(\.rawValue).joined(separator: ", ")).") }
+                request.bootShape = shape
+            }
             request.color = try color(a.color, "color")
             request.trim = try color(a.trim, "trim")
             let made = try scene.dressCommand(request.wardrobe(from: scene.wardrobe(on: wearer)), on: wearer, triangles: a.triangles)

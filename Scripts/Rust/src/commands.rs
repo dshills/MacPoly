@@ -2229,6 +2229,8 @@ pub struct CharacterDressFields<'a> {
     pub looseness: Option<f64>,
     pub length: Option<f64>,
     pub sleeves: Option<f64>,
+    /// soft, heeled
+    pub boot_shape: Option<&'a str>,
     pub color: Option<Color>,
     pub trim: Option<Color>,
     pub triangles: Option<i64>,
@@ -2244,6 +2246,7 @@ impl Fields for CharacterDressFields<'_> {
         out.optional("looseness", &self.looseness);
         out.optional("length", &self.length);
         out.optional("sleeves", &self.sleeves);
+        out.optional("bootShape", &self.boot_shape);
         out.optional("color", &self.color);
         out.optional("trim", &self.trim);
         out.optional("triangles", &self.triangles);
@@ -3793,7 +3796,7 @@ impl Scene {
         self.command("character.hands", &fields)
     }
 
-    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. bootShape heeled gives boots a block heel, a slim ankle and a worn toe. Colors are linear.
     pub fn character_dress(&self, fields: CharacterDressFields) -> Result<CharacterDressResult> {
         self.command("character.dress", &fields)
     }
