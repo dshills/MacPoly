@@ -1833,12 +1833,28 @@ type CharacterHairLayers struct {
 	Taper *float64 `json:"taper,omitempty"`
 	// How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.
 	Thickness *float64 `json:"thickness,omitempty"`
+	// Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.
+	Traced [][][]float64 `json:"traced,omitempty"`
 	// How long the loose end of a braid is. 1 is the height of the head. 0 to 2.
 	Tuft *float64 `json:"tuft,omitempty"`
 	// How often a lock turns around itself, to one side or the other. -3 to 3.
 	Twist *float64 `json:"twist,omitempty"`
 	// Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.
 	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterHairPicture is one part of CharacterHairPicture.
+type CharacterHairPicture struct {
+	// [x, y]: the middle of the head in the picture, in pixels from its upper left corner.
+	Center [2]float64 `json:"center"`
+	// The height of the head from chin to crown, without its hair, in pixels.
+	Size float64 `json:"size"`
+	// Degrees that it tips toward the right of the picture. Default 0.
+	Lean *float64 `json:"lean,omitempty"`
+	// Degrees that it looks down. Default 0.
+	Nod *float64 `json:"nod,omitempty"`
+	// Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0.
+	Turn *float64 `json:"turn,omitempty"`
 }
 
 // CharacterHairTool holds the settings of Tools.CharacterHair.
@@ -1860,7 +1876,8 @@ type CharacterHairTool struct {
 	// 0 tidy to 1 wild.
 	Mess *float64 `json:"mess,omitempty"`
 	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
-	Part *float64 `json:"part,omitempty"`
+	Part    *float64              `json:"part,omitempty"`
+	Picture *CharacterHairPicture `json:"picture,omitempty"`
 	// For drawn styles: the color of the ribbons, such as #8c0f1e.
 	RibbonColor *string `json:"ribbonColor,omitempty"`
 	// Another number lays the locks a little differently.

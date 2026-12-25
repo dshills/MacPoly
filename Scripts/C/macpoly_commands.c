@@ -881,6 +881,7 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     if (fields.seed.set) mp_put_long(&w, "seed", fields.seed.value);
     if (fields.color.set) mp_put_numbers(&w, "color", (double[]){fields.color.red, fields.color.green, fields.color.blue, fields.color.opacity}, 4);
     mp_put_json(&w, "layers", fields.layers);
+    mp_put_json(&w, "picture", fields.picture);
     if (fields.swing.set) mp_put_double(&w, "swing", fields.swing.value);
     if (fields.stiffness.set) mp_put_double(&w, "stiffness", fields.stiffness.value);
     if (fields.ribbon_color.set) mp_put_numbers(&w, "ribbonColor", (double[]){fields.ribbon_color.red, fields.ribbon_color.green, fields.ribbon_color.blue, fields.ribbon_color.opacity}, 4);

@@ -1136,6 +1136,7 @@
 		912E238FB8AC610508203A54 /* ShapeWeightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1990E7DC43D77392C122A7E /* ShapeWeightTests.swift */; };
 		913558C37E98D447D42CF6CE /* pg_sculpt.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1338883051227BA7F87593D /* pg_sculpt.cpp */; };
 		9193E8CD2FA669D4C53D6405 /* SequenceRevision.swift in Sources */ = {isa = PBXBuildFile; fileRef = C912A32CF806AA98831E54DD /* SequenceRevision.swift */; };
+		9198FB29708E20A15CEFC422 /* HairTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD7DDF23CCBED01701D4091 /* HairTrace.swift */; };
 		91A70863EF0C6D2F1968B98E /* VolumeRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7935E70873232E4A02BF434 /* VolumeRun.swift */; };
 		91A94300A4B456080201B2FF /* PhysicsEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CE57EAACD7F8A91B0477B1A /* PhysicsEditingTests.swift */; };
 		91BFC40FA8987A1E6516ADE2 /* KnifeOverlayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C074CA9FA9A3EA90FE182D1 /* KnifeOverlayTests.swift */; };
@@ -3881,6 +3882,7 @@
 		AA7134035249A15B7CF39F21 /* GarmentCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarmentCommands.swift; sourceTree = "<group>"; };
 		AA96707AD467D2B1B6CB571E /* MCPEverydayCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPEverydayCommands.swift; sourceTree = "<group>"; };
 		AAA3995B49D5A9ACAB7EF1D0 /* CurvesHairParticles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurvesHairParticles.swift; sourceTree = "<group>"; };
+		AAD7DDF23CCBED01701D4091 /* HairTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HairTrace.swift; sourceTree = "<group>"; };
 		AAD858ACAA57DC654E1A97A5 /* AreaPaintTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AreaPaintTests.swift; sourceTree = "<group>"; };
 		AB03460C55E2C3B5E54FDF9B /* ExportCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportCommand.swift; sourceTree = "<group>"; };
 		AB3E39A402F97110764F9D49 /* SceneListHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneListHandle.swift; sourceTree = "<group>"; };
@@ -6289,6 +6291,7 @@
 				A8F6E19B451FC7402FC7CAAE /* HairPicture.swift */,
 				9C3F13BFF236049EEAFD7663 /* HairStyle.swift */,
 				AC27B02119D31124C5665660 /* HairSwing.swift */,
+				AAD7DDF23CCBED01701D4091 /* HairTrace.swift */,
 				AF66C4755016420BB38C3AA3 /* HairTracks.swift */,
 				C1DC62E1624FE9A0EAE0B7C8 /* HatFit.swift */,
 				BE03C1172F3F6D198FE47346 /* HeatWeights.swift */,
@@ -8108,6 +8111,7 @@
 				173999D289CDD3656AB7F20C /* HairPicture.swift in Sources */,
 				C37D28B955A932D7A977CA45 /* HairStyle.swift in Sources */,
 				45B039EB472C6DB2A2925E39 /* HairSwing.swift in Sources */,
+				9198FB29708E20A15CEFC422 /* HairTrace.swift in Sources */,
 				D6101E9E6C4184DA9082308A /* HairTracks.swift in Sources */,
 				0F2F8F563985C668399B0DDD /* HatFit.swift in Sources */,
 				E96F6694A4844873267BCC3D /* HeatWeights.swift in Sources */,
