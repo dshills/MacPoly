@@ -12,6 +12,56 @@
 #include "macpoly_private.h"
 
 typedef struct {
+    const char *action; /* Required. relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. One of: relax, push, carry. */
+    mp_integer frame; /* Required. Frame of the pose. */
+    const char *skeleton; /* Required. Armature name or ID. */
+    mp_number amount; /* relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5. */
+    mp_texts bones; /* Bones to work on. Default all. */
+    const char *clip; /* Animation name or ID. Default the active one. */
+    mp_integer last_frame; /* carry to frame: the last frame whose keys change. */
+    mp_flag preview; /* Say how many keys would change and change nothing. Default false. */
+    const char *to; /* carry: which later keys change. Default next_key. One of: next_key, all_later, frame. */
+} mp_tool_rig_pose_shape_settings;
+/* Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step. */
+static inline mp_tool_reply mp_tool_rig_pose_shape(mp_scene *scene, mp_tool_rig_pose_shape_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_texts(&w, "bones", settings.bones);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "lastFrame", settings.last_frame);
+    mp_set_flag(&w, "preview", settings.preview);
+    mp_set_text(&w, "to", settings.to);
+    return mp_tool(scene, "rig_pose_shape", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. One of: list, key, save, remove. */
+    mp_texts bones; /* Bones of the armature. Default all. */
+    const char *clip; /* Animation name or ID. Default the active one. */
+    mp_integer frame; /* key: the frame. */
+    const char *name; /* save: the name of the own set. A set of that name is replaced. */
+    mp_texts objects; /* Objects that the set is about. */
+    const char *set; /* selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection. */
+    const char *skeleton; /* Armature name or ID, to work on bones instead of objects. */
+} mp_tool_key_set_settings;
+/* Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step. */
+static inline mp_tool_reply mp_tool_key_set(mp_scene *scene, mp_tool_key_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "bones", settings.bones);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "set", settings.set);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    return mp_tool(scene, "key_set", mp_end(&w));
+}
+
+typedef struct {
     const char *skeleton; /* Required. Armature name or UUID. */
     const char *limits; /* JSON. MacPoly picks the bones that show the least until each group is small enough. */
     mp_flag preview; /* Only say what would happen. Default false. */
@@ -1744,6 +1794,7 @@ typedef struct {
     const char *layers; /* JSON. Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
     mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
     mp_number mess; /* 0 tidy to 1 wild. */
+    mp_number over_eyes; /* For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
     mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
     const char *picture; /* JSON. */
     const char *ribbon_color; /* For drawn styles: the color of the ribbons, such as #8c0f1e. */
@@ -1764,6 +1815,7 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_json(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "mess", settings.mess);
+    mp_set_number(&w, "overEyes", settings.over_eyes);
     mp_set_number(&w, "part", settings.part);
     mp_set_json(&w, "picture", settings.picture);
     mp_set_text(&w, "ribbonColor", settings.ribbon_color);

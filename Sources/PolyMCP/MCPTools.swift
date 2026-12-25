@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + compositingSchemas + deliverySchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + compositingSchemas + deliverySchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4620,6 +4620,8 @@ internal struct MCPToolRegistry: Sendable {
             case "asset_library": return try await handleAssetLibrary(arguments)
             case "object_attach_to_bone": return try await handleBoneAttachment(arguments)
             case "motion_to_keys": return try await handleMotionKeys(arguments)
+            case "rig_pose_shape": return try await handlePoseShape(arguments)
+            case "key_set": return try await handleKeySet(arguments)
             case "object_rule_set": return try await handleObjectRule(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)

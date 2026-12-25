@@ -89,6 +89,8 @@ New characters come with colored groups: body, arms, legs and fingers. Choose **
 - Select some bones and choose **New Group** to make your own. The **…** menu renames a group, changes its bones or deletes it. Deleting a group keeps its bones.
 - **Make Groups** adds the ready groups to an imported armature. Groups that are already there stay as they are. **Add Colors** appears while no group has a color.
 
+**Helpers** holds bones that move by themselves, such as the one that turns the forearm with the hand. It starts hidden. Goals and controls stay in sight, in the group of the arm or leg they move.
+
 A bone in two groups takes the color of the first one, and is hidden as soon as one of them is.
 
 ## Motion trails and ghosts

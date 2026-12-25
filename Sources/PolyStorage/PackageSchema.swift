@@ -1500,7 +1500,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "palettes", "nodeGroups", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
+        "textBlocks", "referencePictures", "palettes", "nodeGroups", "keySets", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "cadBinding", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting", "realisticSurfaces",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1849,6 +1849,10 @@ public enum PackageCodec {
             try ProjectPalette.validate(snapshot.palettes)
             sceneObj["palettes"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.palettes), memberName: member, limits: limits)
         }
+        if !snapshot.keySets.isEmpty {
+            try KeySet.validate(snapshot.keySets)
+            sceneObj["keySets"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.keySets), memberName: member, limits: limits)
+        }
         if !snapshot.nodeGroups.isEmpty {
             sceneObj["nodeGroups"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.nodeGroups), memberName: member, limits: limits)
         }
@@ -1925,6 +1929,7 @@ public enum PackageCodec {
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
         let palettes: [ProjectPalette]
+        let keySets: [KeySet]
         let nodeGroups: [GeometryNodeGroup]
         let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
@@ -2841,6 +2846,13 @@ public enum PackageCodec {
                 return palettes
             } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The project palette is damaged. \(error.localizedDescription)") }
         } ?? []
+        let keySets: [KeySet] = try dict["keySets"].map { value in
+            do {
+                let sets = try JSONDecoder().decode([KeySet].self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                try KeySet.validate(sets)
+                return sets
+            } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The key sets are damaged. \(error.localizedDescription)") }
+        } ?? []
         let nodeGroups: [GeometryNodeGroup] = try dict["nodeGroups"].map { value in
             let groups: [GeometryNodeGroup]
             let again: CanonicalJSONValue
@@ -2864,6 +2876,7 @@ public enum PackageCodec {
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
             palettes: palettes,
+            keySets: keySets,
             nodeGroups: nodeGroups,
             assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,

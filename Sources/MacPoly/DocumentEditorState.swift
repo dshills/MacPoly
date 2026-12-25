@@ -4472,7 +4472,12 @@ public final class DocumentEditorState {
         currentFrame = min(max(currentFrame + delta, shown.lowerBound), shown.upperBound)
     }
 
-    public func insertKeyframeForActiveSelection() {
+    /// What Insert Keyframe records, as picked beside Add Key.
+    var pickedKeyChoice = KeyChoice.standard
+
+    public func insertKeyframeForActiveSelection(as wanted: KeyChoice? = nil) {
+        let choice = wanted ?? keyChoice
+        guard choice == .standard else { insertKeys(choice); return }
         if rig.isPosing(self) { rig.addKeys(editor: self); return }
         guard !selection.selectedObjectIDs.isEmpty else {
             reportTransientError("Select an object to insert a keyframe.")
@@ -4500,7 +4505,7 @@ public final class DocumentEditorState {
     @ObservationIgnored private var unkeyedMoves: (frame: Int, places: [ObjectID: Transform]) = (0, [:])
 
     /// Whether the object was moved at this frame and still waits for a key. The question about it goes with the warning, an undo and the playhead.
-    private func isUnkeyedMove(_ id: ObjectID) -> Bool {
+    func isUnkeyedMove(_ id: ObjectID) -> Bool {
         guard pendingTemporaryPoseWarning != nil, unkeyedMoves.frame == currentFrame, let place = unkeyedMoves.places[id] else { return false }
         return history.committedSnapshot.objects[id]?.transform == place
     }
@@ -4712,6 +4717,7 @@ public final class DocumentEditorState {
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
+        case let id where Self.keyCommands[id] != nil: insertKeyframeForActiveSelection(as: Self.keyCommands[id])
         case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)

@@ -6,6 +6,75 @@ use crate::*;
 /// Objects are named by their ID or their name.
 pub struct Tools<'s>(pub(crate) &'s Scene);
 
+/// The settings of `Tools::rig_pose_shape`.
+#[derive(Clone, Copy, Default)]
+pub struct RigPoseShapeTool<'a> {
+    /// relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. One of: relax, push, carry.
+    pub action: &'a str,
+    /// Frame of the pose.
+    pub frame: i64,
+    /// Armature name or ID.
+    pub skeleton: &'a str,
+    /// relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5.
+    pub amount: Option<f64>,
+    /// Bones to work on. Default all.
+    pub bones: Option<&'a [&'a str]>,
+    /// Animation name or ID. Default the active one.
+    pub clip: Option<&'a str>,
+    /// carry to frame: the last frame whose keys change.
+    pub last_frame: Option<i64>,
+    /// Say how many keys would change and change nothing. Default false.
+    pub preview: Option<bool>,
+    /// carry: which later keys change. Default next_key. One of: next_key, all_later, frame.
+    pub to: Option<&'a str>,
+}
+impl Fields for RigPoseShapeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("frame", &self.frame);
+        out.field("skeleton", &self.skeleton);
+        out.optional("amount", &self.amount);
+        out.optional("bones", &self.bones);
+        out.optional("clip", &self.clip);
+        out.optional("lastFrame", &self.last_frame);
+        out.optional("preview", &self.preview);
+        out.optional("to", &self.to);
+    }
+}
+
+/// The settings of `Tools::key_set`.
+#[derive(Clone, Copy, Default)]
+pub struct KeySetTool<'a> {
+    /// list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. One of: list, key, save, remove.
+    pub action: &'a str,
+    /// Bones of the armature. Default all.
+    pub bones: Option<&'a [&'a str]>,
+    /// Animation name or ID. Default the active one.
+    pub clip: Option<&'a str>,
+    /// key: the frame.
+    pub frame: Option<i64>,
+    /// save: the name of the own set. A set of that name is replaced.
+    pub name: Option<&'a str>,
+    /// Objects that the set is about.
+    pub objects: Option<&'a [&'a str]>,
+    /// selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection.
+    pub set: Option<&'a str>,
+    /// Armature name or ID, to work on bones instead of objects.
+    pub skeleton: Option<&'a str>,
+}
+impl Fields for KeySetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bones", &self.bones);
+        out.optional("clip", &self.clip);
+        out.optional("frame", &self.frame);
+        out.optional("name", &self.name);
+        out.optional("objects", &self.objects);
+        out.optional("set", &self.set);
+        out.optional("skeleton", &self.skeleton);
+    }
+}
+
 /// The settings of `Tools::rig_reduce_bones`.
 #[derive(Clone, Copy, Default)]
 pub struct RigReduceBonesTool<'a> {
@@ -2383,6 +2452,8 @@ pub struct CharacterHairTool<'a> {
     pub length: Option<f64>,
     /// 0 tidy to 1 wild.
     pub mess: Option<f64>,
+    /// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+    pub over_eyes: Option<f64>,
     /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
     pub part: Option<f64>,
     pub picture: Option<&'a Json>,
@@ -2409,6 +2480,7 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("mess", &self.mess);
+        out.optional("overEyes", &self.over_eyes);
         out.optional("part", &self.part);
         out.optional("picture", &self.picture);
         out.optional("ribbonColor", &self.ribbon_color);
@@ -13882,6 +13954,16 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
 }
 
 impl Tools<'_> {
+    /// Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+    pub fn rig_pose_shape(&self, settings: RigPoseShapeTool) -> Result<ToolReply> {
+        self.0.tool("rig_pose_shape", &settings)
+    }
+
+    /// Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+    pub fn key_set(&self, settings: KeySetTool) -> Result<ToolReply> {
+        self.0.tool("key_set", &settings)
+    }
+
     /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
     pub fn rig_reduce_bones(&self, settings: RigReduceBonesTool) -> Result<ToolReply> {
         self.0.tool("rig_reduce_bones", &settings)

@@ -127,6 +127,8 @@ A rig whose elbows or knees aim at an object that moves has the required feature
 
 A project where an object keeps a distance, stays on a surface, matches another object, follows a mix, moves in step with something or has a limit for its size has the required feature `object-rules.v1`. Orbiting a bone needs it too. Any object that follows or aims at a bone has `bone-attachments.v1`. A character whose feet tilt with the ground has `tilting-feet.v1`. All three need reader 1.17.0, and earlier versions of MacPoly refuse to open such a project. Characters posed earlier have no tilt until someone turns it on, and are written as before. In a `.blend` file, the keys of the foot hold the finished tilt, but it no longer follows its goal.
 
+A project with key sets of its own has the required feature `key-sets.v1`, needs reader 1.17.0, and earlier versions of MacPoly refuse to open it. The ready-made key sets are part of MacPoly and are not saved, so projects without own sets are written as before.
+
 A skeleton with a bone group that has a color or is hidden has the required feature `bone-groups.v1`, which needs reader 1.17.0. Earlier versions of MacPoly refuse to open such a project. New characters start with colored groups. Bone groups without a color that are all shown are written as before.
 
 A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
