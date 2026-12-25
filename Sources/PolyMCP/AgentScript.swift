@@ -289,8 +289,8 @@ extension MCPToolRegistry {
         return [
             MCPToolSchema(
                 name: "script_run",
-                description: "Run a script you wrote, for work with loops, math or many parts. Read script_guide first. MacPoly shows the whole script to the person and asks them first, so keep it short and clear. "
-                    + "The script works on a copy without files or network, for up to two minutes, and becomes one undo step when it finishes. An error changes nothing. "
+                description: "Run a script you wrote, for work with loops, math or many parts. Read script_guide first. The person sees the whole script and is asked first, so keep it short and clear. "
+                    + "It works on a copy without files or network, for up to two minutes, and is one undo step. An error changes nothing. "
                     + "If the reply says asking, running or held, call script_wait.",
                 inputSchema: S.object(properties: [
                     "script": S.string("The whole text of the script."), "language": language,
@@ -298,11 +298,11 @@ extension MCPToolRegistry {
                 ], required: ["script", "language", "label"])),
             MCPToolSchema(
                 name: "script_wait",
-                description: "Wait for the script you started with script_run and get its result: what changed, what it printed and any error. Call it again while the reply says asking, running or held.",
+                description: "Wait for the script from script_run and get its result: changes, output and any error. Call it again while the reply says asking, running or held.",
                 inputSchema: S.object(properties: ["seconds": S.number("Longest wait (1-50, default 45).")])),
             MCPToolSchema(
                 name: "script_guide",
-                description: "Learn to write scripts for script_run: which languages this Mac can run, whether the person allows scripts, and complete examples in one language.",
+                description: "Learn to write scripts for script_run: languages this Mac can run, whether the person allows scripts, and complete examples.",
                 inputSchema: S.object(properties: ["language": language]))
         ]
     }()

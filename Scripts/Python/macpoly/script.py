@@ -232,12 +232,12 @@ class Mesh(MeshOperations):
         self.object = object
 
     def edit(self, operation: str, settings: Mapping[str, Any], faces: Sequence[int] | None = None, edges: Sequence[int] | None = None,
-             vertices: Sequence[int] | None = None, target: str | None = None) -> dict:
-        if faces is None and edges is None and vertices is None and target is None:
+             vertices: Sequence[int] | None = None, target: str | None = None, part: str | None = None) -> dict:
+        if faces is None and edges is None and vertices is None and target is None and part is None:
             target = "all"
         chosen = {key: value for key, value in settings.items() if value is not None}
         return self.object.scene.mesh_edit(id=self.object.id, operation=operation, faces=faces, edges=edges, vertices=vertices,
-                                           target=target, settings=chosen or None)
+                                           target=target, part=part, settings=chosen or None)
 
     def read(self) -> tuple:
         """The points as (x, y, z) and the faces as lists of point numbers."""

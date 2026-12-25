@@ -1841,8 +1841,8 @@ class Tools:
         """
         return self._run('project_palette', {"collect": collect, "colors": colors, "fills": fills, "links": links, "look": look, "looks": looks, "remove": remove})
 
-    def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, profile: float | None = None, segments: int | None = None) -> Any:
-        """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, part: str | None = None, profile: float | None = None, segments: int | None = None) -> Any:
+        """Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection).
 
         object: Mesh object name or UUID.
         width: Bevel width in meters.
@@ -1850,12 +1850,13 @@ class Tools:
         corner: How strips meet at a corner (default smooth).
         edge_i_ds: Explicit edge IDs to bevel.
         face_direction: Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
+        part: The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
         profile: Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
         segments: Number of bevel profile segments, 1 to 32 (default 1).
         """
-        return self._run('mesh_bevel', {"object": object, "width": width, "angleToleranceDegrees": angle_tolerance_degrees, "corner": corner, "edgeIDs": edge_i_ds, "faceDirection": face_direction, "profile": profile, "segments": segments})
+        return self._run('mesh_bevel', {"object": object, "width": width, "angleToleranceDegrees": angle_tolerance_degrees, "corner": corner, "edgeIDs": edge_i_ds, "faceDirection": face_direction, "part": part, "profile": profile, "segments": segments})
 
-    def mesh_reshape(self, *, action: Literal["push_pull", "shear", "solidify_faces", "wireframe_faces", "bevel_vertices"], object: str, across: Literal["x", "y", "z"] | None = None, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, corner: Literal["smooth", "flat"] | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, profile: float | None = None, segments: int | None = None, thickness: float | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None) -> Any:
+    def mesh_reshape(self, *, action: Literal["push_pull", "shear", "solidify_faces", "wireframe_faces", "bevel_vertices"], object: str, across: Literal["x", "y", "z"] | None = None, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, corner: Literal["smooth", "flat"] | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, part: str | None = None, profile: float | None = None, segments: int | None = None, thickness: float | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None) -> Any:
         """Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
 
         action: push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them.
@@ -1867,15 +1868,16 @@ class Tools:
         distance: push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1.
         edge_i_ds: Edges for push_pull, shear. Without IDs the current selection is used.
         face_i_ds: Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
+        part: The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
         profile: bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
         segments: bevel_vertices: Faces across the curve. From 1 to 32, default 1.
         thickness: solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05.
         vertex_i_ds: Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used.
         width: wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08.
         """
-        return self._run('mesh_reshape', {"action": action, "object": object, "across": across, "angle": angle, "axis": axis, "corner": corner, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "profile": profile, "segments": segments, "thickness": thickness, "vertexIDs": vertex_i_ds, "width": width})
+        return self._run('mesh_reshape', {"action": action, "object": object, "across": across, "angle": angle, "axis": axis, "corner": corner, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "part": part, "profile": profile, "segments": segments, "thickness": thickness, "vertexIDs": vertex_i_ds, "width": width})
 
-    def mesh_open(self, *, action: Literal["rip", "intersect", "offset_edge_loops"], object: str, direction: int | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, fill: bool | None = None, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, separate: bool | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None, within: bool | None = None) -> Any:
+    def mesh_open(self, *, action: Literal["rip", "intersect", "offset_edge_loops"], object: str, direction: int | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, fill: bool | None = None, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, part: str | None = None, separate: bool | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None, within: bool | None = None) -> Any:
         """Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
 
         action: rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges.
@@ -1886,14 +1888,15 @@ class Tools:
         face_i_ds: Faces for intersect. Without IDs the current selection is used.
         fill: rip: Close the gap with new faces. Default false.
         keep: intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut.
+        part: The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
         separate: intersect: Also open the surface along the cut. Works with Cut. Default false.
         vertex_i_ds: Vertices for rip. Without IDs the current selection is used.
         width: offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05.
         within: intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false.
         """
-        return self._run('mesh_open', {"action": action, "object": object, "direction": direction, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "fill": fill, "keep": keep, "separate": separate, "vertexIDs": vertex_i_ds, "width": width, "within": within})
+        return self._run('mesh_open', {"action": action, "object": object, "direction": direction, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "fill": fill, "keep": keep, "part": part, "separate": separate, "vertexIDs": vertex_i_ds, "width": width, "within": within})
 
-    def mesh_simplify(self, *, action: Literal["collapse", "delete_loop", "dissolve_flat", "triangles_to_quads", "reduce_subdivision"], object: str, angle: float | None = None, compare_colors: bool | None = None, compare_materials: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_uvs: bool | None = None, edge_i_ds: Sequence[int] | None = None, face_angle: float | None = None, face_i_ds: Sequence[int] | None = None, keep_borders: bool | None = None, levels: int | None = None, shape_angle: float | None = None, vertex_i_ds: Sequence[int] | None = None, whole: bool | None = None) -> Any:
+    def mesh_simplify(self, *, action: Literal["collapse", "delete_loop", "dissolve_flat", "triangles_to_quads", "reduce_subdivision"], object: str, angle: float | None = None, compare_colors: bool | None = None, compare_materials: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_uvs: bool | None = None, edge_i_ds: Sequence[int] | None = None, face_angle: float | None = None, face_i_ds: Sequence[int] | None = None, keep_borders: bool | None = None, levels: int | None = None, part: str | None = None, shape_angle: float | None = None, vertex_i_ds: Sequence[int] | None = None, whole: bool | None = None) -> Any:
         """Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
 
         action: collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh.
@@ -1909,13 +1912,14 @@ class Tools:
         face_i_ds: Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision.
         keep_borders: dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true.
         levels: reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
+        part: The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
         shape_angle: triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
         vertex_i_ds: Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
         whole: delete_loop: Follow each selected edge around its loop. Default true.
         """
-        return self._run('mesh_simplify', {"action": action, "object": object, "angle": angle, "compareColors": compare_colors, "compareMaterials": compare_materials, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareUVs": compare_uvs, "edgeIDs": edge_i_ds, "faceAngle": face_angle, "faceIDs": face_i_ds, "keepBorders": keep_borders, "levels": levels, "shapeAngle": shape_angle, "vertexIDs": vertex_i_ds, "whole": whole})
+        return self._run('mesh_simplify', {"action": action, "object": object, "angle": angle, "compareColors": compare_colors, "compareMaterials": compare_materials, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareUVs": compare_uvs, "edgeIDs": edge_i_ds, "faceAngle": face_angle, "faceIDs": face_i_ds, "keepBorders": keep_borders, "levels": levels, "part": part, "shapeAngle": shape_angle, "vertexIDs": vertex_i_ds, "whole": whole})
 
-    def edge_set_values(self, *, object: str, bevel_weight: float | None = None, crease: float | None = None, edge_i_ds: Sequence[int] | None = None, length: float | None = None) -> Any:
+    def edge_set_values(self, *, object: str, bevel_weight: float | None = None, crease: float | None = None, edge_i_ds: Sequence[int] | None = None, length: float | None = None, part: str | None = None) -> Any:
         """Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
 
         object: Mesh object name or UUID.
@@ -1923,8 +1927,9 @@ class Tools:
         crease: From 0 to 1. How sharp the edges stay under Subdivide.
         edge_i_ds: Edges to change. Without IDs the current edge selection is used.
         length: Length of every edge in meters. Connected edges stay centered.
+        part: The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
         """
-        return self._run('edge_set_values', {"object": object, "bevelWeight": bevel_weight, "crease": crease, "edgeIDs": edge_i_ds, "length": length})
+        return self._run('edge_set_values', {"object": object, "bevelWeight": bevel_weight, "crease": crease, "edgeIDs": edge_i_ds, "length": length, "part": part})
 
     def object_set_shape(self, *, object: str, cap_ends: bool | None = None, depth: float | None = None, divisions: int | None = None, fan: bool | None = None, height: float | None = None, kind: Literal["cube", "plane", "circle", "uvSphere", "geoSphere", "cylinder", "cone", "torus"] | None = None, major_radius: float | None = None, minor_radius: float | None = None, minor_segments: int | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, width: float | None = None) -> Any:
         """Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
@@ -2144,6 +2149,18 @@ class Tools:
         """
         return self._run('character_strap', {"character": character, "bow": bow, "closed": closed, "detail": detail, "dip": dip, "edge": edge, "eyelets": eyelets, "fittings": fittings, "form": form, "height": height, "holes": holes, "lean": lean, "leather": leather, "metal": metal, "name": name, "overlap": overlap, "panels": panels, "part": part, "points": points, "remove": remove, "set": set, "span": span, "stitched": stitched, "strap": strap, "sweep": sweep, "thickness": thickness, "thread": thread, "tilt": tilt, "turn": turn, "width": width})
 
+    def mesh_points(self, *, object: str, after: int | None = None, frame: int | None = None, limit: int | None = None, space: Literal["world", "object"] | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use.
+
+        object: Mesh name or UUID. Its children are not included.
+        after: Go on behind this vertex ID, for long lists.
+        frame: Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.
+        limit: 1 to 5000 points, default 500.
+        space: world (default), or object for its own coordinates.
+        vertex_i_ds: Only these. Default all.
+        """
+        return self._run('mesh_points', {"object": object, "after": after, "frame": frame, "limit": limit, "space": space, "vertexIDs": vertex_i_ds})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 
@@ -2309,17 +2326,19 @@ class Tools:
         """
         return self._run('object_apply_transform', {"object": object, "rotation": rotation, "scale": scale})
 
-    def mesh_select_faces(self, *, direction: Literal["+X", "-X", "+Y", "-Y", "+Z", "-Z", "all"], object: str, angle_tolerance_degrees: float | None = None) -> Any:
-        """Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.
+    def mesh_select_faces(self, *, object: str, angle_tolerance_degrees: float | None = None, direction: Literal["+X", "-X", "+Y", "-Y", "+Z", "-Z", "all"] | None = None, kind: Literal["faces", "edges", "points"] | None = None, part: str | None = None) -> Any:
+        """Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
 
-        direction: Normal direction selector.
         object: Mesh object name or UUID.
         angle_tolerance_degrees: Max angle from target direction in degrees (default 35).
+        direction: Instead of words, all faces that look this way.
+        kind: What to select. By default what the words name.
+        part: The part in words.
         """
-        return self._run('mesh_select_faces', {"direction": direction, "object": object, "angleToleranceDegrees": angle_tolerance_degrees})
+        return self._run('mesh_select_faces', {"object": object, "angleToleranceDegrees": angle_tolerance_degrees, "direction": direction, "kind": kind, "part": part})
 
-    def mesh_extrude(self, *, distance: float, object: str, angle_tolerance_degrees: float | None = None, custom_direction: Vector | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None, individual: bool | None = None) -> Any:
-        """Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.
+    def mesh_extrude(self, *, distance: float, object: str, angle_tolerance_degrees: float | None = None, custom_direction: Vector | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None, individual: bool | None = None, part: str | None = None) -> Any:
+        """Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.
 
         distance: Extrusion distance in meters.
         object: Mesh object name or UUID.
@@ -2328,11 +2347,12 @@ class Tools:
         face_direction: Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all.
         face_i_ds: Explicit face IDs to extrude.
         individual: Extrude each face separately along its own normal. Omit customDirection. Default false.
+        part: The part in words, such as "top" or "front and left". See mesh_select_faces.
         """
-        return self._run('mesh_extrude', {"distance": distance, "object": object, "angleToleranceDegrees": angle_tolerance_degrees, "customDirection": custom_direction, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual})
+        return self._run('mesh_extrude', {"distance": distance, "object": object, "angleToleranceDegrees": angle_tolerance_degrees, "customDirection": custom_direction, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual, "part": part})
 
-    def mesh_inset(self, *, object: str, thickness: float, angle_tolerance_degrees: float | None = None, depth: float | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None, individual: bool | None = None) -> Any:
-        """Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
+    def mesh_inset(self, *, object: str, thickness: float, angle_tolerance_degrees: float | None = None, depth: float | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None, individual: bool | None = None, part: str | None = None) -> Any:
+        """Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.
 
         object: Mesh object name or UUID.
         thickness: Inset border thickness in meters.
@@ -2341,8 +2361,9 @@ class Tools:
         face_direction: AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
         face_i_ds: Explicit face IDs to inset.
         individual: Give each face its own border, so the faces need not lie in one plane. Default false.
+        part: The part in words, such as "top" or "front and left". See mesh_select_faces.
         """
-        return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual})
+        return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual, "part": part})
 
     def mesh_loop_cut(self, *, object: str, cuts: int | None = None, edge_id: int | None = None, slide: float | None = None) -> Any:
         """Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
@@ -2442,7 +2463,7 @@ class Tools:
         seed: Displace: seed (default 421).
         segments: Bevel: segment count (default 2).
         solidify_offset: Solidify: offset in [-1, 1] (default 0).
-        spacing: curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.
+        spacing: curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.
         steps: Spin (screw): steps, 3 to 128 (default 24).
         strength: Displace: meters. Shrinkwrap and lattice: 0 to 1.
         stretch: curve: scale the mesh to the whole length of the curve (default false).
@@ -2517,7 +2538,7 @@ class Tools:
         subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
         subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
         surface_pattern: Built-in surface pattern that needs no texture (default 'none').
-        tint_depth: How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+        tint_depth: How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
         transmission: Light through glass, 0 to 1.
         """
         return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "tintDepth": tint_depth, "transmission": transmission})
@@ -2532,7 +2553,7 @@ class Tools:
         return self._run('material_assign', {"object": object, "material": material, "slot": slot})
 
     def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None, soft_aurora: bool | None = None) -> Any:
-        """Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+        """Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
 
         ambient_intensity: Ambient/IBL intensity (>= 0).
         background_color: Linear RGB background color [r,g,b].
@@ -2541,7 +2562,7 @@ class Tools:
         hdri_rotation_degrees: HDRI dome azimuth rotation in degrees.
         hdri_visible_in_background: Display HDRI dome in the background.
         preset: Environment lighting preset.
-        soft_aurora: Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+        soft_aurora: Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
         """
         return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset, "softAurora": soft_aurora})
 
@@ -2586,7 +2607,7 @@ class Tools:
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
     def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
-        """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+        """Render a picture of the scene for you to look at, quickly (raster) or realistically (pathtracer).
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
         aperture_f_stop: f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
@@ -2594,11 +2615,11 @@ class Tools:
         camera: Camera name or UUID.
         clip: Clip name or UUID.
         denoise: Path tracer: remove noise (default true).
-        engine: Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).
+        engine: Default raster.
         estimate_only: Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
         focus_distance: Focus distance in meters. Defaults to the camera's, then the project's.
         frame: Animation frame to render (default 0).
-        height: Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+        height: Render height in pixels, with the same limits (default 512).
         include_base64_image: Return the picture itself (default true).
         output_path: Optional file path to save the rendered PNG.
         quality: Path tracer quality for this picture. spp, bounces and denoise still win.
@@ -2607,7 +2628,7 @@ class Tools:
         size: Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background (default false).
-        view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
+        view_light: Light for a scene without lights or a sky of its own.
         width: Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         """
         return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
@@ -2655,15 +2676,16 @@ class Tools:
         """
         return self._run('export_glb', {"outputPath": output_path, "allowLoss": allow_loss, "blinking": blinking, "motionPivots": motion_pivots, "overwrite": overwrite, "poseFrame": pose_frame})
 
-    def export_obj(self, *, output_path: str, allow_loss: Sequence[str] | None = None, object: str | None = None, overwrite: bool | None = None) -> Any:
+    def export_obj(self, *, output_path: str, allow_loss: Sequence[str] | None = None, children: bool | None = None, object: str | None = None, overwrite: bool | None = None) -> Any:
         """Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
 
         output_path: Destination .obj file path.
         allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
-        object: Optional single object name or UUID to export.
+        children: false writes the named object alone. Default true.
+        object: Name or UUID of the object to export, with its children. Default the whole scene.
         overwrite: Overwrite existing file (default true).
         """
-        return self._run('export_obj', {"outputPath": output_path, "allowLoss": allow_loss, "object": object, "overwrite": overwrite})
+        return self._run('export_obj', {"outputPath": output_path, "allowLoss": allow_loss, "children": children, "object": object, "overwrite": overwrite})
 
     def export_usdz(self, *, output_path: str, allow_loss: Sequence[str] | None = None, include_animation: bool | None = None, overwrite: bool | None = None) -> Any:
         """Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
@@ -3260,11 +3282,11 @@ class Tools:
         return self._run('scene_align_and_distribute', {"objects": objects, "operation": operation, "spacing": spacing})
 
     def camera_frame_subject(self, *, azimuth_degrees: float | None = None, camera: str | None = None, distance_scale: float | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None, name: str | None = None, objects: Sequence[str] | None = None, set_active: bool | None = None) -> Any:
-        """Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
+        """Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
 
         azimuth_degrees: Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).
         camera: Camera to change, by name or UUID. Without it a new one is made.
-        distance_scale: Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
+        distance_scale: Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
         elevation_degrees: Angle above the ground in degrees (-60 to 85, default 24).
         focal_length_mm: Focal length in mm (default 50).
         name: Name of a new camera (default 'HeroCamera').
@@ -5176,11 +5198,15 @@ class Tools:
         """
         return self._run('scene_create_terrace_steps', {"baseWidth": base_width, "grassMaterial": grass_material, "namePrefix": name_prefix, "startZ": start_z, "tierDepth": tier_depth, "tierHeight": tier_height, "tiers": tiers, "wallMaterial": wall_material})
 
-    def scene_inspect_material_usage(self) -> Any:
-        """Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.
+    def scene_inspect_material_usage(self, *, limit: int | None = None, match: str | None = None, object: str | None = None, offset: int | None = None) -> Any:
+        """List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.
 
+        limit: Most materials to list (1-200, default 100).
+        match: Only materials whose name contains this text.
+        object: Name or UUID. Only materials of this object and its children.
+        offset: Materials to skip, to read on (default 0).
         """
-        return self._run('scene_inspect_material_usage', {})
+        return self._run('scene_inspect_material_usage', {"limit": limit, "match": match, "object": object, "offset": offset})
 
     def object_add_petra_treasury(self, *, height: float | None = None, name: str | None = None, portal_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None, trim_material: str | None = None, width: float | None = None) -> Any:
         """Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal).

@@ -43,7 +43,7 @@ extension MCPToolRegistry {
                              ("cameras", ["id", "name", "isActive"]), ("lights", ["id", "name", "intensity"])] {
             let all = scene[list]?.arrayValue ?? []
             scene[list] = .array(all.prefix(20).map { Self.shortened($0, to: Set(keys)) })
-            if all.count > 20 { more.append("\(all.count - 20) more \(list) are not listed.") }
+            if all.count > 20 { more.append("\(all.count - 20) more \(list) are not listed." + (list == "materials" ? " scene_inspect_material_usage lists them all." : "")) }
         }
         if var chosen = scene["selection"]?.objectValue, let ids = chosen["selectedObjectIDs"]?.arrayValue, ids.count > 20 {
             chosen["selectedObjectIDs"] = .array(Array(ids.prefix(20)))
@@ -57,5 +57,44 @@ extension MCPToolRegistry {
 
     private static func shortened(_ item: JSONValue, to keys: Set<String>) -> JSONValue {
         .object((item.objectValue ?? [:]).filter { keys.contains($0.key) && !$0.value.isNull })
+    }
+
+    // MARK: Materials
+
+    func handleMaterialList(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let scene = await host.readSnapshot(), limit = args["limit"]?.intValue ?? 100, offset = args["offset"]?.intValue ?? 0
+        guard (1...200).contains(limit), offset >= 0 else { throw MCPToolError(code: "INVALID_PARAM", message: "limit goes from 1 to 200, and offset from 0.") }
+        let top = try args["object"]?.stringValue.map { try resolveObject($0, in: scene).id }, part = top.map { Set(scene.descendantObjectIDs(of: $0)).union([$0]) }
+        var slots = [MaterialID: Int](), users = [MaterialID: [String]](), inPart = Set<MaterialID>()
+        for id in scene.objectOrder {
+            guard let object = scene.objects[id], let used = object.kind.meshData?.materialSlots.compactMap({ $0 }) else { continue }
+            for material in used { slots[material, default: 0] += 1 }
+            for material in Set(used) { users[material, default: []].append(object.name) }
+            if part?.contains(id) == true { inPart.formUnion(used) }
+        }
+        let all = scene.materials.values.sorted { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) }, unused = all.filter { slots[$0.id] == nil }
+        let match = args["match"]?.stringValue?.lowercased() ?? ""
+        let found = all.filter { (part == nil || inPart.contains($0.id)) && (match.isEmpty || $0.name.lowercased().contains(match)) }
+        let page = found.dropFirst(offset).prefix(limit)
+        func color(_ x: Double, _ y: Double, _ z: Double) -> JSONValue { .array([x, y, z].map { .double(($0 * 1e4).rounded() / 1e4) }) }
+        var reply: [String: JSONValue] = [
+            "totalMaterials": .int(Int64(all.count)), "matching": .int(Int64(found.count)),
+            "unusedMaterialCount": .int(Int64(unused.count)), "unusedMaterials": .array(unused.prefix(200).map { .string($0.name) }),
+            "materials": .array(page.map { material in
+                let names = users[material.id] ?? [], glow = material.emissiveFactor
+                var line: [String: JSONValue] = [
+                    "id": .string(material.id.uuidString), "name": .string(material.name),
+                    "baseColor": color(material.baseColorFactor.x, material.baseColorFactor.y, material.baseColorFactor.z),
+                    "metallic": .double(material.metallicFactor), "roughness": .double(material.roughnessFactor),
+                    "surfacePattern": .string(material.surfacePattern.rawValue), "isEmissive": .bool(glow.x + glow.y + glow.z > 1e-4),
+                    "referenceCount": .int(Int64(slots[material.id] ?? 0)), "objectCount": .int(Int64(names.count)), "objects": .array(names.prefix(10).map { .string($0) })
+                ]
+                if material.transmissionFactor > 0 { line["transmission"] = .double(material.transmissionFactor) }
+                return .object(line)
+            })
+        ]
+        let next = offset + page.count
+        if next < found.count { reply["more"] = .string("\(found.count - next) more materials: call again with offset \(next).") }
+        return .json(.object(reply))
     }
 }

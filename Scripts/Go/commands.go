@@ -476,6 +476,7 @@ func (s *Scene) MeshPositions(fields MeshPositionsFields) error {
 type MeshEditFields struct {
 	ID        string  `json:"id"`
 	Operation string  `json:"operation"`
+	Part      *string `json:"part,omitempty"`
 	Vertices  []int   `json:"vertices,omitempty"`
 	Edges     []int   `json:"edges,omitempty"`
 	Faces     []int   `json:"faces,omitempty"`
@@ -491,7 +492,7 @@ type MeshEditResult struct {
 	ResultCount int `json:"resultCount"`
 }
 
-// MeshEdit: Runs one mesh operation, such as extrude or bevel, on part of a mesh.
+// MeshEdit: Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
 func (s *Scene) MeshEdit(fields MeshEditFields) (MeshEditResult, error) {
 	var result MeshEditResult
 	err := s.Command("mesh.edit", fields, &result)
@@ -1794,7 +1795,7 @@ type MaterialSetFields struct {
 	Settings   any     `json:"settings,omitempty"`
 }
 
-// MaterialSet: Renames a material or changes its settings.
+// MaterialSet: Renames a material or changes its settings. materials.list shows the IDs.
 func (s *Scene) MaterialSet(fields MaterialSetFields) error {
 	return s.Command("material.set", fields, nil)
 }
