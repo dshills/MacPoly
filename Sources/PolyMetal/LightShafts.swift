@@ -1,5 +1,6 @@
 import Metal
 import PolyCore
+import PolyEvaluation
 import simd
 
 /// Sunbeams in haze and fog, and the shadows that things throw into it. A pass of its own after the scene, at half the size, that adds
