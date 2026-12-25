@@ -850,23 +850,26 @@ def eye():
 
 
 # ---- Water and air --------------------------------------------------------------
-def waterfall(tall=9.0, wide=.40, seed=2):
+def fall_path(q, t, lag, tall=9.0, wide=.40):
+    y = -tall * (.06 * t + .94 * t ** 1.55)
+    return (q * wide * (.5 + .95 * t) - (1.7 + lag) * t ** 2.1, y, .10 + .75 * sqrt(t) + .15 * lag * t)
+
+
+def waterfall(seed=2):
     """Falling water that breaks into strands and drops. It leaves the land at the origin toward +Z and drifts toward -X."""
     rng, m = random.Random(seed), Mesh()
-    def path(q, t, lag):
-        y = -tall * (.06 * t + .94 * t ** 1.55)
-        return (q * wide * (.5 + .55 * t) - (1.7 + lag) * t ** 2.1, y, .10 + .75 * sqrt(t) + .15 * lag * t)
+    path = fall_path
     for k in range(46):
-        q, lag = rng.uniform(-1, 1), rng.gauss(0, .30)
+        q, lag = rng.uniform(-1, 1), rng.gauss(0, .50)
         a = 0 if k < 26 else rng.uniform(.03, .5)
-        b = min(1, a + rng.uniform(.25, .62) if k > 10 else rng.uniform(.62, 1.0))
+        b = min(rng.uniform(.60, .82), a + rng.uniform(.25, .60) if k > 10 else rng.uniform(.55, .78))   # below that it is mist
         n, w = 11, rng.uniform(.030, .085)
         spin = rng.uniform(-.7, .7)
         left, right = [], []
         for i in range(n + 1):
             u = i / n
             t = lerp(a, b, u)
-            p = path(q * (1 - .25 * sin(t * 5 + k)), t, lag)
+            p = path(q * (1 - .45 * sin(t * 7 + k)), t, lag)
             k_ = w * (sin(pi * min(1, u * .93 + (.5 if a == 0 else .04))) ** .6) * (1 + .3 * sin(u * 17 + k)) * (1 - .35 * t)
             d = (cos(spin) * k_, 0, sin(spin) * k_)
             left.append(sub(p, d)); right.append(add(p, d))
@@ -875,7 +878,7 @@ def waterfall(tall=9.0, wide=.40, seed=2):
     for _ in range(170):
         t = rng.uniform(.18, 1.08)
         p = path(rng.uniform(-1.3, 1.3), t, rng.gauss(0, .55))
-        r = rng.uniform(.010, .030) * (1 + .4 * t)
+        r = rng.uniform(.008, .022)
         m.join(drop, add(p, (rng.gauss(0, .10) * t, rng.uniform(-.2, .2), rng.gauss(0, .14) * t)), scale=(r, r * rng.uniform(1.2, 3), r))
     return m
 

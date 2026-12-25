@@ -2,7 +2,7 @@
 from pathlib import Path
 from scenes.parts_skywhale import *
 
-CAMERA, AIM, LENS = (0, 3.2, 44), (.3, 2.4, 0), 39
+CAMERA, AIM, LENS = (0, 3.2, 44), (.3, 2.4, 0), 42
 PLACE, TURN = (0, 2.0, 0), (9, -30, 14)
 FLIGHT = "Whale in Flight"
 CLOUDS = True
@@ -29,7 +29,7 @@ def cloud_sea(s):
     s.mesh("Cloud Sea Shape", layer(150, 150, top, 6, 44, 44), "Cloud", (0, -21, -34))
     s.modifier("Cloud Sea Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Cloud Sea Shape", "displace", strength=1.5, noiseScale=.35, octaves=4, seed=4)
-    smoke(s, "Cloud Sea", ["Cloud Sea Shape"], [0, -19, -34], [100, 17.4, 100], 1.5, 150)
+    smoke(s, "Cloud Sea", ["Cloud Sea Shape"], [0, -19, -34], [100, 17.4, 100], 1.5, 166)
 
 
 def cube_puffs(spots):
@@ -43,17 +43,15 @@ def towers(s):
     """One heap of puffs, turned and scaled into a whole range of towering clouds."""
     s.mesh("Cloud Tower 1", cube_puffs(cauliflower(random.Random(5))), "Cloud")
     s.modifier("Cloud Tower 1", "subdivide", levels=2, viewportLevels=2)
-    # A wide push bends the balls out of round, a fine one breaks their outlines up.
-    s.modifier("Cloud Tower 1", "displace", strength=.17, noiseScale=2.4, octaves=2, seed=4)
-    s.modifier("Cloud Tower 1", "displace", strength=.085, noiseScale=7, octaves=5, seed=9)
+    s.modifier("Cloud Tower 1", "displace", strength=.075, noiseScale=5.5, octaves=5, seed=9)
     names = []
     for i, (x, z, wide, tall, turn) in enumerate(((-88, -14, 36, 41, 0), (-52, -34, 27, 27, 130), (-122, 2, 27, 30, 215), (-20, -42, 24, 15, 300), (28, -44, 27, 17, 75),
-                                                  (70, -20, 27, 25, 160), (104, -30, 36, 36, 250), (134, 4, 24, 22, 20), (-104, -44, 30, 26, 95))):
+                                                  (70, -20, 27, 25, 160), (104, -30, 36, 36, 250), (134, 4, 24, 22, 20), (-104, -44, 30, 26, 95), (-60, -5, 23, 17, 40))):
         names.append(f"Cloud Tower {i + 1}")
         at, rot, size = (x, -33, z - 190), (0, turn, 0), (wide, tall, wide)
         if i: s.instance("Cloud Tower 1", names[-1], at, rot, size)
         else: s.place(names[0], at, rot, size)
-    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 216, density=.30, color=[1, .92, .90])
+    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 240)
 
 
 # ---- The whale ------------------------------------------------------------------
@@ -200,6 +198,23 @@ def water_(s):
     ride(s, s.mesh("Waterfall", fall, "Falling Water", (stream(z), (back_height(stream(z), z) or 0) + .16, z)))
 
 
+def mist(s):
+    """The foot of the waterfall, where it turns to a soft drift. It stays in place while the whale rises and sinks a little."""
+    rng, spots = random.Random(6), []
+    z = FALL - .05
+    foot = add(PLACE, rotate((stream(z), (back_height(stream(z), z) or 0) + .16, z), TURN))
+    for i in range(46):
+        t = .56 + .52 * (i / 45)
+        r = lerp(.16, .62, (i / 45) ** 1.2) * rng.uniform(.7, 1.2)
+        wide = lerp(.15, .85, i / 45)
+        spots.append((add(foot, add(fall_path(0, t, 0), (rng.gauss(-.1, .55) * wide, rng.uniform(-.2, .2), rng.gauss(0, .45) * wide))), r))
+    low, high = ([f(p[k] + side * (r + .55) for p, r in spots) for k in range(3)] for f, side in ((min, -1), (max, 1)))
+    s.mesh("Waterfall Mist Shape", cube_puffs(spots), "Cloud")
+    s.modifier("Waterfall Mist Shape", "subdivide", levels=2, viewportLevels=2)
+    s.modifier("Waterfall Mist Shape", "displace", strength=.16, noiseScale=2.2, octaves=4, seed=3)
+    smoke(s, "Waterfall Mist", ["Waterfall Mist Shape"], mul(add(low, high), .5), list(sub(high, low)), 1, 72, density=.5)
+
+
 def visitors(s):
     s.drifting = [("Balloon", (-10.5, 8.0, 4), .35, 1.0)]
     for name, color, em in (("Coral Silk", (.86, .24, .15), (.07, .016, .008)), ("Cream Silk", (.93, .83, .66), (.07, .055, .036)), ("Gold Silk", (.92, .56, .14), (.07, .038, .008))):
@@ -245,6 +260,7 @@ def build(s):
     if CLOUDS:
         cloud_sea(s)
         towers(s)
+        mist(s)
     village(s, folder)
     visitors(s)
     d = toward(96, 14)
