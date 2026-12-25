@@ -25,7 +25,7 @@ enum MCPToolGuide {
     static let schemas: [MCPToolSchema] = [
         MCPToolSchema(
             name: "tools_find",
-            description: "Find more tools by what you want to do, such as \"spiral staircase\" or \"round the edges\". Returns everything needed to call them.",
+            description: "Find more tools by what you want to do, such as \"spiral staircase\" or \"round the edges\", with all you need to call them.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "query": MCPSchemaBuilder.string("What you want to make or do, in a few words."),
                 "limit": MCPSchemaBuilder.integer("How many tools to describe in full (1-10, default 4).")
@@ -36,7 +36,7 @@ enum MCPToolGuide {
             description: "Run any MacPoly tool by name, including those that tools_find returns.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "tool": MCPSchemaBuilder.string("Tool name from tools_find."),
-                "settings": .object(["type": .string("object"), "description": .string("The tool's settings, as its inputSchema describes them.")])
+                "settings": .object(["type": .string("object"), "description": .string("As in its inputSchema.")])
             ], required: ["tool"])
         )
     ]

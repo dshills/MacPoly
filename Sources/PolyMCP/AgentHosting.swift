@@ -75,12 +75,12 @@ extension MCPToolRegistry {
         ),
         MCPToolSchema(
             name: "session_say",
-            description: "Show the person watching one short line in your own words, such as \"Next, the roof\". Use it when you start a new part.",
+            description: "Show the person watching one short line of yours, such as \"Next, the roof\", when you start a new part.",
             inputSchema: MCPSchemaBuilder.object(properties: ["text": MCPSchemaBuilder.string("One line, at most 120 characters.")], required: ["text"])
         ),
         MCPToolSchema(
             name: "session_wait",
-            description: "After PERSON_IN_CONTROL, wait until you may build again. Answers with what the person changed. If mayBuild is still false, call it again.",
+            description: "After PERSON_IN_CONTROL, wait until you may build again. Tells what the person changed. Call it again while mayBuild is false.",
             inputSchema: MCPSchemaBuilder.object(properties: ["seconds": MCPSchemaBuilder.number("Longest wait (1-50, default 45).")])
         )
     ]

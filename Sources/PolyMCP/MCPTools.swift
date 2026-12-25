@@ -116,20 +116,20 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_open",
-            description: "Open a .macpoly document package from disk into the active session.",
+            description: "Open a .macpoly project from disk.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "path": MCPSchemaBuilder.string("Filesystem path to the .macpoly package directory.")
+                    "path": MCPSchemaBuilder.string("Path of the .macpoly project.")
                 ],
                 required: ["path"]
             )
         ),
         MCPToolSchema(
             name: "scene_save",
-            description: "Save the current scene as an atomic, verified .macpoly package.",
+            description: "Save the scene as a .macpoly project.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "path": MCPSchemaBuilder.string("Optional destination .macpoly path (defaults to current file path)."),
-                "saveCopy": MCPSchemaBuilder.boolean("When true, saves an independent copy with a new document ID.")
+                "path": MCPSchemaBuilder.string("Path of the .macpoly project (default: the current one)."),
+                "saveCopy": MCPSchemaBuilder.boolean("Save a separate copy with a document ID of its own.")
             ])
         ),
         sceneInspectSchema,
@@ -148,7 +148,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_undo",
-            description: "Undo the most recent committed document transaction.",
+            description: "Undo the last change.",
             inputSchema: MCPSchemaBuilder.object(properties: [:])
         ),
         MCPToolSchema(
@@ -171,24 +171,24 @@ internal struct MCPToolRegistry: Sendable {
                     "kind": MCPSchemaBuilder.string("Shape.", enumValues: ["cube", "plane", "uvSphere", "geoSphere", "circle", "cylinder", "cone", "torus"]),
                     "name": MCPSchemaBuilder.string("Object name."),
                     "size": MCPSchemaBuilder.numberOrVec3("Cube size [x,y,z] or one number, or plane size."),
-                    "width": MCPSchemaBuilder.number("Plane width in meters."),
-                    "depth": MCPSchemaBuilder.number("Plane depth in meters."),
-                    "radius": MCPSchemaBuilder.number("Radius in meters (sphere, cylinder, cone bottom, torus major)."),
-                    "radiusBottom": MCPSchemaBuilder.number("Cone bottom radius in meters."),
-                    "radiusTop": MCPSchemaBuilder.number("Cone top radius in meters."),
-                    "majorRadius": MCPSchemaBuilder.number("Torus ring radius in meters."),
-                    "minorRadius": MCPSchemaBuilder.number("Torus tube radius in meters."),
-                    "height": MCPSchemaBuilder.number("Cylinder or cone height in meters."),
+                    "width": MCPSchemaBuilder.number("Plane, in meters."),
+                    "depth": MCPSchemaBuilder.number("Plane, in meters."),
+                    "radius": MCPSchemaBuilder.number("Meters: sphere, cylinder, cone bottom, torus major."),
+                    "radiusBottom": MCPSchemaBuilder.number("Cone, in meters."),
+                    "radiusTop": MCPSchemaBuilder.number("Cone, in meters."),
+                    "majorRadius": MCPSchemaBuilder.number("Torus ring, in meters."),
+                    "minorRadius": MCPSchemaBuilder.number("Torus tube, in meters."),
+                    "height": MCPSchemaBuilder.number("Cylinder or cone, in meters."),
                     "segments": MCPSchemaBuilder.integer("Segments around."),
                     "rings": MCPSchemaBuilder.integer("Sphere ring count."),
-                    "minorSegments": MCPSchemaBuilder.integer("Segments around the torus tube."),
-                    "segX": MCPSchemaBuilder.integer("Plane X subdivisions."),
-                    "segZ": MCPSchemaBuilder.integer("Plane Z subdivisions."),
+                    "minorSegments": MCPSchemaBuilder.integer("Around the torus tube."),
+                    "segX": MCPSchemaBuilder.integer("Plane, along X."),
+                    "segZ": MCPSchemaBuilder.integer("Plane, along Z."),
                     "capEnds": MCPSchemaBuilder.boolean("Cap cylinder/cone ends (default true)."),
                     "divisions": MCPSchemaBuilder.integer("Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4)."),
                     "fan": MCPSchemaBuilder.boolean("Circle: triangles around the center instead of one face (default false)."),
-                    "translation": MCPSchemaBuilder.vec3("Place [x,y,z] in meters."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ [rx,ry,rz] in degrees."),
+                    "translation": MCPSchemaBuilder.vec3("[x,y,z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ [rx,ry,rz]."),
                     "scale": MCPSchemaBuilder.numberOrVec3("[sx,sy,sz] or one number."),
                     "material": MCPSchemaBuilder.string("Material name or UUID.")
                 ],
@@ -202,10 +202,10 @@ internal struct MCPToolRegistry: Sendable {
                 "name": MCPSchemaBuilder.string("Camera name."),
                 "position": MCPSchemaBuilder.vec3("Place [x,y,z]."),
                 "target": MCPSchemaBuilder.vec3("Point [x,y,z] to look at (default [0,0,0])."),
-                "focalLengthMM": MCPSchemaBuilder.number("35mm-equivalent focal length in mm (default 36)."),
+                "focalLengthMM": MCPSchemaBuilder.number("As for 35 mm film (default 36)."),
                 "orthographicWidth": MCPSchemaBuilder.number("Makes an orthographic camera this many meters wide."),
-                "nearClip": MCPSchemaBuilder.number("Near clip distance in meters (default 0.05)."),
-                "farClip": MCPSchemaBuilder.number("Far clip distance in meters (default 1000)."),
+                "nearClip": MCPSchemaBuilder.number("Meters (default 0.05)."),
+                "farClip": MCPSchemaBuilder.number("Meters (default 1000)."),
                 "setActive": MCPSchemaBuilder.boolean("Render through it (default true).")
             ])
         ),
@@ -213,77 +213,77 @@ internal struct MCPToolRegistry: Sendable {
             name: "object_add_light",
             description: "Add a directional, point, spot or area light aimed at `target`.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "width": MCPSchemaBuilder.number("Area: width in meters (default 2)."),
-                "height": MCPSchemaBuilder.number("Area: height in meters (default 1.5)."),
+                "width": MCPSchemaBuilder.number("Area: meters (default 2)."),
+                "height": MCPSchemaBuilder.number("Area: meters (default 1.5)."),
                 "name": MCPSchemaBuilder.string("Light name."),
                 "kind": MCPSchemaBuilder.string("Light kind.", enumValues: ["directional", "point", "spot", "area"]),
                 "position": MCPSchemaBuilder.vec3("Place [x,y,z]."),
                 "target": MCPSchemaBuilder.vec3("Point [x,y,z] to aim at (default [0,0,0])."),
-                "color": MCPSchemaBuilder.vec3("Linear RGB color [r,g,b] (default [1,1,1])."),
+                "color": MCPSchemaBuilder.vec3("Linear [r,g,b] (default [1,1,1])."),
                 "intensity": MCPSchemaBuilder.number("Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene."),
                 "range": MCPSchemaBuilder.number("Point and spot: how far the light reaches in meters."),
-                "innerConeDegrees": MCPSchemaBuilder.number("Spot: inner cone in degrees (default 20)."),
-                "outerConeDegrees": MCPSchemaBuilder.number("Spot: outer cone in degrees (default 35)."),
+                "innerConeDegrees": MCPSchemaBuilder.number("Spot (default 20)."),
+                "outerConeDegrees": MCPSchemaBuilder.number("Spot (default 35)."),
                 "castsShadows": MCPSchemaBuilder.boolean("Cast shadows.")
             ])
         ),
         MCPToolSchema(
             name: "object_add_empty",
-            description: "Add an empty hierarchy/pivot null object.",
+            description: "Add an empty, a null object as pivot or parent.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "name": MCPSchemaBuilder.string("Optional empty name."),
                 "translation": MCPSchemaBuilder.vec3("Translation [x,y,z] in meters."),
-                "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
-                "scale": MCPSchemaBuilder.numberOrVec3("Scale [sx,sy,sz] or uniform scalar.")
+                "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ [rx,ry,rz]."),
+                "scale": MCPSchemaBuilder.numberOrVec3("[sx,sy,sz] or one number.")
             ])
         ),
         MCPToolSchema(
             name: "object_transform",
-            description: "Set or offset an object's translation, rotationDegrees, and/or scale.",
+            description: "Set or offset an object's translation, rotationDegrees or scale.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID."),
                     "translation": MCPSchemaBuilder.vec3("Translation [x,y,z] in meters."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
-                    "scale": MCPSchemaBuilder.numberOrVec3("Scale [sx,sy,sz] or uniform scalar."),
-                    "relative": MCPSchemaBuilder.boolean("If true, apply as delta relative to current transform (default false).")
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ [rx,ry,rz]."),
+                    "scale": MCPSchemaBuilder.numberOrVec3("[sx,sy,sz] or one number."),
+                    "relative": MCPSchemaBuilder.boolean("Add to the current values (default false).")
                 ],
                 required: ["object"]
             )
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.",
+            description: "Duplicate an object. Without offset the copy stands on the original. A character gets bones and moves of its own and brings hair, clothes and what is attached, such as a sword.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
-                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "More objects to copy in the same step, such as a horse beside its rider, so the copies stay together."),
-                    "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
-                    "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
-                    "offset": MCPSchemaBuilder.vec3("How far to move the copy [dx,dy,dz] in meters (default: not at all).")
+                    "object": MCPSchemaBuilder.string("Object name or UUID."),
+                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "More objects to copy along, such as a horse with its rider, so the copies stay together."),
+                    "linked": MCPSchemaBuilder.boolean("Share the mesh with the original (default false)."),
+                    "newName": MCPSchemaBuilder.string("Name of the copy."),
+                    "offset": MCPSchemaBuilder.vec3("Move the copy by [dx,dy,dz] meters (default 0).")
                 ],
                 required: ["object"]
             )
         ),
         MCPToolSchema(
             name: "object_reparent",
-            description: "Reparent an object under another object (or null for scene root) while optionally preserving world transform.",
+            description: "Put an object under a new parent, or at the root of the scene.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Child object name or UUID."),
-                    "parent": MCPSchemaBuilder.stringOrNull("New parent object name/UUID, or null to unparent to root."),
-                    "preserveWorld": MCPSchemaBuilder.boolean("Preserve world-space placement (default true).")
+                    "parent": MCPSchemaBuilder.stringOrNull("Name or UUID of the new parent, or null for the root."),
+                    "preserveWorld": MCPSchemaBuilder.boolean("Keep its place in the world (default true).")
                 ],
                 required: ["object"]
             )
         ),
         MCPToolSchema(
             name: "object_delete",
-            description: "Delete an object (and optionally preserve its children by reparenting them upward).",
+            description: "Delete an object, with its children or without.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to delete."),
-                    "keepChildren": MCPSchemaBuilder.boolean("Preserve children by reparenting them (default false).")
+                    "keepChildren": MCPSchemaBuilder.boolean("Keep the children and move them up (default false).")
                 ],
                 required: ["object"]
             )
@@ -333,9 +333,9 @@ internal struct MCPToolRegistry: Sendable {
                     "part": partSetting("\"top\" or \"front and left\""),
                     "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to extrude."),
                     "faceDirection": MCPSchemaBuilder.string("Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all."),
-                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
+                    "angleToleranceDegrees": MCPSchemaBuilder.number("Tolerance for faceDirection (default 35)."),
                     "distance": MCPSchemaBuilder.number("Extrusion distance in meters."),
-                    "individual": MCPSchemaBuilder.boolean("Extrude each face separately along its own normal. Omit customDirection. Default false."),
+                    "individual": MCPSchemaBuilder.boolean("Each face along its own normal, without customDirection (default false)."),
                     "customDirection": MCPSchemaBuilder.vec3("Direction [dx,dy,dz] instead of the normals.")
                 ],
                 required: ["object", "distance"]
@@ -350,7 +350,7 @@ internal struct MCPToolRegistry: Sendable {
                     "part": partSetting("\"top\" or \"front and left\""),
                     "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to inset."),
                     "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
-                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
+                    "angleToleranceDegrees": MCPSchemaBuilder.number("Tolerance for faceDirection (default 35)."),
                     "thickness": MCPSchemaBuilder.number("Inset border thickness in meters."),
                     "depth": MCPSchemaBuilder.number("Optional depth offset along face normal (default 0)."),
                     "individual": MCPSchemaBuilder.boolean("Give each face its own border, so the faces need not lie in one plane. Default false.")
@@ -423,9 +423,9 @@ internal struct MCPToolRegistry: Sendable {
                     "octaves": MCPSchemaBuilder.integer("Displace: octaves, 1 to 8 (default 4)."),
                     "seed": MCPSchemaBuilder.integer("Displace: seed (default 421)."),
                     "booleanOp": MCPSchemaBuilder.string("Boolean operation.", enumValues: ["union", "difference", "intersect"]),
-                    "targetObject": MCPSchemaBuilder.string("Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID."),
+                    "targetObject": MCPSchemaBuilder.string("Target mesh of boolean, shrinkwrap or transfer, or the curve to follow. Name or UUID."),
                     "negativeDirection": MCPSchemaBuilder.boolean("Project along the negative axis."),
-                    "bidirectional": MCPSchemaBuilder.boolean("Try both projection directions (default true)."),
+                    "bidirectional": MCPSchemaBuilder.boolean("Project both ways (default true)."),
                     "surfaceOffset": MCPSchemaBuilder.number("Shrinkwrap: distance from the surface."),
                     "maxDistance": MCPSchemaBuilder.number("Longest search distance. 0 is unlimited."),
                     "transferChannel": MCPSchemaBuilder.string("Surface attribute.", enumValues: ["uv", "normal", "mask", "materialSlot"]),
@@ -436,7 +436,7 @@ internal struct MCPToolRegistry: Sendable {
                     "connectedOnly": MCPSchemaBuilder.boolean("Weld only connected vertices."),
                     "latticeIndex": MCPSchemaBuilder.integer("Lattice: corner of the 2 by 2 by 2 cage, 0 to 7."),
                     "latticeOffset": MCPSchemaBuilder.vec3("Lattice: how far that corner moves."),
-                    "voxelSize": MCPSchemaBuilder.number("Remesh: voxel size in meters (default 0.08)."),
+                    "voxelSize": MCPSchemaBuilder.number("Remesh: meters (default 0.08)."),
                     "maxResolution": MCPSchemaBuilder.integer("Remesh: largest grid, 16 to 192 (default 96)."),
                     "ratio": MCPSchemaBuilder.number("Decimate: share of faces to keep, 0.02 to 1 (default 0.5)."),
                     "iterations": MCPSchemaBuilder.integer("Smooth: passes, 1 to 50 (default 3)."),
@@ -444,26 +444,26 @@ internal struct MCPToolRegistry: Sendable {
                     "steps": MCPSchemaBuilder.integer("Spin (screw): steps, 3 to 128 (default 24)."),
                     "screwOffset": MCPSchemaBuilder.number("Spin (screw): rise in meters (default 0)."),
                     "points": MCPSchemaBuilder.boolean("Bevel: cut corners instead of edges (default false)."),
-                    "profile": MCPSchemaBuilder.number("Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square."),
+                    "profile": MCPSchemaBuilder.number("Bevel: 0 hollow, 0.25 straight, 0.5 round (default), 1 square."),
                     "corner": MCPSchemaBuilder.string("Bevel: how strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map(\.rawValue)),
                     "weldCenter": MCPSchemaBuilder.boolean("Mirror: join the seam (default true)."),
-                    "weldTolerance": MCPSchemaBuilder.number("Mirror: how close points join, in meters (default 0.001)."),
+                    "weldTolerance": MCPSchemaBuilder.number("Mirror: joins points this near, in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: cut off the negative side first (default true)."),
                     "count": MCPSchemaBuilder.integer("Array: copies in all (default 3). curveArray: with count spacing (default 8)."),
                     "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve.", enumValues: ["count", "distance", "fit"]),
-                    "distance": MCPSchemaBuilder.number("curveArray: meters between copies with distance spacing (default 1)."),
+                    "distance": MCPSchemaBuilder.number("curveArray: meters, with distance spacing (default 1)."),
                     "gap": MCPSchemaBuilder.number("curveArray: meters between fitted copies (default 0). Negative overlaps them."),
-                    "curveOffset": MCPSchemaBuilder.number("curve and curveArray: meters along the curve before the start (default 0)."),
-                    "rollDegrees": MCPSchemaBuilder.number("curve and curveArray: turn around the curve in degrees (default 0)."),
+                    "curveOffset": MCPSchemaBuilder.number("curve, curveArray: meters before the start (default 0)."),
+                    "rollDegrees": MCPSchemaBuilder.number("curve, curveArray: turn around the curve (default 0)."),
                     "stretch": MCPSchemaBuilder.boolean("curve: scale the mesh to the whole length of the curve (default false)."),
                     "offset": MCPSchemaBuilder.vec3("Array: step per copy [dx,dy,dz]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Array: turn per copy [rx,ry,rz] in degrees."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Array: turn per copy [rx,ry,rz]."),
                     "scale": MCPSchemaBuilder.vec3("Array: scale per copy [sx,sy,sz]."),
-                    "width": MCPSchemaBuilder.number("Bevel: width in meters (default 0.05)."),
-                    "segments": MCPSchemaBuilder.integer("Bevel: segment count (default 2)."),
+                    "width": MCPSchemaBuilder.number("Bevel: meters (default 0.05)."),
+                    "segments": MCPSchemaBuilder.integer("Bevel: default 2."),
                     "filter": MCPSchemaBuilder.string("Bevel: edge filter.", enumValues: BevelFilter.allCases.map(\.rawValue)),
-                    "angleDegrees": MCPSchemaBuilder.number("Bevel: smallest angle in degrees (default 30)."),
-                    "thickness": MCPSchemaBuilder.number("Solidify: shell thickness in meters (default 0.05)."),
+                    "angleDegrees": MCPSchemaBuilder.number("Bevel: smallest angle (default 30)."),
+                    "thickness": MCPSchemaBuilder.number("Solidify: meters (default 0.05)."),
                     "solidifyOffset": MCPSchemaBuilder.number("Solidify: offset in [-1, 1] (default 0)."),
                     "createRim": MCPSchemaBuilder.boolean("Solidify: close the rim (default true)."),
                     "levels": MCPSchemaBuilder.integer("Subdivide: levels (0-32, default 1), within the mesh budget."),
@@ -535,14 +535,14 @@ internal struct MCPToolRegistry: Sendable {
                     "Material preset.",
                     enumValues: ["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"]
                 ),
-                "baseColor": MCPSchemaBuilder.array(items: .object(["type": .string("number")]), description: "Linear RGBA [r,g,b,a] or RGB [r,g,b]."),
+                "baseColor": MCPSchemaBuilder.array(items: .object(["type": .string("number")]), description: "Linear [r,g,b] or [r,g,b,a]."),
                 "metallic": MCPSchemaBuilder.number("Metallic, 0 to 1."),
                 "roughness": MCPSchemaBuilder.number("Roughness, 0 to 1."),
                 "clearcoat": MCPSchemaBuilder.number("Clearcoat, 0 to 1."),
                 "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness, 0 to 1."),
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
-                "tintDepth": MCPSchemaBuilder.number("How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0)."),
+                "tintDepth": MCPSchemaBuilder.number("How far light travels in clear material to get the base color, in scene units: thin honey pale, deep honey dark. 0 tints only the surface (default)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("Film thickness in nanometers, 100 to 1200 (default 420)."),
@@ -552,19 +552,19 @@ internal struct MCPToolRegistry: Sendable {
                 ),
                 "patternScale": MCPSchemaBuilder.number("Pattern frequency, 0.05 to 100 (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("Light through skin, wax or leaves, 0 to 1 (default 0)."),
-                "subsurfaceColor": MCPSchemaBuilder.vec3("Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22])."),
-                "emissive": MCPSchemaBuilder.vec3("Linear RGB emissive radiance [r,g,b]."),
-                "doubleSided": MCPSchemaBuilder.boolean("Render both sides of faces (default false).")
+                "subsurfaceColor": MCPSchemaBuilder.vec3("Linear [r,g,b] (default [1, 0.42, 0.22])."),
+                "emissive": MCPSchemaBuilder.vec3("Linear [r,g,b]."),
+                "doubleSided": MCPSchemaBuilder.boolean("Default false.")
             ])
         ),
         MCPToolSchema(
             name: "material_assign",
-            description: "Assign a material (by name or UUID, or null to clear) to an object's material slot.",
+            description: "Give a slot of an object a material.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "material": MCPSchemaBuilder.stringOrNull("Material name or UUID, or null to unassign."),
-                    "slot": MCPSchemaBuilder.integer("Material slot index (default 0).")
+                    "material": MCPSchemaBuilder.stringOrNull("Material name or UUID, or null for none."),
+                    "slot": MCPSchemaBuilder.integer("Slot index (default 0).")
                 ],
                 required: ["object"]
             )
@@ -668,7 +668,7 @@ internal struct MCPToolRegistry: Sendable {
                 "focusDistance": MCPSchemaBuilder.number("Meters. Default as for apertureFStop."),
                 "shutter": shutterProperty,
                 "region": regionProperty,
-                "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff."),
+                "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent background."),
                 "viewLight": MCPSchemaBuilder.string("A look of the app that lights a scene without lights or sky of its own.", enumValues: ViewLight.names),
                 "outputPath": MCPSchemaBuilder.string("File path for the PNG."),
@@ -679,11 +679,11 @@ internal struct MCPToolRegistry: Sendable {
             name: "render_multiview_contact_sheet",
             description: "Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "width": MCPSchemaBuilder.integer("Whole width in pixels (default 1024)."),
-                "height": MCPSchemaBuilder.integer("Whole height in pixels (default 1024)."),
+                "width": MCPSchemaBuilder.integer("Pixels (default 1024)."),
+                "height": MCPSchemaBuilder.integer("Pixels (default 1024)."),
                 "frame": MCPSchemaBuilder.integer("Default 0."),
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
-                "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
+                "shadingMode": MCPSchemaBuilder.string("Default sceneLit.", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
                 "samples": MCPSchemaBuilder.integer("Samples per pixel: 1 or 4 (default 1)."),
                 "outputPath": MCPSchemaBuilder.string("File path for the PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
@@ -702,7 +702,7 @@ internal struct MCPToolRegistry: Sendable {
                     "samples": MCPSchemaBuilder.integer("Samples per pixel: 1 or 4 (default 1)."),
                     "format": MCPSchemaBuilder.string("Output movie format (default mp4H264).", enumValues: ["mp4H264", "mp4HEVC", "proRes422", "proRes4444"]),
                     "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
-                    "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
+                    "shadingMode": MCPSchemaBuilder.string("Default sceneLit.", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
                     "outputPath": MCPSchemaBuilder.string("Destination movie file path (.mp4 or .mov)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing output file (default true)."),
                     "engine": MCPSchemaBuilder.string("Render engine (default raster).", enumValues: ["raster", "pathtracer"])
@@ -712,15 +712,15 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "export_glb",
-            description: "Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.",
+            description: "Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
-                    "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
+                    "outputPath": MCPSchemaBuilder.string("Path of the .glb file."),
+                    "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
                     "blinking": MCPSchemaBuilder.boolean("Write automatic blinking into the clips (default true). False when the game blinks the eyes itself."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses: lighting, optics, materials, animation, hierarchy or all."),
-                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
+                    "overwrite": MCPSchemaBuilder.boolean("Default true.")
                 ],
                 required: ["outputPath"]
             )
@@ -734,7 +734,7 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Name or UUID of the object to export, with its children. Default the whole scene."),
                     "children": MCPSchemaBuilder.boolean("false writes the named object alone. Default true."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses: lighting, optics, materials, animation, hierarchy or all."),
-                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
+                    "overwrite": MCPSchemaBuilder.boolean("Default true.")
                 ],
                 required: ["outputPath"]
             )
@@ -745,9 +745,9 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .usdz file path."),
-                    "includeAnimation": MCPSchemaBuilder.boolean("Include active animation clip timeSamples (default true)."),
-                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes if any (e.g. optics, animation, or all)."),
-                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
+                    "includeAnimation": MCPSchemaBuilder.boolean("With the active clip (default true)."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses, such as optics, animation or all."),
+                    "overwrite": MCPSchemaBuilder.boolean("Default true.")
                 ],
                 required: ["outputPath"]
             )
@@ -1285,10 +1285,10 @@ internal struct MCPToolRegistry: Sendable {
                     "width": MCPSchemaBuilder.number("Along X in meters (default 2)."),
                     "height": MCPSchemaBuilder.number("Along Y in meters (default 1.2)."),
                     "depth": MCPSchemaBuilder.number("Along Z in meters (default 1.6)."),
-                    "bevelRadius": MCPSchemaBuilder.number("Radius of the rounded edges in meters (default 0.22)."),
+                    "bevelRadius": MCPSchemaBuilder.number("Meters (default 0.22)."),
                     "segments": MCPSchemaBuilder.integer("Segments across each rounded edge, 1 to 6 (default 3)."),
-                    "translation": MCPSchemaBuilder.vec3("Place [x,y,z] in meters."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ [rx,ry,rz] in degrees."),
+                    "translation": MCPSchemaBuilder.vec3("[x,y,z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ [rx,ry,rz]."),
                     "scale": MCPSchemaBuilder.vec3("[sx,sy,sz]."),
                     "material": MCPSchemaBuilder.string("Material name or UUID.")
                 ]
@@ -1482,15 +1482,15 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "camera_frame_subject",
-            description: "Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.",
+            description: "Point a camera at chosen objects, or all visible meshes, so that everything is inside the picture. Returns the focusDistance for depth of field.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "camera": MCPSchemaBuilder.string("Camera to change, by name or UUID. Without it a new one is made."),
+                    "camera": MCPSchemaBuilder.string("Camera name or UUID. Without it, a new one."),
                     "name": MCPSchemaBuilder.string("Name of a new camera (default 'HeroCamera')."),
                     "objects": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Object names or UUIDs (default: all visible meshes except a studio backdrop)."),
-                    "azimuthDegrees": MCPSchemaBuilder.number("Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32)."),
-                    "elevationDegrees": MCPSchemaBuilder.number("Angle above the ground in degrees (-60 to 85, default 24)."),
-                    "focalLengthMM": MCPSchemaBuilder.number("Focal length in mm (default 50)."),
+                    "azimuthDegrees": MCPSchemaBuilder.number("Angle around +Y (0 = front, +Z; 35 = front right; default 32)."),
+                    "elevationDegrees": MCPSchemaBuilder.number("Angle above the ground (-60 to 85, default 24)."),
+                    "focalLengthMM": MCPSchemaBuilder.number("Default 50."),
                     "distanceScale": MCPSchemaBuilder.number("Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says."),
                     "setActive": MCPSchemaBuilder.boolean("Render through it (default true).")
                 ]
