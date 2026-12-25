@@ -5,6 +5,9 @@ Where two pieces join (X = -1 and X = 1, or 2 m from a corner) all of them end i
 end there in a joint and others run straight through, so no upright seam gives the grid away.
 Floors meet in a joint JOINT below their top. While a piece is built, the slot of a face is the name of its surface.
 """
+import struct
+import zlib
+
 from kit import *
 
 THICK, JOINT, SINK = .5, .05, .012       # body of a wall, depth of a floor joint, how far end caps stand back
@@ -12,6 +15,7 @@ COURSES = (-JOINT, .60, 1.35, 2.15, 2.90, 3.48, 4.0)
 THROUGH = {2: .11, 5: .27}       # courses that run through the joint, and how far they stand out there
 LIFT = (.22, .11, .11, .10, .07, .27)
 BEVEL = (.11, .085, .085, .085, .06, .11)
+DETAIL = 0                       # 0 is the full piece. 1 and 2 make the builders leave out bevels and carving, for view from afar
 
 
 # ---- Stones -----------------------------------------------------------------
@@ -31,7 +35,7 @@ def inset(poly, by):
     return out
 
 
-def cushion(m, poly, lift, bevel, to3, open_sides=(), rng=None, slot="stone", steps=2, chip=0.0):
+def cushion(m, poly, lift, bevel, to3, open_sides=(), rng=None, slot="stone", steps=2, keep=False):
     """A stone that swells out of a flat joint. Sides in `open_sides` go on in the next piece, so they stay exact."""
     n = len(poly)
     rng = rng or random.Random(1)
@@ -44,8 +48,10 @@ def cushion(m, poly, lift, bevel, to3, open_sides=(), rng=None, slot="stone", st
             out.append((u, v, h + (rng.uniform(-.018, .012) if free and wobble else 0)))
         return out
     rings = [[(u, v, 0.0) for u, v in poly]]
-    if steps > 1: rings.append(ring(.32, lift * .68, 0))
-    rings.append(ring(1, lift, bevel * .22))
+    if steps > 1 and not DETAIL: rings.append(ring(.32, lift * .68, 0))
+    top = ring(1, lift, bevel * .22)
+    if keep or open_sides or (DETAIL < 2 and steps > DETAIL): rings.append(top)
+    else: rings = [[(u, v, lift if to3 is flat else 0) for u, v in poly]]
     ids = [[m.point(to3(*p)) for p in r] for r in rings]
     for a, b in zip(ids, ids[1:]):
         for i in range(n):
@@ -63,6 +69,7 @@ def stone(m, corners, bevel=.05, skip="", rng=None, slot="stone", wear=.0, plain
     if rng and wear: corners = [add(p, tuple(rng.uniform(-wear, wear) for _ in range(3))) for p in corners]
     def sides(text): return {("xyz".index(s[0]), 1 if s[1] == "+" else 0) for s in text.split()}
     hidden = sides(skip + " " + seal); gone = hidden | sides(plain)
+    if DETAIL: gone = {(k, side) for k in range(3) for side in (0, 1)}
     def at(bits): return corners[bits[0] * 4 + bits[1] * 2 + bits[2]]
     def place(bits, axis):  # the corner of the face across `axis`
         p = q = at(bits)
@@ -132,19 +139,26 @@ def shard(m, height, radius, at=(0, 0, 0), tilt=(0, 0, 0), sides=6, seed=1, slot
     return m
 
 
-def mark(m, to3, size=.42, lift=.05, slot="carving", bar=True, sides=(-1, 1)):
+def mark(m, to3, size=.42, lift=.05, slot="gold", bar=True, sides=(-1, 1)):
     """The sign of the kit: a crown of three shards on a bar. `to3(u, v, w)` lays it on a surface.
     With one side only it is cut at u = 0, so that two pieces together complete it."""
     def kite(foot, angle, long, wide):
         c, s = cos(angle), sin(angle)
         def p(along, across, w): return m.point(to3(foot[0] + s * along + c * across, foot[1] + c * along - s * across, w))
+        if DETAIL:  # flat, and lifted off the wall
+            f = [p(0, 0, lift * .6), p(long * .70, wide, lift * .6), p(long, 0, lift * .6), p(long * .70, -wide, lift * .6)]
+            half = [f[0], f[1], f[2]] if sides[0] > 0 else [f[0], f[2], f[3]]
+            m.face(tuple(f if len(sides) == 2 or foot[0] else half), slot)
+            return
         q = [p(0, 0, 0), p(long * .70, wide, 0), p(long, 0, 0), p(long * .70, -wide, 0)]
         t = p(long * .66, 0, lift)
         for i in range(4):
             if len(sides) == 2 or foot[0] or (i in (0, 1)) == (sides[0] > 0): m.face((q[i], q[(i + 1) % 4], t), slot)
     kite((0, size * .17), 0, size * .83, size * .17)
-    for k in sides: kite((k * size * .27, size * .17), k * .30, size * .56, size * .13)
-    if bar:  # the ground they grow from
+    for k in sides if DETAIL < 2 else (): kite((k * size * .27, size * .17), k * .30, size * .56, size * .13)
+    if bar and DETAIL:
+        for k in sides if DETAIL < 2 else (): m.face(tuple(m.point(to3(*p)) for p in ((0, 0, lift * .6), (k * size * .50, size * .04, lift * .6), (k * size * .62, size * .10, lift * .6), (0, size * .10, lift * .6)))[::k], slot)
+    elif bar:  # the ground they grow from
         for k in sides:
             q = [m.point(to3(*p)) for p in ((0, 0, 0), (k * size * .50, size * .04, 0), (k * size * .62, size * .10, 0), (0, size * .13, 0), (0, size * .07, lift * .7), (k * size * .52, size * .08, lift * .7))]
             for f in ((0, 1, 5, 4), (4, 5, 2, 3), (1, 2, 5)): m.face(tuple(q[i] for i in f)[::k], slot)
@@ -158,7 +172,7 @@ def rim():
     for k, (y0, y1) in enumerate(zip(COURSES, COURSES[1:])):
         if k in THROUGH:
             h, b = THROUGH[k], BEVEL[k]
-            line += [(h * .68, y0 + b * .32), (h, y0 + b), (h, y1 - b), (h * .68, y1 - b * .32)]
+            line += [(h, y0 + b), (h, y1 - b)] if DETAIL else [(h * .68, y0 + b * .32), (h, y0 + b), (h, y1 - b), (h * .68, y1 - b * .32)]
         line.append((0.0, y1))
     return line
 
@@ -193,7 +207,7 @@ def courses(m, u0, u1, to3, rng, ends=(True, True), hole=None, frieze=True, top=
                 poly = [(a0, y0), (c0, y0), (c1, y1), (a1, y1)]
                 if a1 >= c1 - 1e-6: poly = [(a0, y0), (c0, y0), (c1, y1)]
                 lift = THROUGH[k] if k in THROUGH else h + (rng.uniform(-.03, .05) if k in (1, 3) else 0)
-                cushion(m, poly, lift, b, to3, sides, rng, "carving" if k in (0, 5) else "stone")
+                cushion(m, poly, lift, b, to3, sides, rng, "carving" if k in (0, 5) else "stone", keep=k in THROUGH)
                 if k == 4 and frieze and abs(c - a - 1) < .02 and abs(a + c) / 2 > bare:
                     mid = (a + c) / 2
                     mark(m, lambda u, v, w: to3(mid + u, y0 + .11 + v, h + w - .012), .42, .10)
@@ -330,7 +344,7 @@ def door_leaf():
     ring = [(.40 + .10 * cos(tau * i / 8), 1.10 + .10 * sin(tau * i / 8), -.12) for i in range(8)]
     m.join(tube(ring, .022, 4, "iron", True).set("iron", False))
     stone(m, brick(.34, .46, 1.15, 1.27, -.19, -.09), .025, "", rng, "iron")
-    mark(m, lambda u, v, d: (u, 1.80 + v, -.175 + d), .46, .05, "iron")
+    mark(m, lambda u, v, d: (u, 1.80 + v, -.175 + d), .46, .05)
     return m.bend(lambda x, y, z: (x + w - .02, y, z + .24))
 
 
@@ -421,18 +435,12 @@ def skirt(m, deep=.24):
     m.face(tuple(low[::-1]), "stone")
 
 
-FLAGS = (((-1, -1), (-.15, -1), (-.22, -.28), (-1, -.36)), ((-.15, -1), (1, -1), (1, -.42), (-.205, -.42)), ((-1, -.36), (-.22, -.28), (-.22, .40), (-1, .30)),
-         ((-.205, -.42), (.42, -.42), (.36, .40), (-.22, .40), (-.22, -.28)), ((.42, -.42), (1, -.42), (1, .22), (.373, .22)), ((-1, .30), (-.22, .40), (-.30, 1), (-1, 1)),
-         ((-.22, .40), (.36, .40), (.373, .22), (.62, .22), (.55, 1), (-.30, 1)), ((.62, .22), (1, .22), (1, 1), (.55, 1)))
-
-
 def slab(m, poly, rng, lift=JOINT, slot="floor", b=.045, steps=2): cushion(m, list(poly), lift, b, flat, (), rng, slot, steps)
 
 
 def floor_flags():
     m, rng = Mesh(), random.Random(2)
     def cells():
-        x = [-1, -.38, .30, 1]
         yield from (((-1, -1), (-.2, -1), (-.2, -.34), (-1, -.34)), ((-.2, -1), (1, -1), (1, -.34), (-.2, -.34)), ((-1, -.34), (-.48, -.34), (-.48, .36), (-1, .36)),
                     ((-.48, -.34), (.46, -.34), (.46, .36), (-.48, .36)), ((.46, -.34), (1, -.34), (1, .36), (.46, .36)), ((-1, .36), (.08, .36), (.08, 1), (-1, 1)), ((.08, .36), (1, .36), (1, 1), (.08, 1)))
     for c in cells(): slab(m, c, rng)
@@ -499,6 +507,10 @@ def stairs():
             p = [m.point(q) for q in ((a, low, z), (b, low, z), (b - e, y + .03, z + nose * .8), (a + e, y + .03, z + nose * .8), (b - e, y + rise - .035, z + nose), (a + e, y + rise - .035, z + nose),
                                       (b - e, y + rise, z + nose - .035), (a + e, y + rise, z + nose - .035), (b - e, y + rise, z - run + .01), (a + e, y + rise, z - run + .01),
                                       (b, y + rise - JOINT, z - run), (a, y + rise - JOINT, z - run), (b, y + rise - JOINT, z), (a, y + rise - JOINT, z))]
+            if DETAIL:  # riser and tread, at first with the edge between them
+                q = [m.point(c) for c in ((a, low, z + nose), (b, low, z + nose), (b, y + rise - .035, z + nose), (a, y + rise - .035, z + nose), (b, y + rise, z + nose - .035), (a, y + rise, z + nose - .035), (b, y + rise, z - run), (a, y + rise, z - run))]
+                for f in ((0, 1, 2, 3), (3, 2, 4, 5), (5, 4, 6, 7)) if DETAIL < 2 else ((0, 1, 4, 5), (5, 4, 6, 7)): m.face(tuple(q[k] for k in f), "floor" if f[0] == 5 else "carving")
+                continue
             for f in ((0, 1, 2, 3), (3, 2, 4, 5), (5, 4, 6, 7), (7, 6, 8, 9), (9, 8, 10, 11), (1, 12, 4, 2), (12, 10, 8, 6), (12, 6, 4), (13, 0, 3, 5), (11, 13, 7, 9), (13, 5, 7)): m.face(tuple(p[k] for k in f), "floor" if f == (7, 6, 8, 9) else "carving")
         for x in (-1, 1):  # the closed side below, a little behind the joint
             s = x * (1 - SINK)
@@ -553,6 +565,7 @@ def railing():
     for i in range(5):
         c, half = -.62 + .31 * i, .10
         p = [m.point(q) for q in ((c, .14, 0), (c + half, .52, 0), (c, .83, 0), (c - half, .52, 0), (c, .50, .085), (c, .50, -.085))]
+        if DETAIL > 1: m.face((p[0], p[1], p[2], p[3]), "carving"); m.face((p[3], p[2], p[1], p[0]), "carving"); continue
         for k in range(4): m.face((p[k], p[(k + 1) % 4], p[4]), "carving"); m.face((p[(k + 1) % 4], p[k], p[5]), "carving")
     return m
 
@@ -578,16 +591,25 @@ def stout(m): return m.bend(lambda x, y, z: (x * 1.16, y, z * 1.16))
 
 def pillar():
     m = Mesh()
+    if DETAIL:
+        rings = ((.50, -JOINT, 1), (.50, .30, 1), (.43, .40, 1), (.36, .60, 0), (.345, 1.25, 0), (.325, 1.28, 0), (.32, 2.13, 0), (.305, 2.16, 0), (.30, 2.88, 0), (.38, 2.93, 0), (.37, 3.05, 0), (.32, 3.10, .1), (.45, 3.60, .9), (.52, 3.66, 1), (.50, 4, 1))
+        stack(m, [ring8(*r) for k, r in enumerate(rings) if DETAIL < 2 or k in (0, 1, 3, 11, 13, 14)])
+        pillar_signs(m)
+        return stout(m)
     stack(m, [ring8(.50, -JOINT, 1), ring8(.50, .30, 1), ring8(.44, .36, 1), ring8(.43, .52, .5), ring8(.36, .60)])
     stack(m, [ring8(.335, .58), ring8(.35, .64), ring8(.35, 1.22), ring8(.32, 1.27)]); stack(m, [ring8(.31, 1.26), ring8(.335, 1.31), ring8(.325, 2.10), ring8(.30, 2.15)])
     stack(m, [ring8(.29, 2.14), ring8(.315, 2.19), ring8(.31, 2.86), ring8(.28, 2.91)])
     stack(m, [ring8(.36, 2.88), ring8(.38, 2.93), ring8(.38, 3.02), ring8(.35, 3.07)])
     stack(m, [ring8(.31, 3.06), ring8(.33, 3.18, .2), ring8(.44, 3.58, .9), ring8(.52, 3.66, 1), ring8(.52, 3.94, 1), ring8(.47, 4.0, 1)])
+    pillar_signs(m)
+    return stout(m)
+
+
+def pillar_signs(m):
     for q in range(4):
         a = q * pi / 2
         def lay(u, v, w): z = .325 + w + v * .275; return (u * cos(a) + z * sin(a), 3.14 + v, -u * sin(a) + z * cos(a))
         mark(m, lay, .34, .05)
-    return stout(m)
 
 
 def broken_pillar():
@@ -641,8 +663,8 @@ def brazier():
     m, rng = Mesh(), random.Random(26)
     def r6(r, y): return [(r * cos(tau * i / 6), y, -r * sin(tau * i / 6)) for i in range(6)][::-1]
     rows = [[m.point(p) for p in r6(r, y)] for r, y in ((.10, .66), (.30, .74), (.46, 1.0), (.50, 1.02), (.50, 1.10), (.42, 1.10), (.34, .92))]
-    for a, b in zip(rows, rows[1:]):
-        for i in range(6): m.face((a[(i + 1) % 6], a[i], b[i], b[(i + 1) % 6]), "iron")
+    for k, (a, b) in enumerate(zip(rows, rows[1:])):
+        for i in range(6): m.face((a[(i + 1) % 6], a[i], b[i], b[(i + 1) % 6]), "gold" if k in (2, 3, 4) else "iron")
     m.face(tuple(rows[-1][::-1]), "coal"); m.face(tuple(rows[0]), "iron")
     for k in range(3):
         a = tau * k / 3 + pi / 6
@@ -686,7 +708,7 @@ def chest():
     out = [(-w, d), (w, d), (w, -d), (-w, -d)]
     for i, (sx, sz) in enumerate(((-1, 1), (1, 1), (1, -1), (-1, -1))):  # iron corners with feet
         x, z = sorted((sx * (w - .10), sx * (w + .03))), sorted((sz * (d - .10), sz * (d + .03)))
-        stone(m, brick(*x, 0, h, *z), .03, "y-", rng, "iron")
+        stone(m, brick(*x, 0, h, *z), .03, "y-", rng, "gold")
     for k in range(3):  # planks
         y0, y1 = .05 + .155 * k, .05 + .155 * (k + 1)
         stone(m, brick(-w + .05, w - .05, y0, y1, d - .05, d), .022, "x- x+", rng, "wood", 0, "z-"); stone(m, brick(-w + .05, w - .05, y0, y1, -d, -d + .05), .022, "x- x+", rng, "wood", 0, "z+")
@@ -713,7 +735,7 @@ def chest_lid():
         m.face(tuple(a[::-1]), slot); m.face(tuple(b), slot)
         m.face((a[0], a[5], b[5], b[0])[::-1], slot)
     band(-w + .02, w - .02, 0, "wood")
-    for x in (-w - .03, -.075, w - .10): band(x, x + (.15 if x == -.075 else .13), .09, "iron")
+    for x in (-w - .03, -.075, w - .10): band(x, x + (.15 if x == -.075 else .13), .09, "gold")
     stone(m, brick(-.13, .13, -.16, .13, d + .0, d + .11), .035, "z-", rng, "gold")
     mark(m, lambda u, v, k: (u, -.11 + v, d + .105 + k), .19, .025, "gold", bar=False)
     return m.bend(lambda x, y, z: (x, y, z + d))
@@ -736,7 +758,7 @@ def banner():
         u, v = i / cols * 2 - 1, j / rows
         tail = {0: .74, 1: .87, 2: .82, 3: 1.0, 4: .82, 5: .87, 6: .74}[i]
         y = -v * long * lerp(1, tail, v)
-        wave = .035 * sin(u * 5.2 + v * 1.2) * (.25 + v) + .05 * v * v
+        wave = .035 * sin(u * 5.2 + v * 1.2) * (.25 + v) + .09 * v * v
         return (u * w * (1 - .06 * sin(pi * v)), y, .16 + (.045 if j == 0 else .03) + wave - back * .024)
     a, b = [[[m.point(cloth(i, j, k)) for i in range(cols + 1)] for j in range(rows + 1)] for k in (0, 1)]
     for j in range(rows):
@@ -783,6 +805,18 @@ KIT = (("Floor Flagstones", floor_flags), ("Floor Seal", floor_seal), ("Floor Cr
        ("Brazier", brazier), ("Brazier Flame", flame), ("Chest", chest), ("Chest Lid", chest_lid), ("Banner", banner), ("Rubble", rubble), ("Crystal Small", crystal_small), ("Crystal Medium", crystal_medium), ("Crystal Large", crystal_large))
 
 
+# These pieces build their own simpler versions. All others leave it to the app.
+OWN_LEVELS = ("Floor Flagstones", "Floor Seal", "Floor Cracked", "Floor Ledge", "Wall", "Window Wall", "Broken Wall", "Inner Corner", "Outer Corner", "Archway", "Door Frame", "Door Leaf", "Stairs", "Bridge", "Railing", "Pillar", "Ceiling Rib")
+
+
+def simpler(name, level):
+    """The same piece with fewer triangles: 1 for about half, 2 for about a quarter."""
+    global DETAIL
+    DETAIL = level
+    try: return dict(KIT)[name]().clean()
+    finally: DETAIL = 0
+
+
 # ---- The treasure hall --------------------------------------------------------
 def hall():
     """Where each copy stands: (piece, (x, y, z), turn). Everything sits on the grid. Z = 6 is the open front."""
@@ -806,8 +840,8 @@ def hall():
     put("Bridge", 1, 0, 3); put("Floor Ledge", -2, 0, 5, -90); put("Floor Ledge", 4, 0, 5, 90)
     # Walls: the back stands on the raised row, the sides on the hall floor.
     put("Inner Corner", -6, 1, -6); put("Inner Corner", 6, 1, -6, -90)
-    put("Window Wall", -3, 1, -6); put("Archway", 0, 1, -6); put("Broken Wall", 3, 1, -6)
-    put("Wall", -6, 0, -3, 90); put("Door Frame", -6, 0, -1, 90); put("Outer Corner", -6, 0, 2, 180)
+    put("Window Wall", -3, 1, -6); put("Archway", 0, 1, -6); put("Door Frame", 3, 1, -6)
+    put("Wall", -6, 0, -3, 90); put("Broken Wall", -6, 0, -1, 90); put("Outer Corner", -6, 0, 2, 180)
     put("Wall", 6, 0, -3, -90); put("Window Wall", 6, 0, -1, -90); put("Outer Corner", 6, 0, 2, 90)
     # The nave
     for x, turn in ((-2, 0), (2, 180)):
@@ -817,12 +851,406 @@ def hall():
     for x in (-5, 5): put("Railing", x, 1, -4)
     put("Railing", -1, 0, 2.0)
     # Treasure and light
-    put("Crystal Large", 0, 1, -7.1, 10); put("Chest", 0, 1, -4.9); put("Brazier", -2.75, 1, -5, 20); put("Brazier", 2.75, 1, -5, -20)
+    put("Crystal Large", 0, 1, -7.1, 10); put("Floor Seal", 0, 1.22, -5); put("Chest", 0, 1.22, -4.95); put("Brazier", -1.72, 1, -5.25, 20); put("Brazier", 1.72, 1, -5.25, -20)
     put("Brazier", -2.9, 0, 1.2, 40); put("Banner", -5, 4.2, -5.9); put("Banner", 5, 4.2, -5.9); put("Banner", -7, 3.2, 2.1); put("Banner", 7, 3.2, 2.1)
     put("Crystal Large", -4.3, -1, 4.0, 30); put("Crystal Large", 5.9, -1, 4.0, 200); put("Crystal Medium", -2.7, -1, 2.9, 140); put("Crystal Medium", 3.0, -1, 3.0, 80); put("Crystal Small", -6.3, -1, 5.1); put("Crystal Medium", -7.2, -1, 3.2, 250); put("Rubble", -5.4, -1, 5.6, 30); put("Rubble", 5.3, -1, 5.7, 100)
-    put("Crystal Medium", 5.2, 0, -.2, 70); put("Crystal Small", 3.3, 0, .5, 40); put("Crystal Small", -5.4, 0, -2.6, 90); put("Rubble", 4.6, 0, -3.1, 20); put("Rubble", 3.5, 1, -5.4, 120); put("Rubble", 3.0, 0, 5.1, 60)
-    put("Crystal Small", -1.2, 0, 5.2, 10); put("Railing", -1, 0, 6)
+    put("Crystal Medium", 5.2, 0, -.2, 70); put("Crystal Small", 3.3, 0, .5, 40); put("Crystal Small", -5.3, 0, -3.1, 90); put("Rubble", 4.6, 0, -3.1, 20); put("Rubble", -4.9, 0, -.9, 120); put("Rubble", 3.0, 0, 5.1, 60)
+    put("Crystal Small", -1.2, 0, 5.2, 10)
     return out
 
 
-STEPS = {"Door Frame": ("Door Leaf", HINGE, -62), "Chest": ("Chest Lid", LID, 0), "Brazier": ("Brazier Flame", (0, 1.05, 0), 0)}
+# moving parts: name, place of the hinge, turn about X and Y in the hall
+STEPS = {"Door Frame": ("Door Leaf", HINGE, (0, -62)), "Chest": ("Chest Lid", LID, (-68, 0)), "Brazier": ("Brazier Flame", (0, 1.05, 0), (0, 0))}
+
+
+# ---- Collision ----------------------------------------------------------------
+def block(x0, x1, y0, y1, z0=-.60, z1=.12): return {"shape": "box", "center": [round((a + b) / 2, 4) for a, b in ((x0, x1), (y0, y1), (z0, z1))], "size": [round(b - a, 4) for a, b in ((x0, x1), (y0, y1), (z0, z1))]}
+
+
+def around(arch, half):
+    """Boxes around an opening, which stays free: two sides, three along each arc, one above and one below."""
+    out = [block(-half, -arch.half, 0, 4), block(arch.half, half, 0, 4), block(-arch.half, arch.half, arch.crown(arch.ring * .6), 4)]
+    if arch.foot > 0: out.append(block(-arch.half, arch.half, 0, arch.foot + .06))
+    last = acos((arch.radius - arch.half) / arch.radius)
+    for side in (-1, 1):
+        for i in range(3):
+            a, r = last * (i + .5) / 3, arch.radius + arch.ring / 2
+            out.append({"shape": "box", "center": [round(side * (arch.half - arch.radius + r * cos(a)), 4), round(arch.spring + r * sin(a), 4), -.24], "size": [arch.ring, round(2 * (arch.radius + arch.ring) * sin(last / 6), 4), .72], "rotationDegrees": [0, 0, round(side * a * 180 / pi, 3)]})
+    return out
+
+
+def solids():
+    """The shapes of all pieces with an opening."""
+    return {"Archway": around(GATE, 2), "Door Frame": around(DOOR, 1), "Window Wall": around(WINDOW, 1), "Broken Wall": [block(-1, 1, 0, .62), block(-1, -.5, .6, 4), block(.5, 1, .6, 4)],
+            "Bridge": [block(-1, 1, -.42, 0, -1, 1), block(-1, -.74, 0, .2, -1, 1), block(.74, 1, 0, .2, -1, 1)]}
+
+
+# ---- Laying the pieces on the shared picture ------------------------------------
+SHEET = 2048  # pixels
+# Regions of the shared picture: first corner, size of one cell, cells across and down. Pixels, from the top left.
+CELLS = {"stone": (0, 0, 512, 320, 4, 2), "damp": (0, 640, 512, 256, 4, 1), "trim": (0, 896, 1024, 128, 2, 2), "floor": (0, 1152, 512, 320, 4, 1), "carving": (0, 1472, 512, 320, 2, 1),
+         "cloth": (1024, 1472, 1024, 320, 1, 1), "wood": (0, 1792, 512, 128, 1, 2), "iron": (512, 1792, 256, 256, 1, 1), "gold": (768, 1792, 256, 256, 1, 1), "crystal": (1024, 1792, 64, 256, 8, 1),
+         "flame": (1536, 1792, 64, 256, 4, 1), "coal": (1792, 1792, 256, 256, 1, 1)}
+EDGE = .10  # this much of every stone, in meters, uses the border of its cell, so worn edges are equally wide on all stones
+
+
+def parts_of(m):
+    """Faces that hang together and share a surface: one stone, one plank, one crystal."""
+    root = list(range(len(m.points)))
+    def find(i):
+        while root[i] != i: root[i] = root[root[i]]; i = root[i]
+        return i
+    for f in m.faces:
+        for i in f[1:]: root[find(i)] = find(f[0])
+    out = {}
+    for k, (f, slot) in enumerate(zip(m.faces, m.slots)): out.setdefault((find(f[0]), slot), []).append(k)
+    return [(slot, faces) for (_, slot), faces in sorted(out.items(), key=lambda e: e[1][0])]
+
+
+def spread(p, size, edge):
+    """0 to 1 along one side of a stone. Its border keeps its width whatever the size of the stone."""
+    b, part = min(EDGE, size * .3), edge
+    p = clamp(p, 0, size)
+    if p < b: return part * p / b
+    if p > size - b: return 1 - part * (size - p) / b
+    return part + (1 - 2 * part) * (p - b) / max(1e-9, size - 2 * b)
+
+
+def unwrap(m):
+    """Gives every corner its place on the shared picture. Call it after clean()."""
+    where = {}
+    def cell(kind, pick, u, v, gap=3):
+        x, y, w, h, across, down = CELLS[kind]
+        pick %= across * down
+        return ((x + pick % across * w + gap + u * (w - 2 * gap)) / SHEET, (y + pick // across * h + gap + v * (h - 2 * gap)) / SHEET)
+    for slot, faces in parts_of(m):
+        ids = sorted({i for k in faces for i in m.faces[k]})
+        pts = [m.points[i] for i in ids]
+        center = [(min(p[k] for p in pts) + max(p[k] for p in pts)) / 2 for k in range(3)]
+        pick = int(abs(center[0] * 5.3 + center[1] * 9.1 + center[2] * 6.7) + .37)  # by place, so all detail levels wear the same stones
+        if slot in ("crystal", "flame"):
+            count = {}
+            for k in faces:
+                for i in m.faces[k]: count[i] = count.get(i, 0) + 1
+            tip, foot = m.points[max(ids, key=lambda i: count[i])], [m.points[i] for i in ids if count[i] == 2]
+            if slot == "flame": tip, foot = max(pts, key=lambda p: p[1]), [min(pts, key=lambda p: p[1])]
+            foot = mul(tuple(map(sum, zip(*foot))), 1 / len(foot))
+            axis, long = unit(sub(tip, foot)), length(sub(tip, foot))
+            for n, k in enumerate(faces):
+                side = unit(cross(axis, m.normal(m.faces[k])))
+                s = [dot(m.points[i], side) for i in m.faces[k]]
+                lo, hi = min(s), max(s)
+                a = atan2(dot(m.normal(m.faces[k]), frame(axis)[0]), dot(m.normal(m.faces[k]), frame(axis)[1]))
+                column = pick + int((a + pi) / tau * 6 + .5) * 3
+                where[k] = [cell(slot, column, (q - lo) / (hi - lo), 1 - clamp(dot(sub(m.points[i], foot), axis) / long)) for q, i in zip(s, m.faces[k])]
+            continue
+        if slot == "cloth":
+            for k in faces: where[k] = [cell(slot, 0, clamp((.12 - m.points[i][1]) / 2.50), clamp(m.points[i][0] / 1.06 + .5)) for i in m.faces[k]]
+            continue
+        # The stone's own axes: across its largest face, and across the largest face at a right angle to that one.
+        area = {}
+        for k in faces:
+            f, n = m.faces[k], (0, 0, 0)
+            for a, b in zip(f[1:], f[2:]): n = add(n, cross(sub(m.points[a], m.points[f[0]]), sub(m.points[b], m.points[f[0]])))
+            area[k] = n
+        total, whole = (0, 0, 0), sum(length(n) for n in area.values())
+        for n in area.values(): total = add(total, n)
+        open_shell = length(total) > .45 * whole
+        x = unit(total) if open_shell else unit(max(area.values(), key=length))
+        if max(map(abs, x)) > .98: k = max(range(3), key=lambda q: abs(x[q])); x = tuple(1.0 if q == k else 0.0 for q in range(3))
+        others = [n for n in area.values() if abs(dot(unit(n), x)) < .5]
+        y = max(others, key=length) if others and not open_shell else ((0, 1, 0) if abs(x[1]) < .9 else (0, 0, 1))
+        y = unit(sub(y, mul(x, dot(y, x))))
+        axes = (x, y, cross(x, y))
+        low = [min(dot(p, a) for p in pts) for a in axes]; size = [max(dot(p, a) for p in pts) - q for a, q in zip(axes, low)]
+        bottom, top = min(p[1] for p in pts), max(p[1] for p in pts)
+        for k in faces:
+            n = unit(area[k])
+            q = 0 if open_shell else max(range(3), key=lambda a: abs(dot(n, axes[a])))
+            i, j = [a for a in range(3) if a != q]
+            kind = slot
+            long = max(size[i], size[j]) > 2.6 * min(size[i], size[j])
+            if slot in ("stone", "carving") and top < .68 and bottom < .1 and top - bottom > .2 and not long: kind = "damp"
+            if slot == "wood" or (long and slot in ("stone", "carving", "floor")):
+                if slot != "wood": kind = "trim"
+                if size[i] < size[j]: i, j = j, i
+            elif abs(axes[i][1]) > abs(axes[j][1]): i, j = j, i
+            down = axes[j] if axes[j][1] < 0 or (axes[j][1] == 0 and axes[j][2] > 0) else mul(axes[j], -1)
+            right = cross(mul(down, -1), n if q is None else (mul(axes[q], 1 if dot(n, axes[q]) > 0 else -1)))
+            du, dv = [min(dot(p, right) for p in pts), max(dot(p, right) for p in pts)], [min(dot(p, down) for p in pts), max(dot(p, down) for p in pts)]
+            where[k] = [cell(kind, pick, spread(dot(m.points[c], right) - du[0], du[1] - du[0], .10), spread(dot(m.points[c], down) - dv[0], dv[1] - dv[0], .16)) for c in m.faces[k]]
+    m.corner_uvs = lambda: (v for k in range(len(m.faces)) for uv in where[k] for v in uv)
+    return m
+
+
+# ---- The shared picture set ------------------------------------------------------
+def png(path, rows):
+    """rows hold bytes, three for each pixel, from top to bottom."""
+    wide, raw, above = len(rows[0]) // 3, bytearray(), bytes(len(rows[0]))
+    for row in rows:
+        raw += b"\2" + bytes((a - b) & 255 for a, b in zip(row, above)); above = row
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wide, len(rows), 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
+    return str(path)
+
+
+def cloud(w, h, cx, cy, rng):
+    """Soft spots of about cx by cy pixels, as rows of values from -1 to 1."""
+    nx, ny = int(w / cx) + 3, int(h / cy) + 3
+    knots = [[rng.uniform(-1, 1) for _ in range(nx)] for _ in range(ny)]
+    steps = [(int(x / cx), smoothstep(0, 1, x / cx % 1)) for x in range(w)]
+    wide = [[row[i] + (row[i + 1] - row[i]) * t for i, t in steps] for row in knots]
+    out = []
+    for y in range(h):
+        j, t = int(y / cy), smoothstep(0, 1, y / cy % 1)
+        out.append([a + (b - a) * t for a, b in zip(wide[j], wide[j + 1])])
+    return out
+
+
+def scratches(w, h, rng, count, long, width):
+    """Fine cracks: a depth from 0 to 1 for the pixels they touch."""
+    marks = {}
+    for _ in range(count):
+        x, y = rng.choice(((rng.uniform(.1, .9) * w, h * rng.choice((.10, .90))), (w * rng.choice((.07, .93)), rng.uniform(.2, .8) * h)))
+        a = atan2(h / 2 - y, w / 2 - x) + rng.uniform(-.7, .7)
+        n = int(long * rng.uniform(.6, 1.2))
+        for i in range(n):
+            if i % 14 == 0: a += rng.uniform(-.75, .75)
+            x, y, r = x + cos(a), y + sin(a), width * (1 - i / n) + .5
+            for yy in range(int(y - r), int(y + r) + 2):
+                for xx in range(int(x - r), int(x + r) + 2):
+                    if 0 <= xx < w and 0 <= yy < h: marks[xx, yy] = max(marks.get((xx, yy), 0), clamp(1.2 - hypot(xx - x, yy - y) / r))
+    return marks
+
+
+# sRGB colors of each surface: body, worn edge, joint
+PAINT = {"stone": ((106, 116, 141), (182, 196, 216), (36, 38, 60)), "damp": ((82, 94, 118), (146, 164, 184), (24, 28, 44)), "trim": ((126, 137, 164), (204, 214, 228), (44, 46, 68)),
+         "floor": ((112, 118, 144), (178, 188, 206), (34, 36, 56)), "carving": ((126, 137, 164), (204, 214, 228), (44, 46, 68)), "wood": ((112, 68, 46), (186, 128, 82), (34, 18, 20)),
+         "iron": ((56, 58, 74), (138, 144, 164), (20, 20, 30)), "gold": ((228, 162, 58), (255, 222, 138), (112, 58, 26)), "coal": ((48, 30, 32), (120, 52, 30), (16, 10, 14))}
+SHINE = {"stone": (.84, 0), "damp": (.62, 0), "trim": (.76, 0), "carving": (.76, 0), "floor": (.66, 0), "wood": (.72, 0), "iron": (.50, .6), "gold": (.38, .5), "coal": (.95, 0)}
+
+
+def stone_cell(kind, w, h, seed):
+    """One stone as rows of (r, g, b, height, gloss, metal): darker below, bright where its edges are worn, dark in the joint."""
+    rng = random.Random(seed)
+    body, worn, joint = PAINT[kind]
+    rough, metal = SHINE[kind]
+    shift = [rng.uniform(-9, 9) for _ in range(3)] if kind in ("stone", "floor", "damp") else (0, 0, 0)
+    tone = rng.uniform(.93, 1.08) if kind in ("stone", "floor", "damp", "wood") else 1
+    body = [c * tone + q * .7 for c, q in zip(body, shift)]
+    grain = kind == "wood"
+    big, brush, fine = cloud(w, h, 120, 90, rng), cloud(w, h, *((150, 7) if grain else (46, 20)), rng), cloud(w, h, *((60, 3) if grain else (9, 7)), rng)
+    ragged = cloud(w, h, 38, 30, rng)
+    cracks = scratches(w, h, rng, {"stone": 2, "damp": 2, "floor": 3, "trim": 2, "carving": 1, "wood": 1}.get(kind, 0), 130, 2.4)
+    moss, tuft = (cloud(w, h, 74, 40, rng), cloud(w, h, 17, 13, rng)) if kind == "damp" else (None, None)
+    fall = {"stone": .30, "damp": .42, "trim": .20, "carving": .28, "floor": .10}.get(kind, .16)
+    bx, by, rows = w * .10, h * .16, []
+    for y in range(h):
+        v, dy = y / h, min(y, h - 1 - y) / by
+        light, up = 1 + fall * (.5 - v), 1 - .5 * smoothstep(.25, .75, v)
+        row = []
+        for x, a, b, c, e in zip(range(w), big[y], brush[y], fine[y], ragged[y]):
+            dx = min(x, w - 1 - x) / bx
+            d = (dx if dx < dy else dy) + e * .08
+            t = light * (1 + .09 * a + .055 * b + .02 * c)
+            r, g, q = body[0] * t, body[1] * t, body[2] * t * (1 + .03 * a)
+            z, gloss = .8 + .05 * b + .03 * c, rough + .06 * b
+            if d < .5:
+                k = 1 - d / .5 if d > 0 else 1
+                k = k * k * .92
+                r, g, q, z = r + (joint[0] - r) * k, g + (joint[1] - g) * k, q + (joint[2] - q) * k, z - .5 * k
+                gloss += .1 * k
+            if .35 < d < 1.45:
+                k = (1 - abs(d - .88) / .55) * up * (.62 + .55 * e + .25 * c)
+                if k > 0: k = min(.85, k); r, g, q, gloss = r + (worn[0] - r) * k, g + (worn[1] - g) * k, q + (worn[2] - q) * k, gloss - .08 * k
+            if moss:
+                k = (v - .62) * 1.9 + moss[y][x] * .62 + .20 * tuft[y][x] + .05 * c - .36
+                r, g, q, gloss = r * (1.10 - .42 * v), g * (1.08 - .34 * v), q * (1.06 - .28 * v), gloss - .22 * v
+                if k > 0:
+                    k = min(1, k * 4.5); s = .92 + .22 * tuft[y][x] + .10 * b + .06 * c + .35 * (1 - k)
+                    r, g, q, gloss, z = r + (76 * s - r) * k, g + (98 * s - g) * k, q + (62 * s - q) * k, gloss + (.95 - gloss) * k, z + .16 * k + .07 * tuft[y][x] * k
+            k = cracks.get((x, y))
+            if k: r, g, q, z = r * (1 - .6 * k), g * (1 - .6 * k), q * (1 - .55 * k), z - .35 * k
+            row.append((r, g, q, z, gloss, metal))
+        rows.append(row)
+    return rows
+
+
+def crown(x, y, size):
+    """How far a point lies inside the sign of the kit, as in mark(): 0 outside, up to 1 on a ridge."""
+    best = 0.0
+    for foot, a, long, wide in ((0, 0, size * .83, size * .17), (-size * .27, -.30, size * .56, size * .13), (size * .27, .30, size * .56, size * .13)):
+        px, py = x - foot, y - size * .17
+        along, across = px * sin(a) + py * cos(a), abs(px * cos(a) - py * sin(a))
+        if 0 < along < long:
+            half = wide * (along / (long * .7) if along < long * .7 else (long - along) / (long * .3))
+            if across < half: best = max(best, 1 - across / max(half, 1e-6))
+    if abs(x) < size * .62 and abs(y - size * (.03 + .07 * abs(x) / size)) < size * .035: best = max(best, .7)
+    return best
+
+
+def cloth_cell(w, h):
+    rng, rows = random.Random(41), []
+    folds, weave, big = cloud(w, h, 260, 26, rng), cloud(w, h, 5, 5, rng), cloud(w, h, 140, 90, rng)
+    tails = (.74, .87, .82, 1.0, .82, .87, .74)
+    for y in range(h):
+        x_, row = (y / h - .5) * 1.06, []
+        i = clamp((x_ / .52 + 1) * 3, 0, 5.999)
+        end = 2.35 * lerp(tails[int(i)], tails[int(i) + 1], i % 1)
+        side = .52 - abs(x_)
+        for x, f, n, b in zip(range(w), folds[y], weave[y], big[y]):
+            u = x / w * 2.50 - .12
+            border = min(side, end - u, u - .02)
+            t = (1.10 - .34 * u / 2.35) * (1 + .20 * f + .05 * n + .07 * b)
+            r, g, q, z, gloss, metal = 138 * t, 24 * t, 46 * t, .5 + .15 * f + .06 * n, .88, 0
+            sign = crown(x_, 1.36 - u, .60)
+            if .045 < border < .085 or sign > 0:
+                k = 1 if sign == 0 else .72 + .45 * sign
+                r, g, q, z, gloss, metal = 226 * k * (1 + .12 * f), 160 * k * (1 + .12 * f), 62 * k, z + .15 + .3 * sign, .42, .7
+            elif border < .045 or border < .10: r, g, q = r * .62, g * .62, q * .70
+            row.append((r, g, q, z, gloss, metal))
+        rows.append(row)
+    return rows
+
+
+def ramp(stops, t):
+    for (a, p), (b, q) in zip(stops, stops[1:]):
+        if t <= b: return mix(p, q, (t - a) / (b - a))
+    return stops[-1][1]
+
+
+VIOLET = ((0, (40, 14, 92)), (.22, (88, 32, 176)), (.50, (70, 92, 232)), (.76, (48, 186, 246)), (1, (176, 255, 255)))
+FIRE = ((0, (255, 236, 150)), (.25, (255, 204, 84)), (.55, (255, 132, 30)), (.85, (232, 62, 18)), (1, (170, 28, 16)))
+
+
+def glow_cell(kind, w, h, seed):
+    """One facet of a crystal or a flame, foot at the bottom. Its rows also hold what it gives off as light."""
+    rng, rows = random.Random(seed), []
+    tone, veil, thin = (.62, 1.0, .78, 1.12, .70, .92, 1.06, .84)[seed % 8], cloud(w, h, 26, 60, rng), cloud(w, h, 8, 40, rng)
+    for y in range(h):
+        t, row = 1 - y / (h - 1), []
+        for x, a, b in zip(range(w), veil[y], thin[y]):
+            side = min(x, w - 1 - x) / (w * .5)
+            if kind == "crystal":
+                c = ramp(VIOLET, clamp(t + .10 * a))
+                k, edge = tone * (1 + .16 * a + .06 * b), clamp(1 - side / .16) * (.35 + .5 * t)
+                c = [q * k + (255 - q * k) * edge * z for q, z in zip(c, (.55, .75, .8))]
+                shine = (.10 + .80 * t ** 1.3) * (1 + .25 * a) + .22 * edge
+                row.append((*[q * .50 for q in c], .5 + .1 * b, .16 + .06 * a, 0, *[q * min(1, shine) for q in c]))
+            else:
+                c = ramp(FIRE, clamp(t + .10 * a + .06 * b))
+                row.append((*[q * .12 for q in c], .5, .9, 0, *[q * (1.0 if side > .3 else .82 + .6 * side) for q in c]))
+        rows.append(row)
+    return rows
+
+
+def pictures(folder):
+    """Paints the picture set: color with 2048 pixels, and relief, gloss and glow with 1024."""
+    color = [bytearray(SHEET * 3) for _ in range(SHEET)]
+    half = SHEET // 2
+    relief, gloss, glow = ([bytearray(fill * half) for _ in range(half)] for fill in (b"\x80\x80\xff", b"\xff\xcc\x00", b"\0\0\0"))
+    for kind, (x0, y0, w, h, across, down) in CELLS.items():
+        for n in range(across * down):
+            left, top = x0 + n % across * w, y0 + n // across * h
+            rows = cloth_cell(w, h) if kind == "cloth" else glow_cell(kind, w, h, n) if kind in ("crystal", "flame") else stone_cell(kind, w, h, sum(map(ord, kind)) * 10 + n)
+            strong = {"gold": 1.6, "iron": 2.0, "crystal": 0, "flame": 0, "cloth": 2.2, "wood": 2.6}.get(kind, 4.2)
+            for y, row in enumerate(rows):
+                color[top + y][left * 3:(left + w) * 3] = bytes(0 if c < 0 else 255 if c > 255 else int(c) for p in row for c in p[:3])
+                if y % 2: continue
+                up, below = rows[max(0, y - 2)], rows[min(h - 1, y + 2)]
+                a, b, c = bytearray(), bytearray(), bytearray()
+                for x in range(0, w, 2):
+                    p = row[x]
+                    nx, ny = (row[max(0, x - 2)][3] - row[min(w - 1, x + 2)][3]) * strong, (up[x][3] - below[x][3]) * strong
+                    k = 127 / sqrt(nx * nx + ny * ny + 1)
+                    a += bytes((int(128 + nx * k), int(128 + ny * k), int(128 + k)))  # MacPoly reads green as pointing down the picture
+                    b += bytes((int(255 * clamp(.35 + p[3] * .85)), int(255 * clamp(p[4])), int(255 * p[5])))
+                    if len(p) > 6: c += bytes(int(clamp(q, 0, 255)) for q in p[6:])
+                yy, i, j = (top + y) // 2, left // 2 * 3, (left + w) // 2 * 3
+                relief[yy][i:j], gloss[yy][i:j] = a, b
+                if c: glow[yy][i:j] = c
+    return {name: png(folder / f"{name}.png", rows) for name, rows in (("Dungeon Color", color), ("Dungeon Relief", relief), ("Dungeon Gloss", gloss), ("Dungeon Glow", glow))}
+
+
+# ---- The stage: a cave drawn tight around the hall --------------------------------
+def seen(x, y, z):
+    """How clearly the cave shows at a place, from 0 to 1. Walls and ground sink into the dark towards the open front."""
+    if y < -.7: return smoothstep(12.5, 7, z) * smoothstep(14, 9, abs(x))
+    return smoothstep(2.5, -1.5, z) * smoothstep(13.5, 11, abs(x)) * smoothstep(9.8, 5.5, y) if abs(x) > 8.7 or z < -9.8 or y > 5.5 else 1.0
+
+
+def cave():
+    """Walls and ground, all facing the hall."""
+    m, rng = Mesh(), random.Random(77)
+    n, rows = 40, []
+    for j in range(9):
+        y, row = -1.2 + 1.35 * j, []
+        for i in range(n + 1):
+            a = lerp(-.18 * pi, 1.18 * pi, i / n)  # from the right front around the back to the left front
+            r = 1 + .16 * noise(cos(a) * 3, y * .42, sin(a) * 3, 5) + .05 * noise(cos(a) * 9, y * 1.3, sin(a) * 9, 6) - .016 * j
+            flare = max(0, 4 - min(i, n - i)) * (1 if cos(a) > 0 else -1)  # the open ends bend outward, away from the camera's view
+            row.append((12.4 * r * cos(a) + 1.1 * flare + rng.uniform(-.2, .2), y + (rng.uniform(-.35, .35) if 0 < j else 0), -.6 - 10.6 * r * sin(a) - .9 * abs(flare) + rng.uniform(-.2, .2)))
+        rows.append(row)
+    for a, b in zip(rows, rows[1:]):
+        for i in range(n):
+            p = [m.point(q) for q in (a[i], a[i + 1], b[i + 1], b[i])]
+            for f in (((0, 1, 2), (0, 2, 3)) if (i + rows.index(a)) % 2 else ((0, 1, 3), (1, 2, 3))): m.face(tuple(p[k] for k in f))
+    if m.normal(m.faces[n])[2] < 0: m.faces = [f[::-1] for f in m.faces]
+    ground = [[(-14 + 28 * i / 26 + (rng.uniform(-.3, .3) if 0 < i < 26 else 0), -1.05 + .10 * noise(i * .9, j * .9, 1, 3), -11 + 25 * j / 24 + rng.uniform(-.3, .3)) for i in range(27)] for j in range(25)]
+    ids = m.grid(ground, False, 0, False)
+    if m.normal(m.faces[-1])[1] < 0: k = 26 * 24; m.faces[-k:] = [f[::-1] for f in m.faces[-k:]]
+    return m
+
+
+def crag(m, x0, x1, y0, y1, z0, z1, rough_=.22):
+    """A block of rock that stays inside its box. It fills the space behind and below the pieces."""
+    size = (x1 - x0, y1 - y0, z1 - z0)
+    n = [max(1, round(s / .85)) for s in size]
+    def at(k, i, j, side):
+        u, v = [q for q in range(3) if q != k]
+        t = [0, 0, 0]; t[k], t[u], t[v] = side, i / n[u], j / n[v]
+        p = [q + s * w for q, s, w in zip((x0, y0, z0), size, t)]
+        out = []
+        for q, s, w in zip(p, size, t): out.append(q + (.5 - w) * 2 * min(rough_, s * .2) * (.5 + .5 * noise(p[0] * 1.7, p[1] * 1.7 + q * .3, p[2] * 1.7, 12)) ** 1.2 * 1.3)
+        return tuple(out)
+    for k in range(3):
+        u, v = [q for q in range(3) if q != k]
+        for side in (0, 1):
+            ids = [[m.point(at(k, i, j, side)) for i in range(n[u] + 1)] for j in range(n[v] + 1)]
+            for j in range(n[v]):
+                for i in range(n[u]):
+                    a, b, c, d = ids[j][i], ids[j][i + 1], ids[j + 1][i + 1], ids[j + 1][i]
+                    for f in (((a, b, c), (a, c, d)) if (i + j) % 2 else ((a, b, d), (b, c, d))): m.face(f if (side == 1) == (k != 1) else f[::-1])
+
+
+def ground_rock():
+    m = Mesh()
+    for box_ in ((-8.6, -6.04, -1.2, -.07, -6.8, 1.96), (6.04, 8.6, -1.2, -.07, -6.8, 1.96), (-7.4, -6.04, -.2, .93, -6.9, -4.05), (6.04, 7.4, -.2, .93, -6.9, -4.05),
+                 (-6.9, -2.06, -1.2, .93, -8.6, -6.04), (2.06, 6.9, -1.2, .93, -8.6, -6.04), (-3.3, 3.0, -1.2, 5.4, -9.9, -8.35), (-3.0, -2.08, -1, 5.1, -8.7, -6.56), (3.0, 6.9, .8, 5.3, -9.6, -8.0),
+                 (-8.9, -7.2, -1, 3.2, -3.6, 1.0)): crag(m, *box_)
+    return m
+
+
+BACK = (.010, .012, .030)  # the dark behind the cave, linear
+
+
+def stage_picture(path, glow):
+    """Left dark, right clear. From the bottom, where crystals light the rock, up to the blue dark.
+    At the left the rock takes no light and only shines in the color of the background, so no edge shows."""
+    rng, rows = random.Random(3), []
+    deep, up = (.026, .024, .066), (.013, .023, .052)
+    curve = lambda c: 255 * (12.92 * c if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055)
+    for y in range(128):
+        t, row = 1 - y / 127, bytearray()
+        for x in range(128):
+            k, rock = smoothstep(0, 1, x / 127), mix(deep, up, t)
+            c = mix(BACK, mul(rock, .55), k) if glow else mul(rock, k)
+            row += bytes(int(clamp(curve(q) + rng.random(), 0, 255)) for q in c)
+        rows.append(bytes(row))
+    return png(path, rows)
+
+
+def stage_uvs(m):
+    """Places the corners of the stage on its picture."""
+    m.corner_uvs = lambda: (w for f in m.faces for i in f for p in (m.points[i],) for w in (.02 + .96 * seen(*p), .98 - .96 * clamp((p[1] + 1.2) / 8)))
+    return m
