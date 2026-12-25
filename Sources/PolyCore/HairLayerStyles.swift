@@ -136,7 +136,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
                 let a = turn * .pi / 180, low = -0.80 - 0.10 * Double((i * 2) % 3)
                 return [over(turn, 20, 0.05), over(turn, -6, 0.075), over(turn, -28, 0.055), [sin(a) * 0.27, -0.56, cos(a) * 0.25 - 0.11], [sin(a) * 0.30, low + 0.10, cos(a) * 0.27 - 0.15], [sin(a - 0.1) * 0.40, low, cos(a - 0.1) * 0.34 - 0.19]]
             }
-            (nape.width, nape.thickness, nape.taper, nape.bend, nape.mess) = (0.105, 0.045, 0.55, 0.2, 0.3)
+            (nape.width, nape.thickness, nape.taper, nape.bend, nape.mess) = (0.105, 0.045, 0.68, 0.2, 0.4)
             return plain([nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -30, -0.04, 6), row("Middle Row", [88, 103, 119, 134, 150, 165, 180], 64, -14, -0.005, 9), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 12, 0.03, 7), sides, cover, swept, below, fringe, small, loose])
         case .highPonytail:
             // All hair runs up into one place high at the back, and falls from there.

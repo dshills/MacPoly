@@ -18,7 +18,7 @@ extension HairHead {
         let line = hasHat ? line.map { fromHat($0) } : line, last = line.count - 1
         guard !clothes.isEmpty, last > 0, line.contains(where: { $0.y < Self.shoulders }) else { return line }
         // The back of a braid may sink into the cloth a little, which makes it look heavy.
-        return isBraid ? resting(line, wide: wide * 0.6, room: thick + 0.015) : resting(line, wide: wide, room: 0.012 + thick * 0.35)
+        return isBraid ? resting(line, wide: wide * 0.5, room: thick * 0.85 + 0.01, weight: 0.014) : resting(line, wide: wide, room: 0.012 + thick * 0.35)
     }
 
     private static func course(_ line: [SIMD3<Double>], _ i: Int) -> SIMD3<Double> {
@@ -26,8 +26,8 @@ extension HairHead {
         return simd_length(way) > 1e-9 ? simd_normalize(way) : [0, -1, 0]
     }
 
-    /// A lock falls over the clothes in one soft arc, like a strand that is a little stiff: it is drawn straight, pulled back to where it was drawn, and kept off the cloth, again and again.
-    private func resting(_ plain: [SIMD3<Double>], wide: Double, room: Double) -> [SIMD3<Double>] {
+    /// A lock falls over the clothes in one soft arc, like a strand that is a little stiff: it is drawn straight, pulled back to where it was drawn, and kept off the cloth, again and again. `weight` lets a heavy braid hang down before it lies on something.
+    private func resting(_ plain: [SIMD3<Double>], wide: Double, room: Double, weight: Double = 0) -> [SIMD3<Double>] {
         let last = plain.count - 1
         // The part on the head stays. Below the ears a lock gives way more and more.
         let free = plain.indices.map { i in
@@ -55,12 +55,12 @@ extension HairHead {
         var pull = zip(first.line, plain).map { simd_distance($0, $1) > 0.003 ? 0.0 : 1 }
         for _ in 0..<12 { pull = pull.indices.map { i in min(pull[i], (pull[max(0, i - 1)] + pull[i] + pull[min(last, i + 1)]) / 3) } }
         for _ in 0..<12 {
-            for _ in 0..<40 {
+            for _ in 0..<(weight > 0 ? 10 : 40) {
                 let old = line
                 for i in 1..<last { line[i] += ((old[i - 1] + old[i + 1]) / 2 - old[i]) * 0.6 * free[i] }
                 line[last] += (line[last - 1] * 2 - line[max(0, last - 2)] - line[last]) * 0.15 * free[last]
             }
-            for i in 1...last { line[i] += (plain[i] - line[i]) * (0.01 + 0.20 * pull[i] + 0.8 * (1 - free[i])) }
+            for i in 1...last { line[i] += (plain[i] - line[i]) * (0.01 + 0.20 * pull[i] + 0.8 * (1 - free[i])); line[i].y -= weight * free[i] * (1 - pull[i]) }
             line = pushed(line, room + 0.012).line
         }
         // At the end only what still sinks in moves, and its neighbors with it, so that no ridge shows where a lock touches a fold.
