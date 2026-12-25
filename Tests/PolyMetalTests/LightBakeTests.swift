@@ -112,6 +112,42 @@ final class LightBakeTests: XCTestCase {
         for (value, right) in zip(values, expected) { XCTAssertEqual(value, right, accuracy: 0.04) }
     }
 
+    /// The shadow of a wall has an edge as wide as the sun or bulb makes it, and a lamp leaves out what it should.
+    func testSoftLampsAndReach() throws {
+        let down = Transform(translation: [0, 10, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -90))
+        /// Compares a floor below the edge of a roof, 2 meters up, with a calculated shadow.
+        func check(_ light: LightData, _ expected: (Double) -> Double) throws {
+            for width in [0.9, 6.0] {
+                var scene = try Scene(), places = [Double]()
+                scene.add("Lamp", .light(light), at: down)
+                let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -0.5, 0], scale: [width, 1, 0.9]))
+                _ = scene.add("Roof", MeshHandle.cube(size: .one), gray, at: Transform(translation: [-10, 2, 0], scale: [20, 0.002, 20]))
+                let values = try self.light(bake(scene, [floor], samples: 256).1, floor) { p, n in
+                    guard n.y > 0.9 else { return false }
+                    places.append(p.x)
+                    return true
+                }
+                for (x, value) in zip(places, values) where abs(x) > 0.03 { XCTAssertEqual(value, expected(x), accuracy: 0.06, "\(x)") }
+                if width < 1 { XCTAssertGreaterThan(places.filter { abs($0) < 0.3 }.count, 3) }
+            }
+        }
+        let radius = 2 * tan(10 * Double.pi / 180)
+        try check(LightData(kind: .directional, intensity: .pi)) { $0 > 0 ? 1 : 0 }
+        // The roof hides a slice of the round sun.
+        try check(LightData(kind: .directional, intensity: .pi, shaping: .init(sunAngleDegrees: 20))) { x in
+            let t = min(1, max(-1, x / radius))
+            return 0.5 + (t * (1 - t * t).squareRoot() + asin(t)) / .pi
+        }
+
+        var scene = try Scene()
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -0.5, 0], scale: [4, 1, 4]))
+        let other = scene.add("Other", MeshHandle.cube(size: .one), gray, at: Transform(translation: [5, -0.5, 0], scale: [4, 1, 4]))
+        scene.add("Sun", .light(LightData(kind: .directional, intensity: .pi, shaping: .init(reach: .except([other])))), at: down)
+        let after = try bake(scene, [floor, other]).1
+        for value in try self.light(after, floor, where: { _, n in n.y > 0.9 }) { XCTAssertEqual(value, 1, accuracy: 0.03) }
+        for value in try self.light(after, other, where: { _, n in n.y > 0.9 }) { XCTAssertLessThan(value, 0.02) }
+    }
+
     /// A smooth shape shows no step where one piece of its map ends and the next begins.
     func testLightGoesOnAcrossTheBordersOfTheMap() throws {
         var scene = try Scene()

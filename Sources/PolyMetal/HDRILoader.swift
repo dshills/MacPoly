@@ -565,7 +565,7 @@ public enum HDRILoader {
     }
 
     /// A calculated clear sky as an equirectangular picture, with the disc of the sun in it.
-    public static func sky(_ sky: SunSky, width w: Int = 1024, height h: Int = 512) -> HDRIImageBuffer {
+    public static func sky(_ sky: SunSky, width w: Int = 1024, height h: Int = 512, showsSun: Bool = true) -> HDRIImageBuffer {
         let light = ScatteredSky(sky)
         var float32 = [Float](repeating: 1, count: w * h * 4)
         var float16 = [Float16](repeating: 1, count: w * h * 4)
@@ -580,7 +580,7 @@ public enum HDRILoader {
                 DispatchQueue.concurrentPerform(iterations: h) { py in
                     let theta = (Double(py) + 0.5) / Double(h) * .pi, flat = sin(theta), up = cos(theta)
                     for px in 0..<w {
-                        let color = light.colorWithSun(SIMD3(flat * turns[px].x, up, flat * turns[px].y))
+                        let way = SIMD3(flat * turns[px].x, up, flat * turns[px].y), color = showsSun ? light.colorWithSun(way) : light.color(way)
                         for channel in 0..<3 {
                             let value = Float(max(0, color[channel]))
                             handles.f32[(py * w + px) * 4 + channel] = value

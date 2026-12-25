@@ -10,8 +10,11 @@ public struct LightBakePoint: Sendable {
     public var normal, face: SIMD3<Float>
     /// Meters between two image points.
     public var spacing: Float
+    /// The object it lies on. Some lamps leave objects out.
+    public var object: ObjectID?
 
-    public init(position: SIMD3<Float>, normal: SIMD3<Float>, face: SIMD3<Float>, spacing: Float) {
+    public init(position: SIMD3<Float>, normal: SIMD3<Float>, face: SIMD3<Float>, spacing: Float, object: ObjectID? = nil) {
+        self.object = object
         self.position = position
         self.normal = normal
         self.face = face
@@ -53,7 +56,7 @@ public enum LightBaker {
             guard mesh.uvLayers.contains(where: { $0.id == part.newLayer }) else {
                 throw PolyCoreError.invalidOperation("The modifiers of ‘\(part.name)’ do not keep UV maps. Apply them first.")
             }
-            try sheet.add(SurfaceShape(mesh), layer: part.newLayer, world: snapshot.worldMatrix(objectID: id), number: number, name: part.name,
+            try sheet.add(SurfaceShape(mesh), layer: part.newLayer, world: snapshot.worldMatrix(objectID: id), number: number, object: id, name: part.name,
                           modified: snapshot.objects[id]?.kind.meshData?.modifiers.contains(where: \.enabled) == true)
         }
         progress(0.15)
@@ -225,7 +228,7 @@ private struct Sheet {
         index = [Int32](repeating: 0, count: size * size)
     }
 
-    mutating func add(_ shape: SurfaceShape, layer: UInt32, world: simd_double4x4, number: Int, name: String, modified: Bool) throws {
+    mutating func add(_ shape: SurfaceShape, layer: UInt32, world: simd_double4x4, number: Int, object: ObjectID, name: String, modified: Bool) throws {
         let areas = try shape.areas(slot: nil, layer: layer, world: world)
         guard areas.map > 0 else { throw PolyCoreError.invalidOperation("‘\(name)’ has no surface to light.") }
         let spacing = Float((areas.surface / areas.map).squareRoot() / Double(size))
@@ -250,7 +253,7 @@ private struct Sheet {
                 let normal = surfaceUnit(turn * shape.normal(p), or: SIMD3(0, 1, 0))
                 var face = surfaceUnit(turn * simd_cross(b - a, c - a), or: normal)
                 if simd_dot(face, normal) < 0 { face = -face }
-                points.append(LightBakePoint(position: SIMD3<Float>(SIMD3(place.x, place.y, place.z)), normal: SIMD3<Float>(normal), face: SIMD3<Float>(face), spacing: spacing))
+                points.append(LightBakePoint(position: SIMD3<Float>(SIMD3(place.x, place.y, place.z)), normal: SIMD3<Float>(normal), face: SIMD3<Float>(face), spacing: spacing, object: object))
                 pixels.append(Int32(pixel))
                 owners.append(UInt16(number))
                 index[pixel] = Int32(points.count)
