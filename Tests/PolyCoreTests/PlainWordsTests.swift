@@ -1,3 +1,4 @@
+import PolyCore
 import XCTest
 
 /// What a person reads in the Library and in Help.

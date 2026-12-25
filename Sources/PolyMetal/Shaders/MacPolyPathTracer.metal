@@ -40,12 +40,44 @@ struct PTInstanceMeta {
     uint pad0;
 };
 
-// RGB occupies the spare fourth lane of each normal column, alpha the padding word.
-inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
-    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
+// ---- Copies that differ ----
+// Copies that share a material each get their own tone, shine and part of the pictures. `copy` is the fixed number of the copy, 0 for none.
+// `settings` holds tone and shine in 8 bits each, then whether pictures move. The same text is in both renderers.
+struct CopyLook { float3 color; float roughness; float3 slide; };
+
+inline CopyLook copyLook(uint copy, uint settings) {
+    CopyLook look = { float3(1.0f), 1.0f, float3(0.0f) };
+    if (copy == 0u || settings == 0u) return look;
+    uint a = copy * 747796405u + 2891336453u;
+    a = ((a >> ((a >> 28u) + 4u)) ^ a) * 277803737u;
+    a ^= a >> 22u;
+    float3 r = float3((uint3(a) >> uint3(0u, 10u, 20u)) & 1023u) / 511.5f - 1.0f;
+    float tone = float(settings & 255u) / 255.0f, shine = float((settings >> 8u) & 255u) / 255.0f;
+    look.color = exp2(0.9f * tone * r.x) * float3(1.0f + 0.10f * tone * r.y, 1.0f, 1.0f - 0.10f * tone * r.y);
+    look.roughness = exp2(1.2f * shine * r.z);
+    if ((settings & 65536u) != 0u) {
+        uint b = (a ^ 0x9E3779B9u) * 2654435769u;
+        b ^= b >> 15u;
+        look.slide = float3((uint3(b) >> uint3(0u, 10u, 20u)) & 1023u) / 1024.0f;
+    }
+    return look;
 }
-inline float4 ptInstanceColor(device const PTInstanceMeta& inst) {
-    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
+
+constant float kCopySlide = 16.0f; // Pictures of a real size, and patterns, move by up to this many pictures. They never look the same twice
+// ---- End of copies that differ ----
+
+// The spare fourth lane of the matrix holds the fixed number of the copy.
+inline CopyLook ptCopyLook(thread const PTInstanceMeta& inst, uint settings) { return copyLook(uint(inst.modelMatrix[0].w), settings); }
+
+// RGB occupies the spare fourth lane of each normal column, alpha the padding word.
+inline float4 ptInstanceColor(thread const PTInstanceMeta& inst, uint settings) {
+    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0))
+        * float4(ptCopyLook(inst, settings).color, 1.0f);
+}
+inline CopyLook ptCopyLook(device const PTInstanceMeta& inst, uint settings) { return copyLook(uint(inst.modelMatrix[0].w), settings); }
+inline float4 ptInstanceColor(device const PTInstanceMeta& inst, uint settings) {
+    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0))
+        * float4(ptCopyLook(inst, settings).color, 1.0f);
 }
 
 // Shared SurfaceMapUniforms layout. All images share one repeating sampler here,
@@ -55,7 +87,7 @@ struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
     uint4 pointColor; // x = offset of the corner colors, two entries each
-    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights
+    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights; z = how copies differ, or 0; w = free
 };
 
 inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
@@ -4059,7 +4091,7 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                     PTInstanceMeta inst = instances[hit.instance_id];
                     PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
                     PTMaterial mat = materials[sm.materialIndex];
-                    float4 base = mat.baseColor * ptInstanceColor(inst)
+                    float4 base = mat.baseColor * ptInstanceColor(inst, mat.maps.drawn.z)
                         * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                     if (mat.baseColorTexIndex >= 0) {
                         base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
@@ -4352,7 +4384,7 @@ kernel void pathtrace_rows_kernel(
                     hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
-                    hitBaseColor = matRef.baseColor * ptInstanceColor(instRef)
+                    hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
                         * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                     didHit = true;
                 }
@@ -4385,7 +4417,7 @@ kernel void pathtrace_rows_kernel(
                     }
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
-                    hitBaseColor = matRef.baseColor * ptInstanceColor(instances[hitInstIdx])
+                    hitBaseColor = matRef.baseColor * ptInstanceColor(instances[hitInstIdx], matRef.maps.drawn.z)
                         * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
 
                     if (kHasAlphaShadow && (matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
@@ -4643,6 +4675,8 @@ kernel void pathtrace_rows_kernel(
         }
 
         const bool sized = kHasRealSize && mat.maps.closure.w > 0.0f;
+        const CopyLook own = ptCopyLook(inst, mat.maps.drawn.z);
+        const float2 slide = sized ? float2(0.0f) : own.slide.xy;
         RealSurface real;
         RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
         bool covered = false;
@@ -4663,8 +4697,9 @@ kernel void pathtrace_rows_kernel(
             float dense = seen * sqrt(abs(det) / max(length(cross(edgeA, edgeB)), 1e-12f));
             const RealSize size = realSize(mat.maps.closure, tiles);
             real = realSurface(size, mat.maps, baseColorArray, metallicRoughnessArray, normalArray,
-                               localPos * scale, transpose(axes) * sideways, transpose(axes) * away,
-                               normalize(transpose(axes) * N), axes, scale, uvA, float2(dense, 0.0f), float2(0.0f, dense),
+                               localPos * scale + own.slide * (kCopySlide * size.meters), transpose(axes) * sideways, transpose(axes) * away,
+                               normalize(transpose(axes) * N), axes, scale,
+                               uvA + own.slide.xy * (kCopySlide * size.meters / max(size.unwrapped, 1e-6f)), float2(dense, 0.0f), float2(0.0f, dense),
                                ptSafeNormalize((edgeA * e2.y - edgeB * e1.y) * turn, axes[0]),
                                ptSafeNormalize((edgeB * e1.x - edgeA * e2.x) * turn, axes[1]),
                                min(rngNextFloat(rng), 0.999999f));
@@ -4704,7 +4739,7 @@ kernel void pathtrace_rows_kernel(
                 ptMakeOrthoBasis(N, triT, triB);
             }
             float3 nSample = sampleSurfaceMap(normalArray, texSampler,
-                ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
+                slide + ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
             float3 nTS = float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f);
             nTS = ptSafeNormalize(nTS, float3(0.0f, 0.0f, 1.0f));
@@ -4716,19 +4751,19 @@ kernel void pathtrace_rows_kernel(
 
         float4 texSample = sized ? real.color : (mat.baseColorTexIndex >= 0)
             ? sampleSurfaceMap(baseColorArray, texSampler,
-                ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
+                slide + ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
         // Painted shade holds back light from the surroundings and from other surfaces, never the sun, lamps or the surface's own glow.
         float surroundings = 1.0f;
         if (!covered && (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu)) {
-            float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
+            float2 aoUV = slide + ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
             float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
             surroundings = mix(1.0f, ao, saturate(mat.pbrParams.z));
         }
         float3 emissiveTex = (mat.emissiveTexIndex >= 0)
             ? sampleSurfaceMap(emissiveArray, texSampler,
-                ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
+                slide + ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
             : float3(1.0f);
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
         float metallic = saturate(mat.pbrParams.x);
@@ -4741,10 +4776,11 @@ kernel void pathtrace_rows_kernel(
             roughness = max(roughness, 0.02f);
         } else if (mat.metallicRoughnessTexIndex >= 0) {
             float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
-                ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
+                slide + ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
         }
+        roughness = clamp(roughness * own.roughness, 0.02f, 1.0f);
         float clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
         float clearcoatRoughness = kHasExtendedBSDF ? clamp(mat.coatTransParams.y, 0.02f, 1.0f) : 0.02f;
         float transmission = kHasExtendedBSDF ? (saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b)) : 0.0f;
@@ -4765,7 +4801,7 @@ kernel void pathtrace_rows_kernel(
                     length(inst.modelMatrix[1].xyz),
                     length(inst.modelMatrix[2].xyz)
                 );
-                float3 metricPos = localPos * objScale;
+                float3 metricPos = localPos * objScale + own.slide * (kCopySlide / max(ptPatternScale, 0.01f));
                 emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
                 N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
             }
@@ -5234,7 +5270,7 @@ kernel void pathtrace_rows_kernel(
                                 break;
                             }
                             device const PTMaterial& sMat = materials[sSm.materialIndex];
-                            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst)
+                            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
                                 * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
@@ -6395,7 +6431,7 @@ kernel void wf_bounce0(
                         hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
                         PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                         device const PTMaterial& matRef = materials[smRef.materialIndex];
-                        hitBaseColor = matRef.baseColor * ptInstanceColor(instRef)
+                        hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
                             * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                         didHit = true;
                     }
@@ -6424,7 +6460,7 @@ kernel void wf_bounce0(
                         }
                         PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                         device const PTMaterial& matRef = materials[smRef.materialIndex];
-                        hitBaseColor = matRef.baseColor * ptInstanceColor(instances[hitInstIdx])
+                        hitBaseColor = matRef.baseColor * ptInstanceColor(instances[hitInstIdx], matRef.maps.drawn.z)
                             * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                         if (kHasAlphaShadow && (matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                             float2 mUV = ptInterpolateHitUV(matRef.maps.base, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
@@ -6496,6 +6532,9 @@ kernel void wf_bounce0(
         device const PTInstanceMeta& inst = instances[hitInstIdx];
         PTSubmeshMeta sm = submeshes[hitSubmeshIdx];
         device const PTMaterial& mat = materials[sm.materialIndex];
+        // Copies that share a material differ, as in pathtrace_rows_kernel.
+        const CopyLook own = ptCopyLook(inst, mat.maps.drawn.z);
+        const float2 slide = own.slide.xy;
 
         uint triBase = sm.indexOffset + hit.primitive_id * 3u;
         uint i0 = indices[triBase + 0u];
@@ -6543,7 +6582,7 @@ kernel void wf_bounce0(
                 ptMakeOrthoBasis(N, triT, triB);
             }
             float3 nSample = sampleSurfaceMap(normalArray, texSampler,
-                ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
+                slide + ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
             float3 nTS = ptSafeNormalize(float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f), float3(0.0f, 0.0f, 1.0f));
             float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
@@ -6552,27 +6591,28 @@ kernel void wf_bounce0(
 
         float4 texSample = (mat.baseColorTexIndex >= 0)
             ? sampleSurfaceMap(baseColorArray, texSampler,
-                ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
+                slide + ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
         float surroundings = 1.0f;
         if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
-            float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
+            float2 aoUV = slide + ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
             surroundings = mix(1.0f, sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r, saturate(mat.pbrParams.z));
         }
         float3 emissiveTex = (mat.emissiveTexIndex >= 0)
             ? sampleSurfaceMap(emissiveArray, texSampler,
-                ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
+                slide + ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
             : float3(1.0f);
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
         float metallic = saturate(mat.pbrParams.x);
         float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
         if (mat.metallicRoughnessTexIndex >= 0) {
             float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
-                ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
+                slide + ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
         }
+        roughness = clamp(roughness * own.roughness, 0.02f, 1.0f);
         float clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
         float clearcoatRoughness = kHasExtendedBSDF ? clamp(mat.coatTransParams.y, 0.02f, 1.0f) : 0.02f;
         float transmission = kHasExtendedBSDF ? (saturate(mat.coatTransParams.z) * (1.0f - metallic)) : 0.0f;
@@ -6589,7 +6629,7 @@ kernel void wf_bounce0(
             if (ptPatternCode != 0u) {
                 float ptPatternScale = float(mat.materialFlags >> 16u) * 0.01f;
                 float3 objScale = float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz));
-                float3 metricPos = localPos * objScale;
+                float3 metricPos = localPos * objScale + own.slide * (kCopySlide / max(ptPatternScale, 0.01f));
                 emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
                 N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
             }
@@ -6814,7 +6854,7 @@ kernel void wf_bounce0(
                                 break;
                             }
                             device const PTMaterial& sMat = materials[sSm.materialIndex];
-                            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst)
+                            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
                                 * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
@@ -7223,7 +7263,7 @@ kernel void wf_intersect(
                 PTSubmeshMeta smRef = submeshes[submeshIdx];
                 device const PTMaterial& matRef = materials[smRef.materialIndex];
                 if ((matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
-                    float4 hitBC = matRef.baseColor * ptInstanceColor(instRef)
+                    float4 hitBC = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
                         * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                     float2 mUV = ptInterpolateHitUV(matRef.maps.base, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
                     float texAlpha = (matRef.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, mUV, matRef.maps.base, tiles).a : 1.0f;
@@ -7351,7 +7391,7 @@ kernel void wf_settle_ties(
             PTSubmeshMeta smRef = submeshes[submeshIdx];
             device const PTMaterial& matRef = materials[smRef.materialIndex];
             if ((matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
-                float4 hitBC = matRef.baseColor * ptInstanceColor(instRef)
+                float4 hitBC = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
                     * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                 float2 mUV = ptInterpolateHitUV(matRef.maps.base, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
                 float texAlpha = (matRef.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, mUV, matRef.maps.base, tiles).a : 1.0f;
@@ -7590,6 +7630,9 @@ kernel void wf_shade(
         device const PTInstanceMeta& inst = instances[hit.instIdx];
         PTSubmeshMeta sm = submeshes[hit.submeshIdx];
         device const PTMaterial& mat = materials[sm.materialIndex];
+        // Copies that share a material differ, as in pathtrace_rows_kernel.
+        const CopyLook own = ptCopyLook(inst, mat.maps.drawn.z);
+        const float2 slide = own.slide.xy;
         smLightMask = sm.lightMask;
         matFlags = mat.materialFlags;
         matDispersion = saturate(mat.dispersion);
@@ -7647,39 +7690,40 @@ kernel void wf_shade(
                 ptMakeOrthoBasis(N, triT, triB);
             }
             float3 nSample = sampleSurfaceMap(normalArray, texSampler,
-                ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.normal, tiles).xyz;
+                slide + ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
             float3 nTS = ptSafeNormalize(float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f), float3(0.0f, 0.0f, 1.0f));
             float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
             if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) N = mappedN;
         }
 
-        float4 hitBaseColor = mat.baseColor * ptInstanceColor(inst)
+        float4 hitBaseColor = mat.baseColor * ptInstanceColor(inst, mat.maps.drawn.z)
             * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primId, bary, indices);
         float4 texSample = (mat.baseColorTexIndex >= 0)
             ? sampleSurfaceMap(baseColorArray, texSampler,
-                ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.base, tiles)
+                slide + ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
 
         if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
-            float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primId, bary, vertices, indices);
+            float2 aoUV = slide + ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primId, bary, vertices, indices);
             float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
             surroundings = mix(1.0f, ao, saturate(mat.pbrParams.z));
         }
         float3 emissiveTex = (mat.emissiveTexIndex >= 0)
             ? sampleSurfaceMap(emissiveArray, texSampler,
-                ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.emission, tiles).rgb
+                slide + ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.emission, tiles).rgb
             : float3(1.0f);
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
         metallic = saturate(mat.pbrParams.x);
         roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
         if (mat.metallicRoughnessTexIndex >= 0) {
             float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
-                ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.combined, tiles);
+                slide + ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
         }
+        roughness = clamp(roughness * own.roughness, 0.02f, 1.0f);
         clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
         clearcoatRoughness = kHasExtendedBSDF ? clamp(mat.coatTransParams.y, 0.02f, 1.0f) : 0.02f;
         transmission = kHasExtendedBSDF ? (saturate(mat.coatTransParams.z) * (1.0f - metallic)) : 0.0f;
@@ -7697,7 +7741,7 @@ kernel void wf_shade(
             if (ptPatternCode != 0u) {
                 float ptPatternScale = float(mat.materialFlags >> 16u) * 0.01f;
                 float3 objScale = float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz));
-                float3 metricPos = localPos * objScale;
+                float3 metricPos = localPos * objScale + own.slide * (kCopySlide / max(ptPatternScale, 0.01f));
                 emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
                 N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
             }
@@ -8428,7 +8472,7 @@ kernel void wf_shadow(
                 break;
             }
             device const PTMaterial& sMat = materials[sSm.materialIndex];
-            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst)
+            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
                 * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);

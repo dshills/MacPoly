@@ -47,7 +47,7 @@ struct ObjectRuleRemarks: View {
     private var texts: [String] {
         guard constraint.enabled else { return [] }
         if case .rule(.move(let rule, _)) = constraint.kind, rule.passesFullCircle { return ObjectRuleSetup.warning(rule).map { [$0] } ?? [] }
-        let name = "‘\(constraint.shownName)’", all = ObjectRuleSetup.remarks(on: owner, in: editor.currentPacket?.diagnostics ?? [])
+        let name = "‘\(constraint.shownName)’", all = ObjectRuleSetup.remarks(on: owner, in: editor.scenePacket?.diagnostics ?? [])
         // A remark about the ground names the ground instead of the rule.
         if case .rule(.surface) = constraint.kind { return all.filter { $0.contains(name) || $0.contains("is beside") } }
         return all.filter { $0.contains(name) }

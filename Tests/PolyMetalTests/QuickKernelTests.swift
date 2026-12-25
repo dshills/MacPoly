@@ -18,7 +18,9 @@ final class QuickKernelTests: XCTestCase {
         doc.meshes = [cube.meshID: cube, sphere.meshID: sphere]
         for m in [wall, ball] { doc.materials[m.id] = m }
         func add(_ name: String, _ place: Transform, _ kind: ObjectKind) -> ObjectID {
-            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: place, kind: kind)
+            // The same identities every time, because the look of a copy goes by them.
+            let id = ObjectID(uuidString: String(format: "00000000-0000-4000-8000-%012X", (doc.objects.count + 1) * 7919))!
+            let object = SceneObject(id: id, name: name, collectionID: doc.rootCollectionID, transform: place, kind: kind)
             doc.objects[object.id] = object
             doc.objectOrder.append(object.id)
             doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
@@ -50,7 +52,8 @@ final class QuickKernelTests: XCTestCase {
         return out
     }
 
-    private func check(_ name: String, _ packet: RenderPacket, samples: Int = 512, allowed: Float = 0.05) throws {
+    @discardableResult
+    private func check(_ name: String, _ packet: RenderPacket, samples: Int = 512, allowed: Float = 0.05) throws -> [Float] {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
         XCTAssertFalse(packet.hasBlockingErrors, name)
         let tracer = try MetalPathTracer(device: device)
@@ -71,6 +74,7 @@ final class QuickKernelTests: XCTestCase {
             XCTAssertEqual(got / max(mean, 1e-4), 1, accuracy: 0.02, "\(name) against \(what): brightness")
             XCTAssertLessThan(apart, allowed, "\(name) against \(what): places")
         }
+        return quick
     }
 
     private var three: [(LightData, Transform)] { [bulb([1.5, 2, 1.5]), bulb([-1, 1.5, 1.5], 3), sun(-50)] }
@@ -171,6 +175,35 @@ final class QuickKernelTests: XCTestCase {
                     XCTAssertEqual(bytes, known, "Commands of \(size ?? 0), used \(used), realistic \(realistic)")
                 } else { known = bytes }
             }
+        }
+    }
+
+    /// Copies of one material with their own tone, shine and part of the picture or pattern.
+    func testCopiesThatDiffer() throws {
+        let side = 64
+        var dots = Data()
+        for i in 0..<side * side { dots += (i % side / 8 + i / side / 8).isMultiple(of: 3) ? [40, 60, 160, 255] : [230, 200, 120, 255] }
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: dots, width: side, height: side, isSRGB: true).get()
+        let image = PolyCore.ImageResource(name: "Dots.png", format: .png, width: side, height: side, encodedBytes: png)
+        for (name, variety, edit) in [
+            ("tone", CopyVariety(tone: 1), { _ in }),
+            ("shine", CopyVariety(shine: 1), { ($0.metallicFactor, $0.roughnessFactor) = (1, 0.3) }),
+            ("shifted picture", CopyVariety(shift: true), { $0.baseColorTexture = TextureBinding(imageID: image.id) }),
+            ("shifted pattern", CopyVariety(shift: true), { $0.surfacePattern = .terrazzo }),
+        ] as [(String, CopyVariety, (inout MaterialResource) -> Void)] {
+            func packet(_ variety: CopyVariety?) throws -> RenderPacket {
+                try room(MaterialResource(name: "Ball", baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.6), lamps: three) { doc in
+                    doc.images[image.id] = image
+                    for id in doc.materials.keys {
+                        edit(&doc.materials[id]!)
+                        doc.materials[id]!.copyVariety = variety
+                    }
+                }
+            }
+            let alike = try check("alike before \(name)", packet(nil), allowed: 0.08), varied = try check("copies with \(name)", packet(variety), allowed: 0.08)
+            let most = zip(alike, varied).map { abs($0 - $1) }.max() ?? 0
+            print("QUICK copies with \(name) change a block by up to \(most)")
+            XCTAssertGreaterThan(most, 0.02, "\(name) shows")
         }
     }
 

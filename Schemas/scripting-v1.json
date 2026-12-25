@@ -7508,7 +7508,7 @@
       "result" : [
 
       ],
-      "summary" : "Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."
+      "summary" : "Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."
     },
     {
       "changes" : true,

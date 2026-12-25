@@ -159,6 +159,8 @@ final class MaterialBinder {
     var pipelines: Choice? { didSet { bound = nil } }
     /// The same for meshes with point colors.
     var painted: Choice?
+    /// The same for materials that give each copy a look of its own.
+    var varied: Choice?
 
     /// The stage's stand-in for objects without a material, and how many objects there are.
     var finish: (palette: StageFinish, count: Int)?
@@ -208,7 +210,8 @@ final class MaterialBinder {
 
     func bind(_ surface: SurfaceBinding) {
         guard surface !== current else { return }
-        if let pipelines = surface.layout.pointColor.x == .max && surface.layout.pointColor.z == 0 ? pipelines : painted ?? pipelines {
+        let ordinary = surface.layout.drawn.z == 0 ? pipelines : varied ?? pipelines
+        if let pipelines = surface.layout.pointColor.x == .max && surface.layout.pointColor.z == 0 ? ordinary : painted ?? ordinary {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
             let wanted = tested ? pipelines.tested : surface.isPlain ? pipelines.plain : pipelines.opaque

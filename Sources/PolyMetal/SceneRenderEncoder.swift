@@ -883,6 +883,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if rippled, let wet = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, rippled: true) {
             surface = wet
         }
+        // And for copies that differ. If that fails, they look alike.
+        let varied = studio || !maps.hasVariedCopies ? nil
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, varied: true, rippled: rippled)
+        if let varied { surface.blended = varied.blended }
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
         func bindScene() -> MaterialBinder {
@@ -912,9 +916,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
         let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, rippled: rippled)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, varied: maps.hasVariedCopies, rippled: rippled)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
+            binder.varied = varied.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
         } else if let painted {
             binder.pipelines = (surface.blended, surface.blended, surface.blended)
@@ -923,7 +928,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Glass and water wait until everything they may show is drawn.
         let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, rippled: rippled) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, varied: maps.hasVariedCopies, rippled: rippled) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0
@@ -1655,7 +1660,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         xRay: Bool,
         pickMode: UInt32
     ) -> InstanceUniforms {
-        var flags: UInt32 = 0
+        var flags = CopyLooks.number(instance.objectID) << 8
         if instance.hasNegativeScale { flags |= InstanceUniforms.flagNegativeScale }
         if instance.isSelected { flags |= InstanceUniforms.flagSelected }
         if instance.isActive { flags |= InstanceUniforms.flagActive }
