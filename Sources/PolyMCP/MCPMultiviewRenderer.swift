@@ -31,7 +31,7 @@ internal final class MCPRenderEngine: Sendable {
         }
     }
 
-    private func withPathTracer<T>(_ body: (MetalPathTracer) throws -> T) throws -> T {
+    func withPathTracer<T>(_ body: (MetalPathTracer) throws -> T) throws -> T {
         try pathTracerLock.withLockUnchecked { cached in
             let tracer: MetalPathTracer
             if let existing = cached {

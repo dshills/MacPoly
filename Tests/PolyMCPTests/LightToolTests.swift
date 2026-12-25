@@ -1,4 +1,5 @@
 import PolyCore
+import PolyMetal
 @testable import PolyMCP
 import XCTest
 
@@ -66,5 +67,49 @@ final class LightToolTests: XCTestCase {
                 XCTAssertTrue((1...200).contains(text.count), name)
             }
         }
+    }
+
+    func testAMixGoesBackToTheLightsInOneStep() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let root = await host.readSnapshot().rootCollectionID
+        func add(_ name: String, _ group: String?) async throws {
+            let light = LightData(kind: .point, color: [1, 0.5, 0.5], intensity: 10, shaping: LightShaping(exposureStops: 1, group: group))
+            _ = try await host.applyCommand(.addObject(object: SceneObject(name: name, collectionID: root, kind: .light(light))), label: "Add")
+        }
+        for (name, group) in [("Left", "Lamps"), ("Right", "Lamps"), ("Window", "Day.Light"), ("Loose", nil)] as [(String, String?)] { try await add(name, group) }
+        func mix(_ mixes: [JSONValue]) -> [String: JSONValue] { ["action": .string("apply"), "mixes": .array(mixes)] }
+        let listed = try await call(host, ["action": .string("inspect")], tool: "light_mix")
+        XCTAssertTrue(listed.text.contains("Lamps") && listed.text.contains("Day_Light"), listed.text)
+
+        let before = await host.readSnapshot()
+        let done = try await call(host, mix([.object(["group": .string("Lamps"), "stops": .double(1.5), "tint": .array([.int(1), .double(0.5), .int(1)])]),
+                                             .object(["group": .string("Day.Light"), "on": .bool(false)])]), tool: "light_mix")
+        XCTAssertFalse(done.isError, done.text)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.revision, before.revision + 1, "One undo step")
+        func object(_ name: String) throws -> SceneObject { try XCTUnwrap(after.objects.values.first { $0.name == name }) }
+        for name in ["Left", "Right"] {
+            let light = try XCTUnwrap(object(name).kind.lightData)
+            XCTAssertEqual(light.shaping.exposureStops, 2.5)
+            XCTAssertEqual(light.color, [1, 0.25, 0.5])
+        }
+        XCTAssertFalse(try object("Window").renderVisible)
+        XCTAssertEqual(try object("Loose").kind.lightData?.shaping.exposureStops, 1)
+
+        for bad in [mix([]), mix([.object(["group": .string("Nobody"), "stops": .int(1)])]), mix([.object(["group": .string("Lamps"), "stops": .int(90)])]),
+                    mix([.object(["group": .string("Lamps"), "strength": .int(2)])]), mix([.object(["stops": .int(1)])]),
+                    ["action": .string("picture")], ["action": .string("picture"), "outputPath": .string("/nowhere/a.gif")]] {
+            let reply = try await call(host, bad, tool: "light_mix")
+            XCTAssertTrue(reply.isError, "\(bad)")
+        }
+    }
+
+    func testEachLightCanGetAGroupOfItsOwn() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let lights = scene.objects.values.filter { $0.kind.lightData != nil && $0.renderVisible }.count
+        let command = try XCTUnwrap(LightMix.commandToGroupEachLight(in: scene))
+        scene = try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot
+        XCTAssertEqual(LightMix.lights(in: scene).count, lights)
+        XCTAssertNil(LightMix.commandToGroupEachLight(in: scene))
     }
 }

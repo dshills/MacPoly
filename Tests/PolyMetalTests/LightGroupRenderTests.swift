@@ -92,4 +92,31 @@ final class LightGroupRenderTests: XCTestCase {
     func testGroupsOnTheChipInPhysicalUnits() throws { try check(onChip: true, calibrated: true, samples: 256) }
     func testGroupsOnTheProcessor() throws { try check(onChip: false, calibrated: false, samples: 96) }
     func testGroupsOnTheProcessorInPhysicalUnits() throws { try check(onChip: false, calibrated: true, samples: 96) }
+
+    /// An untouched mix is the rendered picture. A changed one is what brighter lamps would have given.
+    func testMixingAfterRendering() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let tracer = try MetalPathTracer(device: device), settings = PathTracerSettings(samplesPerPixel: 128, maxBounces: 4, enableDenoiser: true)
+        let scene = try packet(), side = 300 // More than one tile
+        let picture = try LightMixPicture.trace(scene, width: side, height: side, settings: settings, with: tracer)
+        XCTAssertEqual(picture.names, ["Cool", "Warm", "Other Light"])
+        XCTAssertEqual(try picture.mixed([:]), picture.beauty)
+
+        let shown = try tracer.finished(picture, mixes: [:], look: scene, denoise: true)
+        let rendered = try tracer.renderFrame(packet: scene, width: side, height: side, settings: settings).rgba8SRGBBytes
+        let far = zip(shown, rendered).filter { abs(Int($0) - Int($1)) > 6 }.count
+        XCTAssertLessThan(Double(far) / Double(shown.count), 0.02, "An untouched mix looks like the rendered picture")
+
+        let off = try picture.mixed(["Warm": LightMix(isOn: false), "Cool": LightMix(isOn: false)])
+        let dark = mean(off), cool = mean(picture.beauty) - mean(try picture.mixed(["Cool": LightMix(isOn: false)]))
+        let doubled = mean(try picture.mixed(["Warm": LightMix(isOn: false), "Cool": LightMix(stops: 1, tint: [1, 0.5, 0])]))
+        let expected = dark + cool * SIMD3(2, 1, 0)
+        for c in 0..<3 { XCTAssertEqual(doubled[c], expected[c], accuracy: 1e-3) }
+
+        XCTAssertThrowsError(try picture.mixed(["Nobody": LightMix()]))
+        XCTAssertThrowsError(try picture.mixed(["Warm": LightMix(stops: 40)]))
+        let film = try picture.film(["Warm": LightMix(stops: 1)])
+        XCTAssertTrue(film.channels.keys.contains("ViewLayer.Combined_Warm.R"))
+        XCTAssertThrowsError(try LightMixPicture.trace(packet(groups: false), width: 32, height: 32, settings: settings, with: tracer))
+    }
 }

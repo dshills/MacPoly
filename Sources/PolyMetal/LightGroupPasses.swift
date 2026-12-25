@@ -30,7 +30,7 @@ public struct LightGroupPasses: Sendable, Equatable {
     }
 
     /// A film separates layer, pass and channel with dots.
-    static func label(_ group: String) -> String {
+    public static func label(_ group: String) -> String {
         String(group.map { $0 == "." || $0.isNewline || $0.unicodeScalars.contains { $0.value < 32 } ? "_" : $0 })
     }
 }

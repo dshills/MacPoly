@@ -388,7 +388,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Waits for the work. Reports and throws when it was lost.
-    private func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
+    func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
         buffer.waitUntilCompleted()
         let simulated = simulatedFailure?(buffer)
         guard buffer.status != .completed || simulated != nil else { return }
@@ -1929,7 +1929,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
     }
 
-    private func encodeAtrousDenoiser(
+    func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
         pingTexture: any MTLTexture,
@@ -2306,7 +2306,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Low-Level Metal Resource Helpers
 
-    private func makeTexture(
+    func makeTexture(
         pixelFormat: MTLPixelFormat,
         width: Int,
         height: Int,
