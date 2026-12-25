@@ -162,6 +162,9 @@ extension MeshObjectData {
         return vertexGroups.first { $0.id == id }?.weights.dictionary ?? [:]
     }
 
+    /// Those that clothes cover themselves, without the ones beside them.
+    var coveredPoints: Set<UInt64> { Set(covered.filter { $0.value >= 0.5 }.keys) }
+
     /// The modifier that leaves them out.
     var coveredBy: ModifierSpec? {
         modifiers.first { modifier in

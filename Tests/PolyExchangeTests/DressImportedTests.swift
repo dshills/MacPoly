@@ -91,6 +91,28 @@ final class DressImportedTests: XCTestCase {
             try track(bones.left.thigh, 40), try track(bones.right.thigh, -40), try track(bones.left.upperArm, 60), try track(bones.right.upperArm, -60)])
     }
 
+    /// With the trousers gone, the legs of a figure made of triangles are back, and the shirt still has a closed edge.
+    func testSkinComesBackOnAnImportedFigure() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let (bare, id) = try figures(.hero, detail).file
+            func hidden(_ scene: DocumentSnapshot) throws -> [UInt64: Float] { try XCTUnwrap(scene.objects[id]?.kind.meshData).covered }
+            let dress = try bare.dressCommand([Garment(.trousers), Garment(.shirt)], on: id), both = try run(dress.command, bare)
+            let shirt = try run(bare.dressCommand([Garment(.shirt)], on: id).command, bare)
+            let trousers = try XCTUnwrap(dress.pieces.first { $0.kind == .trousers }?.id)
+            var less = try run(.deleteObjects(objectIDs: [trousers], keepChildren: true), both)
+            let left = try hidden(less), alone = try hidden(shirt)
+            XCTAssertFalse(left.isEmpty, "\(detail): the shirt still covers its part.")
+            XCTAssertLessThan(left.count, try hidden(both).count, "\(detail)")
+            XCTAssertEqual(left.filter { $0.value > (alone[$0.key] ?? 0) }.count, 0, "\(detail): nothing is hidden that the shirt alone would show.")
+            let wide = try wideStance(less)
+            less.clips[wide.id] = wide
+            let skin = try OutfitCheck.findings(for: id, every: 8, in: less).filter { $0.under == less.objects[id]?.name && $0.bone != "Neck" }
+            XCTAssertEqual(skin.map { "\($0.clip): \($0.piece) at \($0.bone)" }, [], "\(detail): no skin comes through the shirt.")
+            let naked = try run(.deleteObjects(objectIDs: dress.pieces.filter { $0.kind == .shirt }.map(\.id), keepChildren: true), less)
+            XCTAssertNil(naked.objects[id]?.kind.meshData?.coveredBy, "\(detail)")
+        }
+    }
+
     /// Clothes stay outside a figure from a file while it moves, just as they do on one that was made here.
     func testClothesCoverAnImportedFigureInMotion() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
