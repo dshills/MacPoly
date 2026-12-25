@@ -204,7 +204,7 @@ def machine(s, extra=0.0, first=0, last=LAST, phase=0, turn=(22.5, 0)):
     for i, (a, b) in enumerate(RAMPS): s.mesh(f"Ramp {i + 1}", ramp(a, b, .15 if i else .08), ["Beech", "Walnut", "Brass"])
     s.mesh("Tray", wood(tray()), "Walnut", (TOWER[0], .14, TOWER[1]))
     s.mesh("Column", cylinder(.075, 5.87, 24), "Brass", (TOWER[0], .14, TOWER[1]))
-    s.mesh("Base", wood(pill(FUNNEL[0] - TOWER[0] + .2, 1.22, .14, .035)), "Walnut", ((FUNNEL[0] + TOWER[0] + .2) / 2, 0, -.05))
+    s.mesh("Base", wood(pill(FUNNEL[0] - TOWER[0] + .2, 1.22, .14, .022)), ["Walnut", "Walnut Edge"], ((FUNNEL[0] + TOWER[0] + .2) / 2, 0, -.05))
     for name, t in PINS.items(): s.mesh(name, plunger(.18 if extra else .52), "Brass", on_coil(t))
     s.mesh("Paddle Wheel", wheel(), ["Brass", "Beech"], WHEEL, (0, 0, turn[0]))
     for name, at in BELLS.items(): s.mesh(name, bell(), "Brass", at)
@@ -248,14 +248,14 @@ def marble(bands, twist, sides=24, rings=10):
 
 # name, mesh settings, materials
 KINDS = [
-    ("Coral Swirl", ((0, .09, 1), (.17, .21, 2), (.5, .59, 1), (.67, .71, 2)), 2.2, ["Clear Glass", "Coral Enamel", "White Enamel"]),
+    ("Coral Swirl", ((0, .21, 1), (.21, .29, 2), (.5, .71, 1), (.71, .79, 2)), 2.2, ["Clear Glass", "Coral Enamel", "White Enamel"]),
     ("Cobalt", ((0, .06, 1), (.33, .39, 1), (.66, .72, 1)), 2.8, ["Cobalt Glass", "White Enamel"]),
     ("Honey", ((0, .10, 1), (.5, .60, 1)), 1.8, ["Amber Glass", "Cream Enamel"]),
     ("Steel", (), 0, ["Steel"]),
-    ("Turquoise Swirl", ((0, .09, 1), (.13, .17, 2), (.5, .59, 1), (.63, .67, 2)), -2.4, ["Clear Glass", "Turquoise Enamel", "Yellow Enamel"]),
+    ("Turquoise Swirl", ((0, .21, 1), (.25, .29, 2), (.5, .71, 1), (.75, .79, 2)), -2.4, ["Emerald Glass", "Turquoise Enamel", "Yellow Enamel"]),
     ("Ruby", ((.1, .16, 1), (.6, .66, 1)), -2.0, ["Ruby Glass", "Cream Enamel"]),
-    ("Clear", (), 0, ["Clear Glass"]),
-    ("Sunshine", ((0, .13, 1), (.5, .63, 1), (.21, .25, 2), (.71, .75, 2)), 2.6, ["Clear Glass", "Yellow Enamel", "Coral Enamel"]),
+    ("Emerald", ((0, .06, 1), (.33, .39, 1), (.66, .72, 1)), 2.4, ["Emerald Glass", "White Enamel"]),
+    ("Sunshine", ((0, .25, 1), (.5, .75, 1), (.25, .33, 2), (.75, .83, 2)), 2.6, ["Clear Glass", "Yellow Enamel", "Coral Enamel"]),
 ]
 ORDER = [0, 1, 4, 7, 2, 3, 5, 0, 7, 1, 6, 4, 2, 0, 5, 7, 1, 3, 4, 0, 2, 7, 6, 1, 5, 0, 4, 2, 7, 3, 1, 0, 4, 5, 7, 2, 6, 1]
 
@@ -276,15 +276,15 @@ def marbles(s, places):
 
 
 # ---- What holds the machine up -------------------------------------------
-def pill(length_x, radius, height, bevel, sides=32, slot=0):
+def pill(length_x, radius, height, bevel, sides=32, slot=0, edge=1):
     """A slab with round ends along X, centered on the middle of its base, with round edges."""
     ring = [(sx * length_x / 2, cos(a), sin(a)) for sx, start in ((1, -pi / 2), (-1, pi / 2)) for a in (start + pi * i / sides for i in range(sides + 1))]
     levels = [(bevel * (1 - cos(pi / 2 * i / 5)), radius - bevel * (1 - sin(pi / 2 * i / 5))) for i in range(6)]
     levels += [(height - y, r) for y, r in reversed(levels)]
     m = Mesh()
-    ids = m.grid([[(x + r * c, y, r * v) for x, c, v in ring] for y, r in levels], True, slot, True)
+    ids = m.grid([[(x + r * c, y, r * v) for x, c, v in ring] for y, r in levels], True, edge, True)
     m.face(ids[0][::-1], slot)
-    m.face(ids[-1], slot)
+    m.face([m.point(m.points[i]) for i in ids[-1]], slot)
     return outward(m)
 
 
@@ -456,7 +456,7 @@ def wood_picture(path, dark, light, seed, streak, pores, width=1024, height=512)
 def wood_material(s, name, dark, light, seed, streak, pores, rough, coat):
     path = s._temp / f"{name}.png"
     wood_picture(path, dark, light, seed, streak, pores)
-    s.material(name, (1, 1, 1), rough, clearcoat=coat, clearcoatRoughness=.16)
+    s.material(name, (1, 1, 1), rough, clearcoat=coat, clearcoatRoughness=.32)
     s.tool("image_add", name=f"{name} Grain", path=str(path))
     s.tool("build_steps", label=f"{name} grain", steps=[
         {"op": "material.texture", "materialID": name, "channel": "baseColor", "imageID": f"{name} Grain"}])
@@ -516,27 +516,30 @@ def build(s):
     window(s)
     s.tool("environment_set", preset="studio", ambientIntensity=.24, exposureStops=.15, hdriRotationDegrees=0, hdriVisibleInBackground=False, backgroundColor=[.02, .16, .17])
     s.tool("object_add_light", name="Sunlight", kind="directional", position=mul(SUN, 20), target=[0, 0, 0], intensity=6, color=[1, .87, .68], castsShadows=True)
-    s.tool("add_area_light", name="Soft Fill", position=[-9, 8, 9], target=[0, 2.6, 0], width=6, height=6, intensity=7, color=[.80, .93, 1], castsShadows=False)
+    s.tool("add_area_light", name="Soft Fill", position=[-9, 8, 9], target=[0, 2.6, 0], width=6, height=6, intensity=7, color=[.80, .93, 1], castsShadows=True)
+    s.tool("object_add_light", name="Floor Marble Light", kind="spot", position=[-7.5, 5.5, 4.5], target=[-4.0, 0, 1.2], intensity=105, color=[1, .90, .74], innerConeDegrees=4, outerConeDegrees=24, castsShadows=True)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", bloomIntensity=.12, vignetteIntensity=.12)
     s.tool("object_add_camera", name="Marble Run Camera", position=[2.35, 8.3, 14.8], target=[.12, 3.10, 0], focalLengthMM=50, setActive=True)
     s.camera = "Marble Run Camera"
     s.tool("physics_simulate", action="run")
     s.tool("camera_edit", action="set", camera=s.camera, fStop=.22, focusObject="Ramp 1", blur=True)
     s.fstop, s.focus, s.denoise = .22, length(sub((2.35, 8.3, 14.8), (.7, 2.9, .1))), False
-    s.frame, s.spp = 0, 300
+    s.frame, s.spp = 0, 600
 
 
 def looks(s):
-    wood_material(s, "Beech", (176, 122, 74), (236, 196, 146), 3, .42, 5200, .42, .35)
-    wood_material(s, "Walnut", (44, 26, 17), (128, 82, 52), 8, .8, 6500, .36, .5)
-    s.material("Brass", (.86, .60, .26), .2, 1.0)
+    wood_material(s, "Beech", (176, 122, 74), (236, 196, 146), 3, .42, 5200, .5, .2)
+    wood_material(s, "Walnut", (44, 26, 17), (128, 82, 52), 8, .8, 6500, .52, .15)
+    s.material("Walnut Edge", (.060, .028, .014), .5, clearcoat=.15, clearcoatRoughness=.32)  # plain, so that the long edge reads as one straight line
+    s.material("Brass", (.86, .60, .26), .31, 1.0)
     s.material("Backdrop Teal", (.008, .125, .135), .55)
     s.material("Window White", (.8, .8, .8), .8)
     s.material("Leaf", (.05, .12, .03), .7, doubleSided=True)
-    s.material("Clear Glass", (.97, 1, 1), .02, transmission=1.0, ior=1.5, clearcoat=1.0, clearcoatRoughness=.02, emissive=[.03, .045, .045])
-    s.material("Cobalt Glass", (.012, .05, .62), .02, transmission=.8, ior=1.5)
-    s.material("Amber Glass", (.95, .30, .015), .02, transmission=.85, ior=1.5)
-    s.material("Ruby Glass", (.62, .008, .02), .02, transmission=.85, ior=1.5)
-    s.material("Steel", (.80, .82, .85), .06, 1.0)
-    for name, color in (("Coral", (.90, .13, .07)), ("White", (.86, .86, .84)), ("Cream", (.85, .72, .48)), ("Turquoise", (.03, .52, .55)), ("Yellow", (.95, .55, .04))):
+    s.material("Clear Glass", (.97, 1, 1), .02, transmission=1.0, ior=1.5, clearcoat=1.0, clearcoatRoughness=.02, emissive=[.015, .022, .022])
+    s.material("Cobalt Glass", (.006, .03, .44), .03, transmission=.45, ior=1.5)
+    s.material("Amber Glass", (.88, .22, .008), .03, transmission=.5, ior=1.5)
+    s.material("Ruby Glass", (.56, .004, .014), .03, transmission=.45, ior=1.5)
+    s.material("Emerald Glass", (.004, .27, .065), .03, transmission=.45, ior=1.5)
+    s.material("Steel", (.80, .82, .85), .14, 1.0)
+    for name, color in (("Coral", (.82, .045, .02)), ("White", (.80, .80, .77)), ("Cream", (.80, .62, .34)), ("Turquoise", (.006, .36, .44)), ("Yellow", (.92, .40, .012))):
         s.material(f"{name} Enamel", color, .06, clearcoat=1.0, clearcoatRoughness=.03)

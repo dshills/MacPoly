@@ -33,7 +33,7 @@ def build(s):
                    "SapphireBurnerGlow": dict(position=[6.6, 11.6, -15.5], intensity=30.0, range=8.0),
                    "CappadociaHeroCam": dict(position=[1.2, 3.4, 11.4], target=[.3, 7.7, -14])})
     # The sun in the sky stands near the left edge of the picture, and the key light comes from the same place.
-    s.tool("environment_set", hdriRotationDegrees=float(__import__("os").environ.get("ROT", 112)), ambientIntensity=.5)
+    s.tool("environment_set", hdriRotationDegrees=168, ambientIntensity=.5)
     s.tool("object_add_light", name="Sky Fill", kind="directional", position=[8, 14, 20], target=[0, 6, -14], color=[1, .80, .74], intensity=1.3, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", anamorphicGlare=.15, chromaticAberration=.05, vignetteIntensity=.2)
     s.tool("configure_atmosphere", fogDensity=.010, fogColor=[.72, .46, .36], fogHeightFalloff=.09, fogBaseHeight=1.5, fogStartDistance=18.0, fogMaxOpacity=.75)
