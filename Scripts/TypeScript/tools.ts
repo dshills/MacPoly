@@ -1,6 +1,17 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface RigReduceBonesTool {
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** MacPoly picks the bones that show the least until each group is small enough. */
+  readonly limits?: readonly ({ readonly atMost: number; readonly bones: readonly string[]; })[];
+  /** Only say what would happen. Default false. */
+  readonly preview?: boolean;
+  /** Exactly these bones go. */
+  readonly remove?: readonly string[];
+}
+
 export interface CadLinkLoadTool {
   /** Local .cadlink file from MacCad. */
   readonly path: string;
@@ -1363,11 +1374,13 @@ export interface CharacterHairTool {
   /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
   readonly finish?: "locks" | "cards" | "strands";
   /** Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
-  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
+  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly roundness?: number; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
   /** 0.3 to 3, where 1 is usual for the style. */
   readonly length?: number;
   /** 0 tidy to 1 wild. */
   readonly mess?: number;
+  /** For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
+  readonly overEyes?: number;
   /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
   readonly part?: number;
   readonly picture?: { readonly center: readonly [number, number]; readonly size: number; readonly lean?: number; readonly nod?: number; readonly turn?: number; };
@@ -3010,13 +3023,13 @@ export interface CharacterStrapTool {
   /** For a corset: 4 to 32. */
   readonly panels?: number;
   /** The part of the body it goes around, or up along with span. */
-  readonly part?: "neck" | "chest" | "waist" | "hips" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
+  readonly part?: "neck" | "chest" | "waist" | "hips" | "corset" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
   /** Instead of a part: places on the surface that it runs along, in the space of the character. */
   readonly points?: readonly (readonly number[])[];
   /** True takes off the named strap, or all of them when none is named. */
   readonly remove?: boolean;
-  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. */
-  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. */
+  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "bracers" | "boots";
   /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
   readonly span?: number;
   /** A line of stitches along both edges. */
@@ -3610,7 +3623,7 @@ export interface ClipActionTool {
 export interface ClipCreateTool {
   /** Clip name. */
   readonly name: string;
-  /** End frame inclusive (default 47). */
+  /** End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer. */
   readonly endFrame?: number;
   /** Frames per second (1-120, default 24). */
   readonly fps?: number;
@@ -7964,6 +7977,11 @@ export class Tools {
   private readonly session: Session;
   constructor(session: Session) {
     this.session = session;
+  }
+
+  /** Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones. */
+  rigReduceBones(settings: RigReduceBonesTool): Promise<ToolReply> {
+    return this.session.tool("rig_reduce_bones", settings);
   }
 
   /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */

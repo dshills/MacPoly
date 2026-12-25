@@ -1089,6 +1089,31 @@ func (s *Scene) RigSetWeights(fields RigSetWeightsFields) (RigSetWeightsResult, 
 	return result, err
 }
 
+// RigReduceBonesFields are the fields of rig.reduceBones.
+type RigReduceBonesFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Bones      []string `json:"bones"`
+	Count      *int     `json:"count,omitempty"`
+}
+
+// RigReduceBonesResult is what rig.reduceBones returns.
+type RigReduceBonesResult struct {
+	Before  int              `json:"before"`
+	After   int              `json:"after"`
+	Points  int              `json:"points"`
+	Removed []map[string]any `json:"removed"`
+	Shift   map[string]any   `json:"shift,omitempty"`
+	Notes   []string         `json:"notes"`
+	Summary string           `json:"summary"`
+}
+
+// RigReduceBones: Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused.
+func (s *Scene) RigReduceBones(fields RigReduceBonesFields) (RigReduceBonesResult, error) {
+	var result RigReduceBonesResult
+	err := s.Command("rig.reduceBones", fields, &result)
+	return result, err
+}
+
 // RigParentBoneFields are the fields of rig.parentBone.
 type RigParentBoneFields struct {
 	SkeletonID   string  `json:"skeletonID"`
@@ -1270,6 +1295,7 @@ type CharacterHairFields struct {
 	Picture     any              `json:"picture,omitempty"`
 	Swing       *float64         `json:"swing,omitempty"`
 	Stiffness   *float64         `json:"stiffness,omitempty"`
+	OverEyes    *float64         `json:"overEyes,omitempty"`
 	RibbonColor *Color           `json:"ribbonColor,omitempty"`
 }
 
@@ -1280,9 +1306,10 @@ type CharacterHairResult struct {
 	Layers    []map[string]any `json:"layers,omitempty"`
 	Swing     *float64         `json:"swing,omitempty"`
 	Stiffness *float64         `json:"stiffness,omitempty"`
+	OverEyes  *float64         `json:"overEyes,omitempty"`
 }
 
-// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. tuft: How long the loose end of a braid is. 1 is the height of the head.
+// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head.
 func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
 	var result CharacterHairResult
 	err := s.Command("character.hair", fields, &result)
@@ -1376,7 +1403,7 @@ type CharacterHandsResult struct {
 	Notes    []string         `json:"notes"`
 }
 
-// CharacterHands: Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.
+// CharacterHands: Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers.
 func (s *Scene) CharacterHands(fields CharacterHandsFields) (CharacterHandsResult, error) {
 	var result CharacterHandsResult
 	err := s.Command("character.hands", fields, &result)
@@ -1415,7 +1442,7 @@ func (s *Scene) CharacterDress(fields CharacterDressFields) (CharacterDressResul
 type CharacterStrapFields struct {
 	SkeletonID string  `json:"skeletonID"`
 	ID         *string `json:"id,omitempty"`
-	StrapSet   *string `json:"strapSet,omitempty"` // corset, shoulders, belt, thigh, cuffs, boots
+	StrapSet   *string `json:"strapSet,omitempty"` // corset, shoulders, belt, thigh, cuffs, bracers, boots
 	Strap      any     `json:"strap,omitempty"`
 	Remove     *bool   `json:"remove,omitempty"`
 }
@@ -1426,7 +1453,7 @@ type CharacterStrapResult struct {
 	Triangles int              `json:"triangles"`
 }
 
-// CharacterStrap: Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks.
+// CharacterStrap: Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks.
 func (s *Scene) CharacterStrap(fields CharacterStrapFields) (CharacterStrapResult, error) {
 	var result CharacterStrapResult
 	err := s.Command("character.strap", fields, &result)

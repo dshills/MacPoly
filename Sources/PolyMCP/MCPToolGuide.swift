@@ -98,6 +98,7 @@ enum MCPToolGuide {
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "scene_inspect_material_usage": ["materials", "material", "list", "ids", "id", "colors", "used"],
         "mesh_points": ["points", "vertices", "vertex", "positions", "coordinates", "read"],
+        "rig_reduce_bones": ["bones", "joints", "fewer", "reduce", "remove", "game", "optimize", "budget", "skeleton"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe", "anime", "locks", "plaits", "pigtails", "ribbon"],
         "character_face": ["face", "anime", "eyes", "eyelashes", "lashes", "jaw", "chin", "cheeks", "brows", "eyebrows", "nose", "mouth", "lips", "expression", "smirk", "fierce", "iris", "manga"],
         "rig_set_weights": ["weights", "exact", "skin", "vertex", "bone", "influence", "bind"], "rig_get_weights": ["weights", "skin", "vertex", "bone", "influence"],

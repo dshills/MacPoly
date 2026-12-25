@@ -49,6 +49,8 @@ final class EffectToolTests: XCTestCase {
         XCTAssertFalse(result.isError)
         var box = await stage.object("Box")
         XCTAssertEqual(box?.particles.flatMap(ParticleStarter.matching), .sparks)
+        let shown = await stage.host.readSnapshot().shownFrames
+        XCTAssertEqual(shown.upperBound, box?.particles?.endFrame, "Playback reaches the last birth.")
         result = await stage.call("object_particles", "apply", ["objects": .array([.string("Box")]), "rate": .double(12), "spreadDegrees": .int(180), "speedVariation": .double(0.1),
             "lookObjects": .array([.string("Ball")]), "sizeOverLife": .array([.array([.int(0), .int(1)]), .array([.int(1), .int(0)])]),
             "colorOverLife": .array([.array([.int(0), .int(1), .int(0), .int(0)])])])

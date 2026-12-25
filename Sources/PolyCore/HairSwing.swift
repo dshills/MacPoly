@@ -111,14 +111,30 @@ public struct HairSwing: Sendable, Hashable, Codable {
 
     /// Bones for every braid and every lock that hangs down far enough. `place` leads from the measure of the head to the space of the armature.
     /// Bones of the same name that the armature already has keep their identity, so that clips made before still fit after a change of the hair.
-    public static func chains(for layers: [HairLayer], place: simd_double4x4, head: JointID, in rig: SkeletonResource) -> [Chain] {
+    /// With `skull` they run where the hair lies on that head and its clothes. Their names and number stay the same whatever is worn.
+    public static func chains(for layers: [HairLayer], place: simd_double4x4, head: JointID, in rig: SkeletonResource, lying skull: HairHead? = nil) -> [Chain] {
         guard let base = rig.restWorldMatrices()[head] else { return [] }
         let known = Dictionary(rig.joints.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
         var out: [Chain] = [], names = Set<String>()
+        // Laying a guide over clothes takes a while, so all of them are laid at once.
+        let guides = layers.flatMap { layer in (layer.isMirrored ? [1.0, -1] : [1]).flatMap { flip in layer.laid.filter { $0.count > 1 }.map { guide in (guide.map { SIMD3($0.x * flip, $0.y, $0.z) }, layer) } } }
+        var over = [[SIMD3<Double>]](repeating: [], count: guides.count), next = 0
+        if let skull, skull.isDressed {
+            over.withUnsafeMutableBufferPointer { out in
+                nonisolated(unsafe) let out = out
+                DispatchQueue.concurrentPerform(iterations: guides.count) { i in
+                    // Only hair that hangs below the ears gets bones.
+                    if guides[i].0.contains(where: { $0.y < -0.08 }) { out[i] = skull.laying(guides[i].0, guides[i].1) }
+                }
+            }
+        }
         for layer in layers {
             for flip in layer.isMirrored ? [1.0, -1] : [1] {
                 for (number, guide) in layer.laid.enumerated() where guide.count > 1 {
-                    let curve = HairCurve(guide.map { SIMD3($0.x * flip, $0.y, $0.z) }), isBraid = layer.kind == .braid
+                    let drawn = guide.map { SIMD3($0.x * flip, $0.y, $0.z) }, laid = over[next]
+                    next += 1
+                    var curve = HairCurve(drawn)
+                    let isBraid = layer.kind == .braid
                     guard curve.length > 1e-6 else { continue }
                     // Hair that lies on the head does not swing. It starts where the rest of it stays below the ears.
                     var start = 1.0
@@ -126,6 +142,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
                     let end = 1 + (isBraid ? layer.tuft * 0.85 / curve.length : 0), long = (end - start) * curve.length
                     guard long >= (isBraid ? 0.3 : 0.45) else { continue }
                     let count = isBraid ? min(4, max(3, Int((long / 0.45).rounded()))) : long < 1.2 ? 2 : 3
+                    if laid.count > 1 { curve = HairCurve(laid) }
                     func at(_ share: Double) -> SIMD3<Double> { share <= 1 ? curve.at(share) : curve.at(1) + curve.way(1) * ((share - 1) * curve.length) }
                     let marks = (0...count).map { start + (end - start) * Double($0) / Double(count) }, points = marks.map { place.transformPoint(at($0)) }
                     guard zip(points, points.dropFirst()).allSatisfy({ simd_distance($0, $1) > 1e-6 }) else { continue }

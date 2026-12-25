@@ -143,6 +143,7 @@ public struct InspectorView: View {
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
                                 FaceSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                StrapSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 RuffleSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 HandSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)

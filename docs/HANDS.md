@@ -14,12 +14,14 @@ Select the character and open **Hands** in the inspector. Choose the left hand, 
 
 **Blend Toward** mixes in a second pose.
 
+**On the Hip** moves the arm as well. The palm lies on the side of the waist, on the body or on the clothes there, the wrist bends, the elbow points out, and each finger closes until it touches. In an animation the hand stays on the hip while the body moves: choose the animation first. Switch off **Bring the Palm to It** to change only the fingers. A wide skirt or a cape gives way to the hand.
+
 The pose holds in the still figure and in every animation that moves these fingers. Scripts and agents can also set a key at one frame, to open or close a hand over time.
 
 ## Hold something
 
 1. Put the object in the hand. Agents use `object_attach_to_bone` with `place` `hand`.
-2. Choose the object under **Close Around** and click **Close**. The object settles into the palm of the hand that carries it. A second hand moves to it with its arm. Switch off **Bring the Palm to It** to move only the fingers.
+2. Choose the object under **Close Around** and click **Close**. The object slides into the palm of the hand that carries it and keeps its direction: the hand turns to it, in the still pose and in every animation. If it lies far across the hand, more than 50 degrees, the object turns instead, and MacPoly says by how much. A second hand moves to it with its arm. Switch off **Bring the Palm to It** to move only the fingers.
 
 Each finger bends until it touches the surface, and the thumb closes over it. Fingers stay on the object while it moves. For something held in both hands, choose **Both**. Gloves count as part of the finger.
 

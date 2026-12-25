@@ -147,7 +147,7 @@ A calculated sky set to a time at night shows stars and a moon, and the project 
 
 Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
 
-Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
+Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. With gloves it also has `gloves.v1`. Earlier versions of MacPoly refuse to open such a project. Projects with gloves that were saved without `gloves.v1` still open, and get it with the next save.
 
 Imported objects remember the name of their file and how they looked when they came in, so that a changed file can replace them. The project then has the required feature `import-sources.v1`, and earlier versions of MacPoly refuse to open it. The folder of the file is not saved. Projects without imports, and those with imports from earlier versions, are written as before. Imported characters also remember short digests of their bones, skin weights, shape keys and moves, and so do other imported objects with shape keys. The project then has the required feature `import-figures.v1` as well.
 
@@ -318,6 +318,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **426 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **427 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

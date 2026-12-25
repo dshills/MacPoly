@@ -176,6 +176,18 @@ final class ReferencePictureTests: XCTestCase {
         XCTAssertEqual(result.rotation, item.rotation)
     }
 
+    func testAPictureIsLaidOverTwoPlacesAndTurnsOnlyInItsPlane() throws {
+        let item = picture(image()) { $0.position = SIMD3(1, 2, 3) }, a = SIMD2(0.6, 0.3), b = SIMD2(0.55, 0.7)
+        let right = simd_normalize(SIMD3(1, 0, -1.0)), up = SIMD3(0.0, 1, 0), p = SIMD3(0, 1.6, 0) + right * 0.02, q = SIMD3(0, 1.45, 0) - right * 0.03
+        let result = try item.laid(a, b, onto: p, q, right: right, up: up)
+        XCTAssertLessThan(simd_distance(result.worldPoint(a), p), 1e-12)
+        XCTAssertLessThan(simd_distance(result.worldPoint(b), q), 1e-12)
+        XCTAssertEqual(result.size.x / result.size.y, 2, accuracy: 1e-12)
+        XCTAssertLessThan(simd_distance(result.normal, simd_cross(right, up)), 1e-12, "It still faces the viewer")
+        XCTAssertThrowsError(try item.laid(a, a, onto: p, q, right: right, up: up))
+        XCTAssertThrowsError(try item.laid(a, b, onto: p, p, right: right, up: up))
+    }
+
     func testCalibrationRejectsUnusableMarks() {
         let item = picture(image()), a = SIMD2(0.2, 0.2), b = SIMD2(0.8, 0.8)
         for (from, to, distance) in [(a, a, 1.0), (a, b, 0), (a, b, -1), (a, b, .nan), (a, b, .infinity),

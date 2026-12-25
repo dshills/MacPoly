@@ -3,6 +3,60 @@
   "tools" : [
     {
       "changes" : true,
+      "name" : "rig_reduce_bones",
+      "settings" : {
+        "properties" : {
+          "limits" : {
+            "description" : "MacPoly picks the bones that show the least until each group is small enough.",
+            "items" : {
+              "properties" : {
+                "atMost" : {
+                  "description" : "How many of them may stay, from 0.",
+                  "type" : "integer"
+                },
+                "bones" : {
+                  "description" : "A chain or group of bones.",
+                  "items" : {
+                    "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "bones",
+                "atMost"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "preview" : {
+            "description" : "Only say what would happen. Default false.",
+            "type" : "boolean"
+          },
+          "remove" : {
+            "description" : "Exactly these bones go.",
+            "items" : {
+              "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "skeleton" : {
+            "description" : "Armature name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones."
+    },
+    {
+      "changes" : true,
       "name" : "cad_link_load",
       "settings" : {
         "properties" : {
@@ -5046,6 +5100,10 @@
                   "description" : "Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.",
                   "type" : "boolean"
                 },
+                "roundness" : {
+                  "description" : "How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.",
+                  "type" : "number"
+                },
                 "seed" : {
                   "description" : "Another number lays the locks a little differently.",
                   "type" : "integer"
@@ -5117,6 +5175,10 @@
           },
           "mess" : {
             "description" : "0 tidy to 1 wild.",
+            "type" : "number"
+          },
+          "overEyes" : {
+            "description" : "For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.",
             "type" : "number"
           },
           "part" : {
@@ -10570,6 +10632,7 @@
               "chest",
               "waist",
               "hips",
+              "corset",
               "left_upper_arm",
               "right_upper_arm",
               "left_forearm",
@@ -10602,13 +10665,14 @@
             "type" : "boolean"
           },
           "set" : {
-            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.",
+            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps.",
             "enum" : [
               "corset",
               "shoulders",
               "belt",
               "thigh",
               "cuffs",
+              "bracers",
               "boots"
             ],
             "type" : "string"
@@ -12905,7 +12969,7 @@
       "settings" : {
         "properties" : {
           "endFrame" : {
-            "description" : "End frame inclusive (default 47).",
+            "description" : "End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.",
             "type" : "integer"
           },
           "fps" : {

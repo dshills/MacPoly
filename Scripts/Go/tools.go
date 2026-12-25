@@ -7,6 +7,31 @@ package macpoly
 // Objects are named by their ID or their name.
 type Tools struct{ scene *Scene }
 
+// RigReduceBonesLimits is one part of RigReduceBonesLimits.
+type RigReduceBonesLimits struct {
+	// How many of them may stay, from 0.
+	AtMost int `json:"atMost"`
+	// A chain or group of bones.
+	Bones []string `json:"bones"`
+}
+
+// RigReduceBonesTool holds the settings of Tools.RigReduceBones.
+type RigReduceBonesTool struct {
+	// Armature name or UUID.
+	Skeleton string `json:"skeleton"`
+	// MacPoly picks the bones that show the least until each group is small enough.
+	Limits []RigReduceBonesLimits `json:"limits,omitempty"`
+	// Only say what would happen. Default false.
+	Preview *bool `json:"preview,omitempty"`
+	// Exactly these bones go.
+	Remove []string `json:"remove,omitempty"`
+}
+
+// RigReduceBones: Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+func (t Tools) RigReduceBones(settings RigReduceBonesTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_reduce_bones", settings)
+}
+
 // CadLinkLoadTool holds the settings of Tools.CadLinkLoad.
 type CadLinkLoadTool struct {
 	// Local .cadlink file from MacCad.
@@ -2011,6 +2036,8 @@ type CharacterHairLayers struct {
 	Rename *string `json:"rename,omitempty"`
 	// Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.
 	Ribbon *bool `json:"ribbon,omitempty"`
+	// How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.
+	Roundness *float64 `json:"roundness,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
 	// How tall the band of light across the locks is. 0 leaves it out. 0 to 1.
@@ -2067,6 +2094,8 @@ type CharacterHairTool struct {
 	Length *float64 `json:"length,omitempty"`
 	// 0 tidy to 1 wild.
 	Mess *float64 `json:"mess,omitempty"`
+	// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+	OverEyes *float64 `json:"overEyes,omitempty"`
 	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
 	Part    *float64              `json:"part,omitempty"`
 	Picture *CharacterHairPicture `json:"picture,omitempty"`
@@ -4264,13 +4293,13 @@ type CharacterStrapTool struct {
 	Overlap *float64 `json:"overlap,omitempty"`
 	// For a corset: 4 to 32.
 	Panels *int `json:"panels,omitempty"`
-	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
 	Part *string `json:"part,omitempty"`
 	// Instead of a part: places on the surface that it runs along, in the space of the character.
 	Points [][]float64 `json:"points,omitempty"`
 	// True takes off the named strap, or all of them when none is named.
 	Remove *bool `json:"remove,omitempty"`
-	// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+	// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, bracers, boots.
 	Set *string `json:"set,omitempty"`
 	// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
 	Span *float64 `json:"span,omitempty"`
@@ -5266,7 +5295,7 @@ func (t Tools) ClipAction(settings ClipActionTool) (*ToolReply, error) {
 type ClipCreateTool struct {
 	// Clip name.
 	Name string `json:"name"`
-	// End frame inclusive (default 47).
+	// End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
 	EndFrame *int `json:"endFrame,omitempty"`
 	// Frames per second (1-120, default 24).
 	Fps *int `json:"fps,omitempty"`

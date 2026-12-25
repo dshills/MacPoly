@@ -60,6 +60,7 @@ public extension DocumentSnapshot {
         var head = try hairHead(of: id)
         guard let rig = objects[id]?.kind.meshData?.skinBinding.flatMap({ skeletons[$0.skeletonID] }) else { return head }
         let back = matrix(of: id, asSeenBy: rig).inverse
+        head.hasHat = garments(on: id).contains { objects[$0]?.garment?.kind == .hat }
         head.clothes = try garments(on: id).filter { objects[$0]?.garment?.kind != .hat }.compactMap { piece in
             try objects[piece]?.kind.meshData.flatMap { meshes[$0.meshID] }?.makeSurfaceIndex(targetToSource: back * matrix(of: piece, asSeenBy: rig)).get()
         }
@@ -86,8 +87,19 @@ public extension DocumentSnapshot {
     /// Hair mirrors less light than most things, or dark hair would look gray.
     private static let hairShine = 1.2
 
-    /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen.
+    /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen. What is inside a hat is left out.
     func hairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
+        let made = try openHairCommand(wanted, on: wearer, replacing: old, objectID: objectID)
+        guard garments(on: wearer).contains(where: { objects[$0]?.garment?.kind == .hat }) else { return made }
+        var scene = try DocumentReducer.apply(command: made.command, to: self, selection: .init()).get().snapshot
+        scene.revision = revision
+        let tuck = try scene.tucking(made.objectID, on: wearer), label = old == nil ? "Add Hair" : "Edit Hair"
+        guard !tuck.isEmpty else { return made }
+        return (.batch(commands: [made.command] + tuck, label: label), made.objectID, made.triangles)
+    }
+
+    /// Hair as if no hat were in the way of seeing it.
+    private func openHairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
         let head = try dressedHead(of: wearer)
         guard let figure = objects[wearer], let body = figure.kind.meshData, let binding = body.skinBinding, let known = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
         let before = old.flatMap { objects[$0] }, id = old ?? objectID
@@ -99,7 +111,7 @@ public extension DocumentSnapshot {
         if let paint = follows.flatMap({ palette?.paint(slot: $0) }) { style.color = paint.color }
         let made = try style.make(on: head, meshID: before?.kind.meshData?.meshID ?? MeshID())
         // Braids and long locks have bones of their own, so that they can swing.
-        let (start, chains) = try layingHairBones(for: style, instead: before?.hair, hair: id, on: known, place: matrix(of: wearer, asSeenBy: known) * made.place)
+        let (start, chains) = try layingHairBones(for: style, instead: before?.hair, hair: id, on: known, place: matrix(of: wearer, asSeenBy: known) * made.place, lying: head)
         let rig = start.skeletons[known.id] ?? known, pulls = try Self.hairPulls(made, on: rig, chains, style.layers ?? [])
         var commands: [DocumentCommand] = [], slots = before?.kind.meshData?.materialSlots ?? []
         let tint = SIMD4(style.color.x, style.color.y, style.color.z, 1)

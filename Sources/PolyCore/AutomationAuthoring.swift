@@ -35,6 +35,10 @@ public struct AutomationServices: Sendable {
     public var swingHair: (@Sendable (DocumentCommand, SkeletonID, DocumentSnapshot) throws -> DocumentCommand)?
     public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
 
+    /// Takes bones away for a game and keeps the look of every clip.
+    public typealias FewerBones = @Sendable (SkeletonID, BoneReduction, DocumentSnapshot) throws -> (command: DocumentCommand, output: [String: Any])
+    public var reduceBones: FewerBones?
+
     /// Puts objects on bones and takes them off. The notes say what a person should know.
     public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
     public var attachments: Attachments?

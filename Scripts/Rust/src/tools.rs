@@ -6,6 +6,27 @@ use crate::*;
 /// Objects are named by their ID or their name.
 pub struct Tools<'s>(pub(crate) &'s Scene);
 
+/// The settings of `Tools::rig_reduce_bones`.
+#[derive(Clone, Copy, Default)]
+pub struct RigReduceBonesTool<'a> {
+    /// Armature name or UUID.
+    pub skeleton: &'a str,
+    /// MacPoly picks the bones that show the least until each group is small enough.
+    pub limits: Option<&'a Json>,
+    /// Only say what would happen. Default false.
+    pub preview: Option<bool>,
+    /// Exactly these bones go.
+    pub remove: Option<&'a [&'a str]>,
+}
+impl Fields for RigReduceBonesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeleton", &self.skeleton);
+        out.optional("limits", &self.limits);
+        out.optional("preview", &self.preview);
+        out.optional("remove", &self.remove);
+    }
+}
+
 /// The settings of `Tools::cad_link_load`.
 #[derive(Clone, Copy, Default)]
 pub struct CadLinkLoadTool<'a> {
@@ -2362,6 +2383,8 @@ pub struct CharacterHairTool<'a> {
     pub length: Option<f64>,
     /// 0 tidy to 1 wild.
     pub mess: Option<f64>,
+    /// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+    pub over_eyes: Option<f64>,
     /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
     pub part: Option<f64>,
     pub picture: Option<&'a Json>,
@@ -2388,6 +2411,7 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("mess", &self.mess);
+        out.optional("overEyes", &self.over_eyes);
         out.optional("part", &self.part);
         out.optional("picture", &self.picture);
         out.optional("ribbonColor", &self.ribbon_color);
@@ -5067,13 +5091,13 @@ pub struct CharacterStrapTool<'a> {
     pub overlap: Option<f64>,
     /// For a corset: 4 to 32.
     pub panels: Option<i64>,
-    /// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+    /// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
     pub part: Option<&'a str>,
     /// Instead of a part: places on the surface that it runs along, in the space of the character.
     pub points: Option<&'a Json>,
     /// True takes off the named strap, or all of them when none is named.
     pub remove: Option<bool>,
-    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, bracers, boots.
     pub set: Option<&'a str>,
     /// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
     pub span: Option<f64>,
@@ -6125,7 +6149,7 @@ impl Fields for ClipActionTool<'_> {
 pub struct ClipCreateTool<'a> {
     /// Clip name.
     pub name: &'a str,
-    /// End frame inclusive (default 47).
+    /// End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
     pub end_frame: Option<i64>,
     /// Frames per second (1-120, default 24).
     pub fps: Option<i64>,
@@ -13725,6 +13749,11 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
 }
 
 impl Tools<'_> {
+    /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+    pub fn rig_reduce_bones(&self, settings: RigReduceBonesTool) -> Result<ToolReply> {
+        self.0.tool("rig_reduce_bones", &settings)
+    }
+
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
     pub fn cad_link_load(&self, settings: CadLinkLoadTool) -> Result<ToolReply> {
         self.0.tool("cad_link_load", &settings)
