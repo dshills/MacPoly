@@ -603,6 +603,45 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// The camera sees these flames only in a mirror, and then only through clear glass. Clear surfaces also show the surroundings, which the
+    /// Metal tracer never turns off completely in simple light, so the same picture without flames is taken away from each.
+    func testFlamesShowInAMirrorAndThroughClearGlass() throws {
+        let flame = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (0, 1, 1) }
+        for engine in [Engine.metal, .cpu] {
+            func light(_ stage: Stage) throws -> Double {
+                var dark = stage
+                dark.objects[0].volume?.look.glow = 0
+                return try mean(picture(engine, stage.packet(), side: 16, samples: 64, bounces: 6)).value
+                    - mean(picture(engine, dark.packet(), side: 16, samples: 64, bounces: 6)).value
+            }
+            // Tongues look different from each side, so this camera looks straight at the side that the mirror shows.
+            var behind = Stage()
+            behind.volume(smoke(0, glow: 3), at: [0, 0, 10], bake: flame)
+            (behind.eye, behind.target) = ([0, 0, 1], [0, 0, 10])
+            var mirror = Stage()
+            mirror.volume(smoke(0, glow: 3), at: [0, 0, 10], bake: flame)
+            try mirror.panel([2, 2], at: .zero, color: 1)
+            mirror.materials[0].metallicFactor = 1
+            mirror.materials[0].roughnessFactor = 0
+            let straight = try light(behind)
+            XCTAssertGreaterThan(straight, 0.1, "\(engine)")
+            XCTAssertEqual(try light(mirror), straight, accuracy: 0.05 * straight, "\(engine), in a mirror")
+
+            var window = Stage()
+            window.volume(smoke(0, glow: 3), bake: flame)
+            let open = try light(window), pane = MeshHandle.cube(size: [2, 2, 0.1])
+            let glass = MaterialResource(baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0, transmissionFactor: 1, ior: 1.5)
+            window.meshes.append(pane)
+            window.materials.append(glass)
+            window.objects.append(SceneObject(name: "Pane", collectionID: window.root, transform: Transform(translation: [0, 0, 2]),
+                                              kind: .mesh(.init(meshID: pane.meshID, materialSlots: [glass.id]))))
+            // Each of the two sides of clear glass sends about 4 percent back.
+            let through = try light(window)
+            XCTAssertGreaterThan(through, 0.85 * open, "\(engine), behind clear glass")
+            XCTAssertLessThan(through, 1.01 * open, "\(engine), behind clear glass")
+        }
+    }
+
     /// Smoke hides part of its own glow, and smoke that overlaps it hides more.
     func testSmokeHidesPartOfTheGlowBehindIt() throws {
         let flame = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (1, 1, 1) }

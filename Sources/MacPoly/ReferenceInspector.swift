@@ -141,8 +141,15 @@ struct ReferenceInspector: View {
                     .accessibilityIdentifier("macpoly.reference.setSize")
             }
             StudioHint("Now \(length(now)) \(unit.symbol) apart. Type the real distance, or click again to mark new points.")
+            if tool.canMatchHead(in: editor) {
+                Button("Match the Head", systemImage: "face.dashed") { tool.matchHead(in: editor) }
+                    .controlSize(.small)
+                    .help("Lay the picture over the head in the view. Mark the place between the brows and the chin first")
+                    .accessibilityIdentifier("macpoly.reference.matchHead")
+            }
         } else {
             StudioHint(points.isEmpty ? "Click the first point on the picture." : "Click the second point.")
+            if tool.canMatchHead(in: editor) { StudioHint("To trace a painted head, click between its brows and on its chin. Match the Head then lays it over your character.") }
         }
         Button("Stop Marking") { tool.stopMarking(in: editor) }
             .controlSize(.small).accessibilityIdentifier("macpoly.reference.stopMarking")

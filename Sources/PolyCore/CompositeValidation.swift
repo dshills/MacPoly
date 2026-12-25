@@ -70,6 +70,9 @@ private extension CompositeOperation {
                 try op.check(insideGroup: true)
             }
             valid = true
+        case .effect(let effect):
+            try effect.validate(stored: false)
+            valid = true
         case .legacyGrade(let pipeline):
             guard pipeline.nodes.count <= 128, (try? JSONEncoder().encode(pipeline)) != nil else {
                 throw CompositeError("Malformed or oversized legacy grade.")
@@ -103,59 +106,22 @@ public extension CompositeGraph {
     func validate() throws { _ = try schedule() }
 
     func schedule() throws -> CompositeSchedule {
-        guard formatVersion == 1, (1...16384).contains(canvas.width), (1...16384).contains(canvas.height),
-              (0.01...100).contains(canvas.pixelAspect), (1...512).contains(nodes.count),
-              links.count <= 2048, (1...32).contains(outputs.count) else {
-            throw CompositeError("Unsupported graph version, canvas or graph size.")
-        }
-        var lookup = [NodeID: CompositeNode]()
-        for node in nodes {
-            guard lookup[node.id] == nil, node.portVersion == 1, validText(node.name, empty: true) else {
-                throw CompositeError("Duplicate node ID, invalid name or unsupported port version.")
-            }
-            try node.operation.check()
-            lookup[node.id] = node
-        }
-        var incoming = [NodeID: [String: NodeID]](), outgoing = [NodeID: [NodeID]]()
-        var linkIDs = Set<UUID>()
-        for link in links {
-            guard linkIDs.insert(link.id).inserted, link.fromSocket == "Result",
-                  let from = lookup[link.fromNodeID], let to = lookup[link.toNodeID],
-                  to.operation.ports.contains(where: { $0.name == link.toSocket && $0.socket == from.operation.socket }),
-                  incoming[to.id]?[link.toSocket] == nil else {
-                throw CompositeError("Unknown, duplicated or incompatible link to \(link.toSocket).")
-            }
-            incoming[to.id, default: [:]][link.toSocket] = from.id
-            outgoing[from.id, default: []].append(to.id)
-        }
-        var sourceIDs = [NodeID: [NodeID]](), counts = [NodeID: Int](), order = [CompositeNode]()
-        for node in nodes {
-            let inputs = node.operation.ports.compactMap { incoming[node.id]?[$0.name] }
-            guard inputs.count == node.operation.ports.count else {
-                throw CompositeError("Missing input on \(node.name.isEmpty ? node.id.uuidString : node.name).")
-            }
-            sourceIDs[node.id] = inputs
-            counts[node.id] = inputs.count
-            if inputs.isEmpty { order.append(node) }
-        }
-        var index = 0
-        while index < order.count {
-            for downstream in outgoing[order[index].id] ?? [] {
-                counts[downstream]! -= 1
-                if counts[downstream] == 0 { order.append(lookup[downstream]!) }
-            }
-            index += 1
-        }
-        guard order.count == nodes.count else { throw CompositeError("The compositor contains a cycle.") }
+        let structure = try structure(complete: true)
         var names = Set<String>()
         for output in outputs {
             guard validText(output.name), !output.name.contains("/"), ![".", ".."].contains(output.name),
-                  names.insert(output.name).inserted, lookup[output.node]?.operation.socket == .color else {
+                  names.insert(output.name).inserted, structure.nodes[output.node]?.operation.socket == .color else {
                 throw CompositeError("Each output needs a unique name and a connected color.")
             }
         }
-        return CompositeSchedule(order: order, sources: sourceIDs)
+        return CompositeSchedule(order: structure.order, sources: Dictionary(uniqueKeysWithValues: nodes.map { node in
+            (node.id, node.operation.ports.compactMap { structure.incoming[node.id]?[$0.name] })
+        }))
     }
+
+    /// What storage and the document accept: like `validate`, but inputs may be open, sockets that convert may be
+    /// connected, and an output may be empty or show something other than a color.
+    func validateStructure() throws { _ = try checkedStructure() }
 
     static func shot(canvas: CompositeCanvas) -> Self {
         let a = CompositeNode(.input(.init("SceneA")), name: "Scene A")
@@ -177,5 +143,91 @@ public extension CompositeGraph {
                             depth.link(to: blur), blur.link(to: over, port: "Front"), plate.link(to: over, port: "Back")],
                     outputs: [.init("Beauty", node: over.id, format: .exr),
                               .init("Preview", node: over.id, format: .png)])
+    }
+}
+
+struct CompositeStructure {
+    var nodes = [NodeID: CompositeNode]()
+    var incoming = [NodeID: [String: NodeID]]()
+    /// Upstream nodes precede every node that reads their result.
+    var order = [CompositeNode]()
+}
+
+extension CompositeGraph {
+    /// Checks sizes, identities, links and cycles. `complete` asks for every input and for equal sockets.
+    func structure(complete: Bool) throws -> CompositeStructure {
+        guard formatVersion == 1, (1...16384).contains(canvas.width), (1...16384).contains(canvas.height),
+              (0.01...100).contains(canvas.pixelAspect), (1...512).contains(nodes.count),
+              links.count <= 2048, (1...32).contains(outputs.count) else {
+            throw CompositeError("Unsupported graph version, canvas or graph size.")
+        }
+        var lookup = [NodeID: CompositeNode]()
+        for node in nodes {
+            guard lookup[node.id] == nil, node.portVersion == 1, validText(node.name, empty: true) else {
+                throw CompositeError("Duplicate node ID, invalid name or unsupported port version.")
+            }
+            try node.operation.validate()
+            lookup[node.id] = node
+        }
+        var incoming = [NodeID: [String: NodeID]](), outgoing = [NodeID: [NodeID]]()
+        var linkIDs = Set<UUID>()
+        for link in links {
+            guard linkIDs.insert(link.id).inserted, link.fromSocket == "Result",
+                  let from = lookup[link.fromNodeID], let to = lookup[link.toNodeID],
+                  to.operation.ports.contains(where: {
+                      $0.name == link.toSocket && (complete ? $0.socket == from.operation.socket : from.operation.socket.connects(to: $0.socket))
+                  }),
+                  incoming[to.id]?[link.toSocket] == nil else {
+                throw CompositeError("Unknown, duplicated or incompatible link to \(link.toSocket).")
+            }
+            incoming[to.id, default: [:]][link.toSocket] = from.id
+            outgoing[from.id, default: []].append(to.id)
+        }
+        var counts = [NodeID: Int](), order = [CompositeNode]()
+        for node in nodes {
+            let count = incoming[node.id]?.count ?? 0
+            guard !complete || count == node.operation.ports.count else {
+                throw CompositeError("Missing input on \(node.name.isEmpty ? node.id.uuidString : node.name).")
+            }
+            counts[node.id] = count
+            if count == 0 { order.append(node) }
+        }
+        var index = 0
+        while index < order.count {
+            for downstream in outgoing[order[index].id] ?? [] {
+                counts[downstream]! -= 1
+                if counts[downstream] == 0 { order.append(lookup[downstream]!) }
+            }
+            index += 1
+        }
+        guard order.count == nodes.count else { throw CompositeError("The compositor contains a cycle.") }
+        return CompositeStructure(nodes: lookup, incoming: incoming, order: order)
+    }
+
+    func checkedStructure() throws -> CompositeStructure {
+        let result = try structure(complete: false)
+        for node in nodes {
+            if case .effect(let effect) = node.operation { try effect.validate(stored: true) }
+        }
+        var names = Set<String>()
+        for output in outputs {
+            guard validText(output.name), !output.name.contains("/"), ![".", ".."].contains(output.name), names.insert(output.name).inserted,
+                  let node = result.nodes[output.node], node.operation.socket.connects(to: .color) else {
+                throw CompositeError("Each output needs a name of its own and a picture or mask.")
+            }
+        }
+        if let muted, !muted.allSatisfy({ result.nodes[$0] != nil }) {
+            throw CompositeError("A muted operation is not part of the graph.")
+        }
+        if let layout, !layout.allSatisfy({ id, at in result.nodes[id] != nil && abs(at.x) <= 1e6 && abs(at.y) <= 1e6 }) {
+            throw CompositeError("The canvas places an operation that is not part of the graph, or too far away.")
+        }
+        if let sources, sources.count > 64 || !sources.keys.allSatisfy({ validText($0) }) {
+            throw CompositeError("A graph can name up to 64 sources, each with a name of 1 to 255 bytes.")
+        }
+        if isActive == true || sources != nil, renderSourceCount > Self.maximumRenderSources {
+            throw CompositeError("This graph needs \(renderSourceCount) renders for each frame. The limit is \(Self.maximumRenderSources). Use the same source more than once instead.")
+        }
+        return result
     }
 }

@@ -127,9 +127,13 @@ A rig whose elbows or knees aim at an object that moves has the required feature
 
 A project where an object keeps a distance, stays on a surface, matches another object, follows a mix, moves in step with something or has a limit for its size has the required feature `object-rules.v1`. Orbiting a bone needs it too. Any object that follows or aims at a bone has `bone-attachments.v1`. A character whose feet tilt with the ground has `tilting-feet.v1`. All three need reader 1.17.0, and earlier versions of MacPoly refuse to open such a project. Characters posed earlier have no tilt until someone turns it on, and are written as before. In a `.blend` file, the keys of the foot hold the finished tilt, but it no longer follows its goal.
 
+A project with key sets of its own has the required feature `key-sets.v1`, needs reader 1.17.0, and earlier versions of MacPoly refuse to open it. The ready-made key sets are part of MacPoly and are not saved, so projects without own sets are written as before.
+
 A skeleton with a bone group that has a color or is hidden has the required feature `bone-groups.v1`, which needs reader 1.17.0. Earlier versions of MacPoly refuse to open such a project. New characters start with colored groups. Bone groups without a color that are all shown are written as before.
 
 A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
+
+Realistic pictures show the glow of the scene, as the live view does. Projects with glow switched on therefore look different in new Realistic renders. Turn off **Scene glow** in **Render** to get the earlier look. Image sequences and deliveries of such a scene that were interrupted in an earlier version cannot be continued. Their finished frames stay where they are.
 
 Sculpt levels that follow bones have the required feature `rigged-sculpts.v1`. The file keeps the bone weights of the cage only, and MacPoly works out the rest. GLB and FBX files get the fine surface with its own weights.
 
@@ -137,7 +141,7 @@ A figure that takes its bones along when it is moved, turned or resized has the 
 
 A figure also remembers the clip that was last shown for it, and plays it by itself while the scene shows a clip without a part for it. Such a project has the required feature `own-clips.v1`. Files for other programs hold each clip with its own keys only.
 
-Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
+Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Hair drawn in layers has `hair-layers.v1`, and so has a project with one of its light tones. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
 
 A project can remember whether its pictures use the light of the view. It then has the required feature `view-light.v1`, and earlier versions of MacPoly refuse to open it. New projects that start with a look have it. Projects made before are written as before, and their pictures look the same. A scene with lights or a sky of its own always keeps them.
 
@@ -145,9 +149,13 @@ Haze and fog of the air are saved with the project, which then has the required 
 
 A calculated sky set to a time at night shows stars and a moon, and the project then has the required feature `starry-night.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had a calculated night sky keep their dark one until someone turns on Stars and Moon, or moves the sun up and down again, and are written as before.
 
+Ripples draw lines of sunlight under water in new scenes. A project that uses them has the required feature `water-light.v1`, and earlier versions of MacPoly refuse to open it. Projects from before keep their look until you turn on **Sunlight Patterns Under Water**. A Mac that draws Realistic on its processor leaves the lines out.
+
 Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
 
-Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
+Realistic pictures of new projects get all the light of a sun in the sky, and the project then has the required feature `full-sky-light.v1`. Earlier versions of MacPoly refuse to open such a project. They lost a part of that light, more than half of it in bright snow under a sunny sky picture. Projects saved by them keep their darker look, with "Full sunlight from the sky" turned off, and are written as before. Loading a new sky picture into one of them turns it on. Undo takes back both together.
+
+Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. With gloves it also has `gloves.v1`. Earlier versions of MacPoly refuse to open such a project. Projects with gloves that were saved without `gloves.v1` still open, and get it with the next save.
 
 Imported objects remember the name of their file and how they looked when they came in, so that a changed file can replace them. The project then has the required feature `import-sources.v1`, and earlier versions of MacPoly refuse to open it. The folder of the file is not saved. Projects without imports, and those with imports from earlier versions, are written as before. Imported characters also remember short digests of their bones, skin weights, shape keys and moves, and so do other imported objects with shape keys. The project then has the required feature `import-figures.v1` as well.
 
@@ -250,7 +258,14 @@ A project with a [linked MacCad assembly](MCP.md#maccad-live-link) has the requi
 
 A project with a material that is drawn as [anime look](ANIME_LOOK.md) has the required feature `anime-look.v1`. One with a character whose anime face can still be shaped has `face-shapes.v1`. Earlier versions of MacPoly refuse to open either. Other projects are written as before.
 
-### 2.23 Copies that differ need reader 1.17.0
+### 2.23 The compositing canvas needs reader 1.17.0
+
+A project whose [compositing](COMPOSITING.md) was made or changed on the canvas has the required feature `composite-canvas.v1`, and earlier versions of MacPoly refuse to open it. That covers arranged cards, the newer steps, steps that are turned off or not connected yet, a choice under **Reads**, the choice of colors and **Use in Renders**. Compositing from earlier projects is written as before until you change it there, and projects without compositing stay as they are.
+
+- Exports to other formats do not carry the compositing steps, and the export report says so.
+
+
+### 2.24 Copies that differ need reader 1.17.0
 
 A project with a material that [varies its copies](REAL_MATERIALS.md#copies-that-differ) has the required feature `varied-copies.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before.
 
@@ -303,6 +318,7 @@ MacPoly natively **exports and imports** self-contained `.usda` text scenes and 
 - **Coordinate System & Units:** `upAxis = "Y"` (automatically converts `upAxis = "Z"` on import), `metersPerUnit = 1.0`, automatic V-flip of `primvars:st` (`v_usd = 1.0 - v_native`), `quatf` `(w, x, y, z)` orientation.
 - **Materials & Textures:** `UsdPreviewSurface` shaders (`diffuseColor`, `metallic`, `roughness`, `clearcoat`, `ior`, `opacityThreshold`, `emissiveColor`) wired to embedded `UsdUVTexture` PNG/JPEG assets inside the `.usdz` archive.
 - **Scene Graph & Animation:** Preserves full `Xform` hierarchy, `Camera`, `DistantLight`/`SphereLight`/`RectLight` (physical area light), and per-frame `timeSamples` for animated transforms.
+- **Characters:** Skeleton, skin weights, bone motion and shape keys, once per frame, with one clip per file. What a skeleton cannot carry is written as a finished shape for each frame, or left out and named in the export report. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 - **Import:** `.usdz`, `.usdc`, `.usda` and `.usd`, text or binary, with animation, skeletons, blend shapes, built-in shapes and a choice of variants. What is left out is named before import. Binary and layered files are read with the `/usr/bin/usdcat` tool in macOS. See [Open FBX and USD files](OPEN_MORE_FILES.md).
 - **Archive Integrity:** Uncompressed ZIP (method `0`), 64-byte-aligned payload offsets via ZIP extra-field padding, and IEEE CRC-32 checksums.
 
@@ -322,6 +338,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **422 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **431 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

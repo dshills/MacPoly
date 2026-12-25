@@ -72,8 +72,7 @@ private struct MaterialNodeMenuRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 9) {
-                Image(systemName: kind.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 24, height: 24).background(kind.category.tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                NodeBadge(symbol: kind.symbol, tint: kind.category.tint, size: 24)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(kind.title).font(.system(size: 12.5, weight: .medium))
                     Text(kind.summary).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

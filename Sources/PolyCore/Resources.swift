@@ -553,6 +553,9 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
 public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public private(set) var id: MaterialID
 
+    /// Clear and bending light like water. The shaders use the same limits.
+    public var isWater: Bool { transmissionFactor > 0.05 && (1.299...1.361).contains(ior) && metallicFactor < 1 && anime == nil }
+
     public func copied(id: MaterialID, name: String) -> Self { copy(id: id, name: name) }
 
     public func copy(id: MaterialID, name: String) -> Self {

@@ -109,7 +109,7 @@ A group that is not in the library lives in the objects that use it, and is gone
 ## Files
 
 - A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before. A project with groups or stored values needs MacPoly 1.17 or later. A project that keeps a group in its library is refused by versions that do not know this.
-- GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Do the same when nodes move, add or choose points by place on a mesh that bones or shape keys pose, because GLB and FBX apply the pose after the nodes. In MCP, set `poseFrame` on `export_glb`. Keyed node settings keep one shape in the file, and the export check says so.
+- GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Do the same when nodes move, add or choose points by place on a mesh that bones or shape keys pose, because GLB and FBX apply the pose after the nodes. USD writes the finished shape for each frame instead and leaves out the skeleton. In MCP, set `poseFrame` on `export_glb`. Keyed node settings keep one shape in the file, and the export check says so.
 - Stored values stay in MacPoly. A color shown as point colors goes along with the mesh.
 - Saving as .blend stops while an object has geometry nodes, with a message. Export GLB, USD or FBX instead, or clear the graph.
 - Joining an object that a graph reads into the object with that graph is refused, because the graph would lose its source.

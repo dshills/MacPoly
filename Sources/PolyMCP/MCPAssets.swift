@@ -121,6 +121,10 @@ extension MCPToolRegistry {
                 let extract = try AssetExtract(target, from: source)
                 let placement = extract.root == nil ? matrix_identity_double4x4 : AssetPlacement.matrix(
                     bounds: SceneEvaluator().evaluate(snapshot: extract.snapshot, frame: 0).sceneBounds, point: point, normal: simd_normalize(normal))
+                var onto = onto
+                if target.kind == .material, let place = onto, source.materials[MaterialID(target.id)]?.tintDepth ?? 0 > 0 {
+                    onto = .init(objectID: place.objectID, index: place.index, depth: ColorDepthFit.depth(of: place.objectID, slot: place.index, in: snapshot))
+                }
                 return try AssetImport(target, from: source, path: entry.url.map { LibraryArchive.reference(to: $0, from: file) } ?? source.name,
                                        method: method, into: snapshot, placement: placement, slot: onto, skeleton: chosen)
             }.value

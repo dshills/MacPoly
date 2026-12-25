@@ -38,10 +38,22 @@ public extension DocumentSnapshot {
             throw PolyCoreError.invalidOperation("“\(figure.name)” follows no armature. Clothes need a character with bones.")
         }
         guard Set(pieces.map(\.kind)).count == pieces.count else { throw PolyCoreError.invalidOperation("Choose each piece of clothing once.") }
-        let world = matrix(of: wearer, asSeenBy: rig), locks = hair(on: wearer), hasHat = pieces.contains { $0.kind == .hat }
+        let world = matrix(of: wearer, asSeenBy: rig), locks = hair(on: wearer), drawn = locks.filter { objects[$0]?.hair?.layers != nil }, hasHat = pieces.contains { $0.kind == .hat }
+        var skulls: (before: HairHead, after: HairHead)?
+        if !drawn.isEmpty {
+            let before = try dressedHead(of: wearer)
+            var after = before
+            after.hasHat = hasHat
+            skulls = (before, after)
+        }
+        let redrawn = try drawn.filter { id in try skulls.map { try isAsDrawn(id, on: $0.before) } ?? false }
         // Hair as it lies in the space of the figure.
-        let strands = !hasHat ? [] : locks.map { id -> [(id: UInt64, place: SIMD3<Double>)] in
+        let strands = !hasHat ? [] : try locks.map { id -> [(id: UInt64, place: SIMD3<Double>)] in
             let into = world.inverse * matrix(of: id, asSeenBy: rig)
+            if redrawn.contains(id), let head = skulls?.after, let style = objects[id]?.hair {
+                // Drawn hair lies flat under the hat, which then fits closer.
+                return try style.make(on: head, meshID: MeshID()).mesh.vertices.map { ($0.id, SIMD3(pgVec3d: $0.position)) }
+            }
             return (objects[id]?.kind.meshData).flatMap { meshes[$0.meshID] }?.vertices.map { ($0.id, into.transformPoint(SIMD3(pgVec3d: $0.position))) } ?? []
         }
         let form = try FittingBody(body, binding: binding, rig: rig, world: world, skull: hasHat ? hairHead(of: wearer) : nil, hair: strands.flatMap { $0.map(\.place) })
@@ -116,26 +128,32 @@ public extension DocumentSnapshot {
         // Hair inside a hat is left out as well.
         let line = hasHat ? form.skull.map(HatLine.init) : nil
         var heads: (before: HairHead, after: HairHead)?
-        if locks.contains(where: { objects[$0]?.hair?.reachesShoulders == true }) {
+        if locks.contains(where: { !drawn.contains($0) && objects[$0]?.hair?.reachesShoulders == true }) {
             let before = try dressedHead(of: wearer)
             var after = before
             after.clothes = try zip(pieces, fits).filter { $0.0.kind != .hat }.map { try $0.1.mesh(id: MeshID(), smooth: false).makeSurfaceIndex().get() }
             heads = (before, after)
         }
         for (i, id) in locks.enumerated() {
-            guard let data = objects[id]?.kind.meshData else { continue }
-            if let heads { commands += try layingHair(id, from: heads.before, to: heads.after) }
+            guard let data = objects[id]?.kind.meshData, !redrawn.contains(id) else { continue }
+            if let heads, !drawn.contains(id) { commands += try layingHair(id, from: heads.before, to: heads.after) }
             var inside = Set(line.map { line in strands[i].filter { line.height($0.place) > form.height * 0.012 }.map(\.id) } ?? [])
-            if let line, let hat = worn.last, let mesh = meshes[data.meshID] { inside.formUnion(line.looseEnds(strands[i], of: mesh, hidden: inside, below: hat)) }
+            if let line, let hat = worn.last, let mesh = meshes[data.meshID] { inside.formUnion(line.looseEnds(strands[i], of: mesh, hidden: inside, below: hat.points)) }
             commands += hiding(inside, on: id, data)
         }
         let step = label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")
+        commands += try layingStraps(on: wearer, after: commands)
         if var shared = palette, !created.isEmpty {
             // New clothes take the colors of the project, unless they were given their own.
             var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: step), to: self, selection: .init()).get().snapshot
             scene.revision = revision
             for (id, adopts) in created { if let material = scene.materials[id] { shared.join(material, owner: figure.name, adopts: adopts) } }
-            return (.applyLibrary(LibraryTransition(before: self, after: try scene.applying(shared), label: step)), result)
+            return (.applyLibrary(LibraryTransition(before: self, after: try scene.applying(shared).drawingAgain(redrawn, on: wearer), label: step)), result)
+        }
+        if !redrawn.isEmpty {
+            var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: step), to: self, selection: .init()).get().snapshot
+            scene.revision = revision
+            return (.applyLibrary(LibraryTransition(before: self, after: try scene.drawingAgain(redrawn, on: wearer), label: step)), result)
         }
         return (.batch(commands: commands, label: step), result)
     }
@@ -185,8 +203,8 @@ public extension DocumentSnapshot {
     }
 
     /// Leaves out the points that clothes cover, with a group and a Hide Part modifier of their own.
-    private func hiding(_ points: Set<UInt64>, beside rim: Set<UInt64> = [], on id: ObjectID, _ data: MeshObjectData) -> [DocumentCommand] {
-        let known = data.coveredBy, title = MeshObjectData.coveredTitle
+    internal func hiding(_ points: Set<UInt64>, beside rim: Set<UInt64> = [], on id: ObjectID, _ data: MeshObjectData, title: String = MeshObjectData.coveredTitle) -> [DocumentCommand] {
+        let known = data.coveredBy(title)
         var groups = data.vertexGroups, group = VertexGroup(name: title)
         if let known, case .group(let at)? = known.reach?.source, let old = groups.first(where: { $0.id == at }) { group = old }
         group.weights = VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(1)) } + rim.subtracting(points).map { ($0, CoveredBody.rimWeight) }))

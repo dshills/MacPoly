@@ -79,6 +79,10 @@ struct ReadyAsset: Sendable {
             guard let url else { throw LibraryError("Save the project with this asset first. Then it can be linked.") }
             if isUnsaved { source = try LibraryArchive.read(url) }
         }
+        var slot = slot
+        if target.kind == .material, let place = slot, source.materials[MaterialID(target.id)]?.tintDepth ?? 0 > 0 {
+            slot = .init(objectID: place.objectID, index: place.index, depth: ColorDepthFit.depth(of: place.objectID, slot: place.index, in: document))
+        }
         return try AssetImport(target, from: source, path: url.map { LibraryArchive.reference(to: $0, from: file) } ?? source.name,
                                method: method, into: document, placement: placement, slot: slot)
     }

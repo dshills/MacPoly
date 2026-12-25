@@ -602,15 +602,7 @@ public enum OBJExchange {
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
         let scopeIDs: Set<ObjectID>
         if let selected = options.selectedObjectIDs {
-            var expanded = Set<ObjectID>()
-            for oid in selected where snapshot.objects[oid] != nil {
-                expanded.insert(oid)
-                guard options.expandObjectSelection else { continue }
-                for desc in snapshot.descendantObjectIDs(of: oid) {
-                    expanded.insert(desc)
-                }
-            }
-            scopeIDs = expanded
+            scopeIDs = snapshot.exportScope(selected, expands: options.expandObjectSelection)
         } else {
             scopeIDs = Set(allOrderedIDs)
         }
@@ -844,7 +836,8 @@ public enum OBJExchange {
 
         var nameAllocator = UniqueNameAllocator()
         if let library { output.line("mtllib " + library) }
-        var globalVertexOffset = 1 // 1-based Wavefront OBJ indexing
+        // Lines of each kind so far. OBJ counts them from 1, each kind for itself.
+        var pointCount = 0, uvCount = 0, normalCount = 0
 
         func write(_ name: String, mesh: EvaluatedRenderMesh, slots: [MaterialID?], worldMatrix: simd_double4x4) {
             let dm = mesh.displayMesh
@@ -860,29 +853,56 @@ public enum OBJExchange {
             let reverseWinding = det.isFinite && det < 0.0
             let normalMat = worldMatrix.normalMatrix3x3
 
-            // Write positions, UVs, and normals
+            // One line for each point of the mesh, however many faces, seams and hard edges meet there. Points at the same place that
+            // are separate in the mesh stay separate. Maps and normals belong to the corners of the faces.
+            var points = [UInt64: Int](), uvs = [CornerUV: Int](), normals = [SIMD3<Float>: Int]()
+            var corners = [(point: Int, uv: Int, normal: Int)]()
+            corners.reserveCapacity(vertices.count)
             for v in vertices {
-                let localP = SIMD3<Double>(Double(v.position.x), Double(v.position.y), Double(v.position.z))
-                let worldP = worldMatrix.transformPoint(localP)
-                let outP = profile.fromNativePosition(worldP)
-                output.vertex("v", outP)
+                let point = points[v.vertexID] ?? {
+                    pointCount += 1
+                    let world = worldMatrix.transformPoint(SIMD3(Double(v.position.x), Double(v.position.y), Double(v.position.z)))
+                    output.vertex("v", profile.fromNativePosition(world))
+                    return pointCount
+                }()
+                points[v.vertexID] = point
+                // Corners share a map line only at the same point, so that islands that lie on top of each other stay separate.
+                let place = CornerUV(point: point, uv: SIMD2(v.uv.x, v.uv.y))
+                let uv = uvs[place] ?? {
+                    uvCount += 1
+                    output.vertex("vt", profile.convertUV(SIMD2(Double(v.uv.x), Double(v.uv.y))))
+                    return uvCount
+                }()
+                uvs[place] = uv
+                let direction = SIMD3(v.normal.x, v.normal.y, v.normal.z)
+                let normal = normals[direction] ?? {
+                    normalCount += 1
+                    let world = (normalMat * SIMD3<Double>(direction)).normalized() ?? SIMD3(0, 1, 0)
+                    output.vertex("vn", profile.fromNativeDirection(world).normalized() ?? SIMD3(0, 1, 0))
+                    return normalCount
+                }()
+                normals[direction] = normal
+                corners.append((point, uv, normal))
             }
 
-            for v in vertices {
-                let uv = profile.convertUV(SIMD2<Double>(Double(v.uv.x), Double(v.uv.y)))
-                output.vertex("vt", uv)
+            // The display vertices are the corners of the mesh in order, so a triangle leads back to the whole face it was cut from.
+            let faces = mesh.meshHandle.faces
+            var faceOf = [Int](repeating: -1, count: vertices.count)
+            if mesh.meshHandle.cornerCount == vertices.count {
+                withExtendedLifetime(mesh.meshHandle) {
+                    for (number, face) in faces.enumerated() {
+                        let range = Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount)
+                        guard range.upperBound <= corners.count, Set(range.map { corners[$0].point }).count == range.count else { continue }
+                        for corner in range { faceOf[corner] = number }
+                    }
+                }
             }
-
-            for v in vertices {
-                let localN = SIMD3<Double>(Double(v.normal.x), Double(v.normal.y), Double(v.normal.z))
-                let worldN = (normalMat * localN).normalized() ?? SIMD3<Double>(0, 1, 0)
-                let outN = profile.fromNativeDirection(worldN).normalized() ?? SIMD3<Double>(0, 1, 0)
-                output.vertex("vn", outN)
+            func write(_ face: [Int]) {
+                // A mirrored object turns its faces around.
+                let ordered = reverseWinding ? [face[0]] + face.dropFirst().reversed() : face
+                output.line("f" + ordered.map { let c = corners[$0]; return " \(c.point)/\(c.uv)/\(c.normal)" }.joined())
             }
-
-            // Write triangles, reversing winding when det(worldMatrix3x3) < 0 (T09!)
-            let triCount = indices.count / 3
-            var bindings = [Int: String]()
+            var bindings = [Int: String](), written = [Bool](repeating: false, count: faces.count)
             if library != nil {
                 for submesh in dm.submeshes {
                     let index = Int(submesh.materialSlot)
@@ -890,19 +910,15 @@ public enum OBJExchange {
                     bindings[Int(submesh.indexOffset) / 3] = id.map { OBJMaterials.name($0, in: snapshot) } ?? "Default"
                 }
             }
-            for t in 0..<triCount {
+            for t in 0..<indices.count / 3 {
                 if let binding = bindings[t] { output.line("usemtl " + binding) }
-                let a = Int(indices[t * 3]) + globalVertexOffset
-                let b = Int(indices[t * 3 + 1]) + globalVertexOffset
-                let c = Int(indices[t * 3 + 2]) + globalVertexOffset
-                if reverseWinding {
-                    output.line("f \(a)/\(a)/\(a) \(c)/\(c)/\(c) \(b)/\(b)/\(b)")
-                } else {
-                    output.line("f \(a)/\(a)/\(a) \(b)/\(b)/\(b) \(c)/\(c)/\(c)")
-                }
+                let triangle = (0..<3).map { Int(indices[t * 3 + $0]) }, number = faceOf[triangle[0]]
+                guard number >= 0 else { write(triangle); continue }
+                guard !written[number] else { continue }
+                written[number] = true
+                let face = faces[number]
+                write(Array(Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount)))
             }
-
-            globalVertexOffset += vertices.count
         }
 
         let batches = Dictionary(grouping: plan.packet.instanceBatches, by: { $0.prototype.objectID })
@@ -1041,6 +1057,11 @@ public enum OBJExchange {
 
     /// Write numeric fields directly to the UTF-8 buffer. Keeping every line
     /// in a String array would retain several extra copies of large exports.
+    private struct CornerUV: Hashable {
+        var point: Int
+        var uv: SIMD2<Float>
+    }
+
     private struct OBJWriter {
         var bytes = [UInt8]()
 

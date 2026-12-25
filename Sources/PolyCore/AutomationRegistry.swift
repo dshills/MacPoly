@@ -56,6 +56,7 @@ public enum AutomationRegistry {
         .merging(AutomationSharing.fields) { first, _ in first }
         .merging(AutomationStage.fields) { first, _ in first }
         .merging(AutomationAnimation.fields) { first, _ in first }
+        .merging(AutomationCompositing.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name","size"], "object.rename": ["id","name"],
@@ -112,13 +113,23 @@ public enum AutomationRegistry {
         let blinks: Bool?
         let detail: String?
         let faceStyle, preset: String?
-        let amount: Double?
         let reset: Bool?
+        let hands, pose, toward: String?
+        let wrist: Bool?
+        let handSize, fingerLength, fingerThickness, knuckles, nailLength, amount, spread, thumb: Double?
+        let nails: [Double]?
+        let gripID: ObjectID?
         let moves: [String]?
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?
+        let layers: [HairLayerEdit]?
+        let picture: HairTrace?
+        let swing, stiffness, overEyes: Double?
+        let ribbonColor: [Double]?
         let seed: Int?
         let outfit: String?
+        let strapSet: String?
+        let strap: StrapEdit?
         let pieces, takeOff: [String]?
         let looseness, sleeves: Double?
         let trim: [Double]?
@@ -141,6 +152,7 @@ public enum AutomationRegistry {
         // The palette of the project
         let swatches: [PaletteEdit.Color]?
         let looks: [PaletteEdit.Look]?
+        /// Also the ready look of the compositing.
         let look: String?
         let links: [PaletteEdit.Link]?
         let fills: [PaletteEdit.Fill]?
@@ -168,6 +180,14 @@ public enum AutomationRegistry {
         let vector: [Double]?
         let side, interpolation, ease, direction, extrapolation, key: String?
         let aligned, clearCamera: Bool?
+        // Compositing
+        let afterID, fromID, newNodeID: NodeID?
+        let objectIDs: [ObjectID]?
+        let materialIDs: [MaterialID]?
+        let sceneID: SceneID?
+        let viewLayerID: ViewLayerID?
+        let input: String?
+        let distance, x, y: Double?
         let imageID: ImageID?
         let operation, target, channel, kind: String?
         let vertices, edges, faces: [Int]?
@@ -512,6 +532,7 @@ public enum AutomationRegistry {
                     ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationStage.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)
+                    ?? AutomationCompositing.perform(a, scene: scene)
                     ?? AutomationTextures.perform(a, scene: scene, services: services)
                     ?? AutomationRigging.perform(a, scene: scene, services: services) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
@@ -548,6 +569,12 @@ public enum AutomationRegistry {
             "selection":current.selectedObjectIDs.map(\.uuidString)]
         let reply = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys,.withoutEscapingSlashes])
         guard reply.count <= maxBytes else { throw AutomationError("Reply exceeds 24 MiB.", code: .limit) }
+        // Once for all commands together: hair and skirts lie as the last pose wants it.
+        if let settled = services.settlePoses?(.batch(commands: edits, label: label), snapshot) {
+            let chosen = edits.filter { if case .selectObjects = $0 { true } else { false } }.suffix(1)
+            edits = [settled] + chosen
+            scene = try DocumentReducer.apply(command: settled, to: snapshot, selection: selection, nextRevision: snapshot.revision).get().snapshot
+        }
         progress.edits = edits
         if !edits.isEmpty {
             edits.insert(.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), at: 0)

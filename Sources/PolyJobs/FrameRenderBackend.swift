@@ -13,6 +13,11 @@ import PolyMetal
 /// and deterministic CPU/fault-injected testing (`REND-02`, `REND-03`, `T16`).
 public protocol FrameRenderBackend: Sendable {
     var rendererBuild: String { get }
+    /// What the films of a compositing graph have to match.
+    var engineKind: RenderEngineKind { get }
+    var tracing: PathTracerSettings { get }
+    /// Part of the identity of a delivery. A backend that wraps another one gives the name of that one.
+    var engineName: String { get }
     func renderFrame(
         packet: RenderPacket,
         width: Int,
@@ -24,6 +29,10 @@ public protocol FrameRenderBackend: Sendable {
     func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
                      transparentBackground: Bool, cancellationToken: RenderCancellationToken) throws -> Data
 
+    /// Like the call above, with the project that the packet came from. Compositing needs it for further sources.
+    func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int,
+                     cancellationToken: RenderCancellationToken, progress: (Double) -> Void) throws -> Data
+
     /// The largest side of a single picture. Movies and image sequences always stop at `RenderSettings.maxDimension`.
     var largestSide: Int { get }
 
@@ -33,6 +42,21 @@ public protocol FrameRenderBackend: Sendable {
 }
 
 extension FrameRenderBackend {
+    public var engineKind: RenderEngineKind { .raster }
+    public var tracing: PathTracerSettings { PathTracerSettings() }
+    public var engineName: String { String(reflecting: type(of: self)) }
+
+    public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int,
+                            cancellationToken: RenderCancellationToken, progress: (Double) -> Void) throws -> Data {
+        try renderFrame(packet: packet, width: request.width, height: request.height, samplesPerPixel: samplesPerPixel,
+                        transparentBackground: request.isTransparent, cancellationToken: cancellationToken, progress: progress)
+    }
+
+    public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int,
+                            cancellationToken: RenderCancellationToken) throws -> Data {
+        try renderFrame(request: request, packet: packet, samplesPerPixel: samplesPerPixel, cancellationToken: cancellationToken, progress: { _ in })
+    }
+
     public var largestSide: Int { RenderSettings.maxDimension }
 
     public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int, transparentBackground: Bool,
@@ -57,6 +81,7 @@ extension FrameRenderBackend {
 public final class MetalFrameRenderBackend: FrameRenderBackend {
     public let rendererBuild: String
     private let rendererLock: OSAllocatedUnfairLock<OffscreenRenderer>
+    private let films = SceneFilmSource()
 
     public init(
         renderer: OffscreenRenderer? = nil,
@@ -86,6 +111,17 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
     ) throws -> Data {
         try renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
                         transparentBackground: transparentBackground, cancellationToken: RenderCancellationToken())
+    }
+
+    public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int,
+                            cancellationToken: RenderCancellationToken, progress: (Double) -> Void) throws -> Data {
+        guard request.region != nil else {
+            return try renderFrame(packet: packet, width: request.width, height: request.height, samplesPerPixel: samplesPerPixel,
+                                   transparentBackground: request.isTransparent, cancellationToken: cancellationToken)
+        }
+        return try cancellationToken.whileRunning {
+            try films.png(request.completed(for: self, packet: packet, samplesPerPixel: samplesPerPixel), packet: packet) { cancellationToken.isCancelled || Task.isCancelled }
+        }
     }
 
     public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
@@ -132,12 +168,16 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         let bytes = try encoder.encode(settings)
         let digest = SHA256.hash(data: bytes).hexText
         // Frames cleaned by the older filter must not end up in one film with new ones.
-        return "\(base)-metal-visibility-\(settings.enableDenoiser ? "v4" : "v3")-\(digest)"
+        // Frames with a shutter from before moving objects were blurred do not continue.
+        return "\(base)-metal-visibility-\(settings.enableDenoiser ? "v4" : "v3")-\(digest)" + (settings.motionBlurShutter > 0 ? "-shutter-v2" : "")
     }
 
     public let rendererBuild: String
     public let pathTracerSettings: PathTracerSettings
+    public var engineKind: RenderEngineKind { .pathTracer }
+    public var tracing: PathTracerSettings { pathTracerSettings }
     private let tracerLock: OSAllocatedUnfairLock<MetalPathTracer>
+    private let films = SceneFilmSource()
     private let onOutput: (@Sendable (PathTraceOutput) -> Void)?
 
     public init(
@@ -187,6 +227,26 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     ) throws -> Data {
         try renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
                         transparentBackground: transparentBackground, cancellationToken: RenderCancellationToken())
+    }
+
+    /// Motion blur needs the project, because it evaluates the scene at many moments. Without blur and region this is the direct route.
+    /// A large picture shows one moment. `RenderNotice.leftOut` says so.
+    public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int,
+                            cancellationToken: RenderCancellationToken, progress: (Double) -> Void) throws -> Data {
+        let isLarge = max(request.width, request.height) > RenderSettings.maxDimension
+        guard request.region != nil || (pathTracerSettings.motionBlurShutter > 0 && !isLarge) else {
+            return try renderFrame(packet: packet, width: request.width, height: request.height, samplesPerPixel: samplesPerPixel,
+                                   transparentBackground: request.isTransparent, cancellationToken: cancellationToken, progress: progress)
+        }
+        let png = try cancellationToken.whileRunning {
+            try films.png(request.completed(for: self, packet: packet, samplesPerPixel: samplesPerPixel), packet: packet) { cancellationToken.isCancelled || Task.isCancelled }
+        }
+        // The passes come from the direct route, which shows the moment when the shutter opens.
+        if pathTracerSettings.enableAOVExport {
+            _ = try renderFrame(packet: packet, width: request.width, height: request.height, samplesPerPixel: samplesPerPixel,
+                                transparentBackground: request.isTransparent, cancellationToken: cancellationToken)
+        }
+        return png
     }
 
     public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
@@ -462,6 +522,8 @@ public final class MockFrameRenderBackend: FrameRenderBackend {
         // Environment
         feedString(packet.environment.preset.rawValue)
         if packet.environment.softAurora { feedString("soft-aurora") }
+        if packet.environment.waterLight != 0 { feedString("water-light"); feedDouble(packet.environment.waterLight) }
+        if packet.environment.fullSkyLight { feedString("full-sky-light") }
         feedDouble(packet.environment.backgroundColor.x)
         feedDouble(packet.environment.backgroundColor.y)
         feedDouble(packet.environment.backgroundColor.z)

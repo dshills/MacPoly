@@ -25,6 +25,7 @@ enum MeshToolFamily: String, CaseIterable {
     var schema: MCPToolSchema {
         var properties: [String: JSONValue] = [
             "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+            "part": MCPToolRegistry.partSetting("\"top\", \"top rim\" or \"points of top\""),
             "action": MCPSchemaBuilder.string(tools.map { "\($0.snakeName): \($0.summary)" }.joined(separator: " "), enumValues: tools.map(\.snakeName))
         ]
         for domain in ComponentDomain.allCases {
@@ -67,10 +68,11 @@ extension MCPToolRegistry {
     static let meshToolSchemas: [MCPToolSchema] = [
         MCPToolSchema(
             name: "mesh_bevel",
-            description: "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).",
+            description: "Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection).",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "part": partSetting("\"top rim\" or \"vertical edges\""),
                     "edgeIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit edge IDs to bevel."),
                     "faceDirection": MCPSchemaBuilder.string("Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
@@ -93,16 +95,16 @@ extension MCPToolRegistry {
         let choices = family.tools.map(\.snakeName).joined(separator: ", ")
         guard let action = args["action"]?.stringValue else { throw invalid("Set 'action' to one of \(choices).") }
         guard let tool = family.tools.first(where: { $0.snakeName == action }) else { throw invalid("'\(action)' is not an action of \(name). Use one of \(choices).") }
-        let known = ["object", "action"] + tool.domains.map(Self.idsKey) + tool.parameters.map(\.id)
+        let known = ["object", "action", "part"] + tool.domains.map(Self.idsKey) + tool.parameters.map(\.id)
         if let extra = args.keys.filter({ !known.contains($0) }).min() {
             throw invalid("\(action) has no setting '\(extra)'. It takes \(known.dropFirst(2).joined(separator: ", ")).")
         }
-        return try await handleMeshTool(tool, args)
+        return try await handleMeshTool(tool, try await withPart(args, domains: tool.domains))
     }
 
     func handleMeshBevel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         // Some clients send null for a setting they leave out.
-        let args = args.filter { !$0.value.isNull }
+        let args = try await withPart(args.filter { !$0.value.isNull }, domains: [.edge])
         let snapshot = await host.readSnapshot()
         let selection = await host.readSelection()
         let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
@@ -238,6 +240,7 @@ extension MCPToolRegistry {
         description: "Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.",
         inputSchema: MCPSchemaBuilder.object(properties: [
             "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+            "part": partSetting("\"top rim\" or \"vertical edges\""),
             "edgeIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Edges to change. Without IDs the current edge selection is used."),
             "length": MCPSchemaBuilder.number("Length of every edge in meters. Connected edges stay centered."),
             "crease": MCPSchemaBuilder.number("From 0 to 1. How sharp the edges stay under Subdivide."),
@@ -250,20 +253,21 @@ extension MCPToolRegistry {
         let args = args.filter { !$0.value.isNull }
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
         let settings = ["length", "crease", "bevelWeight"]
-        if let extra = args.keys.filter({ !(["object", "edgeIDs"] + settings).contains($0) }).min() {
-            throw invalid("edge_set_values has no setting '\(extra)'. It takes edgeIDs, \(settings.joined(separator: ", ")).")
+        if let extra = args.keys.filter({ !(["object", "part", "edgeIDs"] + settings).contains($0) }).min() {
+            throw invalid("edge_set_values has no setting '\(extra)'. It takes part, edgeIDs, \(settings.joined(separator: ", ")).")
         }
         func number(_ key: String) throws -> Double? {
             guard let given = args[key] else { return nil }
             guard let value = given.doubleValue else { throw invalid("'\(key)' must be a number.") }
             return value
         }
+        let picked = try await withPart(args, domains: [.edge])
         let values = MeshEdgeValues(crease: try number("crease"), bevelWeight: try number("bevelWeight"), length: try number("length"))
         guard values != MeshEdgeValues() else { throw invalid("Give at least one of \(settings.joined(separator: ", ")).") }
         let snapshot = await host.readSnapshot(), current = await host.readSelection()
         let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         var ids = current.mode == .edit && current.selectedObjectIDs.contains(object.id) ? current.components(for: object.id).edges : []
-        if let given = args["edgeIDs"] {
+        if let given = picked["edgeIDs"] {
             guard let list = given.arrayValue, case let read = list.compactMap(\.uint64Value), read.count == list.count else { throw invalid("'edgeIDs' must be a list of whole numbers.") }
             ids = Set(read)
         }

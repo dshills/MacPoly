@@ -81,11 +81,21 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
     public var transparent: Bool?
     public var samples: Int?
     public var filename: String?
+    /// Renders the PNG and movie shots. Nil is Quick. EXR shots are always traced.
+    public var engine: RenderEngineKind?
+    /// Samples, bounces, lens and shutter of traced shots. `samples` then counts for Quick only.
+    public var tracing: PathTracerSettings?
+    /// False leaves the project's compositing graph out. True also applies it to EXR shots, which otherwise stay raw.
+    public var compositing: Bool?
 
     public init(package: String, generation: String, width: Int, height: Int,
                 shots: [DeliveryShot], rate: RationalRate, transparent: Bool = false,
-                samples: Int = 1, filename: String = "{shot}-{frame}") {
-        version = shots.contains { $0.useFilmColor == true } ? 2 : 1
+                samples: Int = 1, filename: String = "{shot}-{frame}", engine: RenderEngineKind? = nil,
+                tracing: PathTracerSettings? = nil, compositing: Bool? = nil) {
+        version = engine != nil || tracing != nil || compositing != nil ? 3 : shots.contains { $0.useFilmColor == true } ? 2 : 1
+        self.engine = engine
+        self.tracing = tracing
+        self.compositing = compositing
         self.package = package
         self.generation = generation
         self.width = width
@@ -110,10 +120,16 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
     }
 
     public func validate() throws {
-        guard (1...2).contains(version), Self.safeName(generation), (16...4096).contains(width),
+        guard (1...3).contains(version), Self.safeName(generation), (16...4096).contains(width),
               (16...4096).contains(height), (1...120).contains(rate.value), (1...4096).contains(samples ?? 1),
               (1...1024).contains(shots.count), Set(shots.map { $0.name.lowercased() }).count == shots.count else {
-            throw DeliveryError("Use delivery version 1 or 2, unique shot names, a valid generation, 16…4096 dimensions and 1…120 fps.")
+            throw DeliveryError("Use delivery version 1 to 3, unique shot names, a valid generation, 16…4096 dimensions and 1…120 fps.")
+        }
+        guard version >= 3 || (engine == nil && tracing == nil && compositing == nil) else {
+            throw DeliveryError("Use delivery version 3 to choose the engine, its settings or compositing.")
+        }
+        if let tracing, tracing.motionBlurShutter > 0, engine != .pathTracer, shots.contains(where: { $0.graph == nil && $0.image != .exr }) {
+            throw DeliveryError(RenderEngineKind.raster.motionBlurRefusal!)
         }
         var names = Set<String>()
         var count = 0
@@ -137,7 +153,10 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
                 }
                 last = cut.frame
             }
-            if shot.graph == nil, shot.image != .exr, ![1,4].contains(samples ?? 1) {
+            if shot.image == .exr, shot.passes == true, usesProjectGraph(shot) {
+                throw DeliveryError("Composited pictures have no passes. Turn off passes in '\(shot.name)', or turn off compositing for this delivery.")
+            }
+            if shot.graph == nil, shot.image != .exr, engine != .pathTracer, ![1,4].contains(samples ?? 1) {
                 throw DeliveryError("Use 1 or 4 samples for raster source shots.")
             }
             if let movie = shot.movie {
@@ -175,6 +194,20 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
                 throw DeliveryError("Pass groups require a source EXR shot.")
             }
         }
+    }
+
+    /// Settings of traced pictures. Older plans traced EXR files with these fixed values.
+    func traceSettings() -> PathTracerSettings {
+        var settings = tracing ?? PathTracerSettings(samplesPerPixel: samples ?? 1, maxBounces: 4, enableDenoiser: false)
+        settings.enableAOVExport = false
+        return settings
+    }
+
+    /// Pictures that another shot composites stay raw.
+    func usesProjectGraph(_ shot: DeliveryShot) -> Bool {
+        guard compositing != false, shot.graph == nil else { return false }
+        let isRead = shots.contains { $0.inputs?.values.contains(shot.name) == true }
+        return !isRead && (shot.image != .exr || compositing == true)
     }
 
     static func safeName(_ value: String) -> Bool {

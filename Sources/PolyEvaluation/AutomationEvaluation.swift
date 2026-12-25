@@ -42,7 +42,19 @@ public extension AutomationServices {
             ])
         }, shatter: { id, settings, scene in try Shatter.result(scene, object: id, settings: settings) }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) },
               attachments: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+        services.poseHands = { try HandPosing.command(for: $0, in: $1) }
+        services.swingHair = { try HairMotion.adding(to: $0, of: $1, in: $2) }
+        services.settlePoses = { HairMotion.settled($0, in: $1) }
         services.budgetPoses = { $1.budgetPoses(for: $0) }
+        services.reduceBones = { rig, request, scene in
+            let made = try BoneReducer(rig, in: scene).reduce(request)
+            var output: [String: Any] = ["before": made.before, "after": made.after, "points": made.points, "notes": made.notes, "summary": made.summary,
+                                         "removed": made.gone.map { gone in
+                ["boneID": gone.bone.uuidString, "name": gone.name, "heirs": gone.heirs.map { ["boneID": $0.bone.uuidString, "name": $0.name, "share": $0.share] as [String: Any] }] as [String: Any]
+            }]
+            output["shift"] = made.shift.map { ["most": $0.most, "usual": $0.usual, "clip": $0.clip, "frame": $0.frame, "object": $0.object] as [String: Any] }
+            return (made.command, output)
+        }
         services.removeLight = { ids, scene in try LightBaker.removal(ids, in: scene) }
         return services
     }

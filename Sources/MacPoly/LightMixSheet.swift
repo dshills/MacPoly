@@ -12,7 +12,7 @@ actor LightMixWorker {
     private var tracer: MetalPathTracer?
     private var picture: LightMixPicture?
     private var packet: RenderPacket?
-    private var denoise = true, transparent = false
+    private var denoise = true, sceneGlow = true, transparent = false
 
     /// Returns the names of the groups in the picture.
     func trace(_ request: QuickRenderRequest, scale: Double, progress: @Sendable (Double) -> Void) throws -> [String] {
@@ -27,13 +27,13 @@ actor LightMixWorker {
         let made = try LightMixPicture.trace(next, width: side(settings.width), height: side(settings.height), settings: key.tracing,
                                              transparentBackground: settings.transparentBackground, with: tracer,
                                              isCancelled: { Task.isCancelled }, progress: progress)
-        (picture, packet, denoise, transparent) = (made, next, key.tracing.enableDenoiser, settings.transparentBackground)
+        (picture, packet, denoise, sceneGlow, transparent) = (made, next, key.tracing.enableDenoiser, key.tracing.sceneGlow, settings.transparentBackground)
         return made.names
     }
 
     func png(_ mixes: [String: LightMix]) throws -> Data {
         guard let picture, let packet, let tracer else { throw PolyCoreError.invalidOperation("Render the picture first.") }
-        return try tracer.finishedPNG(picture, mixes: mixes, look: packet, denoise: denoise, transparentBackground: transparent)
+        return try tracer.finishedPNG(picture, mixes: mixes, look: packet, denoise: denoise, sceneGlow: sceneGlow, transparentBackground: transparent)
     }
 
     func save(_ mixes: [String: LightMix], to url: URL) throws {

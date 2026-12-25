@@ -12,6 +12,8 @@ final class TracingKernel: @unchecked Sendable {
         static let shapedLights = Needs(rawValue: 2)
         /// The picture records its light groups. Only together with `shapedLights`.
         static let lightGroups = Needs(rawValue: 4)
+        /// Parts of the sky are far brighter than the rest.
+        static let aimedSky = Needs(rawValue: 8)
     }
 
     let plain: any MTLComputePipelineState
@@ -36,10 +38,12 @@ final class TracingKernel: @unchecked Sendable {
 
     private static func make(in library: any MTLLibrary, for needs: Needs) throws -> any MTLComputePipelineState {
         var settlingTies = needs.contains(.settlingTies), shapedLights = needs.contains(.shapedLights), lightGroups = needs.contains(.lightGroups)
+        var aimedSky = needs.contains(.aimedSky)
         let constants = MTLFunctionConstantValues()
         constants.setConstantValue(&settlingTies, type: .bool, index: 0)
         constants.setConstantValue(&shapedLights, type: .bool, index: 1)
         constants.setConstantValue(&lightGroups, type: .bool, index: 2)
+        constants.setConstantValue(&aimedSky, type: .bool, index: 3)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {
             throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
         }

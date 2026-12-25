@@ -49,6 +49,10 @@ struct LightingPanel: View {
                 Toggle("Show the sky behind the scene", isOn: Binding(
                     get: { env.hdriVisibleInBackground }, set: { on in update { $0.hdriVisibleInBackground = on } }))
                     .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("Full sunlight from the sky", isOn: Binding(
+                    get: { env.fullSkyLight }, set: { on in update { $0.fullSkyLight = on } }))
+                    .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                    .help("Realistic pictures get all the light of a sun in the sky, with less grain. Off keeps the darker look of older projects.")
             }
             Divider()
             VStack(alignment: .leading, spacing: 8) {

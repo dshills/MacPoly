@@ -45,7 +45,7 @@ extension InterfacePicture {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
     }
 
-    private static func drawing(_ name: String, width: CGFloat = 800, height: CGFloat = 500) throws -> URL {
+    static func drawing(_ name: String, width: CGFloat = 800, height: CGFloat = 500) throws -> URL {
         let context = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.setFillColor(CGColor(srgbRed: 0.08, green: 0.24, blue: 0.5, alpha: 1))

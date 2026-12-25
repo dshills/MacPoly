@@ -493,6 +493,15 @@ public struct FrameUniforms: Sendable {
     var shadowWindow0 = SIMD4<Float>.zero, shadowWindow1 = SIMD4<Float>.zero
     /// x = shadow depth per meter, y = size of a pixel of the first picture in meters, z = 1 when some surfaces let light pass.
     var shadowUse = SIMD4<Float>.zero
+    /// x, y = place of the camera in the world along x and z, z = seconds, w = strength of light patterns under water, 0 without water.
+    var waterLight = SIMD4<Float>.zero
+
+    /// Strength and seconds, or zero in a scene without water.
+    static func waterLight(_ packet: RenderPacket) -> (strength: Float, seconds: Float) {
+        let strength = packet.environment.waterLight
+        guard strength > 0, packet.materials.values.contains(where: \.isWater) else { return (0, 0) }
+        return (Float(min(strength, 1)), Float(TimeClock.ticksToSeconds(packet.evaluatedTick)))
+    }
 
     public static let flagXRay: UInt32 = 1 << 0
     public static let flagStudioOverride: UInt32 = 1 << 1

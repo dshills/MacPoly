@@ -143,6 +143,9 @@ public struct InspectorView: View {
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
                                 FaceSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                StrapSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                RuffleSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                HandSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
@@ -2400,6 +2403,20 @@ public struct InspectorView: View {
                     .accessibilityIdentifier("macpoly.inspector.env.softAurora")
                 }
 
+                if editorState.snapshot.materials.values.contains(where: \.isWater) {
+                    Toggle("Sunlight Patterns Under Water", isOn: Binding(
+                        get: { env.waterLight > 0 },
+                        set: { on in
+                            var copy = env
+                            copy.waterLight = on ? 1 : 0
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ))
+                    .controlSize(.small)
+                    .help("Ripples draw bright lines on what lies below the water. They need a sun and move while the animation plays.")
+                    .accessibilityIdentifier("macpoly.inspector.env.waterLight")
+                }
+
                 HStack {
                     Text("Brightness")
                         .font(.caption)
@@ -2470,6 +2487,18 @@ public struct InspectorView: View {
                 .font(.caption)
                 .accessibilityLabel("Show HDRI Skybox")
                 .accessibilityIdentifier("macpoly.inspector.env.showSkybox")
+
+                Toggle("Full sunlight from the sky", isOn: Binding(
+                    get: { env.fullSkyLight },
+                    set: { v in
+                        var copy = env
+                        copy.fullSkyLight = v
+                        _ = editorState.commit(.updateEnvironment(copy))
+                    }
+                ))
+                .font(.caption)
+                .help("Realistic pictures get all the light of a sun in the sky, with less grain. Off keeps the darker look of older projects.")
+                .accessibilityIdentifier("macpoly.inspector.env.fullSkyLight")
 
                 HStack {
                     Text("Turn sky")

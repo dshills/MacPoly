@@ -145,6 +145,8 @@ extension USDSceneBuilder {
         var space = matrix_identity_double4x4
         var restJoints = [simd_double4x4]()
 
+        func title(_ joint: Int) -> String { paths[joint].split(separator: "/").last.map(String.init) ?? "" }
+
         init(place: Int, source: SkinSource) {
             self.place = place
             self.source = source
@@ -484,18 +486,31 @@ extension USDSceneBuilder {
             }
             for (number, rig) in moving.enumerated() {
                 let full = jointWorlds(rig, at: sample.time, space: world(rig.place, at: sample.time, worlds: &worlds)), rigid = full.map(\.rigid)
+                var sized = [simd_double4x4]()
                 for (joint, parent) in rig.parents.enumerated() {
                     guard full[joint].isFinite else { throw ExchangeError.invalidInput("‘\(rig.paths[joint])’ has an invalid animated transform.") }
                     let size = rigid[joint].inverse * full[joint], held = rig.restJoints[joint].rigid.inverse * rig.restJoints[joint]
-                    if size.distance(to: held) > 1e-3 { stretched.insert(rig.paths[joint].split(separator: "/").last.map(String.init) ?? "") }
-                    poses[number][joint].append(FBXImporter.parts((parent.map { rigid[$0].inverse } ?? matrix_identity_double4x4) * rigid[joint]).transform)
+                    var bone = rigid[joint]
+                    if size.distance(to: held) > 1e-3 {
+                        // Its size at rest is in the bind matrix, so only the change stays.
+                        let changed = full[joint] * held.inverse
+                        if changed.isFinite, changed.inverse.isFinite { bone = changed } else { stretched.insert(rig.title(joint)) }
+                    }
+                    sized.append(bone)
+                    let own = FBXImporter.parts((parent.map { sized[$0].inverse } ?? matrix_identity_double4x4) * bone)
+                    if own.sheared { slanted.insert(rig.title(joint)) }
+                    poses[number][joint].append(own.transform)
                 }
             }
         }
         for index in objects { if let id = places[index].object, let rest = snapshot.objects[id]?.transform { made.transforms(id, transforms[index]!, rest: rest) } }
         for (number, rig) in moving.enumerated() {
             let rest = Dictionary((snapshot.skeletons[rig.id]?.joints ?? []).map { ($0.id, $0.restLocalTransform) }, uniquingKeysWith: { a, _ in a })
-            for (joint, id) in rig.joints.enumerated() { made.joint(rig.id, id, poses[number][joint], rest: rest[id] ?? .identity) }
+            for (joint, id) in rig.joints.enumerated() {
+                let values = poses[number][joint], still = rest[id] ?? .identity
+                made.joint(rig.id, id, values, rest: still)
+                if !made.size(rig.id, id, values.map(\.scale), rest: still.scale) { stretched.insert(rig.title(joint)) }
+            }
         }
         for item in lenses {
             switch snapshot.objects[item.object]?.kind {
@@ -524,7 +539,7 @@ extension USDSceneBuilder {
             made.numbers(.shapeKeyWeight(item.object, item.key), values.map(ShapeKey.arriving), rest: rest)
         }
         if outside { warn("Shape keys work from -1000 to 1000 percent. Values beyond that were limited.") }
-        if !stretched.isEmpty { warn("Bones cannot change size over time. Scaling of \(FBXImporter.list(stretched)) was left out.") }
+        if !stretched.isEmpty { warn("The changing size of \(FBXImporter.list(stretched)) was left out, because it turns the bone inside out.") }
         if !slanted.isEmpty { warn("Slanted scale cannot be kept while \(FBXImporter.list(slanted)) moves.") }
         for item in movers {
             guard let mesh = snapshot.meshes[item.mesh], let object = snapshot.objects[item.object], let property = item.content.property("points") else { continue }

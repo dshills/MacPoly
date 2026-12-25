@@ -71,10 +71,11 @@ struct HairGrowth {
         func depth(_ i: Int) -> (over: Double, across: Double) {
             let p = points[i], way = simd_normalize(points[min(i + 1, last)] - points[max(i - 1, 0)]), share = Double(i) / Double(last), across = hypot(way.x, way.z)
             guard p.z > 0, abs(p.x) < 0.27, p.y > -0.35 else { return (0, across) }
-            return (max(0, head.brow - p.y + width * 0.8 * (1 - share) * across), across)
+            return (max(0, head.brow - p.y + width * (1 - share * 0.8) * across), across)
         }
         let deep = (0...last).map(depth), most = deep.map(\.over).max() ?? 0
-        if most > 0, most < 0.16, deep.allSatisfy({ $0.over == 0 || $0.across > 0.6 }) {
+        // A lock that is combed up only touches the brows with its root, so it starts higher.
+        if most > 0, most < 0.16, points[last].y > points[0].y + 0.1 || deep.allSatisfy({ $0.over == 0 || $0.across > 0.6 }) {
             for i in 0...last {
                 let from = points[i], gap = max(0, simd_length(from) - head.radius(simd_normalize(from)))
                 points[i] = head.clear(from + [0, most, 0], by: gap)

@@ -159,21 +159,17 @@ final class RiggedSculptTests: XCTestCase {
         XCTAssertEqual(FBXExporter(scene.doc, options: .init(selection: nil, frame: nil, convention: .unreal)).report.errors.map(\.message), [])
     }
 
-    /// USD keeps no bones for any rig. It gets the fine surface in its bent pose, and the report says what stays behind.
-    func testUSDGetsTheBentSurfaceAndSaysWhatItLeavesOut() throws {
+    /// USD gets the fine surface with its bones, bent as the app shows it.
+    func testUSDGetsTheFineSurfaceWithItsBones() throws {
         let scene = try arm(), report = USDExporter.preflightUSDExport(snapshot: scene.doc)
         XCTAssertFalse(report.isBlocked)
-        let loss = try XCTUnwrap(report.losses.first { $0.message.contains("Skin weights") })
-        XCTAssertEqual(loss.affectedEntities, ["Arm"])
+        XCTAssertFalse(report.losses.contains { $0.message.contains("Skin weights") }, "\(report.losses.map(\.message))")
         let text = try USDExporter.exportUSDA(snapshot: scene.doc, options: .init(approvedLosses: report.requiredLossCodes)).usdaString
-        let list = try XCTUnwrap(text.range(of: "point3f[] points = [")), end = try XCTUnwrap(text[list.upperBound...].firstIndex(of: "]"))
-        let numbers = text[list.upperBound..<end].split { "(), \n".contains($0) }.compactMap { Double($0) }, want = try places(shown(scene, .full))
-        XCTAssertEqual(numbers.count % 3, 0)
-        XCTAssertGreaterThanOrEqual(numbers.count / 3, want.count)
-        for i in stride(from: 0, to: numbers.count, by: 3) {
-            let point = SIMD3(numbers[i], numbers[i + 1], numbers[i + 2])
-            XCTAssertLessThan(try XCTUnwrap(want.map { simd_distance($0, point) }.min()), 1e-4)
-        }
+        XCTAssertTrue(text.contains("def Skeleton "))
+        let back = try USDImporter.importUSD(data: Data(text.utf8)).snapshot, want = try places(shown(scene, .full))
+        let packet = SceneEvaluator().evaluate(snapshot: back, clipID: nil, frame: 0, quality: .full), got = try places(only(packet)).map(packet.instances[0].worldMatrix.transformPoint)
+        XCTAssertGreaterThanOrEqual(got.count, want.count)
+        for point in got { XCTAssertLessThan(try XCTUnwrap(want.map { simd_distance($0, point) }.min()), 1e-4) }
     }
 
     /// A clip asks for the same weights in every frame, so only the first one may cost much.

@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
 import PolyJobs
+import PolyMetal
 
 // MARK: - Render Workspace Panel & Global Job Queue (REND-02 / REND-03)
 
@@ -33,14 +34,13 @@ struct RenderWorkspaceView: View {
         }
     }
 
-    private func announce(_ text: String, file: URL, job: NoticeJob) {
+    private func announce(_ text: String, file: URL, job: NoticeJob, note: String? = nil) {
         submissionFeedback = nil
-        notice = (RenderNotice(file: file.lastPathComponent, working: text), job)
+        notice = (RenderNotice(file: file.lastPathComponent, working: text, note: note), job)
     }
     @State private var showTracking = false
     @State private var showTimeline = false
     @State private var showingShaderPasses = false
-    @State private var showingCompositorStudio: Bool = false
     @State private var measuring: Task<Void, Never>?
     @State private var showingLightMix = false
 
@@ -62,6 +62,8 @@ struct RenderWorkspaceView: View {
             if isMovie { return "Movies can have up to 4,096 pixels a side. Choose a smaller size." }
             if editorState.renderEngine != .pathTracer { return "This size needs Realistic quality. Quick pictures can have up to 4,096 pixels a side." }
             if editorState.pathTracerSettings.enableAOVExport { return "This size cannot save color, normal and depth layers. Turn them off under More Options." }
+            if editorState.snapshot.compositeGraph?.isActive == true { return "Compositing works on pictures of up to 4,096 pixels a side. Choose a smaller size, or turn off Use in Renders under Compositing." }
+            if editorState.renderRegion != nil { return "This size cannot be rendered in part. Clear the render region first." }
         }
         return nil
     }
@@ -80,6 +82,7 @@ struct RenderWorkspaceView: View {
                     activity
                     StudioSection("Shot", systemImage: "video", open: true) { shotControls }
                     StudioSection("Quality", systemImage: "sparkles", open: true) { qualityControls }
+                    StudioSection("Compositing", systemImage: "camera.filters", open: true) { CompositePanel(editor: editorState, chrome: chrome) }
                     StudioSection("Size and File", systemImage: "aspectratio", open: true) { fileControls }
                     StudioSection("More Options", systemImage: "slider.horizontal.3") { advancedControls }
                     StudioSection("Finish the Footage", systemImage: "wand.and.stars") { finishingControls }
@@ -101,7 +104,6 @@ struct RenderWorkspaceView: View {
         }
         .sheet(isPresented: $showingShaderPasses) { ShaderAOVPanel(editor: editorState) }
         .sheet(isPresented: $showingLightMix) { LightMixSheet(editor: editorState) }
-        .sheet(isPresented: $showingCompositorStudio) { CompositorStudioSheetView(editorState: editorState) }
         .sheet(isPresented: $showTracking) { TrackingWorkspaceView(editor: editorState) }
         .sheet(isPresented: $showTimeline) { SequenceSheet(editorState: editorState) }
         .accessibilityElement(children: .contain)
@@ -260,6 +262,7 @@ struct RenderWorkspaceView: View {
                 StudioHint("Follows real light for true shadows, glass and reflections. Takes longer.")
                 pathSampling
             }
+            MotionBlurControl(editor: editorState)
             ViewLightToggle(editor: editorState)
         }
     }
@@ -294,6 +297,7 @@ struct RenderWorkspaceView: View {
                     dimension("Height", \.height)
                 }
             }
+            if !isMovie { RenderRegionControl(editor: editorState) }
             if isMovie {
                 row("File") {
                     Picker("Output Format", selection: $outputFormat) {
@@ -333,6 +337,9 @@ struct RenderWorkspaceView: View {
             Toggle("Clean up grain", isOn: $editorState.pathTracerSettings.enableDenoiser)
                 .help("Smooths the speckles that are left after the last pass")
                 .accessibilityIdentifier("macpoly.render.pathTracer.denoiserToggle")
+            Toggle("Scene glow", isOn: $editorState.pathTracerSettings.sceneGlow)
+                .help("Shows the glow around bright areas as the live view does. Its strength and reach are in the scene's look.")
+                .accessibilityIdentifier("macpoly.render.pathTracer.glowToggle")
         }
         .accessibilityIdentifier("macpoly.render.pathTracerControls")
     }
@@ -406,8 +413,6 @@ struct RenderWorkspaceView: View {
                 Button("Mix Lights…") { showingLightMix = true }
                     .help("Change the strength and color of lights in a finished picture")
                     .accessibilityIdentifier("macpoly.render.mixLights")
-                Button("Combine Render Layers…") { showingCompositorStudio = true }
-                    .accessibilityIdentifier("macpoly.render.openCompositorButton")
             }
             Button("Track or Steady a Video…") { showTracking = true }
             DrawingStudioButton(editor: editorState)
@@ -697,7 +702,7 @@ struct RenderWorkspaceView: View {
                 submissionFeedback = nil
                 let alert = NSAlert()
                 alert.messageText = "Render a picture of \(size) pixels?"
-                alert.informativeText = estimate.summary + " You can keep working meanwhile, but keep MacPoly open: quitting it loses the unfinished picture."
+                alert.informativeText = estimate.summary + (RenderNotice.leftOut(request.settings, tracing).map { " " + $0 } ?? "") + " You can keep working meanwhile, but keep MacPoly open: quitting it loses the unfinished picture."
                 alert.addButton(withTitle: "Render…")
                 alert.addButton(withTitle: "Cancel")
                 if alert.runModal() == .alertFirstButtonReturn { submitSingleFrame() }
@@ -715,11 +720,12 @@ struct RenderWorkspaceView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let frame = editorState.currentFrame
-        let request = RenderJobRequest(
+        var request = RenderJobRequest(
             snapshot: editorState.inViewLight(editorState.committedSnapshot),
             target: .singleFrame(frame: frame, outputURL: url),
             collisionPolicy: collisionPolicy == .resume ? .refuseExisting : collisionPolicy
         )
+        request.region = FilmRegion(part: editorState.renderRegion, width: settings.width, height: settings.height)
         let engine = editorState.renderEngine
         let ptSettings = editorState.pathTracerSettings
         let aovDir: URL? = (engine == .pathTracer && ptSettings.enableAOVExport)
@@ -740,7 +746,8 @@ struct RenderWorkspaceView: View {
                 if let aovDir {
                     announce("Rendering frame \(frame) to \(url.lastPathComponent). Its layers go into the folder “\(aovDir.lastPathComponent)”.", file: url, job: .render(id))
                 } else {
-                    announce("Rendering frame \(frame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick")).", file: url, job: .render(id))
+                    announce("Rendering frame \(frame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick")).", file: url, job: .render(id),
+                             note: engine == .pathTracer ? RenderNotice.leftOut(request.settings, ptSettings) : nil)
                 }
             } catch {
                 submissionFeedback = error.localizedDescription
