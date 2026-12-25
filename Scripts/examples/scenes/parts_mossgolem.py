@@ -245,6 +245,37 @@ def eye(side):
     return m
 
 
+def lid(side):
+    """A lid of stone that slides down over the eye: a slightly wider cap about the same middle. Built closed."""
+    out = BODY.eyes[side][1]; right = unit(cross((0, 1, 0), out)); up = cross(out, right); n = 10; m = Mesh(); edge = 36 * pi / 180; ball_ = BALL + .0028
+    rows = [[(u, tau * (i + k) / n) for i in range(n)] for u, k in ((edge, 0), (edge * .55, .5))]; top = m.point(mul(out, ball_))
+    ids = [[m.point(mul(add(mul(out, cos(u)), mul(add(mul(right, cos(a)), mul(up, sin(a))), sin(u))), ball_)) for u, a in r] for r in rows]; spots = [[(.5 + .5 * u / edge * cos(a), .5 - .5 * u / edge * sin(a)) for u, a in r] for r in rows]
+    def face(c, uv): LOOKS[id(m), len(m.faces)] = ("lid", uv); m.face(c, 0, True)
+    for i in range(n):
+        j = (i + 1) % n; (a, b), (p, q) = ids, spots
+        face((a[i], a[j], b[i]), (p[i], p[j], q[i])); face((a[j], b[j], b[i]), (p[j], q[j], q[i])); face((b[i], b[j], top), (q[i], q[j], (.5, .5)))
+    return m
+
+
+def lids(where, open_):
+    """Turns both lids. 1: they rest out of sight in the stone above the eyes. 0: closed."""
+    for s, n in ((1, "L"), (-1, "R")): where[f"lid.{n}"] = (both(where["head"][0], spin(unit(cross((0, 1, 0), BODY.eyes[s][1])), -72 * open_)), where[f"eye.{n}"][1])
+    return where
+
+
+def tufts(m, c, at):
+    """Short tufts of three blades along the edge of the moss, and a few on top."""
+    x, y, z = c.axes; q = random.Random(17)
+    def on(t, a): d = add(mul(y, cos(t)), add(mul(x, sin(t) * sin(a)), mul(z, sin(t) * cos(a)))); return add(at, c.at(d, c.where(d)[2]))
+    for i in range(38):
+        crown = i >= 27; a = tau * (i + q.uniform(-.3, .3)) / 27 if not crown else tau * (i - 27) / 11 + q.uniform(-.3, .3); part = q.uniform(.955, .985) if not crown else q.uniform(.25, .66); t = c.reach(a) * part * pi / 180
+        p = on(t, a); down = unit(sub(on(t + .04, a), p)); side = unit(sub(on(t, a + .04), p)); out = unit(cross(side, down)); out = out if dot(out, sub(p, at)) > 0 else mul(out, -1)
+        front = max(0, cos(a)) ** 2 * (not crown); long = q.uniform(.021, .030) * (1 - .42 * front) * (1 if not crown else 1.05); root = sub(p, mul(out, .004))
+        for k in (-1, 0, 1):
+            way = unit(add(add(mul(out, .42 if not crown else 1), mul(down, 1 if not crown else .15)), mul(side, (.42 if not crown else .5) * k + q.uniform(-.12, .12)))); e = mul(unit(add(side, mul(down, .3 * k))), .0062 if not crown else .0052); b = add(root, mul(side, (.0088 if not crown else .0040) * k)); tip = add(b, mul(way, long * (1 if k == 0 else .78)))
+            LOOKS[id(m), len(m.faces)] = ("tuft", ((0, 1), (1, 1), (.5, 0))); f = (m.point(sub(b, e)), m.point(add(b, e)), m.point(tip)); m.face(f, 1, True)
+
+
 def eyeball(side):
     p, out = BODY.eyes[side]
     return add(BODY_AT, sub(p, mul(out, BALL + .0015)))
@@ -301,7 +332,7 @@ def curve_(points, steps):
     return out
 
 
-SNAIL = 1.25                                    # its size
+SNAIL = 1.66                                    # its size
 
 
 def snail(hidden=0.0):
@@ -309,7 +340,7 @@ def snail(hidden=0.0):
     m = Mesh(); k = SNAIL
     m.join(tube([(0, .0062, -.024), (0, .0062, -.004), (0, .0068, .014), (0, .015, .024)], [.002, .0062, .0062, .0048], 6)); body = len(m.faces)
     m.join(lathe([(0, -.0085), (.010, -.007), (.0145, 0), (.010, .007), (0, .0085)], 10), (0, .0205, -.004), (0, 0, 90)); shell = len(m.faces)
-    for s in (-1, 1): m.join(tube([(s * .002, .017, .025), (s * lerp(.006, .0025, hidden), lerp(.031, .0185, hidden), lerp(.032, .0262, hidden))], [.0021, .0028], 5))
+    for s in (-1, 1): m.join(tube([(s * .002, .0138, .0225), (s * lerp(.006, .0025, hidden), lerp(.031, .0185, hidden), lerp(.032, .0262, hidden))], [.0021, .0028], 5))
     m.points = [mul(p, k) for p in m.points]
     for i, f in enumerate(m.faces):
         if body <= i < shell: LOOKS[id(m), i] = ("shell", tuple((.5 + (m.points[c][2] / k + .004) / .031, .5 - (m.points[c][1] / k - .0205) / .031) for c in f))
@@ -333,8 +364,8 @@ def parts():
         d = unit((x, 1, z)); root = add(BODY_AT, mul(BODY.plain(d), 1.02)); a, b = frame(d)
         for k, (turn_, l) in enumerate(((.3, 1), (2.5, .8), (4.4, .65))):
             leaf(cap, root, unit(add(d, mul(add(mul(a, cos(turn_)), mul(b, sin(turn_))), .55))), long * l, long * .19, 1, .5, ((0, .7), (.45, 1), (.85, .62), (1, 0)))
-    out.append(("Moss Cap", "body", cap))
-    for s, name in ((1, "L"), (-1, "R")): out += [(f"Eye.{name}", f"eye.{name}", eye(s))]
+    tufts(cap, pads, BODY_AT); out.append(("Moss Cap", "body", cap))
+    for s, name in ((1, "L"), (-1, "R")): out += [(f"Eye.{name}", f"eye.{name}", eye(s)), (f"Lid.{name}", f"lid.{name}", lid(s))]
     out += [("Stem", "stem", stem(0)), ("Flower", "bell", stem(1))]
     # Every stone its own: radii, worn planes. Front of a limb is +Z, its outer side is +X on the left.
     own = {
@@ -429,7 +460,7 @@ def bones(body=(0, 0, 0), lean=(0, 0, 0), feet=None, hands=None, stalk=(0, 0), c
         if aim: v = sub(aim, on(c)); to = unit(tuple(sum(r[k][i] * v[k] for k in range(3)) for i in range(3)))
         far = acos(clamp(dot(way, to), -1, 1)); axis = cross(way, to)
         out[f"eye.{n}"] = (both(r, spin(axis, min(far * 180 / pi, 10))) if length(axis) > 1e-6 else r, on(c))
-    return out
+    return lids(out, 1)
 
 
 LOOK = dict(body=(0, .006, .010), lean=(17, 14, -7), stalk=(4, 10),
@@ -452,7 +483,7 @@ REST = dict(body=(0, 0, 0), lean=(0, 0, 0), stalk=(0, 0), feet={s: (s * .086, 0,
 
 def drift(where, t, much=1.0):
     """The stones hover: every one floats a millimeter or two in its own time."""
-    for i, name in enumerate(sorted(where)):
+    for i, name in enumerate(sorted(n for n in where if n[:3] != "lid")):
         kind = name.split(".")[0]; r, p = where[name]; a = tau * t + i * 2.4
         far = {"arm": .0018, "forearm": .0026, "hand": .0022, "fingers": .0014, "thumb": .0022}.get(kind, 0) * much
         if far: where[name] = (both(r, turn(1.6 * much * sin(a), 0, 1.3 * much * cos(a + 1))), add(p, (far * .5 * cos(a), far * sin(a), far * .5 * sin(a + 2))))
@@ -460,22 +491,22 @@ def drift(where, t, much=1.0):
 
 
 def blink(t, *times):
-    """How far the eyes are open, 1 to a slit. Times and t in frames."""
-    return min((lerp(.07, 1, smoothstep(1.2, 4.2, abs(t - at))) for at in times), default=1)
+    """How far the eyes are open, 1 to 0. Times and t in frames."""
+    return min((smoothstep(1.1, 4.4, abs(t - at)) for at in times), default=1)
 
 
 def idle(f):
     """Breathing, hovering, a look around and two blinks."""
     t = f / 96; a = tau * t; side = .30 * sin(a) * smoothstep(0, .25, abs(sin(a)))
     p = dict(REST, body=(.003 * sin(a), .0035 * sin(2 * a) + .002, 0), lean=(1.5 + 1.2 * sin(2 * a - .6), 6 * sin(a), 1.2 * sin(a)), stalk=(4 * sin(2 * a - 1.4), 5 * sin(2 * a - 2.2)), look=(1.6 * sin(a), .30 + .1 * cos(a), 1.4))
-    return drift(bones(**p), t), blink(f, 34, 78, 84), 0
+    return lids(drift(bones(**p), t), blink(f, 34, 78, 84)), 0
 
 
 def look(f):
     """It studies the snail. The snail gets shy, draws in its feelers, and trusts it again."""
     t = f / 120; a = tau * t; shy = smoothstep(34, 40, f) * (1 - smoothstep(66, 88, f)); near = smoothstep(26, 42, f) * (1 - smoothstep(48, 74, f))
     p = dict(LOOK, body=(.004 * near, .006 + .002 * sin(2 * a), .010 + .008 * near), lean=(17 + 3.5 * near + .7 * sin(2 * a), 14 + 2 * near, -7 - 3 * near), stalk=(4 + 4 * sin(2 * a), 10 + 7 * sin(2 * a - .9) - 7 * sin(-.9)))
-    return drift(bones(**p), t, .5), blink(f, 58, 104), shy
+    return lids(drift(bones(**p), t, .5), blink(f, 58, 104)), shy
 
 
 def wave(f):
@@ -485,10 +516,10 @@ def wave(f):
     p = between(REST, goal, up); wrist, elbow, fingers, palm = p["hands"][1]
     p["hands"][1] = (add(wrist, (.05 * mid + .020 * w, 0, .05 * mid)), elbow, add(fingers, (1.0 * mid + .42 * w, 0, .3 * mid)), add(palm, (0, -.8 * mid, 0)))
     p["lean"] = add(p["lean"], (0, 5 * up, 1.6 * w)); p["stalk"] = (p["stalk"][0], p["stalk"][1] + 9 * w); p["look"] = (.3 * up, .32, 1.5)
-    return drift(bones(**p), f / 72, .6), blink(f, 8, 62), 0
+    return lids(drift(bones(**p), f / 72, .6), blink(f, 8, 62)), 0
 
 
-def stroll(f): return drift(bones(**walk(f / 32)), f / 32, .5), blink(f, 21), 0
+def stroll(f): return lids(drift(bones(**walk(f / 32)), f / 32, .5), blink(f, 21)), 0
 
 
 CLIPS = {"Look at the Snail": (120, look), "Idle": (96, idle), "Walk": (32, stroll), "Wave": (72, wave)}
@@ -512,7 +543,7 @@ def walk(t):
 
 # ---- The skeleton --------------------------------------------------------------------------------
 ABOVE = {"body": None, "chest": "body", "head": "chest", "stem": "head", "bell": "stem", "snail": None}
-for _n in "LR": ABOVE |= {f"eye.{_n}": "head", f"arm.{_n}": "chest", f"forearm.{_n}": f"arm.{_n}", f"hand.{_n}": f"forearm.{_n}", f"fingers.{_n}": f"hand.{_n}", f"thumb.{_n}": f"hand.{_n}", f"thigh.{_n}": "body", f"leg.{_n}": f"thigh.{_n}", f"foot.{_n}": f"leg.{_n}"}      # chest, head and thighs hold no stone: with them the bones are those that games know from people
+for _n in "LR": ABOVE |= {f"eye.{_n}": "head", f"lid.{_n}": "head", f"arm.{_n}": "chest", f"forearm.{_n}": f"arm.{_n}", f"hand.{_n}": f"forearm.{_n}", f"fingers.{_n}": f"hand.{_n}", f"thumb.{_n}": f"hand.{_n}", f"thigh.{_n}": "body", f"leg.{_n}": f"thigh.{_n}", f"foot.{_n}": f"leg.{_n}"}      # chest, head and thighs hold no stone: with them the bones are those that games know from people
 TITLE = {"body": "Hips", "bell": "Flower", "snail": "Perch", "arm.L": "UpperArm.L", "arm.R": "UpperArm.R", "leg.L": "Shin.L", "leg.R": "Shin.R"}
 
 
@@ -536,7 +567,7 @@ def axis_angle(r):
     return unit(n), a * 180 / pi
 
 
-def moves(where, rest, open_=1.0):
+def moves(where, rest):
     """What each bone does, measured from the rest pose, parents first. The snail is a prop that stands straight on its bone, so its bone takes the whole turn."""
     out, now = [], {None: (SAME, (0, 0, 0), (0, 0, 0))}
     for b, up in ABOVE.items():
@@ -545,7 +576,6 @@ def moves(where, rest, open_=1.0):
         axis, degrees = axis_angle(both(r, turned_back(pr)))
         out.append({"bone": title(b), "offset": [round(v, 6) for v in sub(where[b][1], carried)]})
         out.append({"bone": title(b), "axis": [round(v, 7) for v in axis], "degrees": round(degrees, 5)})
-        if b.startswith("eye"): out.append({"bone": title(b), "factor": [1, round(open_, 4), 1]})
     return out
 
 
@@ -578,7 +608,7 @@ PARTS = parts()
 
 # ---- The picture: one shared set for golem and snail ------------------------------------------
 SIZE, MARGIN = 1024, 5
-FIELDS = {"eye": (116, 116), "leaf": (30, 80), "petal": (44, 62), "middle": (30, 30), "stem": (10, 30), "shell": (84, 84), "snail": (72, 44)}    # small painted fields, in pixels
+FIELDS = {"eye": (116, 116), "leaf": (30, 80), "petal": (44, 62), "middle": (30, 30), "stem": (10, 30), "shell": (84, 84), "snail": (72, 44), "lid": (72, 72), "tuft": (12, 30)}    # small painted fields, in pixels
 
 
 def charts():
@@ -685,7 +715,8 @@ class Painter:
 
     def strand(self, d):
         a, t, q = self.shape.where(d)
-        return noise(sin(a) * 11 * max(.3, sin(t)), cos(a) * 11 * max(.3, sin(t)), t * 3.2 + self.seed + .5 * noise(a * 2, t * 5, 0, 4), 2)
+        k = 1 if self.kind == "Moss Cap" else .36                                       # a small stone, but the same moss
+        return noise(sin(a) * 11 * k * max(.3, sin(t)), cos(a) * 11 * k * max(.3, sin(t)), t * 3.2 * k + self.seed + .5 * noise(a * 2 * k, t * 5 * k, 0, 4), 2)
 
     def height(self, d, p):
         if self.moss: return .0016 * self.strand(d) + .0004 * noise(p[0] * 210, p[1] * 210, p[2] * 210, 3)
@@ -732,14 +763,18 @@ def field(name, u, v):
         return mix((.10, .05, .012), (.02, .008, .002), dark), .38, g
     n = noise(u * 9, v * 5, 1, 7)
     if name == "leaf": return mul(mix(mix(SHADE, GREEN, smoothstep(0, .45, v)), TIP, smoothstep(.35, 1, v) * .9), (.80 + .25 * n) * (1 - .30 * exp(-((u - .5) / .06) ** 2)) * (1.12 if u < .5 else .9)), .75, (0, 0, 0)
-    if name == "petal": return mix(mul(mix((.86, .60, .16), (.88, .86, .80), smoothstep(.05, .42, v)), 1 - .13 * exp(-((u - .5) / .05) ** 2) - .06 * abs(sin(u * 22)) * (1 - v)), (.93, .92, .90), .5 * smoothstep(.6, 1, v)), .70, (0, 0, 0)
+    if name == "petal": return mix(mul(mix((.86, .60, .16), (.88, .86, .80), smoothstep(.05, .42, v)), 1 - .13 * exp(-((u - .5) / .05) ** 2) - .06 * abs(sin(u * 22)) * (1 - v)), (.93, .92, .90), .5 * smoothstep(.6, 1, v)), .70, mul(mix((.50, .30, .08), (.62, .55, .40), smoothstep(.05, .5, v)), .62)
     if name == "middle": far = sqrt((u - .5) ** 2 + (v - .5) ** 2) * 2; return mul(mix((.95, .60, .06), (.62, .27, .015), smoothstep(.2, .9, far)), 1 + .5 * noise(u * 16, v * 16, 0, 2)), .8, (0, 0, 0)
+    if name == "tuft": c = mix((.17, .30, .040), (.040, .115, .018), smoothstep(.1, .8, v)); return c, .9, mul(c, .35)          # some light comes through the thin blades
+    if name == "lid":                                                                       # stone, lighter above, with the line where it meets the lower lid
+        x, y = (u - .5) * 72, (.5 - v) * 72; seam = y + 15 - 9 * (x / 28) ** 2; c = mul(mix(SLATE, STEEL, clamp(.80 + .7 * fbm(u * 3, v * 3, 4, 2, 7))), 1.12 + .012 * y); c = mix(c, PALE, .22 * exp(-((y - 7) / 9) ** 2) * exp(-(x / 17) ** 2))
+        c = mul(c, 1 - .22 * (1 - smoothstep(-3, 0, seam))); return mul(c, 1 - .80 * exp(-(seam / 1.7) ** 2)), .66, (0, 0, 0)
     if name == "stem": return mix((.16, .26, .04), (.05, .12, .02), v), .7, (0, 0, 0)
     if name == "shell":
         x, y = u - .5, v - .5; far = sqrt(x * x + y * y) * 2; a = atan2(y, x); turn_ = (far * 2.6 - a / tau) % 1; groove = min(turn_, 1 - turn_) * 2
         c = mix((.62, .30, .055), (.86, .56, .17), smoothstep(.1, .8, groove)); c = mix(c, (.36, .13, .025), .65 * (1 - smoothstep(0, .28, groove)))
-        return mul(c, 1.12 - .45 * v + .12 * noise(a * 7, far * 4, 0, 3)), .34, (0, 0, 0)
-    return mul(mix((.62, .47, .30), (.34, .22, .13), smoothstep(.45, 1, v)), 1 + .25 * n), .42, (0, 0, 0)
+        return mul(c, 1.12 - .45 * v + .12 * noise(a * 7, far * 4, 0, 3)), .34, mul(c, .50 * (1.15 - .5 * v))          # the sun shines through it
+    return mul(mix((.62, .47, .30), (.34, .22, .13), smoothstep(.45, 1, v)), 1 + .25 * n), .42, mul((.62, .42, .24), .17 * (1.1 - v))
 
 
 def paint():
@@ -799,8 +834,13 @@ def paint():
 
 
 def png(path, rows):
-    w = len(rows[0]) // 3; chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d)); raw = bytearray(); last = bytes(w * 3)
-    for r in rows:                                        # each row as the difference to the one above packs smaller
-        raw += b"\x02" + bytes((a - b) & 255 for a, b in zip(r, last)); last = r
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, len(rows), 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
+    """Writes a picture. Every row is kept as the difference to its neighbors, in the way that packs smallest."""
+    w = len(rows[0]) // 3; chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d)); plain, clever, last = bytearray(), bytearray(), bytes(w * 3)
+    def guess(a, b, c):
+        p = a + b - c; x, y, z = abs(p - a), abs(p - b), abs(p - c); return a if x <= y and x <= z else b if y <= z else c
+    for r in rows:
+        left, corner = bytes(3) + r[:-3], bytes(3) + last[:-3]
+        ways = [bytes((v - a) & 255 for v, a in zip(r, left)), bytes((v - b) & 255 for v, b in zip(r, last)), bytes((v - (a + b) // 2) & 255 for v, a, b in zip(r, left, last)), bytes((v - guess(a, b, c)) & 255 for v, a, b, c in zip(r, left, last, corner))]
+        k = min(range(4), key=lambda i: sum(min(v, 256 - v) for v in ways[i])); clever += bytes([k + 1]) + ways[k]; plain += b"\x02" + ways[1]; last = r
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, len(rows), 8, 2, 0, 0, 0)) + chunk(b"IDAT", min((zlib.compress(bytes(d), 9) for d in (plain, clever)), key=len)) + chunk(b"IEND", b""))
     return str(path)
