@@ -137,7 +137,7 @@ Haze and fog of the air are saved with the project, which then has the required 
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
 
-Imported objects remember the name of their file and how they looked when they came in, so that a changed file can replace them. The project then has the required feature `import-sources.v1`, and earlier versions of MacPoly refuse to open it. The folder of the file is not saved. Projects without imports, and those with imports from earlier versions, are written as before. Imported characters also remember short digests of their bones, skin weights and moves. The project then has the required feature `import-figures.v1` as well.
+Imported objects remember the name of their file and how they looked when they came in, so that a changed file can replace them. The project then has the required feature `import-sources.v1`, and earlier versions of MacPoly refuse to open it. The folder of the file is not saved. Projects without imports, and those with imports from earlier versions, are written as before. Imported characters also remember short digests of their bones, skin weights, shape keys and moves, and so do other imported objects with shape keys. The project then has the required feature `import-figures.v1` as well.
 
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 

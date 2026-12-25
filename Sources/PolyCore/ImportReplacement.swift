@@ -28,6 +28,8 @@ public struct ImportReplacement: Sendable {
     public internal(set) var missing = [ObjectID]()
     /// Every object of the earlier import that the file still has.
     public internal(set) var matched = [ObjectID]()
+    /// Names of shape keys that only the file had.
+    public internal(set) var newShapes = [String]()
     /// Figures with bones.
     public internal(set) var figures = [Figure]()
     /// Whether it is the very same file. Otherwise only its name is the same, or the names of its objects.
@@ -107,11 +109,13 @@ public extension DocumentSnapshot {
                 if choice == .ask { result.isDecided = false }
             }
         }
+        var reshaped = Set<ObjectID>()
         for id in result.matched where !still.contains(id) {
             guard let object = objects[id], let data = object.kind.meshData, let part = known.pairs[id].flatMap({ file.objects[$0] }), let next = part.kind.meshData,
                   let now = meshes[data.meshID], let new = file.meshes[next.meshID] else { continue }
-            let latest = hash(new)
-            guard latest != hash(now), bending.contains(id) || latest != object.importSource?.mesh else { continue }
+            let latest = hash(new), bends = bending.contains(id), shapes = shapeChanges(data.shapeKeys, next.shapeKeys, object.importSource?.shapes)
+            guard latest != hash(now) && (bends || latest != object.importSource?.mesh) || shapes.file || bends && !next.shapeKeys.isEmpty else { continue }
+            if shapes.scene { reshaped.insert(id) }
             if !bending.contains(id), let reason = whyShapeStays(object, data, file, part, next, slots[id] ?? []) {
                 result.left.append(.init(id: id, name: object.name, reason: reason))
                 continue
@@ -124,7 +128,7 @@ public extension DocumentSnapshot {
         for pair in order {
             try Task.checkCancellation()
             guard let members = groups[pair], let now = meshes[pair.old], let new = file.meshes[pair.new] else { continue }
-            let touched = members.filter { objects[$0]?.importSource?.mesh != hash(now) }
+            let isSame = hash(now) == hash(new), touched = members.filter { !isSame && objects[$0]?.importSource?.mesh != hash(now) || reshaped.contains($0) }
             if !bending.isSuperset(of: members), !touched.isEmpty || sculpts[pair.old] != nil {
                 result.edited += members
                 if choice == .ask { result.isDecided = false }
@@ -134,6 +138,9 @@ public extension DocumentSnapshot {
             for owner in members {
                 guard var data = after.objects[owner]?.kind.meshData else { continue }
                 try data.carryVertexGroups(from: now, to: mesh)
+                if let next = known.pairs[owner].flatMap({ file.objects[$0]?.kind.meshData }) {
+                    for name in try data.takeShapes(of: next, note: objects[owner]?.importSource?.shapes, from: now, to: mesh) where !result.newShapes.contains(name) { result.newShapes.append(name) }
+                }
                 data.meshID = id
                 data.materialSlots = settled(slots[owner] ?? data.materialSlots)
                 needed.formUnion(data.materialSlots.compactMap { $0 }.filter { materials[$0] == nil })
@@ -185,7 +192,6 @@ public extension DocumentSnapshot {
         if users.contains(where: effectiveLocked) { return "is locked." }
         if data.skinBinding != nil, next.skinBinding == nil { return "bends with bones, and in the file it has none now." }
         if data.skinBinding == nil, next.skinBinding != nil { return "has bones in the file now, and here it has none. Import the file as another copy to use them." }
-        if !data.shapeKeys.isEmpty || !next.shapeKeys.isEmpty { return "has shape keys, which cannot be replaced yet." }
         if geometrySources[data.meshID] != nil || file.geometrySources[next.meshID] != nil { return "is an editable curve or text." }
         if meshCaches[object.id] != nil || meshMotions[object.id] != nil || file.meshCaches[part.id] != nil { return "has recorded motion for its points." }
         if grooms[object.id] != nil || object.hair != nil { return "carries hair that was made for this shape." }

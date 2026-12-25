@@ -105,14 +105,45 @@ extension TrackTarget {
     }
 }
 
-extension AnimationClip {
-    func moves(_ rig: SkeletonID) -> Bool { tracks.contains { $0.target.joint?.rig == rig } }
+/// What belongs to a figure when it moves: its bones, and the shape keys of its skins.
+struct FigureScope {
+    var rig: SkeletonID
+    var bones: [JointID: String]
+    /// The name of a skin in its file, and the names of its shape keys.
+    var shapes: [ObjectID: (part: String, keys: [ShapeKeyID: String])]
 
-    /// The part of a clip that moves one skeleton.
-    func importHash(_ rig: SkeletonID, names: [JointID: String]) -> String {
+    /// The same for the same bone or shape, whichever IDs it has. Nil for everything else.
+    func label(_ target: TrackTarget) -> String? {
+        if let part = target.joint { return part.rig == rig ? "b\u{1}" + (bones[part.bone] ?? "") + "\u{1}" + part.channel : nil }
+        if case .shapeKeyWeight(let id, let key) = target, let skin = shapes[id] { return "k\u{1}" + skin.part + "\u{1}" + (skin.keys[key] ?? "") }
+        return nil
+    }
+
+    func moves(_ clip: AnimationClip) -> Bool { clip.tracks.contains { label($0.target) != nil } }
+}
+
+extension [ShapeKey] {
+    var importNames: [ShapeKeyID: String] { Dictionary(numbered(map { ($0.name, $0.id) }).map { ($0.1, $0.0) }) { a, _ in a } }
+}
+
+extension ShapeKey {
+    /// How the key bends the mesh. Its slider belongs to the scene.
+    var importHash: String {
+        var digest = Digest()
+        for (vertex, way) in vertexDeltas.sorted(by: { $0.key < $1.key }) where way != .zero {
+            digest.add(Int64(bitPattern: vertex))
+            digest.add(way)
+        }
+        return digest.text
+    }
+}
+
+extension AnimationClip {
+    /// The part of a clip that moves one figure.
+    func importHash(_ scope: FigureScope) -> String {
         var digest = Digest()
         for value in [fps, startFrame, endFrame, terminalKeyFrame ?? Int.min, action?.frameRate?.numerator ?? 0, action?.frameRate?.denominator ?? 0] { digest.add(Int64(value)) }
-        let own = tracks.compactMap { track in track.target.joint.flatMap { $0.rig == rig ? ((names[$0.bone] ?? "") + "\u{1}" + $0.channel, track) : nil } }
+        let own = tracks.compactMap { track in scope.label(track.target).map { ($0, track) } }
         for (name, track) in own.sorted(by: { $0.0 < $1.0 }) {
             digest.add(name)
             digest.add(track.extrapolation.rawValue)
@@ -141,21 +172,29 @@ extension AnimationClip {
 }
 
 extension DocumentSnapshot {
-    /// The clips that move a skeleton, in an order that does not depend on their IDs alone.
-    func importedMoves(_ rig: SkeletonID) -> [(name: String, clip: AnimationClip)] {
-        let list = clips.values.filter { $0.moves(rig) }.sorted { ($0.name, $0.startFrame, $0.endFrame, $0.id.uuidString) < ($1.name, $1.startFrame, $1.endFrame, $1.id.uuidString) }
+    /// The clips that move a figure, in an order that does not depend on their IDs alone.
+    func importedMoves(_ scope: FigureScope) -> [(name: String, clip: AnimationClip)] {
+        let list = clips.values.filter(scope.moves).sorted { ($0.name, $0.startFrame, $0.endFrame, $0.id.uuidString) < ($1.name, $1.startFrame, $1.endFrame, $1.id.uuidString) }
         return numbered(list.map { ($0.name, $0) }).map { (name: $0.0, clip: $0.1) }
     }
 
-    /// One note for every object that bends with bones.
+    func figureScope(_ rig: SkeletonID, bones: [JointID: String], skins: [ObjectID]) -> FigureScope {
+        FigureScope(rig: rig, bones: bones, shapes: Dictionary(skins.compactMap { id in
+            guard let object = objects[id], let keys = object.kind.meshData?.shapeKeys, !keys.isEmpty else { return nil }
+            return (id, (object.importSource?.part ?? object.name, keys.importNames))
+        }) { a, _ in a })
+    }
+
+    /// One note for every object that bends with bones. The objects need their other notes first.
     func importedFigures() -> [ObjectID: ImportSource.Figure] {
+        let skins = Dictionary(grouping: objectOrder.filter { objects[$0]?.kind.meshData?.skinBinding != nil }) { objects[$0]?.kind.meshData?.skinBinding?.skeletonID }
         var rigs = [SkeletonID: (names: [JointID: String], bones: [String: String], moves: [String: String])](), result = [ObjectID: ImportSource.Figure]()
         for (id, object) in objects {
             guard let binding = object.kind.meshData?.skinBinding, let rig = skeletons[binding.skeletonID] else { continue }
             if rigs[rig.id] == nil {
-                let names = rig.importNames
+                let names = rig.importNames, scope = figureScope(rig.id, bones: names, skins: skins[rig.id] ?? [])
                 rigs[rig.id] = (names, Dictionary(rig.joints.map { (names[$0.id] ?? $0.name, $0.importHash) }) { a, _ in a },
-                                Dictionary(importedMoves(rig.id).map { ($0.name, $0.clip.importHash(rig.id, names: names)) }) { a, _ in a })
+                                Dictionary(importedMoves(scope).map { ($0.name, $0.clip.importHash(scope)) }) { a, _ in a })
             }
             guard let known = rigs[rig.id] else { continue }
             let note = ImportSource.Figure(skin: binding.importHash(rig, names: known.names), bones: known.bones, moves: known.moves)
@@ -285,12 +324,15 @@ struct ImportedRig {
     }
 
     /// The tracks that a clip of the file has for this skeleton, with their settings. Bones the scene does not have are left out.
-    func tracks(of clip: AnimationClip, carry: RestCarry, isAdded: Bool, hasNewBones: Bool, reusing old: AnimationClip? = nil) -> (tracks: [AnimationTrack], channels: [ActionChannel]) {
+    func tracks(of clip: AnimationClip, carry: RestCarry, isAdded: Bool, hasNewBones: Bool, shapes: [TrackTarget: TrackTarget], reusing old: AnimationClip? = nil) -> (tracks: [AnimationTrack], channels: [ActionChannel]) {
         let known = Dictionary((old?.tracks ?? []).map { ($0.target, $0.id) }) { a, _ in a }
         var tracks = [AnimationTrack](), channels = [ActionChannel]()
         for track in clip.tracks {
-            guard let part = track.target.joint, part.rig == theirs.id, let bone = joints[part.bone], hasNewBones || !new.contains(bone) else { continue }
-            let target = track.target.onBone(mine.id, bone)
+            let target: TrackTarget
+            if let part = track.target.joint {
+                guard part.rig == theirs.id, let bone = joints[part.bone], hasNewBones || !new.contains(bone) else { continue }
+                target = track.target.onBone(mine.id, bone)
+            } else if let shape = shapes[track.target] { target = shape } else { continue }
             var ids = [KeyID: KeyID]()
             let keys = track.keyframes.map { key in
                 let id = KeyID()
@@ -380,6 +422,9 @@ extension DocumentSnapshot {
             let source = objects[id]?.importSource
             compare(hash(mesh), hash(newMesh), source?.mesh)
             if sculpts[data.meshID] != nil { inScene = true }
+            let shapes = shapeChanges(data.shapeKeys, next.shapeKeys, source?.shapes)
+            if shapes.file { inFile = true }
+            if shapes.scene { inScene = true }
             compare(skin.importHash(rig.mine, names: asInFile), newSkin.importHash(rig.theirs, names: names), source?.figure?.skin, alsoNow: skin.importHash(rig.mine, names: myNames))
         }
         let own = Dictionary(uniqueKeysWithValues: rig.mine.joints.map { ($0.id, $0) }), note = rig.members.lazy.compactMap { objects[$0]?.importSource?.figure }.first
@@ -391,6 +436,25 @@ extension DocumentSnapshot {
                 // Something was put between two bones here.
                 if let above = mine.parentJointID, back[above] == nil, note?.bones[myNames[above] ?? ""] == nil { inScene = true }
             }
+        }
+        return (inFile, inScene)
+    }
+
+    /// Whether shape keys changed in the file, and whether keys that came from it changed here.
+    func shapeChanges(_ mine: [ShapeKey], _ theirs: [ShapeKey], _ note: [String: String]?) -> (file: Bool, scene: Bool) {
+        let pairs = ShapeKey.pairs(mine, theirs), names = theirs.importNames
+        var inFile = false, inScene = false
+        for key in theirs {
+            let next = key.importHash, then = note?[names[key.id] ?? key.name]
+            guard let same = pairs[key.id].flatMap({ id in mine.first { $0.id == id } }) else {
+                // One that was deleted here stays away.
+                if then == nil { inFile = true }
+                continue
+            }
+            let now = same.importHash
+            guard now != next else { continue }
+            if next != then { inFile = true }
+            if now != then { inScene = true }
         }
         return (inFile, inScene)
     }
@@ -440,13 +504,24 @@ extension DocumentSnapshot {
         let incoming = try RestCarry(from: asFile, to: isNew ? asFile : rig.mine)
         let names = rig.theirs.importNames, myNames = rig.mine.importNames, back = Dictionary(rig.joints.map { ($0.value, $0.key) }) { a, _ in a }
         let asInFile = Dictionary(uniqueKeysWithValues: rig.mine.joints.map { ($0.id, back[$0.id].flatMap { names[$0] } ?? myNames[$0.id] ?? $0.name) })
-        let mine = before.importedMoves(rig.mine.id).map { (name: $0.name, clip: $0.clip, hashes: Set([$0.clip.importHash(rig.mine.id, names: asInFile), $0.clip.importHash(rig.mine.id, names: myNames)])) }
-        let theirs = file.importedMoves(rig.theirs.id).map { (name: $0.name, clip: $0.clip, hash: $0.clip.importHash(rig.theirs.id, names: names)) }
+        let ownScope = before.figureScope(rig.mine.id, bones: myNames, skins: rig.members)
+        var fileScope = ownScope
+        for id in rig.members {
+            // Keys that were renamed here count under the name they have in the file.
+            guard let known = fileScope.shapes[id], let keys = pairs[id].flatMap({ file.objects[$0]?.kind.meshData?.shapeKeys }), let own = before.objects[id]?.kind.meshData?.shapeKeys else { continue }
+            let names = keys.importNames
+            for (key, same) in ShapeKey.pairs(own, keys) { fileScope.shapes[id]?.keys[same] = names[key] ?? known.keys[same] }
+        }
+        fileScope.bones = asInFile
+        let scopes = [ownScope, fileScope], skins = file.objectOrder.filter { file.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig.theirs.id }
+        let theirScope = file.figureScope(rig.theirs.id, bones: names, skins: skins)
+        let mine = before.importedMoves(ownScope).map { move in (name: move.name, clip: move.clip, hashes: Set(scopes.map(move.clip.importHash))) }
+        let theirs = file.importedMoves(theirScope).map { (name: $0.name, clip: $0.clip, hash: $0.clip.importHash(theirScope)) }
         let laidOver = Set(before.clips.values.flatMap { $0.action?.layers ?? [] }.flatMap(\.strips).filter { $0.mix != .replace }.map(\.clipID))
         var settled = Set<ClipID>()
         func put(_ clip: AnimationClip, over old: AnimationClip) {
             var next = clips[old.id] ?? old
-            let made = rig.tracks(of: clip, carry: incoming, isAdded: laidOver.contains(old.id), hasNewBones: isNew, reusing: old), gone = Set(next.tracks.filter { $0.target.joint?.rig == rig.mine.id }.map(\.id))
+            let made = rig.tracks(of: clip, carry: incoming, isAdded: laidOver.contains(old.id), hasNewBones: isNew, shapes: shapes, reusing: old), gone = Set(next.tracks.filter { ownScope.label($0.target) != nil }.map(\.id))
             next.tracks = next.tracks.filter { !gone.contains($0.id) } + made.tracks
             next.fps = clip.fps
             next.startFrame = clip.startFrame
@@ -462,6 +537,12 @@ extension DocumentSnapshot {
             clips[old.id] = next
             settled.insert(old.id)
         }
+        // Shape keys of the file and what stands for them here.
+        var shapes = [TrackTarget: TrackTarget]()
+        for id in rig.members {
+            guard let part = pairs[id], let keys = file.objects[part]?.kind.meshData?.shapeKeys, let own = objects[id]?.kind.meshData?.shapeKeys else { continue }
+            for (key, same) in ShapeKey.pairs(own, keys) { shapes[.shapeKeyWeight(part, key)] = .shapeKeyWeight(id, same) }
+        }
         for move in theirs {
             try Task.checkCancellation()
             let then = note?.moves[move.name]
@@ -474,7 +555,7 @@ extension DocumentSnapshot {
             } else if let old = mine.first(where: { $0.name == move.name }) {
                 if then != move.hash { figure.keptMoves.append(old.clip.name) }
             } else if then == nil, addsMoves {
-                let made = rig.tracks(of: move.clip, carry: incoming, isAdded: false, hasNewBones: isNew)
+                let made = rig.tracks(of: move.clip, carry: incoming, isAdded: false, hasNewBones: isNew, shapes: shapes)
                 guard !made.tracks.isEmpty else { continue }
                 let action = move.clip.action?.frameRate == nil && made.channels.isEmpty ? nil : ActionSettings(frameRate: move.clip.action?.frameRate, channels: made.channels)
                 let clip = AnimationClip(name: move.clip.name, fps: move.clip.fps, startFrame: move.clip.startFrame, endFrame: move.clip.endFrame,

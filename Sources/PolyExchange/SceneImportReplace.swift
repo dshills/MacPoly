@@ -40,6 +40,10 @@ public extension ImportReplacement {
         var result = [SceneImportSummary.Line]()
         let clean = replaced.filter { !edited.contains($0) }, places = moved.filter { !replaced.contains($0) }
         if !clean.isEmpty { result.append(.init(symbol: "arrow.triangle.2.circlepath", text: count(clean, "shape changes: ", "shapes change: ") + names(clean))) }
+        if !newShapes.isEmpty {
+            let shown = newShapes.prefix(4).map { "“\($0)”" }.joined(separator: ", ")
+            result.append(.init(symbol: "face.smiling", text: (newShapes.count == 1 ? "New shape key: " : "New shape keys: ") + shown + (newShapes.count > 4 ? " and \(newShapes.count - 4) more" : "")))
+        }
         for figure in figures { result += lines(figure) }
         if !places.isEmpty { result.append(.init(symbol: "arrow.up.and.down.and.arrow.left.and.right", text: count(places, "object moves", "objects move") + " as in the file: " + names(places))) }
         if !added.isEmpty { result.append(.init(symbol: "plus.circle", text: "New: " + names(added))) }

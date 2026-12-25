@@ -1791,6 +1791,7 @@
         "mesh": { "description": "Hash of the mesh as it came in. Missing on objects without one.", "type": "string", "maxLength": 1024 },
         "materials": { "description": "Names of its materials in the file, one for each slot.", "type": "array", "maxItems": 256, "items": { "type": "string", "maxLength": 1024 } },
         "transform": { "description": "Its place in the file.", "type": "object" },
+        "shapes": { "description": "Each shape key by its name, as a short digest. Missing on objects without any.", "type": "object", "maxProperties": 8192, "additionalProperties": { "type": "string", "maxLength": 1024 } },
         "figure": {
           "description": "How an object with bones came in, as short digests. Missing on objects without bones.",
           "type": "object",

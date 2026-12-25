@@ -129,7 +129,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles: return "Keep hairstyles adjustable."
         case .outfits: return "Keep clothes adjustable."
         case .importSources: return "Remember which file an object came from."
-        case .importFigures: return "Remember how the bones and moves of an imported character came in."
+        case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
         case .haze: return "Keep the haze and fog of the scene."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
@@ -248,7 +248,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
-        if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil }) { features.append(.importFigures) }
+        if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil || $0.importSource?.shapes != nil }) { features.append(.importFigures) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }

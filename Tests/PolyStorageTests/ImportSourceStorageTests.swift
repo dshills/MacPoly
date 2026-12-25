@@ -27,12 +27,14 @@ final class ImportSourceStorageTests: XCTestCase {
         let figure = ImportSource.Figure(skin: "a1", bones: ["Hips": "b2", "Hand/L": "c3"], moves: ["Walk": "d4"])
         var hero = scene
         hero.objects[id]?.importSource?.figure = figure
+        hero.objects[id]?.importSource?.shapes = ["Smile": "e5"]
         XCTAssertNotEqual(hero.semanticHash(), scene.semanticHash())
         let other = url.appendingPathExtension("macpoly")
         defer { try? FileManager.default.removeItem(at: other) }
         XCTAssertTrue(try PackageWriter().write(snapshot: hero, to: other).manifest.requiredFeatures.contains("import-figures.v1"))
         let again = try PackageReader().read(at: other).snapshot
         XCTAssertEqual(again.objects[id]?.importSource?.figure, figure)
+        XCTAssertEqual(again.objects[id]?.importSource?.shapes, ["Smile": "e5"])
         XCTAssertFalse(again.isReadOnly)
         XCTAssertNotNil(ImportSource(file: "a", place: String(repeating: "x", count: 2000), part: "b").problem)
     }

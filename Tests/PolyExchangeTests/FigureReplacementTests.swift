@@ -27,7 +27,7 @@ final class FigureReplacementTests: XCTestCase {
     private func turn(_ axis: SIMD3<Double>, _ degrees: Double) -> Quatd { Quatd(axis: axis, angleDegrees: degrees) }
 
     /// Writes a figure with a body and one arm along X. `arm` is the length of its upper and of its lower half.
-    private func figure(arm: Double = 0.3, rest: Rest = .out, moves: [Move] = [("Wave", 40, 0)], extraBone: Bool = false, names: [String: String] = [:], girth: Double = 0.1) throws -> URL {
+    private func figure(arm: Double = 0.3, rest: Rest = .out, moves: [Move] = [("Wave", 40, 0)], extraBone: Bool = false, names: [String: String] = [:], smile: Double? = nil) throws -> URL {
         var doc = DocumentSnapshot.makeEmpty(name: "Hero")
         let hips = JointID(), chest = JointID(), upper = JointID(), lower = JointID(), hand = JointID()
         // The arm bones point along their own Y axis, or along Z with other axes.
@@ -49,6 +49,7 @@ final class FigureReplacementTests: XCTestCase {
         doc.skeletons[rig.id] = rig
         let skin = MaterialResource(name: "Skin")
         doc.materials[skin.id] = skin
+        let girth = 0.1
         /// A box from one bone to another, whose two ends follow them.
         func add(_ name: String, from a: Int, to b: Int) throws {
             let start = place(rig.joints[a].id), end = place(rig.joints[b].id), way = try XCTUnwrap((end - start).normalized()), side = try XCTUnwrap(simd_cross(way, [0, 0, 1]).normalized())
@@ -65,8 +66,16 @@ final class FigureReplacementTests: XCTestCase {
         }
         try add("Body", from: 0, to: 1)
         try add("Arm", from: 2, to: 4)
+        if smile != nil, let body = doc.objects.values.first(where: { $0.name == "Body" }), var data = body.kind.meshData, let mesh = doc.meshes[data.meshID] {
+            data.shapeKeys = [ShapeKey(name: "Smile", vertexDeltas: [mesh.vertices[0].id: [0, 0.1, 0]])]
+            doc.objects[body.id]?.kind = .mesh(data)
+        }
         for move in names.isEmpty ? moves : [] {
-            let clip = clip(move.name, rig, elbow: move.elbow, lift: move.lift, with: raise)
+            var clip = clip(move.name, rig, elbow: move.elbow, lift: move.lift, with: raise)
+            if let smile, let body = doc.objects.values.first(where: { $0.name == "Body" }), let key = body.kind.meshData?.shapeKeys.first?.id {
+                let keys = [(0, 0.0), (24, smile)].map { Keyframe(tick: TimeClock.frameToTicks(frame: $0.0, fps: 24), value: .scalar($0.1)) }
+                clip.tracks.append(AnimationTrack(target: .shapeKeyWeight(body.id, key), keyframes: keys))
+            }
             doc.clips[clip.id] = clip
         }
         let losses = GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes, file = folder.appendingPathComponent("Hero.glb")
@@ -183,6 +192,21 @@ final class FigureReplacementTests: XCTestCase {
         XCTAssertEqual(try replacement(file, next).figures.first?.newMoves, ["Jump"])
     }
 
+    func testAMoveBringsItsFaceAlong() throws {
+        let scene = try SceneImportPlan.add([read(figure(smile: 0.5))], to: .makeEmpty(name: "Stage")).snapshot
+        let body = try object("Body", scene), key = try XCTUnwrap(body.kind.meshData?.shapeKeys.first?.id)
+        func smile(_ scene: DocumentSnapshot) throws -> Double {
+            try XCTUnwrap(AnimationEvaluator.evaluate(snapshot: scene, clipID: move("Wave", scene).id, frame: 24).shapeKeyWeights[key])
+        }
+        XCTAssertEqual(try smile(scene), 0.5, accuracy: 1e-4)
+        XCTAssertFalse(try replacement(figure(smile: 0.5), scene).changesAnything)
+        let result = try replacement(figure(smile: 0.9), scene), next = try run(result.command(), scene)
+        XCTAssertEqual(result.figures.first?.updatedMoves, ["Wave"])
+        XCTAssertEqual(result.figures.first?.hasNewBody, false)
+        XCTAssertEqual(try smile(next), 0.9, accuracy: 1e-4)
+        XCTAssertEqual(try move("Wave", next).tracks.count, try move("Wave", scene).tracks.count)
+    }
+
     func testNewAndMissingBonesAndHeldThings() throws {
         var scene = try SceneImportPlan.add([read(figure(extraBone: true))], to: .makeEmpty(name: "Stage")).snapshot
         let bones = try rig(scene), hand = try XCTUnwrap(bones.joints.first { $0.name == "Hand" }), sword = ObjectID()
@@ -221,6 +245,67 @@ final class FigureReplacementTests: XCTestCase {
         let taken = try run(replacement(file, scene, .init(edited: .replace)).command(), scene)
         XCTAssertNotEqual(try object("Body", taken).kind.meshData?.skinBinding, skin)
         assertNear(try place("Hand", "Wave", taken), expectedHand(arm: 0.5, elbow: 60, lift: 0))
+    }
+
+    /// Writes a head. `smile` is how far the points on its right side move.
+    private func head(smile: Double, width: Double = 1, frown: Bool = false, name: String = "Smile", subdivided: Bool = false) throws -> URL {
+        var doc = DocumentSnapshot.makeEmpty(name: "Head")
+        let base = subdivided ? MeshHandle.uvSphere(radius: 0.5, segments: 24, rings: 12) : MeshHandle.uvSphere(radius: 0.5, segments: 12, rings: 8)
+        let mesh = try base.rebuildingWithPositions(base.vertices.map { SIMD3($0.position.x * width, $0.position.y, $0.position.z) }).get()
+        func shape(_ name: String, _ way: SIMD3<Double>) -> ShapeKey {
+            ShapeKey(name: name, vertexDeltas: Dictionary(uniqueKeysWithValues: mesh.vertices.filter { $0.position.x > 0.2 }.map { ($0.id, way) }))
+        }
+        let object = SceneObject(name: "Head", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, shapeKeys: [shape(name, [0, smile, 0])] + (frown ? [shape("Frown", [0, -0.1, 0])] : []))))
+        doc.meshes[mesh.meshID] = mesh
+        doc.objects[object.id] = object
+        doc.objectOrder = [object.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [object.id]
+        let losses = GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes, file = folder.appendingPathComponent("Head.glb")
+        try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: losses)).data.write(to: file)
+        return file
+    }
+
+    private func keys(_ scene: DocumentSnapshot) throws -> [ShapeKey] { try XCTUnwrap(object("Head", scene).kind.meshData).shapeKeys }
+    private func reach(_ key: ShapeKey) -> Double { key.vertexDeltas.values.map(\.y).max { abs($0) < abs($1) } ?? 0 }
+
+    func testShapeKeysTakeTheirNewFormAndKeepTheirSliders() throws {
+        var scene = try SceneImportPlan.add([read(head(smile: 0.1))], to: .makeEmpty(name: "Stage")).snapshot
+        XCTAssertFalse(try replacement(head(smile: 0.1), scene).changesAnything)
+        // A slider that was moved, and a shape that was made here.
+        var face = try object("Head", scene), data = try XCTUnwrap(face.kind.meshData)
+        let smile = data.shapeKeys[0].id, wink = ShapeKey(name: "Wink", vertexDeltas: data.shapeKeys[0].vertexDeltas.mapValues { _ in [0, 0, -0.2] })
+        data.shapeKeys[0].weight = 0.7
+        data.shapeKeys.append(wink)
+        face.kind = .mesh(data)
+        scene.objects[face.id] = face
+
+        var result = try replacement(head(smile: 0.3, frown: true), scene), now = try keys(run(result.command(), scene))
+        XCTAssertTrue(result.edited.isEmpty)
+        XCTAssertEqual(result.newShapes, ["Frown"])
+        XCTAssertEqual(now.map(\.name), ["Smile", "Wink", "Frown"])
+        XCTAssertEqual([now[0].id, now[1].id], [smile, wink.id])
+        XCTAssertEqual(now[0].weight, 0.7)
+        XCTAssertEqual(reach(now[0]), 0.3, accuracy: 1e-5)
+        XCTAssertEqual(now[1].vertexDeltas, wink.vertexDeltas)
+
+        // Another mesh altogether: the shape that was made here still sits on the same side.
+        result = try replacement(head(smile: 0.3, width: 1.1, name: "Grin", subdivided: true), scene)
+        let next = try run(result.command(), scene), mesh = try XCTUnwrap(object("Head", next).kind.meshData.flatMap { next.meshes[$0.meshID] })
+        now = try keys(next)
+        let fitted = try XCTUnwrap(now.first { $0.name == "Wink" })
+        XCTAssertEqual(fitted.id, wink.id)
+        XCTAssertEqual(fitted.vertexDeltas.values.map(\.z).min() ?? 0, -0.2, accuracy: 1e-3)
+        XCTAssertTrue(fitted.vertexDeltas.allSatisfy { id, way in simd_length(way) < 1e-4 || (mesh.findVertex(id: id)?.position.x ?? 0) > 0 })
+        XCTAssertGreaterThan(fitted.vertexDeltas.count, wink.vertexDeltas.count)
+
+        // Reshaped on both sides.
+        data.shapeKeys[0].vertexDeltas = data.shapeKeys[0].vertexDeltas.mapValues { $0 * 2 }
+        face.kind = .mesh(data)
+        scene.objects[face.id] = face
+        let file = try head(smile: 0.3)
+        XCTAssertThrowsError(try replacement(file, scene).command())
+        XCTAssertEqual(try reach(keys(run(replacement(file, scene, .init(edited: .keep)).command(), scene))[0]), 0.2, accuracy: 1e-5)
+        XCTAssertEqual(try reach(keys(run(replacement(file, scene, .init(edited: .replace)).command(), scene))[0]), 0.3, accuracy: 1e-5)
     }
 
     func testOtherSkeletonsAreRefusedWithAReason() throws {
