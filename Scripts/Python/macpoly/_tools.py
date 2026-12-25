@@ -14,6 +14,16 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
+    def rig_reduce_bones(self, *, skeleton: str, limits: Sequence[Mapping[str, Any]] | None = None, preview: bool | None = None, remove: Sequence[str] | None = None) -> Any:
+        """Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+
+        skeleton: Armature name or UUID.
+        limits: MacPoly picks the bones that show the least until each group is small enough.
+        preview: Only say what would happen. Default false.
+        remove: Exactly these bones go.
+        """
+        return self._run('rig_reduce_bones', {"skeleton": skeleton, "limits": limits, "preview": preview, "remove": remove})
+
     def cad_link_load(self, *, path: str) -> Any:
         """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
 

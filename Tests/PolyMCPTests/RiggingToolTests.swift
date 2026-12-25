@@ -62,6 +62,30 @@ final class RiggingToolTests: XCTestCase {
         XCTAssertEqual(after, revision)
     }
 
+    func testFewerBones() async throws {
+        let (registry, host, rig) = try setup(), last = rig.joints.last!.name, start = await host.readSnapshot()
+        _ = try await call(registry, "rig_shape_weights", ["object": .string("Arm"), "skeleton": .string(rig.name)])
+        let groups = try await call(registry, "rig_reduce_bones", ["skeleton": .string(rig.name)])
+        XCTAssertEqual(groups["bones"]?.intValue, rig.joints.count)
+        let tried = try await call(registry, "rig_reduce_bones", ["skeleton": .string(rig.name), "remove": .array([.string(last)]), "preview": .bool(true)])
+        XCTAssertEqual(tried["changed"]?.boolValue, false)
+        var now = await host.readSnapshot()
+        XCTAssertEqual(now.skeletons, start.skeletons)
+        for wrong: [String: JSONValue] in [["remove": .array([.string("Nobody*")])], ["remove": .array([.string("*")])], ["limits": .array([.object(["bones": .array([.string("*")]), "atMost": .int(-1)])])], ["remove": .string(last)]] {
+            await refused(registry, "rig_reduce_bones", wrong.merging(["skeleton": .string(rig.name)]) { a, _ in a })
+        }
+        let made = try await call(registry, "rig_reduce_bones", ["skeleton": .string(rig.name), "limits": .array([.object(["bones": .array([.string("*")]), "atMost": .int(Int64(rig.joints.count - 1))])])])
+        XCTAssertEqual(made["after"]?.intValue, rig.joints.count - 1)
+        XCTAssertEqual(made["removed"]?.arrayValue?.count, 1)
+        now = await host.readSnapshot()
+        XCTAssertEqual(now.skeletons[rig.id]?.joints.count, rig.joints.count - 1)
+        // The same from a script, with the numbers that a program needs.
+        let bone = now.skeletons[rig.id]!.joints.last!, steps: JSONValue = .array([.object(["op": .string("rig.reduceBones"), "skeletonID": .string(rig.id.uuidString), "bones": .array([.string(bone.id.uuidString)])])])
+        _ = try await call(registry, "build_steps", ["label": .string("Fewer"), "steps": steps])
+        now = await host.readSnapshot()
+        XCTAssertEqual(now.skeletons[rig.id]?.joints.count, rig.joints.count - 2)
+    }
+
     func testWeightsByShapeToolsAndStroke() async throws {
         let (registry, host, rig) = try setup()
         for name in ["rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "motion_trails"] {

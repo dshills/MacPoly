@@ -280,6 +280,10 @@ class Commands:
         """Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."""
         return self.command('rig.setWeights', **{"id": id, "skeletonID": skeleton_id, "bones": bones, "joints": joints, "weights": weights, "indices": indices})
 
+    def rig_reduce_bones(self, *, skeleton_id: str, bones: Sequence[str], count: int | None = None) -> dict:
+        """Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused."""
+        return self.command('rig.reduceBones', **{"skeletonID": skeleton_id, "bones": bones, "count": count})
+
     def rig_parent_bone(self, *, skeleton_id: str, bone_id: str, parent_bone_id: str | None = None) -> dict:
         """Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."""
         return self.command('rig.parentBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "parentBoneID": parent_bone_id})
