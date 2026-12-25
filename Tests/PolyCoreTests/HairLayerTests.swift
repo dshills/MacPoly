@@ -74,6 +74,7 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(SIMD3(tie.baseColorFactor.x, tie.baseColorFactor.y, tie.baseColorFactor.z), [0.02, 0.05, 0.40])
         let picture = try XCTUnwrap(hair.baseColorTexture.flatMap { scene.images[$0.imageID] })
         XCTAssertEqual(picture.sha256, HairLinePicture.image?.sha256)
+        XCTAssertEqual(try material("Hero Hair Shade", scene).baseColorTexture?.imageID, picture.id, "The undersides show the lines as well")
         // A look that someone chose stays when the hair changes, and the picture is kept once.
         var own = hair
         own.anime = nil

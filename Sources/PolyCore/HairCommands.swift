@@ -106,6 +106,8 @@ public extension DocumentSnapshot {
             var look = AnimeLook(preset)
             // One light is enough: painted on the locks, or from the look.
             if preset == .hair, made.hasShine || isPattern { look.shine = .none }
+            // Many locks lie close together, so their ink is finer, and the lines of the pen stand in for folds.
+            if preset == .hair { (look.line, look.innerLine, look.folds) = (0.8, 0.6, 0) }
             // The band of light and the dark lines in a braid are painted on the locks and have no outline.
             if isPattern { look.borders = false }
             return look
@@ -119,7 +121,7 @@ public extension DocumentSnapshot {
             if inksPainted { painted.anime = look(.hair) }
             commands.append(.updateMaterial(material: painted))
         }
-        var hair: MaterialID?
+        var hair: MaterialID?, lines: TextureBinding?
         if sharesPainted { hair = painted?.id }
         else if var current, current.id != painted?.id, shows(current) {
             let inks = turnsDrawn && current.anime == nil
@@ -128,7 +130,7 @@ public extension DocumentSnapshot {
                 if inks { current.anime = look(.hair) }
                 commands.append(.updateMaterial(material: current))
             }
-            hair = current.id
+            (hair, lines) = (current.id, current.baseColorTexture)
         } else {
             var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : isDrawn ? "Drawn Hair" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85, ior: Self.hairShine)
             material.anime = look(.hair)
@@ -140,7 +142,7 @@ public extension DocumentSnapshot {
                 if isCard { (material.alphaMode, material.doubleSided) = (.mask(cutoff: 0.4), true) }
             }
             commands.append(.createMaterial(material: material))
-            hair = material.id
+            (hair, lines) = (material.id, material.baseColorTexture)
         }
         slots = [hair] + slots.dropFirst()
         if made.hasBand, own(1) == nil {
@@ -156,7 +158,7 @@ public extension DocumentSnapshot {
             if band != was { commands.append(.updateMaterial(material: band)) }
         }
         /// Shades of the hair have materials of their own that follow it. One that was given a color of its own keeps it.
-        func tone(_ slot: Int, _ name: String, _ shade: Double, roughness: Double = 0.85, ior: Double) {
+        func tone(_ slot: Int, _ name: String, _ shade: Double, roughness: Double = 0.85, ior: Double, texture: TextureBinding? = nil) {
             let color = SIMD4(ColorLink.shaded(style.color, shade), 1), link = hair.map { ColorLink($0, shade: shade) }
             if var own = own(slot) {
                 guard own.colorLink != nil, own.colorLink != link else { return }
@@ -165,6 +167,7 @@ public extension DocumentSnapshot {
             } else {
                 var new = MaterialResource(name: "\(figure.name) \(name)", baseColorFactor: color, metallicFactor: 0, roughnessFactor: roughness, ior: ior)
                 new.colorLink = link
+                new.baseColorTexture = texture
                 new.anime = look(.hair, isPattern: true)
                 commands.append(.createMaterial(material: new))
                 slots += Array(repeating: nil, count: max(0, slot + 1 - slots.count))
@@ -174,7 +177,7 @@ public extension DocumentSnapshot {
         // Roots are matt, or lamps glint through the hair as white flecks. They hardly bend light, so they mirror almost nothing.
         if made.hasRoots { tone(2, "Hair Roots", ColorLink.roots, ior: 1.05) }
         if made.hasShine { tone(3, "Hair Shine", ColorLink.hairShine, ior: Self.hairShine) }
-        if made.hasShade { tone(4, "Hair Shade", ColorLink.hairShade, ior: Self.hairShine) }
+        if made.hasShade { tone(4, "Hair Shade", ColorLink.hairShade, ior: Self.hairShine, texture: isDrawn ? lines : nil) }
         let weights = MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)
         if let before, let meshID = before.kind.meshData?.meshID {
             if grooms[id] != nil { commands.append(.setGroom(objectID: id, groom: nil)) }

@@ -40,7 +40,7 @@ public enum HairLinePicture {
                 }
             }
             // Broad, quiet tones first, then lines from wide to fine.
-            for k in 0..<5 { stroke((Float(k) + next(0.2...0.8)) / 5, from: next(-0.05...0.25), to: next(0.7...1), thick: next(7...17), shade: k % 2 == 0 ? next(0.86...0.92) : 1.03, soft: 5) }
+            for k in 0..<5 { stroke((Float(k) + next(0.2...0.8)) / 5, from: next(-0.05...0.25), to: next(0.7...1), thick: next(7...17), shade: k % 2 == 0 ? next(0.70...0.82) : 1.03, soft: 7) }
             for k in 0..<3 { stroke((Float(k) + next(0.2...0.8)) / 3, from: next(0.05...0.55), to: next(0.78...0.99), thick: next(1.6...3.4), shade: next(0.42...0.56), soft: 1.4) }
             for k in 0..<4 { let from = next(0.03...0.7); stroke((Float(k) + next(0.1...0.9)) / 4, from: from, to: min(0.98, from + next(0.2...0.5)), thick: next(0.8...1.5), shade: next(0.58...0.74), soft: 1.2) }
         }
@@ -58,12 +58,12 @@ public enum HairLinePicture {
 
     private static func pixels() -> [UInt8] {
         light().flatMap { value -> [UInt8] in
-            // Dark lines keep a little more red, as brown ink does.
+            // Darker places turn warmer, from gold to brown, and never olive.
             func channel(_ power: Float) -> UInt8 {
                 let linear = pow(value, power)
                 return UInt8(max(0, min(255, (linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055) * 255 + 0.5)))
             }
-            return [channel(1), channel(1.15), channel(1.35), 255]
+            return [channel(0.85), channel(1.25), channel(1.7), 255]
         }
     }
 }
