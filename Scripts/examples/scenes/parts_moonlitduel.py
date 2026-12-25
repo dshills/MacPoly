@@ -1413,7 +1413,7 @@ def heavens(s, eye):
     add_mesh(s, "Sea of Mist", m.points, m.faces, [(0, 0)] * len(m.points), "Valley Mist")
 
 
-SOFT = (.0018, .0050, .0058)  # the little sky light that surfaces mirror by themselves, given to the dull ones by hand
+SOFT = (.0005, .0016, .0018)  # the little sky light that surfaces mirror by themselves, given to the dull ones by hand
 MIST = -5.6  # height of the mist in the valley
 
 
@@ -1429,7 +1429,7 @@ def side_sky(s, eye, cloud):
         c = sky_color(unit((sin(az), t, -cos(az))))
         inner = smoothstep(0, .16, a) * smoothstep(1, .84, a)
         c = add(c, mul((.012, .034, .032), inner * exp(-((t - .06) / .075) ** 2)))
-        c = add(c, mul((.0028, .0060, .0072), smoothstep(.22, 0, a)))  # the moon's painting mirrors a little light, this one does not
+        c = add(c, mul(SOFT, smoothstep(.22, 0, a)))  # the moon's painting mirrors a little light, this one does not
         for ca, ct, w, h in drift:
             x, y = (a - ca) / w, (ct - t) / h
             if abs(x) < 1 and abs(y) < 1:
@@ -1475,7 +1475,54 @@ def ground(x, z):
 def in_view(x, z, more=0): return abs(x + .1) < (8.7 - z) * .37 + .5 + more and z > -2.4
 
 
-def ridge(s):
+def hidden_from(eye, aim, land):
+    """A test for the main view: can none of these points show in its picture? Either all lie past one edge, or land stands before each."""
+    f = unit(sub(aim, eye)); u = unit(cross(f, (0, 1, 0))); v = cross(u, f)
+    wide, low = .345, .235  # the picture reaches to .316 and .197
+    def test(points):
+        seen = [(dot(d, u), dot(d, v), dot(d, f)) for d in (sub(p, eye) for p in points)]
+        if all(x > wide * z for x, _, z in seen) or all(-x > wide * z for x, _, z in seen) or all(-y > low * z for _, y, z in seen): return True
+        return all(any(mix(eye, p, k / 60)[1] < land(mix(eye, p, k / 60)[0], mix(eye, p, k / 60)[2]) - .04 for k in range(6, 59)) for p in points)
+    return test
+
+
+def moss(m, faces, eye, aim):
+    """Small patches of dark mossy ground, a finger above the earth, wherever the main view cannot see them.
+    Each patch knows the largest tuft that stays out of the main view: 0 for none."""
+    n = 22
+    def land(x, z):
+        a, b = clamp((x + 13) / 26 * 21, 0, 20.999), clamp((z + 9) / 16 * 13, 0, 12.999)
+        i, j = int(a), int(b)
+        p = [m.points[(j + q) * n + i + k][1] for q in (0, 1) for k in (0, 1)]
+        return lerp(lerp(p[0], p[1], a - i), lerp(p[2], p[3], a - i), b - j)
+    hidden, out = hidden_from(eye, aim, land), []
+    for f in faces:
+        a, b, c, d = (m.points[i] for i in f)
+        k = max(1, ceil(max(length(sub(a, b)), length(sub(b, c)), length(sub(c, d)), length(sub(d, a))) / .44))
+        lift = .012 + abs(a[1] - b[1] + c[1] - d[1]) / 2.4
+        spot = lambda i, j: add(mix(mix(a, b, i / k), mix(d, c, i / k), j / k), (0, lift, 0))
+        cells = {}
+        for i in range(k):
+            for j in range(k):
+                q = [spot(i, j), spot(i + 1, j), spot(i + 1, j + 1), spot(i, j + 1)]
+                if not hidden(q + [add(p, (0, .03, 0)) for p in q]): continue
+                size = 0
+                for t in (1, .75, .55, .4):
+                    g = t * 1.1  # a tuft reaches so far to every side, and the higher it gets the more it leans
+                    ring = [add(p, (reach * g * cos(w), h * g, reach * g * sin(w))) for p in q for reach, h in ((.34, 0), (.52, .17), (.62, .34)) for w in (tau * e / 6 for e in range(6))]
+                    if hidden(ring): size = t; break
+                cells[i, j] = size
+        while cells:  # equal neighbors become one patch
+            i, j = min(cells); size, w, h = cells[i, j], 1, 1
+            while all(cells.get((i + w, j + e)) == size for e in range(h)): w += 1
+            while all(cells.get((i + e, j + h)) == size for e in range(w)): h += 1
+            for e in range(w):
+                for g in range(h): del cells[i + e, j + g]
+            out.append(([spot(i, j), spot(i + w, j), spot(i + w, j + h), spot(i, j + h)], size))
+    return out
+
+
+def ridge(s, eye, aim):
     """The hill they fight on. In front of the camera it stays as it was; all round it runs down into the mist, under scattered grass."""
     from scenes.parts_starlitcamp import program, slots_between, wire
     m = heightfield(26, 16, lambda x, z: ground(x, z - 1.0) + .02 * noise(x * 3, z * 3, 0, 9), 21, 13).bend(lambda x, y, z: (x, y, z - 1.0))
@@ -1505,18 +1552,28 @@ def ridge(s):
             thick[i] = lerp(1, .22, smoothstep(7, 19, hypot(x, z * 1.3)))
     uvs = [(thick.get(i, 0), 1 - clamp((p[1] - MIST) / 3.6)) for i, p in enumerate(m.points)]
     colors = [(1, 1, 1)] * len(m.points)
-    for slot, tuft in ((2, meadow_tuft()), (3, meadow_plumes())):
+    near = [f for e, f in enumerate(m.faces) for x, _, z in [mul(add(add(m.points[f[0]], m.points[f[1]]), add(m.points[f[2]], m.points[f[3]])), .25)]
+            if m.slots[e] == 0 or (-5 < z < -1 and abs(x) < 7.5) or (z >= -1 and hypot(x - eye[0], z - eye[2]) < 18)]
+    room = 0
+    for q, size in moss(m, near, eye, aim):
+        o = len(m.points)
+        m.points += q; away = hypot((q[0][0] + q[2][0]) / 2 - eye[0], (q[0][2] + q[2][2]) / 2 - eye[2])
+        uvs += [((.55 if size > .7 else .8 if size > .5 else 1) * lerp(1, .36, smoothstep(2.5, 10, away)) if size else 0, size)] * 4; colors += [(1, 1, 1)] * 4
+        f = (o, o + 1, o + 2, o + 3)
+        room += length(m.normal(f)) and length(cross(sub(q[2], q[0]), sub(q[3], q[1]))) / 2
+        m.faces.append(f if m.normal(f)[1] > 0 else f[::-1]); m.slots.append(4)
+    for slot, tuft in ((2, meadow_tuft()), (3, meadow_plumes()), (5, near_tuft())):
         o = len(m.points)
         m.points += tuft.points; uvs += [(0, 0)] * len(tuft.points); colors += tuft.colors
         m.faces += [tuple(o + i for i in f) for f in tuft.faces]; m.slots += [slot] * len(tuft.faces)
-    add_mesh(s, "Ridge", m.points, m.faces, uvs, ["Ridge Earth", "Turf into Mist", "Grass Blades", "Silver Plumes"], m.slots, colors)
+    add_mesh(s, "Ridge", m.points, m.faces, uvs, ["Ridge Earth", "Turf into Mist", "Grass Blades", "Silver Plumes", "Moss", "Grass Blades"], m.slots, colors)
     link = lambda a, x, b, y: {"do": "connect", "from": a, "fromSocket": x, "to": b, "toSocket": y}
     steps, fields, last = [{"do": "add", "kind": "separateGeometry", "name": "Hill", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Hill", "Geometry")], [("Hill", slots_between(0, 1))], ("Hill", "Selected")
     # Behind the crest, below the main camera's sight, the grass stays low and carries no feathers.
     nodes = {"uv": ("uv",), "x": ("x", {"vector": "uv"}), "slot": ("materialIndex",), "half": ("constant", {}, .5), "out": ("greaterThan", {"a": "slot", "b": "half"}), "none": ("constant", {}, .0), "one": ("constant", {}, 1.0), "short": ("constant", {}, .4),
              "thick": ("select", {"condition": "out", "a": "x", "b": "none"}), "at": ("position",), "z": ("z", {"vector": "at"}), "z0": ("constant", {}, -4.6), "z1": ("constant", {}, -1.5), "p": ("greaterThan", {"a": "z", "b": "z0"}), "q": ("lessThan", {"a": "z", "b": "z1"}), "behind": ("and", {"a": "p", "b": "q"}),
              "tall": ("select", {"condition": "behind", "a": "short", "b": "one"}), "feathers": ("select", {"condition": "behind", "a": "none", "b": "thick"})}
-    for q, (slot, count, small, large) in enumerate(((2, 2900, .75, 1.35), (3, 190, .75, 1.2)), 1):
+    for q, (slot, count, small, large) in enumerate(((2, 2700, .75, 1.35), (3, 190, .75, 1.2)), 1):
         shape, spots, copies, both = f"Tuft {q}", f"Places {q}", f"Grass {q}", f"Meadow {q}"
         steps += [{"do": "add", "kind": "separateGeometry", "name": shape, "settings": {"domain": "face"}}, link("Hill", "Rest", shape, "Geometry"),
                   {"do": "add", "kind": "distributePointsOnFaces", "name": spots, "settings": {"count": count, "seed": 5 * q + 2, "minScale": small, "maxScale": large}}, link("Hill", "Selected", spots, "Geometry"),
@@ -1524,7 +1581,25 @@ def ridge(s):
                   {"do": "add", "kind": "joinGeometry", "name": both}, link(*last, both, "GeometryA"), link(copies, "Geometry", both, "GeometryB")]
         fields += [(shape, slots_between(slot, slot)), (spots, program(nodes, density="thick" if q == 1 else "feathers", scale="tall"))]
         last = (both, "Geometry")
+    # The ground close to the camera, seen when it turns on the spot: moss under a thick coat of short grass.
+    steps += [{"do": "add", "kind": "separateGeometry", "name": "Moss", "settings": {"domain": "face"}}, link("Hill", "Rest", "Moss", "Geometry"),
+              {"do": "add", "kind": "separateGeometry", "name": "Near Tuft", "settings": {"domain": "face"}}, link("Hill", "Rest", "Near Tuft", "Geometry"),
+              {"do": "add", "kind": "distributePointsOnFaces", "name": "Near Places", "settings": {"count": round(room * 17), "seed": 21, "minScale": .8, "maxScale": 1.1}}, link("Moss", "Selected", "Near Places", "Geometry"),
+              {"do": "add", "kind": "instanceOnPoints", "name": "Near Grass", "settings": {"alignNormal": False}}, link("Near Places", "Points", "Near Grass", "Points"), link("Near Tuft", "Selected", "Near Grass", "Instance"),
+              {"do": "add", "kind": "joinGeometry", "name": "Mossy Hill"}, link(*last, "Mossy Hill", "GeometryA"), link("Moss", "Selected", "Mossy Hill", "GeometryB"),
+              {"do": "add", "kind": "joinGeometry", "name": "Whole Hill"}, link("Mossy Hill", "Geometry", "Whole Hill", "GeometryA"), link("Near Grass", "Geometry", "Whole Hill", "GeometryB")]
+    fields += [("Moss", slots_between(4, 4)), ("Near Tuft", slots_between(5, 5)),
+               ("Near Places", program({"uv": ("uv",), "thick": ("x", {"vector": "uv"}), "size": ("y", {"vector": "uv"})}, density="thick", scale="size"))]
+    last = ("Whole Hill", "Geometry")
     wire(s, "Ridge", steps + [link(*last, "Group Output", "Geometry")], fields)
+
+
+def near_tuft():
+    m = Tint()
+    blades(m, random.Random(79), 25, .34, .30, 1.15, 3, .0075, grass_tone)
+    reach, high = max(hypot(p[0], p[2]) for p in m.points), max(p[1] for p in m.points)
+    if reach > .62 or high > .34: raise RuntimeError(f"the near tuft is too large: {reach:.2f} {high:.2f}")
+    return m
 
 
 def meadow_tuft():

@@ -179,7 +179,8 @@ def build(s):
     picture(s, "Mist Rising", 4, 64, lambda i, j: mul(add(SOFT, (.045, .115, .122)), smoothstep(.30, .97, (j + .5) / 64)))
     glowing(s, "Turf into Mist", "Mist Rising")
     s.tool("build_steps", label="Turf into Mist", steps=[{"op": "material.texture", "materialID": "Turf into Mist", "channel": "baseColor", "imageID": "Turf Fading"}, {"op": "material.set", "materialID": "Turf into Mist", "settings": {"baseColor": [1, 1, 1, 1], "ior": 1.03}}])
-    ridge(s)
+    s.material("Moss", (.010, .024, .015), 1, ior=1.03)
+    ridge(s, EYE, AIM)
     rng = random.Random(21)
     tall, low = [], []
     def bend(x, z): return -atan2(z * .35 + .10, x + .05) * 180 / pi if abs(x) > .02 else 0
