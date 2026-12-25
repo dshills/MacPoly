@@ -4614,6 +4614,7 @@ typedef struct {
     mp_flag hdri_visible_in_background; /* Show the HDRI in the background. */
     const char *preset; /* Lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
     mp_flag soft_aurora; /* Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
+    mp_number sun_shafts; /* Sunbeams in haze and fog, 0 to 1. Needs fog and a sun that casts shadows. */
     mp_number water_light; /* Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33. */
 } mp_tool_environment_set_settings;
 /* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun. */
@@ -4628,6 +4629,7 @@ static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_env
     mp_set_flag(&w, "hdriVisibleInBackground", settings.hdri_visible_in_background);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_flag(&w, "softAurora", settings.soft_aurora);
+    mp_set_number(&w, "sunShafts", settings.sun_shafts);
     mp_set_number(&w, "waterLight", settings.water_light);
     return mp_tool(scene, "environment_set", mp_end(&w));
 }

@@ -6407,6 +6407,8 @@ pub struct EnvironmentSetTool<'a> {
     pub preset: Option<&'a str>,
     /// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
     pub soft_aurora: Option<bool>,
+    /// Sunbeams in haze and fog, 0 to 1. Needs fog and a sun that casts shadows.
+    pub sun_shafts: Option<f64>,
     /// Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.
     pub water_light: Option<f64>,
 }
@@ -6421,6 +6423,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);
         out.optional("preset", &self.preset);
         out.optional("softAurora", &self.soft_aurora);
+        out.optional("sunShafts", &self.sun_shafts);
         out.optional("waterLight", &self.water_light);
     }
 }
