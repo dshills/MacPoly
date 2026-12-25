@@ -4330,7 +4330,7 @@ kernel void post_bloom_extract_kernel(
 kernel void post_bloom_blur_kernel(
     uint2 gid [[thread_position_in_grid]],
     constant PostProcessUniforms& pp [[buffer(0)]],
-    texture2d<float, access::read> bloomIn [[texture(0)]],
+    texture2d<float, access::sample> bloomIn [[texture(0)]],
     texture2d<float, access::write> bloomOut [[texture(1)]]
 ) {
     uint bw = max(pp.width / 2u, 1u);
@@ -4339,15 +4339,25 @@ kernel void post_bloom_blur_kernel(
         return;
     }
 
-    // Shorter steps in a smaller picture keep the glow as wide as it is at full size.
-    float2 dir = pp.params1.zw;
-    const float weights[5] = { 0.227027f, 0.1945946f, 0.1216216f, 0.054054f, 0.016216f };
-    float3 sum = bloomIn.read(gid).rgb * weights[0];
-    for (int k = 1; k < 5; ++k) {
-        int2 pPos = clamp(int2(gid) + int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        int2 pNeg = clamp(int2(gid) - int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        sum += (bloomIn.read(uint2(pPos)).rgb + bloomIn.read(uint2(pNeg)).rgb) * weights[k];
+    // Each sample lies between two pixels and reads both, so that none is skipped. Skipped rows would show as stripes in the glow.
+    // In a smaller picture the weights fall off sooner, which keeps the glow as wide as it is at full size.
+    constexpr sampler between(coord::normalized, address::clamp_to_edge, filter::linear);
+    float2 pixel = 1.0f / float2(float(bw), float(bh));
+    float2 uv = (float2(gid) + 0.5f) * pixel;
+    float reach = max(length(pp.params1.zw), 1e-3f);
+    float2 step = pp.params1.zw / reach * pixel;
+    float fall = -0.5f / max(reach * reach * 12.917448f, 0.05f);
+    float3 sum = bloomIn.sample(between, uv, level(0.0f)).rgb;
+    float total = 1.0f;
+    for (int k = 1; k < 8; k += 2) {
+        float near = exp(float(k * k) * fall);
+        float far = exp(float((k + 1) * (k + 1)) * fall);
+        float weight = near + far;
+        float2 away = step * (float(k) + far / max(weight, 1e-20f));
+        sum += (bloomIn.sample(between, uv + away, level(0.0f)).rgb + bloomIn.sample(between, uv - away, level(0.0f)).rgb) * weight;
+        total += 2.0f * weight;
     }
+    sum /= total;
     bloomOut.write(float4(sum, 1.0f), gid);
 }
 
