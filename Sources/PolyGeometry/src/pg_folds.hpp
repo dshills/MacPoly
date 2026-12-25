@@ -17,8 +17,13 @@ inline bool soundTriangle(const PGVec3d& a, const PGVec3d& b, const PGVec3d& c, 
 
 using FoldEdges = std::set<std::pair<uint32_t, uint32_t>>;
 
+// How a folded quad is cut. A stroke gets the smaller crease. A surface that moves is cut from its first corner in
+// every frame, because the smaller crease can change sides from one frame to the next and the surface would flicker.
+enum class FoldRule { smallerCrease, firstCorner };
+
 // The corner, 0 or 1, that the better cut across a folded quad starts from, or -1 when no cut is sound.
-inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double areaTol, FoldEdges& taken) {
+inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double areaTol, FoldEdges& taken,
+                   FoldRule rule = FoldRule::smallerCrease) {
     if (face.cornerCount != 4) return -1;
     const uint32_t* v = mesh.cornerVert.data() + face.cornerStart;
     int best = -1;
@@ -35,6 +40,8 @@ inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double ar
             edge |= (r.v0 == mesh.vertices[a].id ? r.v1 : r.v0) == mesh.vertices[c].id;
         }
         if (edge) continue;
+        // The other cut is only for a quad whose half would have no area at all, so that such a point costs no whole surface.
+        if (rule == FoldRule::firstCorner) { best = k; break; }
         // The cut that leaves the smaller crease.
         if (const double score = dot(first, second); score > bestScore) { bestScore = score; best = k; }
     }
@@ -53,7 +60,7 @@ inline bool soundFace(const std::vector<PGVec3d>& points, double tol, double are
 }
 
 // The same surface with every folded quad split in two. Null when nothing is folded.
-std::unique_ptr<PGMeshOpaque> splitFolds(const PGMeshOpaque& mesh);
+std::unique_ptr<PGMeshOpaque> splitFolds(const PGMeshOpaque& mesh, FoldRule rule = FoldRule::smallerCrease);
 
 // pg_mesh_validate for a detail level. Marks a level that has folds.
 PGStatus validateLevel(PGMeshRef mesh, PGDiagnosticList* diagnostics);

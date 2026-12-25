@@ -749,6 +749,10 @@ PGStatus pg_mesh_replace_positions(
 // gives no diagnostics.
 PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh);
 
+// The same for a frame that goes straight into the subdivide modifier: quads that the pose folds stay quads, so the
+// surface is subdivided in the same way in every frame. pg_mesh_has_folds tells whether there are any.
+PGStatus pg_mesh_deform_positions_keeping_folds(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh);
+
 // The same edit for a deformer that also turned the authored split normals.
 // One unit normal per corner. Corners without a split normal ignore theirs.
 PGStatus pg_mesh_replace_positions_and_normals(
@@ -1204,7 +1208,7 @@ PGStatus pg_multires_capture(PGMeshRef rest, PGMeshRef deformed, PGMultiresPatch
                              size_t capacity, size_t* written);
 PGStatus pg_multires_restore(PGMeshRef rest, const PGMultiresPatch* patches, size_t count,
                              PGMeshRef* result, PGDiagnosticList* diagnostics);
-// One more level. Unlike the subdivide modifier it takes and gives levels with folded quads.
+// One more level. It takes and gives levels with folded quads. The subdivide modifier takes them too, but gives them split in two.
 PGStatus pg_multires_subdivide(PGMeshRef mesh, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 // Strokes can fold the quads of a level over themselves. Ordinary validation refuses that, so give everything
 // outside the sculpt the surface with those quads split in two. The points and all other faces stay.

@@ -2597,6 +2597,15 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return MeshHandle(takingOwnership: moved)
     }
 
+    /// `deformed` for a surface that goes straight into Subdivide. Four-sided faces that fold over themselves stay, so that
+    /// the smooth surface comes from the same faces in every frame.
+    public func deformedKeepingFolds(to positions: [SIMD3<Double>]) -> MeshHandle? {
+        var moved: PGMeshRef?
+        let status = positions.map(\.pgVec3d).withUnsafeBufferPointer { pg_mesh_deform_positions_keeping_folds(rawRef, $0.baseAddress, $0.count, &moved) }
+        guard status == PG_OK, let moved else { return nil }
+        return MeshHandle(takingOwnership: moved)
+    }
+
     /// `deformed`, in triangles where a larger face folds over itself.
     public func bent(to positions: [SIMD3<Double>]) -> MeshHandle? { deformed(to: positions) ?? splitForBending()?.deformed(to: positions) }
 

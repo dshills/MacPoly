@@ -1,4 +1,5 @@
 #include "pg_mesh_internal.hpp"
+#include "pg_folds.hpp"
 #include "pg_rework.hpp"
 #include "pg_layer_sources.hpp"
 #include <cmath>
@@ -1857,7 +1858,7 @@ bool validDeformation(const PGMeshOpaque& mesh) {
 
 } // namespace
 
-PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh) {
+static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t count, bool keepFolds, PGMeshRef* outMesh) {
     if (outMesh) *outMesh = nullptr;
     if (!mesh || !outMesh || mesh->readOnlyPreview || count != mesh->vertices.size() || (count && !positions)) return PG_ERR_INVALID_ARGUMENT;
     // Topology is proved once for the source and shared by every frame. A source
@@ -1872,13 +1873,22 @@ PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size
         if (!candidate) return PG_ERR_OUT_OF_MEMORY;
         for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
         candidate->refreshBounds();
-        if (!validDeformation(*candidate)) return PG_ERR_DEGENERATE_GEOMETRY;
-        candidate->validated.store(true);
+        candidate->folded = false;
+        if (validDeformation(*candidate)) candidate->validated.store(true);
+        else if (!keepFolds || validateLevel(candidate.get(), nullptr) != PG_OK) return PG_ERR_DEGENERATE_GEOMETRY;
         candidate->lineEnd = mesh->lineEnd;
         *outMesh = candidate.release();
         return PG_OK;
     } catch (const std::exception& e) { return handleStdException(e, nullptr); }
     catch (...) { return handleUnknownException(nullptr); }
+}
+
+PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh) {
+    return deformPositions(mesh, positions, count, false, outMesh);
+}
+
+PGStatus pg_mesh_deform_positions_keeping_folds(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh) {
+    return deformPositions(mesh, positions, count, true, outMesh);
 }
 
 bool pg_mesh_supports_triangle_deform(PGMeshRef mesh) {

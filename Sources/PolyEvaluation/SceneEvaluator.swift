@@ -234,6 +234,7 @@ public final class SceneEvaluator: Sendable {
         let documentID: DocumentID
         let meshHash: String
         let directDisplay: Bool
+        let keepsFolds: Bool
         let shapeKeys: [ShapeKey]
         /// The keys only name their areas. Painting changes these.
         let shapeAreas: [String]
@@ -1294,6 +1295,7 @@ public final class SceneEvaluator: Sendable {
             let input = DeformationInput(
                 documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex,
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
+                keepsFolds: meshData.geometryGraph == nil && ModifierStackEvaluator.startsWithSubdivide(meshData.modifiers, quality: quality),
                 shapeKeys: meshData.shapeKeys, shapeAreas: meshData.shapeAreaDigests,
                 weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
@@ -1317,7 +1319,7 @@ public final class SceneEvaluator: Sendable {
                     baseMesh: baseMesh, meshWorldMatrix: worldMatrix,
                     shapeKeys: sculpt?.carrying(shownKeys, cage: cage, onto: baseMesh) ?? shownKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
-                    skeleton: sourceSkeleton)
+                    skeleton: sourceSkeleton, keepsFolds: input.keepsFolds)
                 effectiveBaseMesh = deformed.mesh
                 if input.directDisplay, let source = deformed.source {
                     positionKey = Self.positionKey(source: source === baseMesh ? input.meshHash : source.contentHashHex, mesh: effectiveBaseMesh)

@@ -236,6 +236,7 @@ public enum SkinningEvaluator {
 
     // `source` is the mesh whose element IDs, layers and topology the result has,
     // because only positions were replaced. Without one, everything may differ.
+    // `keepsFolds` is for a mesh that goes straight into Subdivide, see `ModifierStackEvaluator.startsWithSubdivide`.
     static func deformForEvaluation(
         baseMesh: MeshHandle,
         meshWorldMatrix: simd_double4x4,
@@ -243,7 +244,8 @@ public enum SkinningEvaluator {
         skinBinding: MeshSkinBinding?,
         evaluatedSkeleton: EvaluatedSkeleton?,
         pose: EvaluatedPose,
-        skeleton: SkeletonResource? = nil
+        skeleton: SkeletonResource? = nil,
+        keepsFolds: Bool = false
     ) -> (mesh: MeshHandle, source: MeshHandle?) {
         let weights = correctedWeights(shapeKeys: shapeKeys, skeleton: skeleton, evaluated: evaluatedSkeleton, pose: pose)
         let activeShapeKeys: [(key: ShapeKey, weight: Double)] = zip(shapeKeys, weights).compactMap { key, w in
@@ -323,7 +325,7 @@ public enum SkinningEvaluator {
 
         // Preserve stable IDs and every corner layer across deformation. Only the
         // legacy read-only or degenerate case requires reconstructing a preview.
-        if let mesh = baseMesh.deformed(to: positions) { return (mesh, baseMesh) }
+        if let mesh = keepsFolds ? baseMesh.deformedKeepingFolds(to: positions) : baseMesh.deformed(to: positions) { return (mesh, baseMesh) }
         if let split = baseMesh.splitForBending(), let mesh = split.deformed(to: positions) { return (mesh, split) }
 
         return (rebuildMesh(from: baseMesh, deformedPositions: positions), nil)

@@ -1511,7 +1511,7 @@ static PGStatus subdivideMesh(
         return *outMesh ? PG_OK : PG_ERR_OUT_OF_MEMORY;
     }
     try {
-        if (!mesh->validated.load() && !(sculptLevel && mesh->folded)) {
+        if (!mesh->validated.load() && !mesh->folded) {
             PGTraceSpan trace("Subdivide.validate.input");
             const auto status = pg_mesh_validate(mesh, outDiagnostics);
             if (status != PG_OK) return status;
@@ -1523,9 +1523,18 @@ static PGStatus subdivideMesh(
             current = catmullClarkOnce(input, preserveBoundaries, pinBoundaryCorners);
             if (!current->validated.load()) {
                 PGTraceSpan trace("Subdivide.validate.full");
-                const auto status = sculptLevel ? validateLevel(current.get(), outDiagnostics) : pg_mesh_validate(current.get(), outDiagnostics);
+                // A pose can fold a few of the many small quads, as at a shoulder. That must not cost the whole surface.
+                const auto status = validateLevel(current.get(), outDiagnostics);
                 if (status != PG_OK) return status;
             }
+        }
+        if (!sculptLevel && current->folded) {
+            PGTraceSpan trace("Subdivide.folds");
+            // Corner 0 of every quad is a corner of the face it came from and corner 2 the middle of that face.
+            auto split = splitFolds(*current, FoldRule::firstCorner);
+            if (split) current = std::move(split);
+            const auto status = pg_mesh_validate(current.get(), outDiagnostics);
+            if (status != PG_OK) return status;
         }
         if (outDiagnostics) *outDiagnostics = {};
         PGTraceSpan trace("Subdivide.handoff");
