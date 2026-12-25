@@ -13,7 +13,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
     public enum Setting: String, Sendable, CaseIterable, Codable, Identifiable {
         case faceLength, faceWidth, jaw, chin, cheeks
         case eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight
-        case browHeight, browTilt, browThickness
+        case browHeight, browTilt, browArch, browThickness
         case noseSize, noseLevel, noseShade
         case mouthWidth, mouthLevel, lips, lipColor
         case blush
@@ -36,6 +36,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
             case .iris: "Iris"
             case .highlight: "Highlights"
             case .browTilt: "Tilt"
+            case .browArch: "Arch"
             case .browThickness: "Thickness"
             case .noseSize: "Size"
             case .mouthWidth: "Width"
@@ -64,6 +65,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
             case .highlight: "No lights in the eyes, or large ones"
             case .browHeight: "Brows closer to the eyes, or higher"
             case .browTilt: "Inner ends up and worried, or down and stern"
+            case .browArch: "Straight strokes, or brows with a high arch"
             case .browThickness: "Thinner or stronger brows"
             case .noseSize: "A smaller or larger nose"
             case .noseLevel: "The nose lower or higher"
@@ -103,7 +105,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
     public static let groups: [(title: String, settings: [Setting])] = [
         ("Face", [.faceLength, .faceWidth, .jaw, .chin, .cheeks, .blush]),
         ("Eyes", [.eyeHeight, .eyeWidth, .eyeTilt, .eyeSpacing, .eyeLevel, .upperLid, .lashes, .lashTips, .lowerLashes, .iris, .highlight]),
-        ("Brows", [.browHeight, .browTilt, .browThickness]), ("Nose", [.noseSize, .noseLevel, .noseShade]), ("Mouth", [.mouthWidth, .mouthLevel, .lips, .lipColor])
+        ("Brows", [.browHeight, .browTilt, .browArch, .browThickness]), ("Nose", [.noseSize, .noseLevel, .noseShade]), ("Mouth", [.mouthWidth, .mouthLevel, .lips, .lipColor])
     ]
 
     private enum CodingKeys: String, CodingKey { case style, settings }
@@ -224,17 +226,17 @@ extension DetailedBody {
             lipColor = go(.lipColor, 0, 0.35, 1)
             blush = go(.blush, 0, 0.55, 1)
             glint = go(.highlight, 0.05, 1, 1.7)
-            let my = 0.164 + go(.mouthLevel, -0.018, 0, 0.018)
+            let my = 0.164 + go(.mouthLevel, -0.018, 0, 0.036)
             mouth = [go(.mouthWidth, 0.038, 0.055, 0.074), my]
             lipHigh = go(.lips, 0.0032, 0.0052, 0.016)
             lipLow = go(.lips, 0.0036, 0.0085, 0.021)
             noseSize = go(.noseSize, -1, 0, 1)
-            noseY = 0.260 + go(.noseLevel, -0.024, 0, 0.032)
+            noseY = 0.260 + go(.noseLevel, -0.024, 0, 0.055)
             // The loops leave room for full lips and for eyes that are wide open.
             let under = my - 0.050 - max(0, lipLow - 0.0085) * 1.3
             rows = (min(0.046, under - 0.036), under, my, my + 0.052, noseY + 0.012, y - max(0.080, eye.low + 0.048), y, y + max(0.098, eye.high + 0.048))
             let by = y + eye.high + 0.050 + go(.browHeight, -0.022, 0, 0.028), lean = go(.browTilt, -0.022, 0.004, 0.046)
-            brow = ([0.050, by - lean], 0.010 + max(0, lean - 0.004) * 0.45, [0.232, by + lean * 0.6 - 0.006], go(.browThickness, 0.0060, 0.0135, 0.0200))
+            brow = ([0.050, by - lean], go(.browArch, 0.001, 0.010 + max(0, lean - 0.004) * 0.45, 0.034), [0.232, by + lean * 0.6 - 0.006], go(.browThickness, 0.0060, 0.0135, 0.0200))
         }
 
         /// Where a place in head units goes when the face is shorter or longer. The neck takes up the difference.
@@ -326,7 +328,7 @@ extension DetailedBody {
             return (SIMD2(-0.004 - half, y), SIMD2(-0.004 + half, y))
         }
         mark(.mouth, 0.0030) { t in
-            let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0015 * (0.45 + 0.55 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0010 * exp(-pow((abs(s) - 0.95) / 0.05, 2))
+            let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0021 * (0.45 + 0.55 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0010 * exp(-pow((abs(s) - 0.95) / 0.05, 2))
             return (SIMD2(s * f.mouth.x * 1.08, y - half), SIMD2(s * f.mouth.x * 1.08, y + half))
         }
         mark(.glints, 0.0034) { t in
