@@ -3836,11 +3836,10 @@ fragment float4 pbr_fragment_instanced(
     } else if ((mat.flags & kMatFlagMetallicRoughnessTex) != 0u) {
         mrSample = sampleSurfaceMap(metallicRoughnessTex, metallicRoughnessSampler, in.combinedUV, maps.combined, tiles);
     }
+    // Only a shade picture shades. The red of a gloss picture means nothing by itself, and final pictures leave it out too.
     float occlusionRaw = 1.0f;
     if ((mat.flags & kMatFlagOcclusionTex) != 0u) {
         occlusionRaw = sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).r;
-    } else if ((mat.flags & kMatFlagMetallicRoughnessTex) != 0u) {
-        occlusionRaw = mrSample.r;
     }
     float metallic = saturate(mat.pbrParams.x * mrSample.b);
     float roughness = saturate(mat.pbrParams.y * mrSample.g);

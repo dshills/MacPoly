@@ -171,6 +171,26 @@ final class SurfaceMapMetalTests: XCTestCase {
     }
 
     /// The shader for plain materials leaves parts out. A material that uses one of them must not get it.
+    /// The red of a gloss picture shades only when the same picture is set as the shade picture. Final pictures and other programs read it like that too.
+    func testGlossPictureDoesNotShadeByItself() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), mesh = try quad()
+        let dark = try image(51, 153, 0), light = try image(255, 153, 0)
+        func mean(_ gloss: PolyCore.ImageResource, shade: Bool) throws -> SIMD3<Double> {
+            let binding = TextureBinding(imageID: gloss.id)
+            let material = MaterialResource(baseColorFactor: [0.7, 0.5, 0.3, 1], metallicFactor: 1, roughnessFactor: 1,
+                                            metallicRoughnessTexture: binding, occlusionTexture: shade ? binding : nil)
+            let pixels = try live.renderDiagnosticLinear(packet: packet(mesh, material, [gloss], lit: true, lamp: 0), width: 24, height: 24, mode: .none)
+            return pixels.reduce(SIMD3<Double>.zero) { $0 + SIMD3(Double($1.x), Double($1.y), Double($1.z)) } / Double(pixels.count)
+        }
+        let bright = try mean(light, shade: false), red = try mean(dark, shade: false), shaded = try mean(dark, shade: true)
+        for c in 0..<3 {
+            XCTAssertGreaterThan(bright[c], 0.001)
+            XCTAssertEqual(red[c] / bright[c], 1, accuracy: 0.001)
+            XCTAssertEqual(shaded[c] / bright[c], 0.2, accuracy: 0.01)
+        }
+    }
+
     func testEveryOptionalPartNeedsTheFullShader() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let cache = try GPUResourceCache(device: device)
