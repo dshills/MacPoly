@@ -204,7 +204,7 @@ final class TintDepthTests: XCTestCase {
     func testOrderOfClearThingsIsCheap() throws {
         let glass = MaterialResource(name: "Glass", transmissionFactor: 1)
         func time(_ name: String, limit: Double, _ place: (Int) -> Transform) {
-            let doc = scene((0..<6).map { (.uvSphere(radius: 0.5, segments: 160 + $0, rings: 80), place($0), glass) }, realistic: true), order = ClearOrder(), live = ClearOrder()
+            let doc = scene((0..<6).map { (.uvSphere(radius: 0.5, segments: 160 + UInt32($0), rings: 80), place($0), glass) }, realistic: true), order = ClearOrder(), live = ClearOrder()
             let shots = (0..<50).map { n -> RenderPacket in
                 let turn = Double(n) * 0.1
                 return packet(doc, from: [6 * sin(turn), 1, 6 * cos(turn)], to: .zero, lens: 50, aspect: 1.6)

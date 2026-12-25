@@ -75,6 +75,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
     public let pipelines: PipelineCatalog
     public let cache: GPUResourceCache
     public let sceneEncoder: SceneRenderEncoder
+    /// Draws glass in the order known so far, as the live view does, and looks for a better one in the background.
+    /// Only for measuring how fast the view turns: a first picture may then show clear things in the wrong order.
+    public var ordersGlassLikeLiveView = false
 
     public init(
         device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(),
@@ -313,7 +316,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     xRay: false,
                     forRender: forRender,
                     includeSelectionTint: false,
-                    volumes: smoke, closeShadow: closeShadow
+                    volumes: smoke, closeShadow: closeShadow,
+                    ordersGlassLater: ordersGlassLikeLiveView
                 )
                 try drawVolumes(sampleSetup.frame, sampleSetup.lights)
                 sceneEncoder.encodeAccumulatePass(
@@ -343,7 +347,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 xRay: false,
                 forRender: forRender,
                 includeSelectionTint: false,
-                volumes: smoke, closeShadow: closeShadow
+                volumes: smoke, closeShadow: closeShadow,
+                    ordersGlassLater: ordersGlassLikeLiveView
             )
             try drawVolumes(baseSetup.frame, baseSetup.lights)
             resolveSource = hdrTex
