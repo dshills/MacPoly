@@ -2705,6 +2705,19 @@
           "description": "Photographic exposure adjustment in EV stops applied in linear light before tone mapping.",
           "type": "number",
           "default": 0.0
+        },
+        "atmosphere": {
+          "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",
+          "type": "object",
+          "required": ["fogDensity", "fogColor", "fogHeightFalloff", "fogBaseHeight", "fogStartDistance", "fogMaxOpacity"],
+          "properties": {
+            "fogDensity": { "description": "How much light the air takes away per meter. 0 is clear air.", "type": "number", "minimum": 0 },
+            "fogColor": { "description": "Linear red, green and blue.", "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "fogHeightFalloff": { "description": "How fast it thins with height, per meter.", "type": "number", "minimum": 0 },
+            "fogBaseHeight": { "description": "Height in meters where it is thickest.", "type": "number" },
+            "fogStartDistance": { "description": "Meters in front of the camera that stay clear.", "type": "number", "minimum": 0 },
+            "fogMaxOpacity": { "description": "The most it can cover.", "type": "number", "minimum": 0, "maximum": 1 }
+          }
         }
       },
       "additionalProperties": true
