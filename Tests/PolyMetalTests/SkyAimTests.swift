@@ -10,16 +10,16 @@ import PolyEvaluation
 final class SkyAimTests: XCTestCase {
     private static let sun = simd_normalize(SIMD3<Float>(0.5, 0.7, 0.35))
 
-    /// A gray sky with a round sun.
-    private func sky(sun strength: Float, degrees: Float, width: Int = 256) throws -> PolyCore.ImageResource {
+    /// A gray sky with a round sun, all of it `level` times as bright.
+    private func sky(sun strength: Float, degrees: Float, width: Int = 256, level: Float = 1) throws -> PolyCore.ImageResource {
         let height = width / 2
-        var cells = [Float](repeating: 1, count: width * height * 4)
+        var cells = [Float](repeating: level, count: width * height * 4)
         for y in 0..<height {
             for x in 0..<width {
                 let theta = (Float(y) + 0.5) / Float(height) * .pi, phi = ((Float(x) + 0.5) / Float(width) - 0.5) * 2 * .pi
                 let way = SIMD3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi))
                 guard simd_dot(way, Self.sun) > cos(degrees * .pi / 180) else { continue }
-                for c in 0..<3 { cells[(y * width + x) * 4 + c] = strength }
+                for c in 0..<3 { cells[(y * width + x) * 4 + c] = strength * level }
             }
         }
         return PolyCore.ImageResource(name: "Sun.hdr", format: .hdr, width: width, height: height, encodedBytes: try HDRILoader.encodeRadianceHDR(width: width, height: height, float32RGBA: cells))
@@ -51,6 +51,23 @@ final class SkyAimTests: XCTestCase {
         return SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
     }
 
+    /// The average of blocks of 16 samples. In longer runs a pixel stops once its samples look alike. That happens early
+    /// where none has met the sun yet, and leaves the pixel too dark.
+    private func renderInBlocks(_ packet: RenderPacket, aims: Bool, samples: Int, side: Int = 48) throws -> [SIMD3<Double>] {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let tracer = try MetalPathTracer(device: device)
+        tracer.aimsAtSky = aims
+        let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 4, enableDenoiser: false), blocks = samples / 16
+        var sum = [SIMD3<Double>](repeating: .zero, count: side * side)
+        for block in 0..<blocks {
+            let plan = PathTraceTilePlan(width: side, height: side, tileSize: side, sampleStart: block * 16, calibrated: false)
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
+                for (i, c) in tile.beauty.enumerated() { sum[i] += SIMD3(Double(c.x), Double(c.y), Double(c.z)) }
+            }
+        }
+        return sum.map { $0 / Double(blocks) }
+    }
+
     private func render(_ packet: RenderPacket, aims: Bool, samples: Int, side: Int = 48) throws -> [SIMD3<Double>] {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
         let tracer = try MetalPathTracer(device: device)
@@ -63,16 +80,19 @@ final class SkyAimTests: XCTestCase {
 
     private func mean(_ picture: ArraySlice<SIMD3<Double>>) -> Double { picture.reduce(0) { $0 + $1.sum() / 3 } / Double(picture.count) }
 
-    /// A sun that chance finds often enough, so that both ways end at the same picture.
+    /// A wide sun that chance finds often enough, in a sky so dim that no hit reaches the limit for bright samples. That limit would darken the picture made by chance more than the other.
     func testBrightnessStaysTheSame() throws {
-        let image = try sky(sun: 25, degrees: 12)
-        for (turn, realistic) in [(0.0, true), (0, false), (70, true)] {
+        let image = try sky(sun: 8, degrees: 25, level: 0.05)
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Requires Metal.") }
+        XCTAssertNotNil(try SkyAim(XCTUnwrap(GPUResourceCache(device: device).hdriTexture(for: image)), device: device), "Without it both pictures would be made by chance")
+        for (turn, realistic) in [(0.0, true), (0, false), (70, true), (70, false)] {
             let scene = try packet(image, turn: turn, realistic: realistic)
-            let aimed = try render(scene, aims: true, samples: 4096), chance = try render(scene, aims: false, samples: 4096)
+            let aimed = try renderInBlocks(scene, aims: true, samples: 2048), chance = try renderInBlocks(scene, aims: false, samples: 2048)
             // The metal ball, the painted ball, and the floor in front of them.
             for (name, rows, columns) in [("metal", 14..<26, 8..<22), ("paint", 14..<26, 27..<41), ("floor", 34..<48, 0..<48)] {
                 func part(_ picture: [SIMD3<Double>]) -> Double { mean(rows.flatMap { y in columns.map { picture[y * 48 + $0] } }[...]) }
-                XCTAssertEqual(part(aimed) / part(chance), 1, accuracy: 0.01, "\(name), turned \(turn), realistic \(realistic)")
+                print("brightness, \(name), turned \(turn), realistic \(realistic): \(part(aimed) / part(chance))")
+                XCTAssertEqual(part(aimed) / part(chance), 1, accuracy: 0.005, "\(name), turned \(turn), realistic \(realistic)")
             }
         }
     }
@@ -81,7 +101,7 @@ final class SkyAimTests: XCTestCase {
     func testGrainFalls() throws {
         for realistic in [true, false] {
             let scene = try packet(sky(sun: 4000, degrees: 1.5, width: 512), realistic: realistic)
-            let right = try render(scene, aims: true, samples: 4096)
+            let right = try renderInBlocks(scene, aims: true, samples: 2048)
             func grain(_ aims: Bool) throws -> Double {
                 let picture = try render(scene, aims: aims, samples: 32)
                 return (zip(picture, right).reduce(0) { sum, pair in let d = pair.0 - pair.1; return sum + (d * d).sum() } / Double(right.count)).squareRoot()
@@ -98,7 +118,8 @@ final class SkyAimTests: XCTestCase {
         func aim(_ image: PolyCore.ImageResource) throws -> SkyAim? { try SkyAim(XCTUnwrap(cache.hdriTexture(for: image)), device: device) }
         XCTAssertNil(try aim(sky(sun: 1, degrees: 5)))
         let made = try XCTUnwrap(aim(sky(sun: 4000, degrees: 1.5)))
-        XCTAssertGreaterThan(made.share, 0.4)
+        // The sun gives 8.6 of 21.1, and what lies above four times the average is a little less than all of it.
+        XCTAssertEqual(made.share, 0.38, accuracy: 0.02)
         // The table points at the sun.
         let words = made.buffer.contents().bindMemory(to: Float.self, capacity: 8)
         XCTAssertGreaterThan(simd_dot(simd_normalize(SIMD3(words[4], words[5], words[6])), Self.sun), 0.999)

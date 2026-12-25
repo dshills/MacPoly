@@ -29,6 +29,7 @@ A sun in a sky picture covers a few points and gives a large part of the light. 
 * It works for drawn skies and for loaded HDR pictures, wherever at least 5 percent of the light comes from parts more than four times as bright as the average. Other skies use the kernel without this code and give the same pixels as before.
 * The grain of a picture under a bright sky is a different one than before, in older projects too.
 * Clear coats, glass, skin below its surface, and smoke still meet the sun by chance. So does the processor tracer.
+* A pixel stops early once its samples look alike, after 16 of them or 256 with real-world light units. Where chance had not met the sun by then, the pixel stayed too dark. With aimed rays this happens less, so a picture can come out slightly brighter than before. In the test scene it was up to 2 percent. `SkyAimTests` compares both ways without this rule, and there they agree within 0.5 percent.
 * Light that comes in by a bounce is still limited per ray, as before. Where that limit cut off a hit on the sun, a picture can become slightly brighter, closer to the true value.
 
 ## Tiled rendering
