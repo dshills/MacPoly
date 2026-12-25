@@ -1817,6 +1817,31 @@ func (t Tools) RigSetWeights(settings RigSetWeightsTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_set_weights", settings)
 }
 
+// RigReduceBonesLimits is one part of RigReduceBonesLimits.
+type RigReduceBonesLimits struct {
+	// How many of them may stay, from 0.
+	AtMost int `json:"atMost"`
+	// A chain or group of bones.
+	Bones []string `json:"bones"`
+}
+
+// RigReduceBonesTool holds the settings of Tools.RigReduceBones.
+type RigReduceBonesTool struct {
+	// Armature name or UUID.
+	Skeleton string `json:"skeleton"`
+	// MacPoly picks the bones that show the least until each group is small enough.
+	Limits []RigReduceBonesLimits `json:"limits,omitempty"`
+	// Only say what would happen. Default false.
+	Preview *bool `json:"preview,omitempty"`
+	// Exactly these bones go.
+	Remove []string `json:"remove,omitempty"`
+}
+
+// RigReduceBones: Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+func (t Tools) RigReduceBones(settings RigReduceBonesTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_reduce_bones", settings)
+}
+
 // CharacterAddColors is one part of CharacterAddColors.
 type CharacterAddColors struct {
 	// Color of the belt, such as #c98a5e. Not for lowPoly.
