@@ -15,7 +15,7 @@ extension MCPToolRegistry {
                 "part": S.number("Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left."),
                 "curl": S.number("0 straight to 1 curly."), "mess": S.number("0 tidy to 1 wild."),
                 "density": S.number("0.3 to 4, where 1 is usual. More locks need more triangles."), "seed": S.integer("Another number lays the locks a little differently."),
-                "color": S.string("Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.")
+                "color": S.string("Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.")
             ], required: ["character"]))]
     }()
 
@@ -25,14 +25,14 @@ extension MCPToolRegistry {
             throw MCPToolError(code: "INVALID_TYPE", message: problem + " Nothing was changed.")
         }
         let scene = await host.readSnapshot(), name = try requireString("character", in: args)
-        let rig: SkeletonID
-        if let found = scene.skeletons.values.first(where: { $0.id.uuidString.lowercased() == name.lowercased() || $0.name.lowercased() == name.lowercased() }) { rig = found.id } else {
+        // The rig, the figure or its hair, by ID or by a name that only one of them has.
+        let rig: SkeletonID, named: ObjectID?
+        if let found = try SkeletonID(uuidString: name).flatMap({ scene.skeletons[$0] }) ?? oneNamed(name, "armatures", in: Array(scene.skeletons.values), name: \.name, id: \.id.uuidString) { (rig, named) = (found.id, nil) } else {
             let object = try resolveObject(name, in: scene)
             guard let own = object.kind.meshData?.skinBinding?.skeletonID else { throw refused("‘\(object.name)’ follows no armature. Give it bones with rig_add_human first.") }
-            rig = own
+            (rig, named) = (own, object.hair == nil ? nil : object.id)
         }
         guard let wearer = scene.wearer(following: rig) else { throw refused("No mesh follows this armature, so there is no head to put hair on.") }
-        let named = scene.objects.values.first { $0.hair != nil && ($0.name.lowercased() == name.lowercased() || $0.id.uuidString.lowercased() == name.lowercased()) }?.id
         let old = named ?? scene.hair(on: wearer).first
         func choice<T: RawRepresentable & CaseIterable>(_ type: T.Type, _ key: String) throws -> T? where T.RawValue == String {
             guard let text = args[key]?.stringValue else { return nil }

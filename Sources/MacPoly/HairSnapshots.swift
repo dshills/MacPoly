@@ -30,6 +30,21 @@ extension InterfacePicture {
         }
     }
 
+    /// Everybody with a fringe, side by side, with the brows up.
+    private static func surprised(_ finish: HairStyle.Finish, _ build: CharacterBody.Build) -> @MainActor () -> DocumentSnapshot {
+        {
+            var scene = DocumentSnapshot.makeEmpty(name: "Surprise")
+            for (i, cut) in [HairStyle.Cut.short, .swept, .curly, .bob, .long].enumerated() {
+                try? figure(build, HairStyle(cut, finish: finish, color: HairSample.colors[(i * 2 + 2) % HairSample.colors.count].color), at: [Double(i) * 0.55, 0, 0], name: cut.title, in: &scene)
+            }
+            let raised = scene.objects.flatMap { id, object in
+                (object.kind.meshData?.shapeKeys ?? []).filter { ["browInnerUp", "browOuterUpLeft", "browOuterUpRight"].contains($0.name) }
+                    .map { DocumentCommand.setShapeKeyWeight(objectID: id, shapeKeyID: $0.id, weight: 1) }
+            }
+            return (try? DocumentReducer.apply(command: .batch(commands: raised, label: "Raise Brows"), to: scene, selection: .init()).get().snapshot) ?? scene
+        }
+    }
+
     private static func one(_ style: HairStyle?, moves: [HumanMove] = []) -> @MainActor () -> DocumentSnapshot {
         {
             var scene = DocumentSnapshot.makeEmpty(name: "Hero")
@@ -41,6 +56,7 @@ extension InterfacePicture {
     private static func look(_ controller: StudioWindowController, selecting name: String?, at center: SIMD3<Double>, distance: Double, yaw: Double, pitch: Double = 0.1) {
         let state = controller.macPolyDocument.editorState
         state.stopPlayback()
+        state.shadingMode = .materialPreview
         let id = state.snapshot.objects.values.first { $0.name == name }?.id
         _ = state.commit(.selectObjects(ids: id.map { [$0] } ?? []))
         state.editorCamera.target = center
@@ -57,6 +73,14 @@ extension InterfacePicture {
         return result
     }
 
+    private static var browPictures: [InterfacePicture] {
+        let finishes: [HairStyle.Finish] = [.locks, .cards]
+        return finishes.flatMap { finish -> [InterfacePicture] in
+            [picture("hair-brows-\(finish.rawValue)", surprised(finish, .hero)) { look($0, selecting: nil, at: [1.1, 1.3, 0], distance: 2.5, yaw: 0) },
+             picture("hair-brows-real-\(finish.rawValue)", surprised(finish, .realistic)) { look($0, selecting: nil, at: [1.1, 1.65, 0], distance: 2.5, yaw: 0) }]
+        }
+    }
+
     static var hairPictures: [InterfacePicture] {
         let small = NSSize(width: 1024, height: 700), long = NSSize(width: 1280, height: 1500)
         return HairStyle.Finish.allCases.flatMap { finish in
@@ -64,6 +88,7 @@ extension InterfacePicture {
                 picture("hair-\(finish.rawValue)\(view.0)", gallery(finish, turn: view.1)) { look($0, selecting: nil, at: [1.6, 1.62, -0.3], distance: 4.1, yaw: 0) }
             }
         } + [picture("hair-real", gallery(.cards, .realistic, turn: -20)) { look($0, selecting: nil, at: [2.0, 1.8, -0.3], distance: 4.3, yaw: 0) }]
+            + browPictures
             + [false, true].flatMap { light in
                 [picture("hair-panel", one(HairStyle(.long, color: HairSample.colors[5].color)), size: long, light: light) { look($0, selecting: "Hero", at: [0, 1.15, 0], distance: 1.9, yaw: 0.5) },
                  picture("hair-panel-small", one(HairStyle(.ponytail, finish: .cards, color: HairSample.colors[4].color)), size: small, light: light) { look($0, selecting: "Hero Hair", at: [0, 1.15, 0], distance: 1.9, yaw: 2.2) }]

@@ -107,6 +107,10 @@
     },
     "anisotropy": { "type": "number", "minimum": 0, "maximum": 1 },
     "hairRoughness": { "type": "number", "minimum": 0, "maximum": 1 },
+    "bakedLightStrength": {
+      "description": "What white in the bakedLight image stands for. Present exactly when that image is. Requires the baked-light.v1 package feature.",
+      "type": "number", "minimum": 0.0001, "maximum": 10000
+    },
     "volumeDensity": { "type": "number", "minimum": 0, "maximum": 1000 },
     "shaderGraph": {
       "type": "object",
@@ -147,6 +151,10 @@
         },
         "emissive": {
           "description": "Emissive color map (sRGB RGB).",
+          "$ref": "#/$defs/nullableTextureBinding"
+        },
+        "bakedLight": {
+          "description": "Light and shadow traced once (sRGB RGB), usually with a UV map of its own.",
           "$ref": "#/$defs/nullableTextureBinding"
         }
       },

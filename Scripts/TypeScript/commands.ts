@@ -513,6 +513,72 @@ export interface VolumeRemoveSourceFields {
   sourceID: string;
 }
 
+/** The fields of particles.set. */
+export interface ParticlesSetFields {
+  id: string;
+  starter?: "sparks" | "droplets" | "snow" | "bubbles" | "embers" | "burst";
+  settings?: object;
+}
+
+/** The fields of particles.remove. */
+export interface ParticlesRemoveFields {
+  id: string;
+}
+
+/** The fields of force.add. */
+export interface ForceAddFields {
+  id: string;
+  name: string;
+  kind: "wind" | "vortex" | "attraction" | "turbulence";
+  nearID?: string;
+  settings?: object;
+}
+
+/** What force.add returns. */
+export interface ForceAddResult {
+  id: string;
+}
+
+/** The fields of force.set. */
+export interface ForceSetFields {
+  id: string;
+  kind?: "wind" | "vortex" | "attraction" | "turbulence";
+  settings?: object;
+}
+
+/** The fields of force.remove. */
+export interface ForceRemoveFields {
+  id: string;
+}
+
+/** The fields of shatter.break. */
+export interface ShatterBreakFields {
+  id: string;
+  settings?: object;
+}
+
+/** What shatter.break returns. */
+export interface ShatterBreakResult {
+  pieces: string[];
+  mass: number;
+}
+
+/** The fields of shatter.set. */
+export interface ShatterSetFields {
+  id: string;
+  settings: object;
+}
+
+/** The fields of shatter.restore. */
+export interface ShatterRestoreFields {
+  id: string;
+}
+
+/** What shatter.restore returns. */
+export interface ShatterRestoreResult {
+  id: string;
+}
+
 /** What rigs.list returns. */
 export interface RigsListResult {
   rigs: Json[];
@@ -1059,6 +1125,27 @@ export interface TexturesBakeResult {
   images: Json;
   notes: string[];
   sets: Json[];
+}
+
+/** The fields of textures.bakeLight. */
+export interface TexturesBakeLightFields {
+  ids: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.bakeLight returns. */
+export interface TexturesBakeLightResult {
+  imageID: string;
+  materialIDs: string[];
+  width: number;
+  height: number;
+  notes: string[];
+}
+
+/** The fields of textures.removeLight. */
+export interface TexturesRemoveLightFields {
+  ids: readonly string[];
 }
 
 /** The fields of modifiers.list. */
@@ -1860,6 +1947,46 @@ export class Commands extends Session {
     await this.command("volume.removeSource", fields);
   }
 
+  /** Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further. */
+  async particlesSet(fields: ParticlesSetFields): Promise<void> {
+    await this.command("particles.set", fields);
+  }
+
+  /** Stops a mesh from giving off particles. */
+  async particlesRemove(fields: ParticlesRemoveFields): Promise<void> {
+    await this.command("particles.remove", fields);
+  }
+
+  /** Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it. */
+  async forceAdd(fields: ForceAddFields): Promise<ForceAddResult> {
+    return (await this.command("force.add", fields)) as unknown as ForceAddResult;
+  }
+
+  /** Changes a force, or turns an empty object into one. */
+  async forceSet(fields: ForceSetFields): Promise<void> {
+    await this.command("force.set", fields);
+  }
+
+  /** Makes a force a plain empty object again. */
+  async forceRemove(fields: ForceRemoveFields): Promise<void> {
+    await this.command("force.remove", fields);
+  }
+
+  /** Breaks a closed mesh into solid pieces that are ready for physics, and hides the original. */
+  async shatterBreak(fields: ShatterBreakFields): Promise<ShatterBreakResult> {
+    return (await this.command("shatter.break", fields)) as unknown as ShatterBreakResult;
+  }
+
+  /** Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original. */
+  async shatterSet(fields: ShatterSetFields): Promise<void> {
+    await this.command("shatter.set", fields);
+  }
+
+  /** Deletes the pieces and brings the original back as it was. */
+  async shatterRestore(fields: ShatterRestoreFields): Promise<ShatterRestoreResult> {
+    return (await this.command("shatter.restore", fields)) as unknown as ShatterRestoreResult;
+  }
+
   /** Lists the armatures in the project. */
   async rigsList(): Promise<RigsListResult> {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
@@ -2073,6 +2200,16 @@ export class Commands extends Session {
   /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
   async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
     return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
+  }
+
+  /** Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+  async texturesBakeLight(fields: TexturesBakeLightFields): Promise<TexturesBakeLightResult> {
+    return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
+  }
+
+  /** Takes baked light and its UV map away again. */
+  async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
+    await this.command("textures.removeLight", fields);
   }
 
   /** Lists the modifiers of an object, first to last. */

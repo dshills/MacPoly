@@ -57,6 +57,19 @@ FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with e
 
 [Importing FBX](OPEN_MORE_FILES.md) reads the hierarchy, materials, skeletons, shape keys and clips. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import reads lights, skins and motion but ignores the detail level and physics records.
 
+## Join plain colors into one material
+
+A game draws an object once for every material on it. A low-poly figure with nine plain colors takes nine draw calls. **Join plain colors into one material** in the export window puts the colors into one small picture, points the texture coordinates at them and writes one material. It is off by default, and the window says what it would save. Only the file changes.
+
+- It works on the finished shapes, after modifiers, geometry nodes and detail levels. Bones, weights, face shapes and collision stay the same.
+- All objects and detail levels in a file share the picture. Objects stay separate, so a street becomes one material and not one object. Engines can then batch them.
+- Glass, glow, textures, shader nodes, coats, animated materials and painted parts keep their own material. So do materials that show their back sides, unless several do, which then share one. The review names what stays apart.
+- GLB and glTF carry different roughness and metal in a second picture. FBX has no such picture here, so only colors with equal roughness and metal join.
+- A picture holds 256 colors. More colors get another picture and material.
+- Swatches are as large as the number of colors allows and every corner points to the middle of one. GLB and glTF ask for nearest sampling without smaller copies. In an engine that makes them anyway, colors stay pure down to 4 pixels for up to 16 colors, and 16 pixels for 256.
+
+From the command line, add `--join-colors` to `exchange preflight` or `exchange export`. Agents and scripts pass `joinColors` to `game_asset_export`, and `game_asset_check` with an engine or format tells the saving. To share one material inside the project itself, use `game_asset_palette` or [shared textures](TEXTURE_SETS.md).
+
 ## Lights in GLB
 
 `KHR_lights_punctual` uses lux for directional lights and candela for point and spot lights. Scenes with default lighting units already use those. Calibrated scenes store W/m² and total watts, converted at 683 lm/W, with point watts spread over the full sphere and spot watts over the cone. Area lights have no glTF form and stay a named `lighting` loss. Spot falloff differs slightly between renderers.

@@ -82,6 +82,18 @@ Result pileCloth(int n, float size, Color dark, Color light, float nap, uint32_t
     });
 }
 
+/// Short dense pile. Where a hand has passed, the fibers lean another way and catch the light.
+Result velvet(int n, float size, Color dark, Color light, uint32_t seed) {
+    Field f = strokes(n, {int(420000 * size * size), 0.0016f / size, 0.00016f / size, 1.5f, 0.35f, 0.4f, 0.8f}, seed + 1);
+    return paint(n, [=, &f](float u, float v, int x, int y) {
+        float du = 0.07f * clouds(u, v, 3, 3, 3, seed + 2), dv = 0.07f * clouds(u, v, 3, 3, 3, seed + 3);
+        float lean = clouds(u + du, v + dv, 6, 3, 3, seed + 4), crush = step(-0.30f, 0.30f, lean), rim = std::exp(-lean * lean * 140);
+        float k = f.at(x, y), fine = clouds(u, v, int(420 * size), int(420 * size), 2, seed + 5), row = clouds(u, v, int(60 * size), int(14 * size), 3, seed + 6);
+        Color c = mix(dark, light, clamp01(0.14f + 0.30f * crush + 0.34f * k + 0.12f * fine + 0.12f * row + 0.08f * rim));
+        return Point{c, clamp01(0.88f + 0.05f * fine), 0, 0.00020f * k + 0.00009f * fine + 0.0011f * lean + 0.00035f * crush + 0.00012f * row};
+    });
+}
+
 struct Hide { Color high, low; float grain, depth, creases, worn, rough; };
 Result leather(int n, float size, const Hide& h, uint32_t seed) {
     Field scars = strokes(n, {int(130 * size * size), 0.035f / size, 0.0006f / size, 0, 3.1416f, 0.6f, 0.8f}, seed + 1);
@@ -112,12 +124,12 @@ Result skin(int n, float size, Color base, Color red, Color mole, uint32_t seed)
         Cell a = cells(wu, wv, p, p, seed + 2), b = cells(wu, wv, int(p * 1.9f), int(p * 2.3f), seed + 3), q = cells(wu, wv, p * 3 / 4, p * 3 / 4, seed + 4);
         float bump = 0.65f * step(0, 0.35f, a.edge) + 0.35f * step(0, 0.35f, b.edge), pore = unit(hash(q.id)) < 0.6f ? step(0.05f + 0.11f * unit(q.id), 0.02f, q.near) * (0.3f + 0.7f * unit(q.id)) : 0;
         float blotch = clouds(u, v, 5, 5, 6, seed + 5, 0.62f), fine = clouds(u, v, 70, 70, 4, seed + 6);
-        Color c = mix(base, red, clamp01(0.32f + 0.36f * blotch + 0.1f * fine));
-        c = c * (0.95f + 0.06f * bump) * (1 - 0.16f * pore);
+        Color c = mix(base, red, clamp01(0.36f + 0.46f * blotch + 0.14f * fine));
+        c = c * (0.95f + 0.06f * bump) * (1 - 0.27f * pore);
         Cell m = cells(u, v, 9, 9, seed + 7);
         float spot = unit(m.id) < 0.16f ? step(0.05f + 0.05f * unit(hash(m.id)), 0.02f, m.near + 0.01f * fine) : 0;
         c = mix(c, mole, 0.6f * spot);
-        return Point{c, clamp01(0.46f - 0.07f * bump + 0.12f * pore + 0.05f * blotch), 0, 0.00004f * bump - 0.00005f * pore + 0.00015f * blotch * 0.4f};
+        return Point{c, clamp01(0.46f - 0.07f * bump + 0.12f * pore + 0.05f * blotch), 0, 0.00004f * bump - 0.00008f * pore + 0.00015f * blotch * 0.4f};
     });
 }
 
@@ -175,14 +187,14 @@ void addFabric(std::vector<Kind>& all) {
     weave("burlap", 0.3f, {0.0026f, 1, 1, 2, rgb(0xb18d5b), rgb(0xa27c4a), 0.22f, 1.6f, 1, 1.1f, 0.95f}, 406);
     weave("silk", 0.12f, {0.0004f, 4, 2, 5, rgb(0xa8223a), rgb(0x8c1830), 0.05f, 0.05f, 0, 0.1f, 0.42f, 0.35f, true}, 407);
     add("wool-knit", 0.3f, [](int n) { return knit(n, 0.3f, 0.0075f, rgb(0xb9ad99), rgb(0xe6dccb), 408); }, {Placement::tile, 0, 0});
-    add("velvet", 0.6f, [](int n) { return pileCloth(n, 0.6f, rgb(0x0d3a35), rgb(0x2b7468), 0.7f, 409); });
+    add("velvet", 0.6f, [](int n) { return velvet(n, 0.6f, rgb(0x072414), rgb(0x195735), 409); });
     add("suede", 0.5f, [](int n) { return pileCloth(n, 0.5f, rgb(0x7c5a3a), rgb(0xb88f65), 0.9f, 410); });
     add("leather-brown", 0.4f, [](int n) { return leather(n, 0.4f, {rgb(0x7a4323), rgb(0x351a0c), 0.0022f, 0.00028f, 0.45f, 0.25f, 0.5f}, 411); });
     add("leather-black", 0.4f, [](int n) { return leather(n, 0.4f, {rgb(0x262424), rgb(0x0b0a0a), 0.0017f, 0.00022f, 0.25f, 0.05f, 0.46f}, 412); });
     add("leather-old", 0.5f, [](int n) { return leather(n, 0.5f, {rgb(0x8a5730), rgb(0x3a2010), 0.0028f, 0.0003f, 1, 1, 0.58f}, 413); });
-    add("skin-light", 0.12f, [](int n) { return skin(n, 0.12f, rgb(0xe3b698), rgb(0xcf8b71), rgb(0x6d4029), 420); });
-    add("skin-tan", 0.12f, [](int n) { return skin(n, 0.12f, rgb(0xb97f57), rgb(0x9f5f41), rgb(0x4b2a1a), 421); });
-    add("skin-dark", 0.12f, [](int n) { return skin(n, 0.12f, rgb(0x6b4330), rgb(0x552e22), rgb(0x27140e), 422); });
+    add("skin-light", 0.12f, [](int n) { return skin(n, 0.12f, rgb(0xe1b099), rgb(0xc9745f), rgb(0x6d4029), 420); });
+    add("skin-tan", 0.12f, [](int n) { return skin(n, 0.12f, rgb(0xb67a56), rgb(0x9b5240), rgb(0x4b2a1a), 421); });
+    add("skin-dark", 0.12f, [](int n) { return skin(n, 0.12f, rgb(0x6b4331), rgb(0x5a2a21), rgb(0x27140e), 422); });
     add("water-calm", 2.0f, [](int n) { return liquid(n, 2.0f, 0.0022f, 0.0004f, rgb(0xd9ecec), 3, 430); });
     add("water-sea", 6.0f, [](int n) { return liquid(n, 6.0f, 0.055f, 0.006f, rgb(0x2b6470), 3, 431); });
     add("ice", 1.2f, [](int n) { return ice(n, 1.2f, 432); });

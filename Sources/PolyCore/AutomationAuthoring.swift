@@ -14,6 +14,11 @@ public struct AutomationServices: Sendable {
     public var combineTextures: TextureCombine?
     /// Draws detailed models into the textures of their low-poly copies.
     public var bakeTextures: TextureBake?
+    public typealias LightBake = @Sendable ([ObjectID], LightBakeSettings, DocumentSnapshot) throws -> LightBakeResult
+    public typealias LightRemoval = @Sendable ([ObjectID], DocumentSnapshot) throws -> DocumentCommand
+    /// Draws the light that falls on objects into one image with a UV map of its own.
+    public var bakeLight: LightBake?
+    public var removeLight: LightRemoval?
     /// Sets how much an IK chain counts and keeps the bones where they are.
     public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
     public var matchIK: IKMatch?
@@ -34,12 +39,17 @@ public struct AutomationServices: Sendable {
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
 
+    /// Breaks a mesh object into pieces.
+    public typealias Shattering = @Sendable (ObjectID, ShatterSettings, DocumentSnapshot) throws -> ShatterResult
+    public var shatter: Shattering?
+
     /// Brings a clip of one armature to another.
     public typealias MoveTransfer = @Sendable (_ clip: ClipID, _ source: SkeletonID, _ target: SkeletonID, MoveTransferOptions, DocumentSnapshot) throws -> (command: DocumentCommand, output: [String: Any])
     public var transferMotion: MoveTransfer?
 
     public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
-                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:],
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, shatter: Shattering? = nil,
+                images: [ImageID: ImageResource] = [:],
                 settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil,
                 attachments: Attachments? = nil) {
         self.settle = settle
@@ -50,6 +60,7 @@ public struct AutomationServices: Sendable {
         self.matchIK = matchIK
         self.checkMotion = checkMotion
         self.transferMotion = transferMotion
+        self.shatter = shatter
         self.images = images
     }
 }
