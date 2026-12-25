@@ -645,11 +645,10 @@ struct SavedViewsPopover: View {
                     perform { try views.delete(view.id) }
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").accessibilityLabel("Actions for \(view.name)")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .accessibilityLabel("Actions for \(view.name)")
         }
         .padding(.horizontal, 8)
         .frame(height: 32)

@@ -303,9 +303,9 @@ struct GeometryGroupSettings: View {
                     next.removeInput(input.id)
                     save(next, false)
                 }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(input.name)") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More for \(input.name)").accessibilityLabel("More for \(input.name)")
+            .help("More for \(input.name)")
         }
         .popover(isPresented: Binding(get: { edited == input.id }, set: { if !$0 { edited = nil } })) {
             GeometryInputForm(input: input, graph: graph) { form in

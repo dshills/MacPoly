@@ -411,6 +411,8 @@ final class ModelingToolsUITests: XCTestCase {
         scroll(inspector, to: walls)
         XCTAssertTrue(walls.waitForExistence(timeout: 5), "A color setting must have the palette button.")
         waitForLabel(walls, "follows")
+        // A "…" menu says what it is for, not only "More".
+        waitForLabel(element("macpoly.sceneTree.branches"), "Scene panel options")
         walls.click()
         let stop = app.menuItems["Stop Following"].firstMatch
         XCTAssertTrue(stop.waitForExistence(timeout: 5), "The menu must offer to let go.")
