@@ -3,8 +3,14 @@
 Bodies are smooth blends of simple solids (a distance field), turned into quads. Fur is stored as small tiles:
 each tile faces the way its hairs point and carries their color and length, and geometry nodes grow tufts on it.
 """
+import hashlib
+import json
+import math
 import struct
+import subprocess
+import uuid
 import zlib
+from core import BINARY
 from kit import *
 
 
@@ -501,7 +507,7 @@ def wall_angle(u): s = 2 * u - 1; return pi * (.26 * s + .74 * s ** 5)     # mor
 def wall_height(v): return -1.5 + 10.2 * (.55 * v + .45 * v * v)
 
 
-def paint_forest(path, sun, W=1400, H=360, seed=7):
+def paint_forest(sun, W=1400, H=360, seed=7):
     """A soft dawn forest around the horizon. `sun` is the angle of the sun from the middle, in radians."""
     rng = random.Random(seed)
     angles = [wall_angle((x + .5) / W) for x in range(W)]
@@ -591,18 +597,159 @@ def paint_forest(path, sun, W=1400, H=360, seed=7):
         for x, c in enumerate(row):
             grey = .3 * c[0] + .6 * c[1] + .1 * c[2]
             row[x] = [max(0, grey + (v - grey) * 1.55) for v in c]
-    top = 1.35                                   # the picture holds light up to this
-    return write_png(path, W, H, lambda x, y: srgb([clamp(v / top) for v in image[y][x]])), top
+    return [[[min(v, 1.35) * .72 for v in c] for c in row] for row in image]
 
 
-def forest_wall(radius, centre, tall):
-    m = SkinMesh()
-    cols, rows = 56, 8
-    points = [(centre[0] + radius * sin(wall_angle(i / cols)), wall_height(j / rows) * tall, centre[1] - radius * cos(wall_angle(i / cols))) for j in range(rows + 1) for i in range(cols + 1)]
-    faces, uvs = [], []
-    for j in range(rows):
-        for i in range(cols):
-            q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
-            faces.append(tuple(b * (cols + 1) + a for a, b in q))
-            uvs.append([(lerp(.5 / 1400, 1 - .5 / 1400, a / cols), 1 - b / rows) for a, b in q])
-    return m.add(points, faces, uvs, 0)
+# ---- The sky picture: forest, birches and the snow far away -------------------
+# The surroundings are a sky picture and no objects. MacPoly's live view stretches one shadow picture over all objects,
+# so a wall of trees around the scene would cost the fox its shadow. The lower half holds the bright snow: in the live
+# view that is the light the snow throws back at the fox. In realistic pictures the real snow covers it.
+SHADE, SUNLIT = (.50, .55, .68), (1.62, 1.24, 1.04)      # light from the snow in the forest's shade and in the sun
+
+
+def panorama(eye, forest, trees, bark, W=3584):
+    """The whole view around `eye`, as rows of light from the zenith down. Trees: (mesh, position, turn, scale)."""
+    H, high, wide = W // 2, len(forest), len(forest[0])
+    centre, radius, tall = (.3, 1.0), 14, .30            # the forest is painted for a round wall of this size
+    turns = [wall_angle((x + .5) / wide) for x in range(wide)]
+    levels = [wall_height(1 - (y + .5) / high) for y in range(high)]
+    # To the sides the painting is stretched, so its rows are softened there. In front it stays as it is.
+    side = [smoothstep(.40, .85, abs(a)) for a in turns]
+    soft = [[tuple(sum(forest[clamp(y + d, 0, high - 1)][x][k] for d in range(-20, 21, 4)) / 11 for k in range(3)) if side[x] else (0, 0, 0) for x in range(wide)] for y in range(high)]
+    forest = [[mix(forest[y][x], soft[y][x], side[x]) if side[x] else forest[y][x] for x in range(wide)] for y in range(high)]
+    def place(values, v, up):
+        """Where v lies between sorted values, as a fraction of an index."""
+        lo, hi = 0, len(values) - 1
+        if (v <= values[0]) == up: return 0.0
+        if (v >= values[-1]) == up: return float(hi)
+        while hi - lo > 1:
+            m = (lo + hi) // 2
+            if (values[m] <= v) == up: lo = m
+            else: hi = m
+        return lo + (v - values[lo]) / (values[hi] - values[lo])
+    columns = []
+    for x in range(W):
+        phi = ((x + .5) / W - .5) * tau
+        dx, dz = cos(phi), sin(phi)
+        ox, oz = eye[0] - centre[0], eye[2] - centre[1]
+        b = ox * dx + oz * dz
+        far = -b + sqrt(b * b - ox * ox - oz * oz + radius * radius)
+        columns.append((dx, dz, far, place(turns, atan2(ox + far * dx, -(oz + far * dz)), True)))
+    lamps = [(unit((.12, .94, .32)), (1.7, 1.67, 1.6)), (unit((.72, .62, .50)), (1.3, 1.15, .95)), (unit((-.72, .62, -.44)), (.70, .85, 1.05))]
+    rows = []
+    for y in range(H):
+        e = pi / 2 - (y + .5) / H * pi
+        step = 1 if -.07 < e < .16 else 16
+        above, below, lit = smoothstep(.10, .24, e), smoothstep(-.0245, -.0300, e), smoothstep(-.046, -.066, e)
+        row = []
+        for x in range(0, W, step):
+            dx, dz, far, px = columns[min(W - 1, x + step // 2)]
+            c = (0, 0, 0)
+            if above < 1 and below < 1:
+                q = place(levels, (eye[1] + far * math.tan(e)) / tall, False)
+                i, j = min(int(px), wide - 2), min(int(q), high - 2)
+                a, b = px - i, q - j
+                c = tuple((forest[j][i][k] * (1 - a) + forest[j][i + 1][k] * a) * (1 - b) + (forest[j + 1][i][k] * (1 - a) + forest[j + 1][i + 1][k] * a) * b for k in range(3))
+            if above > 0:
+                d = (cos(e) * dx, sin(e), cos(e) * dz)
+                top = mix((.095, .10, .11), (.06, .065, .075), smoothstep(.2, .8, d[1]))
+                for way, light in lamps: top = add(top, mul(light, max(0, dot(way, d)) ** 12))
+                c = mix(c, top, above)
+            if below > 0: c = mix(c, mix(SHADE, SUNLIT, lit), below)
+            row += [c] * step
+        rows.append(row[:W])
+    fine = 3                                            # the birches are drawn three times finer
+    ink = {}
+    for m, at, turn, k in trees:
+        points = [sub(add(rotate(mul(p, k), (0, turn, 0)), at), eye) for p in m.points]
+        normals = [(0.0, 0.0, 0.0)] * len(points)
+        for f in m.faces:
+            n = cross(sub(points[f[1]], points[f[0]]), sub(points[f[2]], points[f[0]]))
+            for i in f: normals[i] = add(normals[i], n)
+        base = atan2(at[1] - eye[1], hypot(at[0] - eye[0], at[2] - eye[2]))
+        seen = [((atan2(p[2], p[0]) / tau + .5) * W * fine, (.5 - atan2(p[1], hypot(p[0], p[2])) / pi) * H * fine, length(p)) for p in points]
+        for f, uv in zip(m.faces, m.uv):
+            for q in ((0, 1, 2), (0, 2, 3)):
+                a, b, c = (seen[f[i]] for i in q)
+                if max(a[0], b[0], c[0]) - min(a[0], b[0], c[0]) > W: continue
+                area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+                if abs(area) < 1e-9: continue
+                for y in range(int(min(a[1], b[1], c[1])), int(max(a[1], b[1], c[1])) + 1):
+                    if not -.06 < pi / 2 - (y + .5) / (H * fine) * pi < .20: continue
+                    for x in range(int(min(a[0], b[0], c[0])), int(max(a[0], b[0], c[0])) + 1):
+                        X, Y = x + .5, y + .5
+                        v = ((X - a[0]) * (c[1] - a[1]) - (Y - a[1]) * (c[0] - a[0])) / area
+                        w = ((b[0] - a[0]) * (Y - a[1]) - (b[1] - a[1]) * (X - a[0])) / area
+                        if v < 0 or w < 0 or v + w > 1: continue
+                        z = a[2] * (1 - v - w) + b[2] * v + c[2] * w
+                        if (x, y) in ink and ink[x, y][0] <= z: continue
+                        n = unit(add(add(mul(normals[f[q[0]]], 1 - v - w), mul(normals[f[q[1]]], v)), mul(normals[f[q[2]]], w)))
+                        U, V = (sum(uv[q[i]][k_] * t for i, t in enumerate((1 - v - w, v, w))) for k_ in (0, 1))
+                        way = unit(points[f[q[0]]])
+                        side = -dot(n, unit((way[0], 0, way[2])))
+                        glow = max(0, dot(n, unit((-.24, .2, -.97)))) * .9
+                        light = add(mul((.66, .68, .72), .35 + .65 * max(0, side)), mul((1, .6, .32), glow))
+                        foot = smoothstep(base + .0005, base + .0035, pi / 2 - Y / (H * fine) * pi + .0012 * side)     # it sinks into a small heap of snow
+                        color = tuple(p_ * q_ for p_, q_ in zip(bark(U, V), light))
+                        if foot > 0: ink[x, y] = (z, mix(mul(SHADE, 1.10), color, foot))
+    drawn = {}
+    for (x, y), (_, c) in ink.items(): drawn.setdefault((x // fine % W, y // fine), []).append(c)
+    for (x, y), found in drawn.items():
+        share = len(found) / fine ** 2
+        rows[y][x] = mix(rows[y][x], mul(tuple(sum(c[k] for c in found) for k in range(3)), 1 / len(found)), min(1, share))
+    return rows
+
+
+def sky_file(path, rows):
+    """Write rows of light as a Radiance picture."""
+    width = len(rows[0])
+    out = bytearray(f"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {len(rows)} +X {width}\n".encode())
+    for row in rows:
+        coded = []
+        for c in row:
+            m, e = math.frexp(max(c))
+            k = m * 256 / max(c)
+            coded.append((int(c[0] * k), int(c[1] * k), int(c[2] * k), e + 128))
+        out += bytes((2, 2, width >> 8, width & 255))
+        for channel in range(4):
+            values = bytes(c[channel] for c in coded)
+            i = 0
+            while i < width:                             # runs of equal bytes, and other bytes as they are
+                run = 1
+                while i + run < width and run < 127 and values[i + run] == values[i]: run += 1
+                if run > 3:
+                    out += bytes((128 + run, values[i])); i += run
+                    continue
+                start = i
+                while i < width and i - start < 128 and not (i + 3 < width and values[i] == values[i + 1] == values[i + 2] == values[i + 3]): i += 1
+                out += bytes((i - start,)) + values[start:i]
+    path.write_bytes(out)
+    return path
+
+
+def open_with_sky(s, folder, name, rows):
+    """Begin with a project whose sky is our own picture. The app imports such a sky from a file, and a tool cannot,
+    so the picture goes into a saved empty project, which is then opened."""
+    package = folder / "sky.macpoly"
+    calls = [("scene_new", {"template": "empty", "name": name}), ("scene_save", {"path": str(package)})]
+    requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "clientInfo": {"name": "MacPolyExamples", "version": "3.0"}}}]
+    requests += [{"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": t, "arguments": a}} for i, (t, a) in enumerate(calls, 2)]
+    subprocess.run([BINARY, "mcp"], input="\n".join(map(json.dumps, requests)) + "\n", text=True, capture_output=True, timeout=900, check=True)
+    if not package.exists(): raise RuntimeError("The empty project could not be saved.")
+    picture = sky_file(folder / "sky.hdr", rows).read_bytes()
+    digest = hashlib.sha256(picture).hexdigest()
+    (package / "images").mkdir(exist_ok=True)
+    (package / f"images/{digest}.hdr").write_bytes(picture)
+    scene = json.loads((package / "scene.json").read_text())
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}/sky"))
+    scene["resources"].setdefault("imageResources", []).append({"displayName": "Winter Forest.hdr", "extension": "hdr", "id": key, "sha256": digest})
+    scene["environment"].update(hdriImageID=key, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    data = json.dumps(scene, separators=(",", ":"), sort_keys=True).encode()
+    (package / "scene.json").write_bytes(data)
+    manifest = json.loads((package / "manifest.json").read_text())
+    for entry in manifest["inventory"]:
+        if entry["path"] == "scene.json": entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    manifest["inventory"].append({"bytes": len(picture), "path": f"images/{digest}.hdr", "sha256": digest})
+    manifest["inventory"].sort(key=lambda e: e["path"])
+    (package / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":"), sort_keys=True))
+    s.tool("scene_open", path=str(package))

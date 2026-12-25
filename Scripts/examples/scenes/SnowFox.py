@@ -547,6 +547,7 @@ CAMERA, AIM = (.56, .300, 4.95), (-.062, .285, 0)
 def on_ground(p): return add(FOX, rotate(p, (0, HEADING, 0)))
 
 
+GRASS = [(1.10, 1.6, 1.12, 1), (-1.5, 1.1, 1.0, 0), (1.9, .75, .8, 1), (.98, .25, .9, 0), (1.10, -.35, 1.1, 1), (-1.15, -.75, 1.0, 1), (-1.0, .55, .8, 0), (.66, -1.7, 1.1, 0), (-.35, -2.6, 1.1, 1), (1.5, -1.2, 1.2, 0), (-1.9, -1.8, 1.2, 0)]
 PAWS = [on_ground(add(leg[3], (.012, 0, 0))) for leg in (FORE + HIND)[1:]]
 TRAIL = []
 for step in range(30):           # footprints come in from the left, behind the fox
@@ -565,19 +566,25 @@ def snow_height(x, z):
     for px, _, pz in PAWS:
         d = hypot(x - px, z - pz)
         if d < .16: y += .016 * exp(-((d - .052) / .022) ** 2) - .012 * smoothstep(.045, .015, d)
+    for px, pz, *_ in GRASS:         # a little heap around every tuft of grass
+        d = hypot(x - px, z - pz)
+        if d < .4: y += .030 * exp(-(d / .11) ** 2)
     if x < 0 and z < .4:
         for px, pz in TRAIL:
             d = hypot(x - px, z - pz)
-            if d < .16: y += .013 * exp(-((d - .066) / .020) ** 2) - .070 * smoothstep(.054, .024, d)
-    return y
+            if d < .16: y += (.013 * exp(-((d - .066) / .020) ** 2) - .070 * smoothstep(.054, .024, d)) * smoothstep(-1.75, -1.25, x)     # none where the mesh is too wide for them
+    # The field is small, because every meter makes the live shadows coarser. It rolls away at the edge, and the snow
+    # painted in the sky goes on behind it.
+    edge = ((abs(x) / 3.0) ** 4 + (abs(z) / (4.4 if z < 0 else 2.05)) ** 4) ** .25
+    return y - .30 * smoothstep(.88, 1.06, edge)
 
 
 def spaced(low, fine_low, fine_high, high, fine, outer):
     """Close lines in the middle and wider ones outside."""
     n = round((fine_high - fine_low) / fine)
     middle = [lerp(fine_low, fine_high, i / n) for i in range(n + 1)]
-    before = [fine_low - (fine_low - low) * (i / outer) ** 2.6 for i in range(outer, 0, -1)]
-    after = [fine_high + (high - fine_high) * (i / outer) ** 2.6 for i in range(1, outer + 1)]
+    before = [fine_low - (fine_low - low) * (i / outer) ** 1.7 for i in range(outer, 0, -1)]
+    after = [fine_high + (high - fine_high) * (i / outer) ** 1.7 for i in range(1, outer + 1)]
     return before + middle + after
 
 
@@ -599,8 +606,8 @@ def snow(s, temp):
     s.tool("image_add", name="Snow Grain", path=write_png(temp / "grain.png", size, size, normal))
     s.material("Snow", (.68, .71, .76), .55, subsurface=.10, subsurfaceColor=[.72, .82, 1])
     s.tool("build_steps", label="Snow grain", steps=[{"op": "material.texture", "materialID": "Snow", "channel": "normal", "imageID": "Snow Grain"}])
-    xs = spaced(-14.5, -1.30, .50, 14.5, .040, 9)
-    zs = spaced(-14, -.62, .55, 15.5, .040, 10)
+    xs = spaced(-3.0, -1.30, .50, 3.0, .040, 12)
+    zs = spaced(-4.4, -.62, .55, 2.05, .040, 13)
     m = SkinMesh()
     points = [(x, snow_height(x, z), z) for z in zs for x in xs]
     n = len(xs)
@@ -611,7 +618,7 @@ def snow(s, temp):
 
 
 def birch(seed, height=9.0):
-    """Slots: 0 bark. UV runs around and up the trunk."""
+    """A tree for the sky picture. UV runs around and up the trunk."""
     rng = random.Random(seed)
     m = SkinMesh()
     def limb(path, radii, sides):
@@ -637,28 +644,24 @@ def birch(seed, height=9.0):
     return m
 
 
-def trees(s, temp):
+def surroundings():
+    """Forest, birches and far snow as one picture around the camera."""
     rng = random.Random(4)
     marks = [(rng.random() * 64, rng.random() * 256, rng.uniform(3, 16), rng.uniform(.7, 2.4)) for _ in range(75)]
-    def bark(x, y):
-        v = 0
+    def bark(u, v):
+        x, y, dark = u % 1 * 64, v % 1 * 256, 0
         for mx, my, w, h in marks:
-            dx = min(abs(x - mx), 64 - abs(x - mx)); dy = min(abs(y - my), 256 - abs(y - my))
-            v = max(v, smoothstep(1.15, .7, hypot(dx / w, dy / h)))
-        base = mix((.74, .68, .58), (.88, .82, .72), noise(x * .09, y * .03, 0, 3) * .5 + .5)
-        return srgb(mix(base, (.07, .06, .06), v * .85))
-    s.tool("image_add", name="Birch Bark", path=write_png(temp / "bark.png", 64, 256, bark))
-    s.material("Birch Bark", (1, 1, 1), .8)
-    s.tool("build_steps", label="Birch bark", steps=[{"op": "material.texture", "materialID": "Birch Bark", "channel": "baseColor", "imageID": "Birch Bark"}])
+            dy = min(abs(y - my), 256 - abs(y - my))
+            if dy > h * 1.2: continue
+            dx = min(abs(x - mx), 64 - abs(x - mx))
+            dark = max(dark, smoothstep(1.15, .7, hypot(dx / w, dy / h)))
+        return mix((.81, .75, .65), (.07, .06, .06), dark * .85)
     places = [(-2.80, -9.2, .80), (3.4, -7.6, .85), (.95, -9.9, .75), (.06, -12.2, .70), (4.3, -9.8, .85), (-4.4, -7.6, .9), (5.8, -6.4, .85), (-7.0, -2.8, .9), (7.6, -1.2, .95), (-6.4, 4.8, .95),
               (6.4, 6.2, .9), (-3.6, 9.6, .95), (3.2, 10.5, .95), (-8.6, -5.8, .95), (8.9, -4.6, .9), (-9.6, 1.6, .95), (9.8, 3.0, .9), (.6, 12.4, .95)]
-    first = {}
-    for i, (x, z, k) in enumerate(places):
-        kind = i % 3
-        at, rot = (x, snow_height(x, z) - .05, z), (0, rng.uniform(0, 360), 0)
-        name = f"Birch {i + 1}"
-        if kind not in first: first[kind] = s.mesh(name, birch(20 + kind), "Birch Bark", at, rot, k)
-        else: s.instance(first[kind], name, at, rot, k)
+    kinds = [birch(20 + k) for k in range(3)]
+    trees = [(kinds[i % 3], (x, CAMERA[1] - .043 * hypot(x - CAMERA[0], z - CAMERA[2]), z), rng.uniform(0, 360), k) for i, (x, z, k) in enumerate(places)]
+    # Their feet are so low that the edge of the real snow hides them.
+    return panorama(CAMERA, paint_forest(-.27), trees, bark)
 
 
 def grasses(s):
@@ -670,7 +673,7 @@ def grasses(s):
         m = Mesh()
         for _ in range(count):
             a, lean = rng.uniform(0, tau), rng.uniform(.05, .38)
-            root = (rng.gauss(0, .018), -.03, rng.gauss(0, .018))
+            root = (rng.gauss(0, .026), -.05, rng.gauss(0, .026))
             h = height * rng.uniform(.55, 1.1)
             path = [add(root, (cos(a) * lean * h * t * t, h * t * (1 - .25 * lean * t), sin(a) * lean * h * t * t)) for t in [i / 7 for i in range(8)]]
             m.join(tube(path, [.0014 * (1 - .75 * i / 7) for i in range(8)], 3))
@@ -684,59 +687,51 @@ def grasses(s):
             for i in range(2, 7):
                 if rng.random() < .7: m.join(sphere(rng.uniform(.0016, .0030), 5, 3), add(path[i], (0, .001, 0)), slot=1)
         return m
-    spots = [(-.60, 1.9, 1.0, 0), (-.42, 2.35, .8, 1), (1.02, 2.1, .95, 1), (.98, .25, .9, 0), (1.10, -.35, 1.1, 1), (-1.15, -.75, 1.0, 1), (-1.0, .55, .8, 0), (.66, -1.7, 1.1, 0), (-.35, -2.6, 1.1, 1), (1.5, -1.2, 1.2, 0), (-1.9, -1.8, 1.2, 0)]
     first = {}
-    for i, (x, z, k, kind) in enumerate(spots):
+    for i, (x, z, k, kind) in enumerate(GRASS):
         at, rot, name = (x, snow_height(x, z), z), (0, i * 77, 0), f"Frosted Grass {i + 1}"
         if kind not in first: first[kind] = s.mesh(name, clump(kind + 3, (9, 7)[kind], (.34, .26)[kind]), ["Dry Grass", "Frost"], at, rot, k)
         else: s.instance(first[kind], name, at, rot, k)
 
 
 def flakes(s):
-    """Snow in the air. A few upright panes carry the places, and each place grows one flake."""
+    """Snow in the air: one group of flakes, repeated at many places."""
     s.material("Snowflake", (1, 1, 1), .5, emissive=[.16, .15, .16], subsurface=.4, subsurfaceColor=[1, .85, .7])
-    m = SkinMesh()
-    total = 0
-    for i, z in enumerate((4.3, 3.4, 2.4, 1.5, .8, .3, -.5, -1.4, -2.6, -4.2, -6.5, -9.5)):
-        w = (6.4 - z) * .30 + .5
-        x = lerp(CAMERA[0], AIM[0], (CAMERA[2] - z) / CAMERA[2])
-        a, b, tilt = -.1, 1.0 + (6.4 - z) * .14, .35
-        m.add([(x - w, a, z - tilt), (x + w, a, z + tilt), (x + w, b, z + tilt), (x - w, b, z - tilt)], [(0, 1, 2, 3)], [[(0, 0)] * 4], 0, False)
-    ball = sphere(1.0, 7, 5)
     rng = random.Random(2)
-    ball.points = [mul(p, rng.uniform(.75, 1.2)) for p in ball.points]
-    m.plain(ball, 1, move=lambda p: mul(p, .0021))
-    s.mesh("Falling Snow", m, ["Snowflake", "Snowflake"])
-    steps = [{"do": "add", "kind": "separateGeometry", "name": "Panes", "settings": {"domain": "face"}},
-             {"do": "add", "kind": "distributePointsOnFaces", "name": "Places", "settings": {"count": 620, "seed": 8, "minScale": .45, "maxScale": 1.5}},
-             {"do": "add", "kind": "instanceOnPoints", "name": "Flakes", "settings": {"alignNormal": True}},
-             {"do": "connect", "from": "Group Input", "fromSocket": "Geometry", "to": "Panes", "toSocket": "Geometry"},
-             {"do": "connect", "from": "Panes", "fromSocket": "Selected", "to": "Places", "toSocket": "Geometry"},
-             {"do": "connect", "from": "Places", "fromSocket": "Points", "to": "Flakes", "toSocket": "Points"},
-             {"do": "connect", "from": "Panes", "fromSocket": "Rest", "to": "Flakes", "toSocket": "Instance"},
-             {"do": "connect", "from": "Flakes", "fromSocket": "Geometry", "to": "Group Output", "toSocket": "Geometry"}]
-    s.tool("geo_nodes_edit_graph", object="Falling Snow", steps=steps)
-    s.tool("geo_nodes_edit_fields", object="Falling Snow", node="Panes", programJSON=pick_slot(0))
-
-
-def forest(s, temp):
-    path, top = paint_forest(temp / "forest.png", -.27)
-    s.tool("image_add", name="Distant Forest", path=path)
-    s.material("Distant Forest", (0, 0, 0), 1, emissive=[top * .72] * 3, doubleSided=True)
-    s.tool("build_steps", label="Distant forest", steps=[{"op": "material.texture", "materialID": "Distant Forest", "channel": "emissive", "imageID": "Distant Forest", "settings": {"wrap": "clampToEdge"}}])
-    s.mesh("Distant Forest", forest_wall(14, (.3, 1.0), .30), "Distant Forest")
+    m, places = Mesh(), []
+    for _ in range(9):
+        p = (rng.uniform(-.55, .55), rng.uniform(.03, 1.12), rng.uniform(-.55, .55))
+        r = rng.uniform(.0017, .0026) * rng.choice((1, 1, 1.4))
+        places.append(p)
+        ball = sphere(r, 5, 3)
+        ball.points = [mul(q, rng.uniform(.85, 1.15)) for q in ball.points]
+        m.join(ball, p)
+    first = None
+    way, right = unit(sub(AIM, CAMERA)), unit(cross(sub(AIM, CAMERA), (0, 1, 0)))
+    def in_front(p):
+        """Does this flake hide a part of the fox?"""
+        d = sub(p, CAMERA)
+        far = dot(d, way)
+        if not 0 < far < 4.9: return False
+        x, y = dot(d, right) / far, d[1] / far + .003
+        return -.055 < x < .072 and -.07 < y < .052
+    made = 0
+    while made < 26:
+        at, turn = (rng.uniform(-2.4, 2.4), 0, rng.uniform(-3.7, 1.35)), rng.uniform(0, 360)
+        if any(in_front(add(rotate(p, (0, turn, 0)), at)) for p in places): continue
+        made += 1
+        if first: s.instance(first, f"Falling Snow {made}", at, (0, turn, 0))
+        else: first = s.mesh("Falling Snow 1", m, "Snowflake", at, (0, turn, 0))
 
 
 def build(s):
-    s.tool("scene_new", template="empty", name="Fox in the Snow")
     temp = Path(tempfile.mkdtemp(prefix="macpoly-fox-"))
+    open_with_sky(s, temp, "Fox in the Snow", surroundings())
     fox(s, temp)
     snow(s, temp)
-    trees(s, temp)
     grasses(s)
     flakes(s)
-    forest(s, temp)
-    s.tool("environment_set", preset="studio", backgroundColor=list(SKY), exposureStops=0, ambientIntensity=.22, hdriVisibleInBackground=False)
+    s.tool("environment_set", backgroundColor=list(SKY), exposureStops=0, ambientIntensity=1, hdriRotationDegrees=0, hdriBackgroundBlur=0, hdriVisibleInBackground=True)
     away = 30 * sin(SUN), 30 * tan(15 * pi / 180), -30 * cos(SUN)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[away[0], away[1] + .3, away[2]], target=[0, .3, 0], color=[1, .60, .32], intensity=5.2, castsShadows=True)
     s.tool("add_area_light", name="Rim Glow", position=[-.55, .98, -1.30], target=[-.02, .3, 0], width=2.4, height=.8, color=[1, .56, .24], intensity=13, castsShadows=False)
