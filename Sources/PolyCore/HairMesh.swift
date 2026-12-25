@@ -58,6 +58,11 @@ struct HairMesh {
     /// Moves the marks of all faces since `first` into the solid part of the picture.
     mutating func useSolidPart(from first: Int) { for i in first..<uvs.count { uvs[i].x = 0.008 + (uvs[i].x - uvs[i].x.rounded(.down)) * (Self.solidPart - 0.016) } }
 
+    /// Light falls on cards as on one round head of hair, not on each flat strip. Below the ears that head is a column.
+    private static func lit(_ out: SIMD3<Double>, at: SIMD3<Double>) -> SIMD3<Double> {
+        simd_normalize(out * 0.4 + simd_normalize(SIMD3(at.x, max(at.y + 0.1, 0), at.z)) * 0.7)
+    }
+
     /// A strip that arches over the head. The picture lets its edges and its end run out into single strands.
     mutating func addCard(_ lock: HairLock, column: Int) {
         let last = lock.points.count - 1
@@ -69,8 +74,7 @@ struct HairMesh {
             var out = lock.outs[i] - way * simd_dot(lock.outs[i], way)
             out = simd_length(out) > 1e-6 ? simd_normalize(out) : simd_normalize(simd_cross(way, [0.3, 0.5, 0.8]))
             let side = simd_cross(way, out) * lock.width * (0.95 + 0.25 * sin(share * .pi)) * (1 - 0.45 * (1 - lock.blunt) * share * share), rise = out * lock.thickness * 0.55, at = lock.points[i]
-            // Light falls on cards as on one round head of hair, not on each flat strip. Below the ears that head is a column.
-            let round = simd_normalize(SIMD3(at.x, max(at.y + 0.1, 0), at.z)), lit = simd_normalize(out * 0.4 + round * 0.7), edge = simd_normalize(side) * 0.25
+            let lit = Self.lit(out, at: at), edge = simd_normalize(side) * 0.25
             let row = [add(at - side - rise * 0.5, out: simd_normalize(lit - edge)), add(at + rise, out: lit), add(at + side - rise * 0.5, out: simd_normalize(lit + edge))]
             if i > 0 {
                 let a = Float(i - 1) / Float(last), b = Float(share)
@@ -120,7 +124,7 @@ struct HairMesh {
         let crown = add(shell[0][0], out: [0, 1, 0])
         var before: [Int] = []
         for ring in 1...(rings + 1) {
-            let row = shell[ring].map { add($0, out: simd_normalize($0)) }
+            let row = shell[ring].map { at in add(at, out: showsStrands ? Self.lit(simd_normalize(at), at: at) : simd_normalize(at)) }
             for k in 0..<turns {
                 let n = (k + 1) % turns, around = marks(k), a = around.0, b = around.1, v = Float(ring) / Float(rings + 1), u = Float(ring - 1) / Float(rings + 1)
                 if ring == 1 { face([crown, row[k], row[n]], [[a, 0], [a, v], [b, v]], slot: slot) } else { face([before[k], row[k], row[n], before[n]], [[a, u], [a, v], [b, v], [b, u]], slot: slot) }
