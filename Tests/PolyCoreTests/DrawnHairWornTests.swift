@@ -20,25 +20,27 @@ final class DrawnHairWornTests: XCTestCase {
 
     private func hidden(_ id: ObjectID, _ scene: DocumentSnapshot) -> Set<UInt64> { scene.objects[id]?.kind.meshData?.coveredPoints ?? [] }
 
-    /// Of the points of all braids below the chin, how many lie deep in the clothes. Where a piece has ended, its hem far away does not count.
-    private func sunk(_ hair: ObjectID, on hero: ObjectID, _ scene: DocumentSnapshot, in clothes: [ObjectID]) throws -> Double {
-        let head = try scene.hairHead(of: hero), back = head.place.inverse, size = simd_length(head.place.transformDirection([0, 1, 0]))
-        let cloths = try clothes.map { try mesh($0, scene).makeSurfaceIndex().get() }
-        let low = try mesh(hair, scene).vertices.map { SIMD3<Double>(pgVec3d: $0.position) }.filter { back.transformPoint($0).y < -0.5 }
-        let inside = low.filter { p in cloths.contains { cloth in cloth.nearest(to: p).map { simd_dot(p - $0.point, simd_normalize($0.normal)) < -0.05 * size && simd_distance(p, $0.point) < 0.3 * size } ?? false } }
-        return low.isEmpty ? 0 : Double(inside.count) / Double(low.count)
+    /// The least distance from the cloth to the middle of a braid below the chin, in heights of the head. Below zero it runs inside.
+    private func gap(_ line: [SIMD3<Double>], over head: HairHead) -> Double {
+        let curve = HairCurve(line), size = simd_length(head.place.transformDirection([0, 1, 0]))
+        return (0...60).map { curve.at(Double($0) / 60) }.filter { $0.y < -0.5 }.flatMap { p in
+            let at = head.place.transformPoint(p)
+            // Where a piece has ended, its hem far away does not count.
+            return head.clothes.compactMap { cloth in cloth.nearest(to: at).flatMap { simd_distance(at, $0.point) < 0.3 * size ? simd_dot(at - $0.point, simd_normalize($0.normal)) / size : nil } }
+        }.min() ?? .infinity
     }
 
     func testBraidsLieOnTheJacketAndTheirBonesGoAlong() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             let (bare, hero, hair) = try figure(.twinBraids, detail), rig = try XCTUnwrap(bare.objects[hero]?.kind.meshData?.skinBinding?.skeletonID)
-            let dressed = try run(bare.dressCommand([Garment(.shirt), Garment(.jacket)], on: hero).command, bare), clothes = dressed.garments(on: hero)
-            var was = dressed
-            was.meshes[try mesh(hair, bare).meshID] = try mesh(hair, bare)
-            let before = try sunk(hair, on: hero, was, in: clothes), after = try sunk(hair, on: hero, dressed, in: clothes)
-            print("sunk braids \(detail): \(before) before, \(after) after")
-            XCTAssertGreaterThan(before, 0.1, "without this there is nothing to test")
-            XCTAssertLessThan(after, 0.03)
+            let dressed = try run(bare.dressCommand([Garment(.shirt), Garment(.jacket)], on: hero).command, bare)
+            let head = try dressed.dressedHead(of: hero), braid = try XCTUnwrap(dressed.objects[hair]?.hair?.layers?.first { $0.kind == .braid })
+            XCTAssertEqual(head.clothes.count, 2)
+            let before = gap(braid.laid[0], over: head), after = gap(head.laying(braid.laid[0], braid), over: head)
+            print("braid over cloth \(detail): \(before) before, \(after) after")
+            XCTAssertLessThan(before, 0.02, "without this there is nothing to test")
+            XCTAssertGreaterThan(after, braid.thickness * 0.7)
+            XCTAssertNotEqual(try mesh(hair, dressed).contentHashHex, try mesh(hair, bare).contentHashHex)
             XCTAssertTrue(try mesh(hair, dressed).validate().isValid)
             let old = try XCTUnwrap(bare.hangingHair(on: rig)), new = try XCTUnwrap(dressed.hangingHair(on: rig))
             XCTAssertEqual(old.chains.map { $0.bones.map(\.id) }, new.chains.map { $0.bones.map(\.id) }, "the same bones")
