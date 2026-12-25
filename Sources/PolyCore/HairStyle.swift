@@ -125,7 +125,10 @@ public struct HairHead: Sendable {
         }
         brow = brows.isFinite ? min(max(brows + 0.012, -0.12), 0.22) : eyes.isFinite ? min(max(eyes + 0.015, -0.12), 0.12) : -0.085
         guard !counts.isEmpty else { throw PolyCoreError.invalidOperation("The head has no faces of its own.") }
-        let shell = try MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh, skull = try shell.makeSurfaceIndex().get()
+        // Where faces of the head touch in one point only, each gets points of its own. The surface is only measured.
+        let shell = try (try? MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh)
+            ?? MeshHandle.buildFromRaw(positions: corners.map { own[Int($0)] }, faceCornerCounts: counts, faceVertexIndices: Array(0..<UInt32(corners.count))).get().mesh
+        let skull = try shell.makeSurfaceIndex().get()
         let marked = Set(zip(shell.faces, painted).filter(\.1).map(\.0.id))
         body = try mesh.makeSurfaceIndex().get()
         var table = [Double](repeating: 0, count: Self.turns * Self.tilts)

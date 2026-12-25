@@ -136,10 +136,12 @@ struct SceneImportPicture: View {
     let strip: SceneImportPictures.Strip?
     let isReading: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.studioColors) private var colors
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.055))
+            // White things need a darker ground in the light look.
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(colors.isLight ? 0.16 : 0.055))
             if let strip, let first = strip.frames.first {
                 if strip.isComplete, strip.frames.count > 1, !reduceMotion {
                     TimelineView(.periodic(from: .now, by: strip.seconds / Double(strip.frames.count))) { context in
@@ -159,5 +161,8 @@ struct SceneImportPicture: View {
         .accessibilityIdentifier("macpoly.exchange.importPicture")
     }
 
-    private func image(_ image: NSImage) -> some View { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit).padding(6) }
+    private func image(_ image: NSImage) -> some View {
+        Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit).padding(6)
+        .shadow(color: .black.opacity(colors.isLight ? 0.28 : 0), radius: 5, y: 2)
+    }
 }

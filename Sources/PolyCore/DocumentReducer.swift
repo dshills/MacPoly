@@ -3001,6 +3001,22 @@ public enum DocumentReducer {
         return items.filter { seen.insert($0).inserted }
     }
 
+    /// What one step has to keep beyond the scene itself. What it adds is in the scene already, and once a later step
+    /// takes that away or changes it, that step counts it. So only what this step replaces or removes takes extra room.
+    static func estimateReplacedBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
+        var rest = after
+        rest.meshes = after.meshes.filter { before.meshes[$0.key] != nil }
+        rest.images = after.images.filter { before.images[$0.key] != nil }
+        rest.sculpts = after.sculpts.filter { before.sculpts[$0.key] != nil }
+        rest.geometrySources = after.geometrySources.filter { before.geometrySources[$0.key] != nil }
+        rest.grooms = after.grooms.filter { before.grooms[$0.key] != nil }
+        rest.paintStacks = after.paintStacks.filter { before.paintStacks[$0.key] != nil }
+        rest.meshMotions = after.meshMotions.filter { before.meshMotions[$0.key] != nil }
+        rest.volumeBakes = after.volumeBakes.filter { before.volumeBakes[$0.key] != nil }
+        rest.meshCaches = after.meshCaches.filter { before.meshCaches[$0.key] != nil }
+        return estimateDeltaBytes(from: before, to: rest)
+    }
+
     static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
         var bytes = 512 // base snapshot struct + selection delta overhead
 
