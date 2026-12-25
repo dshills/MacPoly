@@ -60,6 +60,7 @@ enum ExampleDescriptions {
         "SciFiSpacecraft": ("Spaceship in the Hangar", "A gray and orange spaceship with swept wings on a round landing pad"),
         "SculptedMandalaPorcelainAtelier": ("Pottery Workshop", "A green, a bronze and a white and gold vase on a workbench beside a veiled marble figure, with shelves full of pots"),
         "SculptedVaseStudio": ("Marble Vase", "A white marble vase with olive branches on a wooden stand, with golden letters in soft window light"),
+        "SkyWhale": ("Whale in the Clouds", "A humpback whale flies through golden clouds and carries a village, a lighthouse and a waterfall on its back"),
         "SlowMorning": ("Breakfast by the Window", "A croissant, figs, blueberries, honey and coffee beside wildflowers on a wooden table in morning sun"),
         "SnowFox": ("Red Fox in the Snow", "A red fox with thick fur walks through fresh snow between birch trees in warm winter light"),
         "StarterProp": ("Simple Box", "A plain box with two recessed panels, mirrored from one half. Good for a first try"),
