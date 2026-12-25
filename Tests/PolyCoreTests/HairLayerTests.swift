@@ -68,6 +68,16 @@ final class HairLayerTests: XCTestCase {
         XCTAssertGreaterThan(simd_length(inward), head.radius(simd_normalize(inward)) + 0.019)
     }
 
+    func testBrowsAndChinLieOnTheFrontOfTheFace() throws {
+        let (scene, id) = try hero(), marks = try scene.hairHead(of: id).faceMarks
+        XCTAssertGreaterThan(marks.brows.y, -0.16)
+        XCTAssertLessThan(marks.brows.y, 0.12)
+        XCTAssertGreaterThan(marks.brows.z, 0.25)
+        XCTAssertLessThan(marks.chin.y, -0.45)
+        XCTAssertGreaterThan(marks.chin.z, 0.1)
+        XCTAssertEqual(marks.brows.x, 0, accuracy: 1e-9)
+    }
+
     func testRemovingTheLastLockOfALayerTakesTheLayerAlong() throws {
         let (scene, id) = try hero()
         var style = try scene.drawnStyle(.layered, on: id)

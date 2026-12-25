@@ -133,7 +133,7 @@ struct HairDrawButton: View {
                 .controlSize(.regular).help("Drag the points of a lock in the 3D view to bend it").accessibilityIdentifier("macpoly.hair.shape")
             }
             if isShaping { StudioHint("Drag a point to bend its lock. Points of the layer chosen below show in the view. Click a lock of another layer to choose that one.") }
-            if isOn { StudioHint("Drag from the head to the tip. To trace a picture, choose File > Add Reference Pictures and turn the view until the head fits. All drawn locks share one layer below.") }
+            if isOn { StudioHint("Drag from the head to the tip. To trace a picture, choose File > Add Reference Pictures, turn the view until the head stands like the painted one, and click Use This View. Then Set Size from Two Points has Match the Head. All drawn locks share one layer below.") }
         }
     }
 }

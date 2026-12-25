@@ -78,6 +78,7 @@ extension InterfacePicture {
             }
         } + [picture("hair-drawn-black", drawn([.twinBraids], turn: 20, color: [0.012, 0.010, 0.012])) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) },
              picture("hair-draw-check", drawn([.layered], turn: 0), size: NSSize(width: 1280, height: 900)) { try await drawCheck($0) },
+             picture("hair-match-check", drawn([.layered], turn: 25), size: NSSize(width: 1280, height: 900), prepare: matchCheck),
              picture("hair-shape-check", drawn([.layered], turn: 0), size: NSSize(width: 1280, height: 900)) { try await drawCheck($0, bending: true) },
              picture("hair-drawn-panel", drawn([.twinBraids], turn: 20), size: NSSize(width: 1280, height: 1500)) { 
                  let store = StudioSectionStore.defaults
@@ -85,6 +86,30 @@ extension InterfacePicture {
                  store.set(false, forKey: "macpoly.section.open.Transform")
                  look($0, selecting: LayeredCut.twinBraids.title, at: [0, 1.4, 0], distance: 1.6, yaw: 0)
              }]
+    }
+
+    /// Lays a picture over the head with two clicks, brows and chin in the wrong order.
+    private static func matchCheck(_ controller: StudioWindowController) async throws {
+        look(controller, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0)
+        let state = controller.macPolyDocument.editorState, tool = state.references
+        await tool.add([try drawing("Front view.png")], in: state)?.value
+        guard let id = tool.selected(in: state)?.id else { throw CheckFailure(description: "No picture") }
+        tool.matchView(id, in: state)
+        tool.startMarking(in: state)
+        try must(tool.canMatchHead(in: state), "a figure with a head can be matched")
+        guard let before = tool.selected(in: state) else { throw CheckFailure(description: "No picture") }
+        let brows = SIMD2(0.5, 0.35), chin = SIMD2(0.47, 0.6)
+        for mark in [chin, brows] { try await click(before.worldPoint(mark), controller) }
+        try must(tool.points?.count == 2, "both marks are set")
+        tool.matchHead(in: state)
+        try await Task.sleep(for: .milliseconds(500))
+        guard let after = tool.selected(in: state), let wearer = state.snapshot.objects.values.first(where: { $0.hair != nil }).flatMap({ state.snapshot.wearer(ofHair: $0.id) }),
+              let rig = state.snapshot.objects[wearer]?.kind.meshData?.skinBinding?.skeletonID, let packet = state.currentPacket else { throw CheckFailure(description: "No figure") }
+        let canvas = try state.snapshot.hairCanvas(of: wearer) { bone in packet.skeletons.first { $0.id == rig }?.jointWorldMatrices[bone] }, face = canvas.head.faceMarks, view = packet.activeCamera.viewProjMatrix
+        func seen(_ p: SIMD3<Double>) -> SIMD2<Double> { let q = view * SIMD4(p, 1); return [q.x / q.w, q.y / q.w] }
+        try must(simd_distance(seen(after.worldPoint(brows)), seen(canvas.world.transformPoint(face.brows))) < 0.01, "the painted brows lie over the brows")
+        try must(simd_distance(seen(after.worldPoint(chin)), seen(canvas.world.transformPoint(face.chin))) < 0.01, "the painted chin lies over the chin")
+        try must(tool.points == nil, "marking ends")
     }
 
     /// Drags a lock down beside the face with made-up events, so it needs no pointer or visible window.
@@ -143,10 +168,15 @@ extension InterfacePicture {
         try must(now.count == guide.count && simd_distance(share(now[at]), to) < 0.02, "the point lies under the pointer")
         try must(simd_distance(now[0], guide[0]) < 1e-9 && simd_distance(now[at + 1], guide[at + 1]) > 0.01, "the root stays and the tip follows")
         try must(Array(bent.dropLast()) == Array(layers.dropLast()), "no other layer changes")
+        // The undo manager gathers the changes of one event, so each pause sends the app an empty one.
+        func pause() async throws {
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        try await pause()
         state.hairShape.remove(editor: state)
         try must(state.snapshot.objects[hair]?.hair?.layers?.count == count, "Delete removes the chosen lock")
-        // Undo takes back what happened in one go, so it needs a moment, as it has with a person.
-        try await Task.sleep(for: .milliseconds(500))
+        try await pause()
         state.performUndo()
         try await Task.sleep(for: .milliseconds(500))
         try must(state.snapshot.objects[hair]?.hair?.layers == bent, "Undo brings it back")
