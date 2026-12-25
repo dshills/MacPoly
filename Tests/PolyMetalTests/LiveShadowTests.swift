@@ -128,16 +128,16 @@ final class LiveShadowTests: XCTestCase {
             renderer.currentPacket = evaluator.reproject(first, cameraOverride: .lookAt(eye: [0.02 * Double(step), 1.6, 3], target: .zero))
             view.draw()
         }
-        let drawn = renderer.diagnostics().renderedFrameCount
-        XCTAssertGreaterThan(drawn, 1)
+        XCTAssertGreaterThan(renderer.diagnostics().renderedFrameCount, 1)
         XCTAssertEqual(renderer.shadowPassCount, 1)
         renderer.currentPacket = evaluator.reproject(first, cameraOverride: .lookAt(eye: [20, 1.6, 3], target: [20, 0, 0]))
-        // A frame is left out while the graphics chip still has enough to do.
-        for _ in 0..<100 where renderer.diagnostics().renderedFrameCount == drawn {
-            view.draw()
+        // A move draws them at most a few times a second. Then the view asks for one more frame by itself.
+        view.draw()
+        XCTAssertEqual(renderer.shadowPassCount, 1)
+        for _ in 0..<100 where renderer.shadowPassCount == 1 {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+            if renderer.needsRedrawFlag { view.draw() }
         }
-        XCTAssertGreaterThan(renderer.diagnostics().renderedFrameCount, drawn)
         XCTAssertEqual(renderer.shadowPassCount, 2, "Somewhere else the sharper pictures must follow")
     }
 }

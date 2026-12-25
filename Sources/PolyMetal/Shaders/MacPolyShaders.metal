@@ -753,7 +753,9 @@ inline float3 clearShadow(texture2d_array<float> light, texture2d_array<float> d
         float2 next = float2(float(k & 1u), float(k >> 1u));
         uint2 pixel = uint2(clamp(corner + next, 0.0f, size - 1.0f));
         float2 weight = mix(1.0f - part, part, next);
-        sum += (depth.read(pixel, layer).x < here ? light.read(pixel, layer).rgb : float3(1.0f)) * (weight.x * weight.y);
+        float3 left = float3(1.0f);
+        if (depth.read(pixel, layer).x < here) { left = light.read(pixel, layer).rgb; }
+        sum += left * (weight.x * weight.y);
     }
     return sum;
 }
@@ -801,12 +803,12 @@ inline float3 sampleShadowPCF(
     float filterRadius = frame.shadowParams.y * 2.25f;
     float2 slope = float2(0.0f);
     float3 passes = float3(1.0f);
-    if (frame.shadowUse.z > 0.5f) {
+    if (kStage && frame.shadowUse.z > 0.5f) {
         passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
     }
     // The stage asks for fewer samples while its view turns.
     const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
-    const int looks = 12, taps = fewer ? 8 : 16;
+    const int looks = 12, taps = fewer || !kStage ? 8 : 16;
 
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
     if (kStage) {
@@ -839,11 +841,23 @@ inline float3 sampleShadowPCF(
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
-    for (int k = 0; k < taps; ++k) {
-        float r = sqrt((float(k) + 0.5f) / float(taps));
-        float theta = float(k) * goldenAngle + rotAngle;
+    for (int n = 0; n < taps; ++n) {
+        float k = float(kStage ? n : 2 * n), r = sqrt((k + 0.5f) / (kStage ? float(taps) : 16.0f));
+        float theta = k * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
         visibility += shadowMap.sample_compare(shadowSampler, uv + offset, layer, kStage ? compareDepth + dot(slope, offset) : compareDepth);
+    }
+    if (kStage) { return passes * (visibility / float(taps)); }
+    // Most places are all in the light or all in the shadow. The other half of the samples is only for the edges.
+    if (visibility > 0.0f && visibility < float(taps)) {
+        for (int k = 1; k < 16; k += 2) {
+            float r = sqrt((float(k) + 0.5f) / 16.0f), theta = float(k) * goldenAngle + rotAngle;
+            visibility += shadowMap.sample_compare(shadowSampler, uv + float2(cos(theta), sin(theta)) * (r * filterRadius), layer, compareDepth);
+        }
+        visibility *= 0.5f;
+    }
+    if (visibility > 0.0f && frame.shadowUse.z > 0.5f) {
+        passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
     }
     return passes * (visibility / float(taps));
 }
@@ -3607,6 +3621,9 @@ fragment float4 pbr_fragment_instanced(
                 // Directional light (intensity in lux)
                 L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 if (!shadowUsed && light.spotParams.z > 0.5f) {
+                    shadowUsed = true;
+                    // Nothing below uses the shadow on a side that faces away.
+                    if (dot(N, L) <= 0.0f && sssFactor <= 1e-4f) { continue; }
                     float3 arrives = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex,
                                                      clearShadowLight, clearShadowDepth, shadowSampler);
                     // Colored glass colors the light. The brightest part stays in the shadow, which other parts of this loop use.
@@ -3615,7 +3632,6 @@ fragment float4 pbr_fragment_instanced(
 #if MACPOLY_VOLUMES
                     shadowFactor *= smokeShade(smokeLight, smokeMap, in.worldPos);
 #endif
-                    shadowUsed = true;
                 }
             } else if (kind == 3u) {
                 // V1.8 Real-Time Rect Area Light (representative closest point on rectangular softbox)
