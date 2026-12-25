@@ -31,6 +31,53 @@ final class HairLayerTests: XCTestCase {
         }
     }
 
+    func testAFringeForLowerEyesEndsAboveTheEyesOfThisHead() throws {
+        var anime = CharacterBody(.realistic, detail: .medium)
+        anime.face = FaceShape(.anime)
+        let (start, id) = try hero(anime), head = try start.hairHead(of: id)
+        XCTAssertEqual(head.eyes.count, 2)
+        for eye in head.eyes { XCTAssertTrue(eye.high.y > eye.low.y && eye.high.x > eye.low.x && eye.low.x * eye.high.x > 0, "\(eye)") }
+        // The fringe hangs lower than it should, as one that was made for another head.
+        var style = try start.drawnStyle(.twinBraids, on: id)
+        XCTAssertEqual(style.overEyes, HairStyle.usualOverEyes)
+        for i in style.layers!.indices where style.layers![i].name.contains("Fringe") {
+            style.layers![i].guides = style.layers![i].guides.map { guide in guide.enumerated().map { $1 - [0, 0.18 * pow(Double($0) / Double(guide.count - 1), 2), 0] } }
+        }
+        /// How many places in the opening of both eyes hair covers, seen from the front.
+        func covered(_ over: Double) throws -> Int {
+            style.overEyes = over
+            let mesh = try style.make(on: head).mesh, index = try mesh.makeSurfaceIndex().get(), way = simd_normalize(head.place.transformDirection([0, 0, -1]))
+            XCTAssertTrue(mesh.validate().isValid)
+            return head.eyes.reduce(0) { sum, eye in
+                sum + (0..<64).filter { k in
+                    let at = eye.low + (eye.high - eye.low) * SIMD2((Double(k % 8) + 0.5) / 8, (Double(k / 8) + 0.5) / 8)
+                    return index.raycast(origin: head.place.transformPoint([at.x, at.y, 3]), direction: way).map { head.place.inverse.transformPoint($0.point).z > 0.1 } ?? false
+                }.count
+            }
+        }
+        let free = try covered(0), some = try covered(0.5), all = try covered(1)
+        XCTAssertGreaterThan(all, 40)
+        XCTAssertLessThan(free, 6)
+        XCTAssertLessThan(some, all)
+        XCTAssertGreaterThanOrEqual(some, free)
+        style.overEyes = 1.2
+        XCTAssertNotNil(style.problem)
+        XCTAssertThrowsError(try HairStyle(.bob).covering(0.5))
+        style.overEyes = 0.25
+        XCTAssertEqual(try JSONDecoder().decode(HairStyle.self, from: JSONEncoder().encode(style)).overEyes, 0.25)
+    }
+
+    func testRoundBraidsTakeMoreTrianglesAndPlainOnesFewer() throws {
+        let (start, id) = try hero(), head = try start.hairHead(of: id)
+        var braid = try XCTUnwrap(LayeredCut.twinBraids.layers(on: head).last)
+        XCTAssertEqual(braid.kind, .braid)
+        func faces(_ roundness: Double) -> Int { braid.roundness = roundness; var growth = HairLayerGrowth(head); growth.grow(braid, number: 0); return growth.mesh.faces.count }
+        let light = faces(0), usual = faces(0.5), round = faces(1)
+        XCTAssertLessThan(light, usual)
+        XCTAssertLessThan(usual, round)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(braid)).roundness, 1)
+    }
+
     func testFineLinesOnABraidAddNoTrianglesAndMoveOnlyThePicture() throws {
         let (scene, id) = try hero(), head = try scene.hairHead(of: id)
         var braid = HairLayer("Braid", kind: .braid, guides: [[[0.3, -0.1, -0.2], [0.35, -0.6, 0.1], [0.35, -1.3, 0.5]]])
@@ -60,12 +107,22 @@ final class HairLayerTests: XCTestCase {
             let bent = try XCTUnwrap(held.bent(to: look(x + 0.3 * sign, -0.31))).guides[0], old = side.guides[0]
             // It goes outward on both sides by as much as the pointer, and does not jump to it.
             XCTAssertEqual(bent[2], old[2] + [0.3, -0.1, 0], accuracy: 1e-6)
-            XCTAssertEqual(bent[3], old[3] + [0.15, -0.05, 0], accuracy: 1e-6)
+            XCTAssertEqual(bent[3], old[3] + [0.255, -0.085, 0], accuracy: 1e-6)
             XCTAssertEqual(bent[0], old[0], accuracy: 1e-9)
         }
         // Pushed into the head, the lock lies on the skin.
         let inward = try XCTUnwrap(XCTUnwrap(HairGuideDrag(.init(layer: side.id, guide: 0, point: 1), in: [side], on: head, ray: look(0.55, 0.1))).bent(to: look(0.1, 0.1))).guides[0][1]
         XCTAssertGreaterThan(simd_length(inward), head.radius(simd_normalize(inward)) + 0.019)
+    }
+
+    func testBrowsAndChinLieOnTheFrontOfTheFace() throws {
+        let (scene, id) = try hero(), marks = try scene.hairHead(of: id).faceMarks
+        XCTAssertGreaterThan(marks.brows.y, -0.16)
+        XCTAssertLessThan(marks.brows.y, 0.12)
+        XCTAssertGreaterThan(marks.brows.z, 0.25)
+        XCTAssertLessThan(marks.chin.y, -0.45)
+        XCTAssertGreaterThan(marks.chin.z, 0.1)
+        XCTAssertEqual(marks.brows.x, 0, accuracy: 1e-9)
     }
 
     func testRemovingTheLastLockOfALayerTakesTheLayerAlong() throws {
@@ -212,7 +269,7 @@ final class HairLayerTests: XCTestCase {
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
         // The share that is shown of a guide is called length outside.
-        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "lineBands": "lines"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
+        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "lineBands": "lines", "roundShare": "roundness"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {

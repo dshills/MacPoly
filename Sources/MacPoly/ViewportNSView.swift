@@ -60,7 +60,7 @@ public final class ViewportMTKView: MTKView {
         } else {
             device = MTLCreateSystemDefaultDevice()
         }
-        self.renderer = MetalViewportRenderer(device: device)
+        self.renderer = MetalViewportRenderer(device: device, waitsForShaders: false)
         super.init(frame: CGRect(x: 0, y: 0, width: 800, height: 600), device: device)
         self.renderer.attach(to: self)
         installLaunchMeasurement()
@@ -84,10 +84,21 @@ public final class ViewportMTKView: MTKView {
     private func bindState() {
         renderer.onDeviceStateChanged = { [weak self] available, msg in
             DispatchQueue.main.async {
-                self?.editorState.handleMetalDeviceState(available: available, message: msg)
+                guard let self else { return }
+                self.editorState.handleMetalDeviceState(available: available, message: msg)
+                self.editorState.viewIsGettingReady = false
+                if available { self.syncRendererFromState() }
             }
         }
-        let available = renderer.isDeviceAvailable
+        if renderer.isGettingReady {
+            // Usually it takes a moment that nobody notices.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self, self.renderer.isGettingReady else { return }
+                self.editorState.viewIsGettingReady = true
+            }
+        }
+        renderer.onFirstPicture = { [weak self] in DispatchQueue.main.async { self?.replayClicks() } }
+        let available = renderer.isDeviceAvailable || renderer.isGettingReady
         let msg = renderer.deviceFailureMessage
         DispatchQueue.main.async { [weak self] in
             self?.editorState.handleMetalDeviceState(available: available, message: msg)
@@ -404,7 +415,38 @@ public final class ViewportMTKView: MTKView {
     /// While an agent builds, the person can look around but not edit.
     private var onlyLooks: Bool { editorState.agent?.personMayEdit == false }
 
+    /// Clicks on a canvas that has no picture yet. They count as soon as it has one.
+    private(set) var heldClicks: [NSEvent] = []
+
+    private func holds(_ event: NSEvent) -> Bool {
+        guard renderer.awaitsFirstPicture || !heldClicks.isEmpty else { return false }
+        if event.type == .leftMouseDown { heldClicks.removeAll() } else if heldClicks.isEmpty { return true }
+        heldClicks.append(event)
+        return true
+    }
+
+    /// The first picture may be out of date already, for example after an edit. Then the clicks wait up to two seconds for the next one.
+    private func replayClicks(tries: Int = 40) {
+        guard !heldClicks.isEmpty else { return }
+        if renderer.isDeviceAvailable, window != nil, tries > 0, selectionContext() == nil {
+            renderer.requestRedraw()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.replayClicks(tries: tries - 1) }
+            return
+        }
+        let clicks = heldClicks
+        heldClicks.removeAll()
+        guard renderer.isDeviceAvailable, window != nil else { return }
+        for event in clicks {
+            switch event.type {
+            case .leftMouseDown: mouseDown(with: event)
+            case .leftMouseDragged: mouseDragged(with: event)
+            default: mouseUp(with: event)
+            }
+        }
+    }
+
     public override func mouseDown(with event: NSEvent) {
+        if holds(event) { window?.makeFirstResponder(self); return }
         if onlyLooks { return otherMouseDown(with: event) }
         renderer.recordInput()
         flushNavigation()
@@ -617,6 +659,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if holds(event) { return }
         if onlyLooks { return otherMouseDragged(with: event) }
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
@@ -758,6 +801,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if holds(event) { return }
         if onlyLooks { return otherMouseUp(with: event) }
         if editorState.hairDraw.isDrawing {
             editorState.hairDraw.release(editor: editorState)
