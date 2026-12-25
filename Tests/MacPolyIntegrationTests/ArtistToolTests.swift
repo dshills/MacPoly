@@ -203,6 +203,7 @@ final class ArtistToolTests: XCTestCase {
         let maps = try XCTUnwrap(scene.paintStacks[made.clay]).maps
         XCTAssertEqual(Set(maps.keys), Set(PaintMap.allCases))
         func painted(_ kinds: [PaintMap]) -> Set<String> { Set(kinds.flatMap { Array(maps[$0]!.values) }.map { scene.images[$0]!.sha256 }) }
+        func pixels(_ image: PolyCore.ImageResource) -> [UInt8]? { ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: false)?.bytes }
         for (format, frame) in [(ExchangeFormat.glb, nil), (.fbx, nil), (.usdc, 6 as Int?)] {
             let losses = ExchangeRegistry.preflight(format, snapshot: scene, frame: frame).losses.flatMap(\.affectedEntities)
             XCTAssertTrue(losses.contains { $0.contains("Paint layers") } && losses.contains { $0.contains("Sculpt face sets") }, "\(format) \(losses)")
@@ -216,7 +217,10 @@ final class ArtistToolTests: XCTestCase {
         // FBX has no place for roughness and metalness, and its report says so.
         XCTAssertTrue(exporter.report.losses.contains { $0.message.contains("roughness") })
         for (name, file, kinds) in [("glb", glb, PaintMap.allCases), ("fbx", fbx, [.color, .normal])] {
-            XCTAssertTrue(Set(file.images.values.map(\.sha256)).isSuperset(of: painted(kinds)), "\(name) holds the painted maps.")
+            // Bumps are turned on the way out and back again, which packs the same pixels into another PNG. The others keep every byte.
+            XCTAssertTrue(Set(file.images.values.map(\.sha256)).isSuperset(of: painted(kinds.filter { $0 != .normal })), "\(name) holds the painted maps.")
+            let shades = Set(file.images.values.compactMap(pixels))
+            for id in maps[.normal]!.values { XCTAssertTrue(shades.contains(try XCTUnwrap(pixels(scene.images[id]!))), "\(name) holds the painted bumps.") }
             for frame in [0, 6, 12] {
                 let a = try bones(scene, frame: frame), b = try bones(file, frame: frame)
                 for (bone, place) in a {

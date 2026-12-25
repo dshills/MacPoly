@@ -112,6 +112,43 @@ final class LightBakeTests: XCTestCase {
         for (value, right) in zip(values, expected) { XCTAssertEqual(value, right, accuracy: 0.04) }
     }
 
+    /// The shadow of a wall has an edge as wide as the sun or bulb makes it, and a lamp leaves out what it should.
+    func testSoftLampsAndReach() throws {
+        let down = Transform(translation: [0, 10, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -90))
+        /// Compares a floor below the edge of a roof, 2 meters up, with a calculated shadow.
+        func check(_ light: LightData, _ expected: (Double) -> Double) throws {
+            for width in [0.9, 6.0] {
+                var scene = try Scene(), places = [Double]()
+                scene.add("Lamp", .light(light), at: down)
+                let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -0.5, 0], scale: [width, 1, 0.9]))
+                _ = scene.add("Roof", MeshHandle.cube(size: .one), gray, at: Transform(translation: [-10, 2, 0], scale: [20, 0.002, 20]))
+                let values = try self.light(bake(scene, [floor], samples: 256).1, floor) { p, n in
+                    guard n.y > 0.9 else { return false }
+                    places.append(p.x)
+                    return true
+                }
+                // An image point of the large floor is about 15 centimeters wide, too wide for the edge itself.
+                for (x, value) in zip(places, values) where abs(x) > (width < 1 ? 0.03 : 0.6) { XCTAssertEqual(value, expected(x), accuracy: 0.06, "\(x)") }
+                if width < 1 { XCTAssertGreaterThan(places.filter { abs($0) < 0.3 }.count, 3) }
+            }
+        }
+        let radius = 2 * tan(10 * Double.pi / 180)
+        try check(LightData(kind: .directional, intensity: .pi)) { $0 > 0 ? 1 : 0 }
+        // The roof hides a slice of the round sun.
+        try check(LightData(kind: .directional, intensity: .pi, shaping: .init(sunAngleDegrees: 20))) { x in
+            let t = min(1, max(-1, x / radius))
+            return 0.5 + (t * (1 - t * t).squareRoot() + asin(t)) / .pi
+        }
+
+        var scene = try Scene()
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -0.5, 0], scale: [4, 1, 4]))
+        let other = scene.add("Other", MeshHandle.cube(size: .one), gray, at: Transform(translation: [5, -0.5, 0], scale: [4, 1, 4]))
+        scene.add("Sun", .light(LightData(kind: .directional, intensity: .pi, shaping: .init(reach: .except([other])))), at: down)
+        let after = try bake(scene, [floor, other]).1
+        for value in try self.light(after, floor, where: { _, n in n.y > 0.9 }) { XCTAssertEqual(value, 1, accuracy: 0.03) }
+        for value in try self.light(after, other, where: { _, n in n.y > 0.9 }) { XCTAssertLessThan(value, 0.02) }
+    }
+
     /// A smooth shape shows no step where one piece of its map ends and the next begins.
     func testLightGoesOnAcrossTheBordersOfTheMap() throws {
         var scene = try Scene()
@@ -293,5 +330,39 @@ final class LightBakeTests: XCTestCase {
         XCTAssertThrowsError(try bake(crowd, ids, samples: 1))
         scene.doc.objects[box]?.locked = true
         XCTAssertThrowsError(try LightBaker.bake([box], settings: .init(), in: scene.doc))
+    }
+
+    /// Points show the same light as an image where they are close enough, keep painted colors, and only show in the game view.
+    func testPointsShowTheSameAsAnImage() throws {
+        var scene = try Scene(sky: 0.5)
+        scene.addSun(2)
+        let paint = SIMD4<Float>(0.8, 0.4, 0.2, 1), paper = MaterialResource(name: "Paper", baseColorFactor: .one, roughnessFactor: 1)
+        var ball = MeshHandle.uvSphere(radius: 1, segments: 48)
+        ball = try ball.addingColorLayer(name: "Paint", colors: [SIMD4<Float>](repeating: paint, count: ball.cornerCount))
+        let id = scene.add("Ball", ball, paper)
+        scene.add("Camera", .camera(CameraData()), at: Transform(translation: [0, 0, 5]))
+        let settings = LightBakeSettings(size: 256, samples: 128, bounces: 0)
+        let made = try LightBaker.bakePoints([id], settings: settings, in: scene.doc)
+        XCTAssertTrue(made.notes.isEmpty, "\(made.notes)")
+        let points = try DocumentReducer.apply(command: made.command, to: scene.doc, selection: SelectionState()).get().snapshot
+        let image = try DocumentReducer.apply(command: LightBaker.bake([id], settings: settings, in: scene.doc).command, to: scene.doc, selection: SelectionState()).get().snapshot
+        let renderer = try OffscreenRenderer()
+        func picture(_ doc: DocumentSnapshot, game: Bool) throws -> [SIMD4<Float>] {
+            try renderer.renderDiagnosticLinear(packet: SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full), width: 96, height: 96, mode: .none, bakedLight: game)
+        }
+        let a = try picture(points, game: true), b = try picture(image, game: true)
+        let apart = zip(a, b).map { abs($0.x - $1.x) + abs($0.y - $1.y) + abs($0.z - $1.z) }.reduce(0, +) / Float(a.count * 3)
+        XCTAssertLessThan(apart, 0.01)
+        XCTAssertGreaterThan(a.map(\.x).max() ?? 0, 0.5, "The upper side is lit.")
+        XCTAssertEqual(try picture(points, game: false), try picture(scene.doc, game: false), "The lamps of the scene do not light it twice.")
+        // It comes from the points and not from the lamps.
+        func dark(_ doc: DocumentSnapshot) -> DocumentSnapshot {
+            var doc = doc
+            for id in doc.objectOrder where doc.objects[id]?.name == "Sun" { doc.objects[id]?.renderVisible = false }
+            doc.environment.ambientIntensity = 0
+            return doc
+        }
+        XCTAssertLessThan(try picture(dark(scene.doc), game: true).map(\.x).max() ?? 1, 0.3)
+        XCTAssertEqual(try picture(dark(points), game: true).map(\.x).max() ?? 0, a.map(\.x).max() ?? 1, accuracy: 0.01)
     }
 }

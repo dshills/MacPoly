@@ -564,6 +564,7 @@ typedef struct {
     mp_number sheen_roughness; /* optional */
     mp_number transmission; /* optional */
     mp_number ior; /* optional */
+    mp_number tint_depth; /* optional */
     mp_number dispersion; /* optional */
     mp_number iridescence; /* optional */
     mp_number iridescence_thickness_nm; /* optional */
@@ -1245,11 +1246,12 @@ typedef struct {
 typedef struct {
     const char *name;
     const mp_json *bones;
+    const mp_json *groups;
     const mp_json *poses;
     const mp_json *ik;
     const mp_json *shapes;
 } mp_rig_get_result;
-/* Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+/* Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature. */
 mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields);
 
 typedef struct {
@@ -1309,6 +1311,21 @@ typedef struct {
 } mp_rig_mirror_bone_result;
 /* Copies a bone and those below it to the other side. */
 mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *operation; /* add, update, remove, ready, colors, showAll, optional */
+    const char *group_id; /* optional */
+    const char *name; /* optional */
+    mp_texts bones; /* optional */
+    const char *group_color; /* blue, teal, violet, yellow, red, gray, none, optional */
+    mp_flag visible; /* optional */
+} mp_rig_group_fields;
+typedef struct {
+    const mp_json *groups;
+} mp_rig_group_result;
+/* Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working. */
+mp_rig_group_result mp_cmd_rig_group(mp_scene *scene, mp_rig_group_fields fields);
 
 typedef struct {
     const char *skeleton_id;
@@ -1462,7 +1479,7 @@ typedef struct {
     const char *id;
     long triangles;
 } mp_character_ruffle_result;
-/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
+/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
 mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields);
 
 typedef struct {
@@ -1852,7 +1869,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_combine_result;
-/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object. */
 mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
 
 typedef struct {
@@ -1867,7 +1884,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_bake_result;
-/* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+/* Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
 
 typedef struct {
@@ -1887,8 +1904,20 @@ mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_tex
 
 typedef struct {
     mp_texts ids;
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_point_light_fields;
+typedef struct {
+    mp_texts ids;
+    long points;
+    mp_texts notes;
+} mp_textures_bake_point_light_result;
+/* Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+mp_textures_bake_point_light_result mp_cmd_textures_bake_point_light(mp_scene *scene, mp_textures_bake_point_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
 } mp_textures_remove_light_fields;
-/* Takes baked light and its UV map away again. */
+/* Takes baked light away again, from images with their UV map and from points. */
 void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
 
 typedef struct {

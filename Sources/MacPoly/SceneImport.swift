@@ -27,7 +27,7 @@ extension DocumentEditorState {
             target = self
             dismiss()
             var chosen = SelectionState()
-            chosen.selectedObjectIDs = plan.objects.filter { snapshot.objects[$0]?.parentID == nil }
+            chosen.selectedObjectIDs = plan.replacements.flatMap(\.matched) + plan.objects.filter { id in snapshot.objects[id]?.parentID == nil }
             chosen.activeObjectID = chosen.selectedObjectIDs.first
             setSelectionDirectly(chosen)
         } else {
@@ -42,9 +42,11 @@ extension DocumentEditorState {
         }
         let names = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
         let changes = results.reduce(0) { $0 + $1.report.warnings.count }
-        target.statusBannerMessage = results.contains(where: \.isPartialPreview) ? "Opened \(names) to look at. It cannot be changed." : "Imported \(names)."
+        let onlyReplaces = plan.map { $0.replacements.count == results.count } ?? false
+        target.statusBannerMessage = results.contains(where: \.isPartialPreview) ? "Opened \(names) to look at. It cannot be changed." : (onlyReplaces ? "Replaced \(names)." : "Imported \(names).")
             + (changes == 0 ? "" : changes == 1 ? " " + (results.lazy.compactMap(\.report.warnings.first).first?.message ?? "") : " \(changes) things changed or were left out.")
-        target.frameVisibleScene()
+        // Whoever replaces a file is looking at it already.
+        if !onlyReplaces { target.frameVisibleScene() }
         // Whoever brings in a character wants to see it move.
         if let clip = plan == nil ? target.activeClip : plan?.clip.flatMap({ target.snapshot.clips[$0] }), !clip.tracks.isEmpty || !target.snapshot.meshCaches.isEmpty {
             target.showTimeline = true
@@ -76,7 +78,17 @@ final class SceneImportSession {
 
         var result: ExchangeImportResult? { if case .ready(let result, _) = state { result } else { nil } }
         var summary: SceneImportSummary? { if case .ready(_, let summary) = state { summary } else { nil } }
+        /// What this file would change if it took the place of its earlier import. Nil when the scene has none.
+        var earlier: ImportReplacement?
+        var replaces = false
+        /// Nobody loses work without being asked, so this starts open.
+        var choice = SceneImportReplace()
+        var isUndecided: Bool { replaces && earlier?.edited.isEmpty == false && choice.edited == .ask }
         var isReading: Bool { if case .reading = state { true } else { false } }
+        /// The file is shown already, and an earlier import of it is being looked for.
+        var isComparing = false
+        /// Goes on for a while, so the window says what it is doing.
+        var takesLong = false
         var failure: String? { if case .failed(let text) = state { text } else { nil } }
     }
 
@@ -91,19 +103,29 @@ final class SceneImportSession {
     /// Files are large, so each waits for the one before it.
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private let store: UserDefaults
+    /// Nothing is read before the window is there, or after it has gone.
+    @ObservationIgnored private(set) var isRunning = false
+    #if DEBUG
+    /// Makes every file take at least this long, so that pictures and tests can act while one is being read.
+    @ObservationIgnored var slowsReading: Duration?
+    /// How often a file was being read when the window went away.
+    @ObservationIgnored private(set) var interruptions = 0
+    #endif
 
     private let projectRate: Int?
+    private let scene: DocumentSnapshot?
 
-    init(_ files: [URL], projectRate: Int? = nil, store: UserDefaults = StudioSectionStore.defaults) {
+    init(_ files: [URL], projectRate: Int? = nil, scene: DocumentSnapshot? = nil, store: UserDefaults = StudioSectionStore.defaults) {
         self.store = store
         self.projectRate = projectRate
+        self.scene = scene
         settings = store.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(SceneImportSettings.self, from: $0) } ?? .init()
         add(files)
     }
 
     var current: Item? { items.first { $0.id == shown } ?? items.first }
     var results: [ExchangeImportResult] { items.compactMap(\.result) }
-    var isReading: Bool { items.contains(where: \.isReading) }
+    var isReading: Bool { items.contains { $0.isReading || $0.isComparing } }
     func has(_ extensions: String...) -> Bool { items.contains { extensions.contains($0.url.pathExtension.lowercased()) } }
 
     func add(_ files: [URL]) {
@@ -147,7 +169,30 @@ final class SceneImportSession {
         read(file)
     }
 
+    func setReplaces(_ value: Bool, in file: URL) {
+        guard let index = items.firstIndex(where: { $0.url == file }) else { return }
+        items[index].replaces = value && items[index].earlier != nil
+    }
+
+    func setChoice(_ choice: SceneImportReplace, in file: URL) {
+        guard let index = items.firstIndex(where: { $0.url == file }) else { return }
+        items[index].choice = choice
+    }
+
+    /// Reads what is still to be read, also after the window was away for a moment.
+    func start() {
+        guard !isRunning else { return }
+        isRunning = true
+        for item in items {
+            if item.isReading || item.isComparing { read(item.url) } else if let result = item.result, pictures.strips[item.url]?.isComplete != true { pictures.draw(result.snapshot, for: item.url) }
+        }
+    }
+
     func stop() {
+        #if DEBUG
+        if isRunning, items.contains(where: \.isReading) { interruptions += 1 }
+        #endif
+        isRunning = false
         readers.values.forEach { $0.cancel() }
         readers = [:]
         pictures.stop()
@@ -157,23 +202,48 @@ final class SceneImportSession {
         guard let index = items.firstIndex(where: { $0.url == file }) else { return }
         readers[file]?.cancel()
         items[index].state = .reading
+        items[index].earlier = nil
+        items[index].isComparing = false
+        items[index].takesLong = false
         pictures.forget(file)
-        let settings = settings, folder = folder, variants = items[index].variants, rate = projectRate, before = last
+        guard isRunning else { return }
+        let settings = settings, folder = folder, variants = items[index].variants, rate = projectRate, before = last, scene = scene
         let task = Task { [weak self] in
             await before?.value
             guard !Task.isCancelled else { return }
-            let worker = Task.detached(priority: .userInitiated) {
+            @MainActor func change(_ edit: (inout Item) -> Void) {
+                guard !Task.isCancelled, let self, let index = self.items.firstIndex(where: { $0.url == file }) else { return }
+                edit(&self.items[index])
+            }
+            let clock = Task { try await Task.sleep(for: .seconds(1.5)); change { $0.takesLong = true } }
+            defer { clock.cancel() }
+            #if DEBUG
+            if let pause = self?.slowsReading { try? await Task.sleep(for: pause) }
+            guard !Task.isCancelled else { return }
+            #endif
+            let reader = Task.detached(priority: .userInitiated) {
                 let result = try settings.read(file, folder: folder, variants: variants, projectRate: rate)
                 try Task.checkCancellation()
                 return (result, SceneImportSummary(result))
             }
-            let outcome = await withTaskCancellationHandler(operation: { await worker.result }, onCancel: { worker.cancel() })
-            guard !Task.isCancelled, let self, let index = items.firstIndex(where: { $0.url == file }) else { return }
-            switch outcome {
-            case .success(let (result, summary)):
-                items[index].state = .ready(result, summary)
-                pictures.draw(result.snapshot, for: file)
-            case .failure(let error): items[index].state = .failed(ExchangeError.plainText(error))
+            let result: ExchangeImportResult
+            switch await withTaskCancellationHandler(operation: { await reader.result }, onCancel: { reader.cancel() }) {
+            case .failure(let error): return change { $0.state = .failed(ExchangeError.plainText(error)) }
+            case .success(let (read, summary)):
+                result = read
+                change { $0.state = .ready(read, summary); $0.isComparing = scene != nil }
+            }
+            guard !Task.isCancelled else { return }
+            self?.pictures.draw(result.snapshot, for: file)
+            guard let scene else { return }
+            // A file that cannot be compared can still be added.
+            let comparer = Task.detached(priority: .userInitiated) { try? result.replacement(in: scene) }
+            let earlier = await withTaskCancellationHandler(operation: { await comparer.value }, onCancel: { comparer.cancel() })
+            change {
+                $0.earlier = earlier
+                // The very same file, changed since, is almost always meant to take its old place.
+                $0.replaces = earlier.map { $0.isSameFile && $0.changesAnything } ?? false
+                $0.isComparing = false
             }
         }
         readers[file] = task

@@ -35,6 +35,7 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.workspace = .animate; $0.subject = .mesh; $0.canAttach = true }.contains("Attach to Bone"))
         XCTAssertFalse(guide { $0.subject = .mesh }.contains("Attach to Bone"), "Without a character there is nothing to attach to.")
         XCTAssertEqual(guide { $0.subject = .mesh; $0.boneFor = "“Sword”" }, ["Click the bone that should hold “Sword”", "Cancel"])
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.followerNames = "“Piston”" }, ["Click what “Piston” should follow", "Cancel"])
         XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = true; $0.frame = 24 }.last, "Let Go at Frame 24")
         XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = false; $0.frame = 6 }.last, "Pick Up at Frame 6")
     }
@@ -83,6 +84,11 @@ final class StudioInterfaceTests: XCTestCase {
         let steps = guide { $0.subject = .mesh; $0.tool = "Move"; $0.drawsLocks = true }
         XCTAssertTrue(steps[0].contains("Undo takes the last one back"))
         XCTAssertEqual(steps.last, "Done")
+    }
+
+    func testShapeLocksOffersToRemoveOnlyAChosenLock() {
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.shapesLocks = false }, ["Drag a point to bend its lock", "Done"])
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.shapesLocks = true }, ["Drag a point to bend its lock", "Remove Lock", "Done"])
     }
 
     func testAToolWithoutANumberDoesNotAskForOne() {

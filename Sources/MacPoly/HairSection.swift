@@ -14,7 +14,7 @@ struct HairSection: View {
         let scene = editor.snapshot
         if object.hair != nil { return scene.wearer(ofHair: object.id).map { ($0, object.id) } }
         guard let rig = object.kind.meshData?.skinBinding?.skeletonID, scene.wearer(following: rig) == object.id,
-              let bones = scene.skeletons[rig], (try? HumanBones(bones)) != nil else { return nil }
+              let bones = scene.skeletons[rig], (try? HumanBones.found(in: bones)) != nil else { return nil }
         return (object.id, scene.hair(on: object.id).first)
     }
 
@@ -55,7 +55,7 @@ struct HairSection: View {
             slider("Stiffness", swing.stiffness, 0...1) { $0.swing = HairSwing(swing: swing.swing, stiffness: $1) }.help("From loose and slow to springy and quick")
             if layers.contains(where: \.hasRibbon) { ribbon(style, pair) }
             if let hair = pair.hair { HairDrawButton(editor: editor, hair: hair) }
-            HairLayerList(layers: layers, dragging: { drag($0) }) { edit in change { edit(&$0.layers) } }
+            HairLayerList(layers: layers, dragging: { drag($0) }, picked: Binding(get: { editor.hairShape.layer }, set: { editor.hairShape.choose($0, editor: editor) })) { edit in change { edit(&$0.layers) } }
         } else { plainSettings(style) }
         colorsAndCount(style, pair)
     }

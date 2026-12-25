@@ -28,7 +28,7 @@ final class MissingTargetExportTests: XCTestCase {
         ]
         for (name, report) in reports {
             XCTAssertFalse(report.isBlocked, "\(name) \(report.errors)")
-            for link in ["‘Track To’", "‘Shrinkwrap’", "‘Bridge’", "‘Reader’"] {
+            for link in ["‘Aim At’", "‘Shrinkwrap’", "‘Bridge’", "‘Reader’"] {
                 XCTAssertEqual(report.warnings.count { $0.message.contains(link) }, 1, "\(name) \(report.warnings.map(\.message))")
             }
         }
@@ -54,7 +54,7 @@ final class MissingTargetExportTests: XCTestCase {
         for format in [ExchangeFormat.fbx, .abc, .usda, .glb] {
             let report = ExchangeRegistry.preflight(format, snapshot: doc)
             XCTAssertFalse(report.isBlocked, "\(format) \(report.errors.map(\.message))")
-            XCTAssertEqual(report.warnings.count { $0.message.contains("‘Track To’ on ‘Shot’") }, 1, "\(format) \(report.warnings.map(\.message))")
+            XCTAssertEqual(report.warnings.count { $0.message.contains("‘Aim At’ on ‘Shot’") }, 1, "\(format) \(report.warnings.map(\.message))")
         }
         // The camera moves in the file just as it does without the link.
         func places(_ scene: DocumentSnapshot) throws -> [SIMD4<Double>] {

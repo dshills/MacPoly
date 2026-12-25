@@ -358,7 +358,7 @@ public final class DocumentEditorState {
     let shapes = ShapeKeyTool()
     @ObservationIgnored private var showedShapeStage = false
     let boneAttach = BoneAttachTool()
-    let hairDraw = HairDrawTool()
+    let hairDraw = HairDrawTool(), hairShape = HairShapeTool()
     let areas = ModifierAreas()
     let curve = CurveTool()
     let curves = CurveDesk()
@@ -443,6 +443,7 @@ public final class DocumentEditorState {
 
     // Sheets / overlays driven by document state
     var deletionReview: ObjectDeletion?
+    var motionKeys: MotionKeysRequest?
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
@@ -757,13 +758,19 @@ public final class DocumentEditorState {
 
     @ObservationIgnored private let visibleParts = VisiblePartCache()
 
-    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
+    /// During a Live Link drag, keep the newest sample queued behind the one in progress.
+    /// Apply and cancel use the ordinary synchronous refresh, which discards queued samples.
+    func previewCADChange() {
+        refreshScene(deferred: false, trackingCAD: true)
+    }
+
+    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (trackingCAD || rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -965,7 +972,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !hairDraw.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !hairDraw.owns(self) && !hairShape.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -1071,8 +1078,14 @@ public final class DocumentEditorState {
         context.hidesSelectionWire = !shapes.shown(self).isEmpty
         // Bones without a figure are all there is to see. The others wait until somebody works on them.
         if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
+        for skeleton in snapshot.skeletons.values where skeleton.rigAuthoring?.collections.isEmpty == false {
+            context.hiddenBones.formUnion(skeleton.hiddenBones)
+            // While weights are painted, their colors are what counts.
+            if !context.quietSkeletons.contains(skeleton.id), rig.stage != .weights { context.boneColors.merge(skeleton.boneColors) { a, _ in a } }
+        }
+        context.selectedBones = rig.owns(self) ? rig.bones : []
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? hairDraw.overlay(editor: self) ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
+            ?? hairDraw.marks(editor: self) ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
         context.hidesFaceDots = modalSession != nil
         rig.trails.add(to: &context.sketch, editor: self)
@@ -1179,7 +1192,7 @@ public final class DocumentEditorState {
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         try execute(label: label, author: author, joiningPrevious: joiningPrevious, action: LastAction(command),
                     shapesMeshes: isGeometryEditingCommand(command)) {
-            history.commit(command: releasing(command), policy: .warn)
+            history.commit(command: HairMotion.settling(releasing(command), in: history.committedSnapshot), policy: .warn)
         }
     }
 
@@ -1263,7 +1276,8 @@ public final class DocumentEditorState {
     ) -> Bool {
         switch result {
         case .committed(_, _, let outcome):
-            registerNSUndoStep(label: outcome.label)
+            // A step that was too large to keep has nothing to go back to.
+            if history.canUndo { registerNSUndoStep(label: outcome.label) }
             if !outcome.diagnostics.isEmpty {
                 statusBannerMessage = Self.note(outcome.diagnostics)
             } else {
@@ -1295,25 +1309,19 @@ public final class DocumentEditorState {
     private func presentOversizedEditConfirmation(warning: OversizedEditWarning) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Edit Exceeds Undo History Budget"
-        let mb = Double(warning.estimatedBytes) / (1024.0 * 1024.0)
-        let budgetMB = Double(warning.budgetBytes) / (1024.0 * 1024.0)
-        alert.informativeText = String(
-            format: "The operation '%@' requires approximately %.1f MiB, exceeding the %.0f MiB undo history budget. Proceeding will clear undo history so no edits are silently lost.",
-            warning.label, mb, budgetMB
-        )
+        alert.messageText = "This Step Is Too Large to Undo"
+        alert.informativeText = "“\(warning.label)” would need \(OversizedEditWarning.size(warning.estimatedBytes)) to undo, and MacPoly keeps up to \(OversizedEditWarning.size(warning.budgetBytes)) for that. If you go on, this step and the ones before it cannot be undone. A copy keeps the project as it is now."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Save Copy and Continue")
-        let response = alert.runModal()
-        if response == .alertSecondButtonReturn {
-            if let saveCopy = onRequestSaveCopy {
-                let saved = saveCopy()
-                if !saved { return false }
-            }
-            undoManager?.removeAllActions()
-            return true
+        alert.addButton(withTitle: "Continue Without Undo")
+        switch alert.runModal() {
+        case .alertSecondButtonReturn:
+            if let saveCopy = onRequestSaveCopy, !saveCopy() { return false }
+        case .alertThirdButtonReturn: break
+        default: return false
         }
-        return false
+        undoManager?.removeAllActions()
+        return true
     }
 
     func showCommittedScene() {
@@ -2029,6 +2037,28 @@ public final class DocumentEditorState {
         } catch {
             editPreviewError = error.localizedDescription
             statusBannerMessage = editPreviewError
+        }
+    }
+
+    // MARK: - Dragging a light on the canvas
+
+    func beginLightPreview() -> Bool {
+        guard !hasActivePreview, case .success = history.beginPreview(label: "Shape Light") else { return false }
+        return true
+    }
+
+    func updateLightPreview(_ id: ObjectID, _ light: LightData) {
+        guard history.hasActivePreview, case .success = history.updatePreview(command: .updateLight(objectID: id, light: light)) else { return }
+        reevaluateScene()
+    }
+
+    func endLightPreview() {
+        let result = history.commitPreview(policy: .warn)
+        if case .failed = result {
+            history.cancelPreview()
+            reevaluateScene()
+        } else {
+            _ = handleHistoryCommitResult(result, retryCommand: nil)
         }
     }
 
@@ -4682,6 +4712,7 @@ public final class DocumentEditorState {
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)
         case let id where BoneAttachTool.commands.contains(id): boneAttach.run(id, editor: self)
+        case "object.motionToKeys": beginMotionKeys()
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)

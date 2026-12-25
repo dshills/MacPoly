@@ -207,8 +207,8 @@ enum ScriptingModel {
     /// Commands that scripts use only by their own name.
     static let plain: Set<String> = ["capabilities", "property.get", "property.set", "mesh.positions", "images.list", "material.slots",
                                      "graph.get", "graph.mute", "graph.clear",
-                                     "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "mesh.paintColors", "mesh.fillColors", "palette.get", "palette.edit", "physics.refine", "textures.combine", "textures.bake", "textures.bakeLight", "textures.removeLight", "rigs.list", "rig.get",
-                                     "rig.remove", "rig.lockBone", "rig.getWeights", "rig.setWeights", "rig.parentBone", "rig.mirrorBone", "rig.removePose", "rig.matchIK", "rig.removeIK",
+                                     "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "mesh.paintColors", "mesh.fillColors", "palette.get", "palette.edit", "physics.refine", "textures.combine", "textures.bake", "textures.bakeLight", "textures.bakePointLight", "textures.removeLight", "rigs.list", "rig.get",
+                                     "rig.remove", "rig.lockBone", "rig.getWeights", "rig.setWeights", "rig.parentBone", "rig.mirrorBone", "rig.group", "rig.removePose", "rig.matchIK", "rig.removeIK",
                                      "rig.driveShape", "character.add", "character.hair", "character.blink", "character.face", "character.dress", "character.strap", "character.hands", "character.ruffle", "character.moves", "character.gun", "motion.check", "motion.transfer",
                                      "object.attachToBone", "object.pickUp", "object.letGo", "object.detachFromBone",
                                      "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",

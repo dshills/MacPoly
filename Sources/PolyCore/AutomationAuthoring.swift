@@ -19,6 +19,9 @@ public struct AutomationServices: Sendable {
     /// Draws the light that falls on objects into one image with a UV map of its own.
     public var bakeLight: LightBake?
     public var removeLight: LightRemoval?
+    public typealias PointLightBake = @Sendable ([ObjectID], LightBakeSettings, DocumentSnapshot) throws -> PointLightResult
+    /// Keeps the light that falls on objects in the points of their meshes.
+    public var bakePointLight: PointLightBake?
     /// Sets how much an IK chain counts and keeps the bones where they are.
     public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
     public var matchIK: IKMatch?
@@ -27,6 +30,8 @@ public struct AutomationServices: Sendable {
     public var images: [ImageID: ImageResource]
     /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
     /// Adds the swing of a figure's hair to a change of its hair or clips.
+    /// The same edits with hair and skirts settled in the poses and keys that they changed, or nil when there is nothing to settle.
+    public var settlePoses: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand?)?
     public var swingHair: (@Sendable (DocumentCommand, SkeletonID, DocumentSnapshot) throws -> DocumentCommand)?
     public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
 
@@ -699,6 +704,7 @@ extension AutomationAuthoring {
         m.sheenRoughness = try s.number("sheenRoughness", m.sheenRoughness, in: unit)
         m.transmissionFactor = try s.number("transmission", m.transmissionFactor, in: unit)
         m.ior = try s.number("ior", m.ior, in: 1...5)
+        m.tintDepth = try s.number("tintDepth", m.tintDepth, in: 0...1e6)
         m.dispersion = try s.number("dispersion", m.dispersion, in: unit)
         m.iridescenceFactor = try s.number("iridescence", m.iridescenceFactor, in: unit)
         m.iridescenceThicknessNM = try s.number("iridescenceThicknessNM", m.iridescenceThicknessNM, in: 100...1200)
@@ -740,7 +746,7 @@ extension AutomationAuthoring {
             "normalScale": .number(m.normalScale), "occlusionStrength": .number(m.occlusionStrength), "emissive": .vector(m.emissiveFactor),
             "doubleSided": .flag(m.doubleSided), "clearcoat": .number(m.clearcoatFactor), "clearcoatRoughness": .number(m.clearcoatRoughness),
             "sheenColor": .vector(m.sheenColor), "sheenRoughness": .number(m.sheenRoughness), "transmission": .number(m.transmissionFactor),
-            "ior": .number(m.ior), "dispersion": .number(m.dispersion), "iridescence": .number(m.iridescenceFactor),
+            "ior": .number(m.ior), "tintDepth": .number(m.tintDepth), "dispersion": .number(m.dispersion), "iridescence": .number(m.iridescenceFactor),
             "iridescenceThicknessNM": .number(m.iridescenceThicknessNM), "surfacePattern": .text(m.surfacePattern.rawValue),
             "patternScale": .number(m.patternScale), "subsurface": .number(m.subsurfaceFactor), "subsurfaceColor": .vector(m.subsurfaceColor),
             "alphaMode": .text(alphaName(m.alphaMode))

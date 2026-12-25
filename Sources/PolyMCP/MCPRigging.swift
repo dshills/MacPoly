@@ -43,7 +43,7 @@ extension MCPToolRegistry {
                     "fromRest": S.boolean("rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false."),
                     "clip": S.string("Write keys into this clip."), "frame": S.integer("Frame of the keys. Needs clip.")
                 ], required: ["skeleton", "action"])),
-            MCPToolSchema(name: "rig_bone_relation", description: "Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.",
+            MCPToolSchema(name: "rig_bone_relation", description: "Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.",
                 inputSchema: S.object(properties: [
                     "skeleton": S.string("Armature name or UUID."), "action": S.string("Operation", enumValues: ["set", "remove", "list"]),
                     "constraint": S.string("UUID or name of an existing constraint, to change or remove it."),
@@ -135,7 +135,7 @@ extension MCPToolRegistry {
         guard await host.readSnapshot().revision == snapshot.revision else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
         }
-        return try await host.applyCommand(.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), HairMotion.settling(command, in: snapshot)], label: label), label: label).snapshot
+        return try await host.applyCommand(.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), command], label: label), label: label).snapshot
     }
 
     private func number(_ key: String, _ args: [String: JSONValue], _ fallback: Double) throws -> Double {

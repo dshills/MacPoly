@@ -158,6 +158,19 @@ private indirect enum Apart<Value: Sendable & Hashable>: Sendable, Hashable {
     }
 }
 
+/// What hardly any object has, behind one reference together, so that a plain object pays 8 bytes for all of it.
+/// Something new that few objects need belongs here: a line in this list, and a property like `hair` in `SceneObject`.
+private struct RareParts: Sendable, Hashable {
+    // Each by its own reference as well, so that reading one never copies the others.
+    var force: Apart<ForceField> = .none
+    var hair: Apart<HairStyle> = .none
+    var garment: Apart<Garment> = .none
+    var source: Apart<ImportSource> = .none
+    var figure: Apart<FigureShape> = .none
+    var strap: Apart<Strap> = .none
+    var ruffle: Apart<Ruffle> = .none
+}
+
 public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public let id: ObjectID
     public var name: String
@@ -198,40 +211,45 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     private var particlesApart: Apart<ParticleEmitter>
     /// The force that this empty object puts into the scene. Nil on ordinary objects.
     public var forceField: ForceField? {
-        get { forceApart.value }
-        set { forceApart = Apart(newValue) }
+        get { rare.force.value }
+        set { rare.force = Apart(newValue) }
     }
-    private var forceApart: Apart<ForceField>
     /// The settings that made this hair, so that they can be changed. Nil on everything else.
     public var hair: HairStyle? {
-        get { hairApart.value }
-        set { hairApart = Apart(newValue) }
+        get { rare.hair.value }
+        set { rare.hair = Apart(newValue) }
     }
-    private var hairApart: Apart<HairStyle>
     /// The settings that made this piece of clothing, so that it can be fitted again. Nil on everything else.
     public var garment: Garment? {
-        get { garmentApart.value }
-        set { garmentApart = Apart(newValue) }
+        get { rare.garment.value }
+        set { rare.garment = Apart(newValue) }
     }
-    private var garmentApart: Apart<Garment>
-    /// The settings that made this strap or lacing, so that it can be laid again. Nil on everything else.
-    public var strap: Strap? {
-        get { strapApart.value }
-        set { strapApart = Apart(newValue) }
+    /// The file that this object came from, so that a changed file can replace it. Nil on everything made here.
+    public var importSource: ImportSource? {
+        get { rare.source.value }
+        set { rare.source = Apart(newValue) }
     }
-    private var strapApart: Apart<Strap>
+    private var rareApart: Apart<RareParts>
+    /// Nothing in it is stored as nothing at all, so that an object whose hair was taken away equals one that never had any.
+    private var rare: RareParts {
+        get { rareApart.value ?? RareParts() }
+        set { rareApart = newValue == RareParts() ? .none : .some(newValue) }
+    }
     /// The settings that made this figure, so that its face can be shaped. Nil on everything else.
     public var figure: FigureShape? {
-        get { figureApart.value }
-        set { figureApart = Apart(newValue) }
+        get { rare.figure.value }
+        set { rare.figure = Apart(newValue) }
     }
-    private var figureApart: Apart<FigureShape>
+    /// The settings that made this strap or lacing, so that it can be laid again. Nil on everything else.
+    public var strap: Strap? {
+        get { rare.strap.value }
+        set { rare.strap = Apart(newValue) }
+    }
     /// The settings that gathered this cloth, so that it can be made again. Nil on everything else.
     public var ruffle: Ruffle? {
-        get { ruffleApart.value }
-        set { ruffleApart = Apart(newValue) }
+        get { rare.ruffle.value }
+        set { rare.ruffle = Apart(newValue) }
     }
-    private var ruffleApart: Apart<Ruffle>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -254,6 +272,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         hair: HairStyle? = nil,
         garment: Garment? = nil,
         strap: Strap? = nil,
+        importSource: ImportSource? = nil,
         figure: FigureShape? = nil,
         ruffle: Ruffle? = nil
     ) {
@@ -273,18 +292,15 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
         self.particlesApart = Apart(particles)
-        self.forceApart = Apart(forceField)
-        self.hairApart = Apart(hair)
-        self.garmentApart = Apart(garment)
-        self.strapApart = Apart(strap)
-        self.figureApart = Apart(figure)
-        self.ruffleApart = Apart(ruffle)
+        self.rareApart = .none
+        rare = RareParts(force: Apart(forceField), hair: Apart(hair), garment: Apart(garment), source: Apart(importSource),
+                         figure: Apart(figure), strap: Apart(strap), ruffle: Apart(ruffle))
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment, strap, figure, ruffle
+        case particles, forceField, hair, garment, strap, importSource, figure, ruffle
     }
 
     public init(from decoder: any Decoder) throws {
@@ -305,12 +321,14 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
         particlesApart = Apart(try c.decodeIfPresent(ParticleEmitter.self, forKey: .particles))
-        forceApart = Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField))
-        hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
-        garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
-        strapApart = Apart(try c.decodeIfPresent(Strap.self, forKey: .strap))
-        figureApart = Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure))
-        ruffleApart = Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle))
+        rareApart = .none
+        rare = RareParts(force: Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField)),
+                         hair: Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair)),
+                         garment: Apart(try c.decodeIfPresent(Garment.self, forKey: .garment)),
+                         source: Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource)),
+                         figure: Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure)),
+                         strap: Apart(try c.decodeIfPresent(Strap.self, forKey: .strap)),
+                         ruffle: Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle)))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -335,6 +353,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(hair, forKey: .hair)
         try c.encodeIfPresent(garment, forKey: .garment)
         try c.encodeIfPresent(strap, forKey: .strap)
+        try c.encodeIfPresent(importSource, forKey: .importSource)
         try c.encodeIfPresent(figure, forKey: .figure)
         try c.encodeIfPresent(ruffle, forKey: .ruffle)
     }
@@ -353,6 +372,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
     public var libraryLinks: [LibraryLink]
+    public internal(set) var cadBinding: CADBinding?
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
@@ -414,6 +434,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
         libraryLinks: [LibraryLink] = [],
+        cadBinding: CADBinding? = nil,
         textBlocks: [TextBlock] = [],
         referencePictures: [ReferencePicture] = [],
         assets: [AssetMark] = [],
@@ -458,6 +479,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.collections = collections
         self.sceneLayout = sceneLayout
         self.libraryLinks = libraryLinks
+        self.cadBinding = cadBinding
         self.textBlocks = textBlocks
         self.referencePictures = referencePictures
         self.assets = assets
@@ -805,6 +827,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let hdriID = environment.hdriImageID {
             set.insert(hdriID)
         }
+        set.formUnion(objects.values.compactMap { $0.kind.lightData?.shaping.pattern?.pictureID })
         for object in objects.values { for modifier in object.kind.meshData?.modifiers ?? [] { set.formUnion(modifier.imageIDs) } }
         return set
     }
@@ -1016,6 +1039,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             paintStacks[id]!.digest(into: &hasher)
         }
 
+        if let cadBinding {
+            feedTag("cad-link.v1")
+            feedString((try? cadBinding.encoded().base64EncodedString()) ?? "invalid")
+        }
         for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
             feedTag("asset-libraries.v1")
             feedString((try? link.encoded().base64EncodedString()) ?? "invalid")
@@ -1132,6 +1159,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedString(bone.jointID.uuidString)
                         feedOptionalID(bone.characterID)
                     }
+                    if let rule = c.kind.rule {
+                        let encoder = JSONEncoder()
+                        encoder.outputFormatting = [.sortedKeys]
+                        if let data = try? encoder.encode(rule) { hasher.update(data: data) }
+                    }
                     if case .followCurve(let id, let speed, let phase, let align) = c.kind {
                         feedString(id.uuidString)
                         feedDouble(speed)
@@ -1192,6 +1224,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let strap = o.strap {
                 feedTag("strap")
                 if let data = try? LibraryCoding.data(strap) { feedJSON(data) }
+            }
+            if let source = o.importSource {
+                feedTag("importSource")
+                if let data = try? LibraryCoding.data(source) { feedJSON(data) }
             }
 
             switch o.kind {
@@ -1356,6 +1392,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedBool(l.range != nil)
                 if let r = l.range { feedDouble(r) }
                 feedBool(l.castsShadows)
+                if l.shaping != .standard { feedTag("light-shaping.v1"); feedString(l.shaping.fingerprint) }
             }
         }
 
@@ -1415,18 +1452,28 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTexture(light.texture)
                 feedDouble(light.strength)
             }
+            for case let record? in [mat.bakedLight?.record, mat.detailBake] {
+                feedTag("bakeRecord")
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                if let data = try? encoder.encode(record) { feedJSON(data) }
+            }
             if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
                 feedTag("closure")
                 feedDouble(mat.anisotropy)
                 feedDouble(mat.volumeDensity)
                 feedDouble(mat.hairRoughness)
             }
+            if mat.tintDepth != 0 {
+                feedTag("tint depth")
+                feedDouble(mat.tintDepth)
+            }
             if let link = mat.colorLink {
                 feedTag("color link \(link.material.uuidString)")
                 feedDouble(link.shade)
             }
             if let look = mat.anime {
-                feedTag("anime \(look.tones) \(look.shine.rawValue) \(look.borders)" + (look.seamLines ? " seams" : "") + (look.sharpLines ? " sharp" : ""))
+                feedTag("anime \(look.tones) \(look.shine.rawValue) \(look.borders)" + (look.seamLines ? " seams" : "") + (look.sharpLines ? " sharp" : "") + (look.roundFaces ? " round" : "") + (look.backLight ? " back" : ""))
                 for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
                 for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
             }
@@ -1526,13 +1573,22 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedDouble(environment.exposureStops)
         feedDouble(environment.ambientIntensity)
         feedBool(environment.studioPreviewOverride)
+        if let sky = environment.sunSky { feedTag("sun-sky.v1"); feedString(sky.fingerprint) }
         if environment.postProcess != PostProcessSettings() {
             let pp = environment.postProcess
             feedTag("postProcess")
             feedBool(pp.ssaoEnabled); feedDouble(pp.ssaoIntensity); feedDouble(pp.ssaoRadius)
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
+            if pp.ssaoSurroundingsOnly == pp.ssaoEnabled { feedTag(pp.ssaoEnabled ? "ssao-surroundings" : "ssao-all") }
             if pp.bloomSpread > 0 { feedTag("bloomSpread"); feedDouble(pp.bloomSpread) }
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
+        }
+        if environment.softAurora { feedTag("soft-aurora.v1") }
+        if environment.atmosphere != AtmosphereSettings() {
+            let haze = environment.atmosphere
+            feedTag("haze.v1")
+            feedDouble(haze.fogDensity); feedVec3(haze.fogColor); feedDouble(haze.fogHeightFalloff)
+            feedDouble(haze.fogBaseHeight); feedDouble(haze.fogStartDistance); feedDouble(haze.fogMaxOpacity)
         }
 
         if let sequenceTimeline {
@@ -1553,6 +1609,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
         }
+        if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 
         // Unknown optional JSON members sorted by key
         feedTag("unknownOptionalJSON")
@@ -1579,7 +1636,7 @@ public extension DocumentSnapshot {
             for constraint in object.constraints {
                 guard case .followCurve(let target, let speed, let phase, _) = constraint.kind else { continue }
                 guard object.id != target, curveSource(for: target) != nil, speed.isFinite, phase.isFinite else {
-                    throw PolyCoreError.invalidOperation("Check the Follow Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
+                    throw PolyCoreError.invalidOperation("Check the Follow a Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
                 }
             }
         }

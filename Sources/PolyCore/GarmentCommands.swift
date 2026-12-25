@@ -70,6 +70,8 @@ public extension DocumentSnapshot {
             fits.append(fit)
             colorSlots.append(colors)
         }
+        // Clothes on a drawn figure are drawn as well.
+        let isDrawn = AnimeFigure.isDrawn(figure, in: self)
         let limits = try Self.limit(&fits, to: triangles, each: pieces.map(\.triangles), rig: rig, world: world, title: figure.name)
         for (order, var piece) in pieces.enumerated() {
             piece.triangles = limits[order]
@@ -84,7 +86,11 @@ public extension DocumentSnapshot {
                     known.baseColorFactor = tint
                     commands.append(.updateMaterial(material: known))
                 } else {
-                    let new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
+                    var new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
+                    if slots.indices.contains(i), let known = slots[i].flatMap({ materials[$0] }) {
+                        // Only the picture gives way to the color. The look stays as somebody set it.
+                        new.anime = known.anime
+                    } else if isDrawn { new.anime = AnimeLook(piece.kind == .boots ? .leather : .cloth) }
                     commands.append(.createMaterial(material: new))
                     // A color that came with the clothes, not one that somebody chose.
                     let usual = [Garment(piece.kind)] + Outfit.allCases.flatMap(\.pieces).filter { $0.kind == piece.kind }
@@ -106,7 +112,7 @@ public extension DocumentSnapshot {
             commands += [.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)), .setGarment(objectID: id, piece)]
             result.append((piece.kind, id, fit.triangleCount))
         }
-        commands += hiding(under.points, on: wearer, data)
+        commands += hiding(form.whole(under.points), beside: form.whole(under.rim), on: wearer, data)
         // Hair inside a hat is left out as well.
         let line = hasHat ? form.skull.map(HatLine.init) : nil
         var heads: (before: HairHead, after: HairHead)?
@@ -180,11 +186,11 @@ public extension DocumentSnapshot {
     }
 
     /// Leaves out the points that clothes cover, with a group and a Hide Part modifier of their own.
-    private func hiding(_ points: Set<UInt64>, on id: ObjectID, _ data: MeshObjectData) -> [DocumentCommand] {
-        let known = data.coveredBy, title = MeshObjectData.coveredTitle
+    internal func hiding(_ points: Set<UInt64>, beside rim: Set<UInt64> = [], on id: ObjectID, _ data: MeshObjectData, title: String = MeshObjectData.coveredTitle) -> [DocumentCommand] {
+        let known = data.coveredBy(title)
         var groups = data.vertexGroups, group = VertexGroup(name: title)
         if let known, case .group(let at)? = known.reach?.source, let old = groups.first(where: { $0.id == at }) { group = old }
-        group.weights = VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(1)) }))
+        group.weights = VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(1)) } + rim.subtracting(points).map { ($0, CoveredBody.rimWeight) }))
         groups.removeAll { $0.id == group.id }
         guard !points.isEmpty else {
             return known.map { [.removeModifier(objectID: id, modifierID: $0.id), .setVertexGroups(objectID: id, groups: groups)] } ?? []

@@ -26,6 +26,8 @@ The clothes follow a slider while you drag it. If fitting a detailed character t
 
 New clothes take the colors of the project palette when the project has one. Clothes that you gave a color of your own keep it.
 
+A drawn character gets drawn clothes: new pieces take the [anime look](ANIME_LOOK.md) of cloth or leather in their own colors. On a realistic character they stay realistic. A look that you set on a piece by hand stays when you change its size or color.
+
 ## Fit Again
 
 The clothes are fitted to the body as it is at that moment. After you change the body, click **Fit Again**. It also plays through the clips of the character and lists the moments where something shows through. Click a line to see that moment. More looseness usually helps. Use it after you add a recorded move too, because recorded moves can bend further than the ready ones.

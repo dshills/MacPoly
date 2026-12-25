@@ -79,7 +79,7 @@ struct PhysicsSetup {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
         for constraint in object.constraints where constraint.enabled && (constraint.influence != 0 || timed.contains(constraint.id)) {
-            if let bone = constraint.bone {
+            for bone in constraint.links {
                 if let character = bone.characterID { result.append(character) }
                 result += snapshot.skeletons[bone.skeletonID]?.followedObjects ?? []
             }
@@ -87,6 +87,7 @@ struct PhysicsSetup {
             case .childOf(let target, _), .followCurve(let target, _, _, _): result.append(target)
             case .trackTo(let target, _, _), .copyLocation(let target, _, _, _, _), .copyRotation(let target, _, _, _),
                  .copyScale(let target, _, _, _), .orbitAround(let target, _, _, _, _): if let target { result.append(target) }
+            case .rule(let rule): result += [rule.target].compactMap { $0 } + rule.members.compactMap(\.objectID)
             case .attachToBone, .limitLocation, .limitRotation, .followPath: break
             }
         }
@@ -316,6 +317,9 @@ struct PhysicsSetup {
                 try feed(constraint)
             }
             if let curve = snapshot.curveSource(for: id) { try feed(curve) }
+            for shape in snapshot.standingShapes(of: id) {
+                feed("stands " + (GroundSurface.shape(of: shape, in: snapshot, world: matrix_identity_double4x4, seconds: 0)?.key ?? ""))
+            }
         }
         for id in snapshot.carryingRigs(reading).sorted() {
             guard let rig = snapshot.skeletons[id] else { continue }
@@ -516,12 +520,24 @@ extension DocumentSnapshot {
             + [rig?.carrier?.objectID].compactMap { $0 }.filter { $0 != id }
     }
 
+    /// The meshes that decide how high an object stands on a surface: the grounds and its own.
+    func standingShapes(of id: ObjectID) -> [ObjectID] {
+        let grounds = objects[id]?.constraints.compactMap { constraint -> [ObjectID]? in
+            guard constraint.enabled, case .rule(.surface(_, let ground)) = constraint.kind else { return nil }
+            return ground.map { [$0] } ?? []
+        } ?? []
+        return grounds.isEmpty ? [] : [id] + grounds.flatMap { $0 }
+    }
+
+    /// The same for the whole document. Whoever leaves meshes out of a scene keeps these, or things fall through their ground.
+    var standingShapes: Set<ObjectID> { Set(objects.keys.flatMap { standingShapes(of: $0) }) }
+
     /// The skeletons whose bones carry or guide some of these objects.
     func carryingRigs(_ ids: Set<ObjectID>) -> Set<SkeletonID> {
         var result = Set<SkeletonID>()
         for id in ids {
             for constraint in objects[id]?.constraints ?? [] where constraint.enabled {
-                if let link = constraint.bone { result.insert(link.skeletonID) }
+                for link in constraint.links { result.insert(link.skeletonID) }
             }
         }
         return result
@@ -596,7 +612,7 @@ struct PhysicsShapeReader {
         scene.meshMotions = [:]
         if snapshot.propertyAnimation?.isEmpty != false {
             // Leave out meshes that nothing here needs.
-            var needed = Set<ObjectID>(), pending = built
+            var needed = Set<ObjectID>(), pending = built + snapshot.standingShapes
             while let id = pending.popLast() { if needed.insert(id).inserted { pending += snapshot.shapers(of: id) } }
             for (id, object) in snapshot.objects where object.kind.meshData != nil && !needed.contains(id) && snapshot.curveSource(for: id) == nil {
                 scene.objects[id]?.kind = .empty

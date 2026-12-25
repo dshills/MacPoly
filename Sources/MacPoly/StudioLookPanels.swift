@@ -19,30 +19,33 @@ struct LightingPanel: View {
         let env = editor.snapshot.environment
         let lights = editor.snapshot.objects.values.count { if case .light = $0.kind { true } else { false } }
         StudioPanelFrame("Lighting", subtitle: "The sky lights the whole scene. Lights add to it.", width: 432) {
+            SunSkyControls(editor: editor)
             VStack(alignment: .leading, spacing: 8) {
-                StudioCaption("Sky")
+                StudioCaption("Painted Skies")
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
                         ForEach(Self.skies.indices, id: \.self) { index in
                             let sky = Self.skies[index]
                             StudioTile(title: sky.title, key: "sky.\(sky.preset.rawValue)", symbol: "sun.horizon", height: 54,
-                                       fills: true, chosen: env.preset == sky.preset) { .sky(sky.preset) } action: {
+                                       fills: true, chosen: env.sunSky == nil && env.preset == sky.preset) { .sky(sky.preset) } action: {
                                 update { $0.choose(sky.preset) }
                             }
                         }
-                        StudioSymbolTile(title: "No Sky", symbol: "square.dashed", height: 54, chosen: env.preset == .transparent) {
+                        StudioSymbolTile(title: "No Sky", symbol: "square.dashed", height: 54, chosen: env.sunSky == nil && env.preset == .transparent) {
                             update { $0.choose(.transparent) }
                         }
                     }
                     .padding(2)
                 }
-                .frame(height: 236)
+                .frame(height: env.sunSky == nil ? 236 : 96)
             }
             VStack(spacing: 7) {
                 StudioSlider(title: "Brightness", value: env.exposureStops, range: -3...3) { String(format: "%+.1f", $0) }
                     change: { value in update { $0.exposureStops = value } }
-                StudioSlider(title: "Rotate sky", value: env.hdriRotationDegrees, range: 0...360) { "\(Int($0.rounded()))°" }
-                    change: { value in update { $0.hdriRotationDegrees = value } }
+                if env.sunSky == nil {
+                    StudioSlider(title: "Rotate sky", value: env.hdriRotationDegrees, range: 0...360) { "\(Int($0.rounded()))°" }
+                        change: { value in update { $0.hdriRotationDegrees = value } }
+                }
                 Toggle("Show the sky behind the scene", isOn: Binding(
                     get: { env.hdriVisibleInBackground }, set: { on in update { $0.hdriVisibleInBackground = on } }))
                     .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
@@ -194,6 +197,8 @@ struct EffectsPanel: View {
                         if post.ssaoEnabled {
                             slider("Strength", post.ssaoIntensity, 0...1.8) { value in edit { $0.ssaoIntensity = value } }
                             slider("Reach (m)", post.ssaoRadius, 0.1...2) { value in edit { $0.ssaoRadius = value } }
+                            toggle("Keep sunlit places bright", post.ssaoSurroundingsOnly) { value in edit { $0.ssaoSurroundingsOnly = value } }
+                                .help("Darkens only the soft light of the surroundings. Off darkens sun and lamps too, as in projects saved earlier.")
                         }
                         toggle("Glow around bright areas", post.bloomEnabled) { value in edit { $0.bloomEnabled = value } }
                         if post.bloomEnabled {
@@ -507,23 +512,35 @@ struct ProblemsPanel: View {
     let close: () -> Void
 
     private var items: [DiagnosticItem] {
-        let all = editor.diagnostics
+        let all = editor.diagnostics.filter { !Self.isNote($0) } + editor.diagnostics.filter(Self.isNote)
         guard let chosen = editor.selectedDiagnostic, let first = all.first(where: {
             $0.id == chosen.id || ($0.code == chosen.code && $0.targetEntity == chosen.targetEntity && $0.severity == chosen.severity)
         }) else { return all }
         return [first] + all.filter { $0.id != first.id }
     }
 
+    private static func isNote(_ item: DiagnosticItem) -> Bool { item.severity == .info || item.code == SurfacePreflight.limitCode }
+
+    private func symbol(_ item: DiagnosticItem) -> (image: String, color: Color, name: String) {
+        if item.severity == .error { return ("xmark.octagon.fill", .red, "Problem") }
+        return Self.isNote(item) ? ("info.circle.fill", .secondary, "Note") : ("exclamationmark.triangle.fill", .orange, "Warning")
+    }
+
+    private var subtitle: String {
+        if editor.diagnostics.isEmpty { return "No problems found." }
+        return editor.diagnostics.allSatisfy(Self.isNote) ? "No problems found. Good to know:" : "Things to look at before you deliver."
+    }
+
     var body: some View {
-        StudioPanelFrame("Scene Check", subtitle: editor.diagnostics.isEmpty ? "No problems found." : "Things to look at before you deliver.", width: 420) {
+        StudioPanelFrame("Scene Check", subtitle: subtitle, width: 420) {
             if !items.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(items, id: \.id) { item in
                             HStack(alignment: .top, spacing: 9) {
-                                Image(systemName: item.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundStyle(item.severity == .error ? .red : .orange)
-                                    .accessibilityLabel(item.severity == .error ? "Problem" : "Warning")
+                                Image(systemName: symbol(item).image)
+                                    .foregroundStyle(symbol(item).color)
+                                    .accessibilityLabel(symbol(item).name)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.message).font(.system(size: 12, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                                     if let action = item.suggestedAction {

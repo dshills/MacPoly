@@ -66,7 +66,8 @@ public final class MacPolyDocument: NSDocument {
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene()
         case .starter(let look):
-            let snap = ((try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")).asNewScene()
+            var snap = ((try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")).asNewScene()
+            snap.renderSettings.viewLight = true
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene(margin: 0.12)
         case .emptyScene:
@@ -170,7 +171,8 @@ public final class MacPolyDocument: NSDocument {
                 } else { self.editorState.adoptOpeningView() }
             }
             self.replaceEditorState(
-                with: loadResult.snapshot,
+                // Characters imported before 2026-12-25 left their skeleton behind when they were moved.
+                with: loadResult.snapshot.carryingFigures(),
                 generation: loadResult.manifest.generation,
                 fileIdentity: loadResult.fileIdentity,
                 wasMigratedFrom: loadResult.wasMigrated ? (loadResult.migratedFromVersion ?? "0.9") : nil,

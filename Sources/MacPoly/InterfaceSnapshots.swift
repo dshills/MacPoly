@@ -483,7 +483,7 @@ struct InterfacePicture {
 
     /// The Anime Look section, first as it opens and then with every group showing.
     private static func animeLook(_ name: String, _ preset: AnimeLook.Preset, open: Set<String> = ["Shadow"], light: Bool = false, height: CGFloat = 420) -> InterfacePicture {
-        InterfacePicture("anime-look-\(name)", size: NSSize(width: 1024, height: 1100), appearance: light ? .light : .dark, settle: 3000) { controller in
+        InterfacePicture("anime-look-\(name)", size: NSSize(width: 1024, height: 1300), appearance: light ? .light : .dark, settle: 3000) { controller in
             let state = editor(controller)
             var material = MaterialResource(name: preset.title, baseColorFactor: [0.4, 0.2, 0.1, 1])
             material.anime = AnimeLook(preset)
@@ -571,7 +571,7 @@ struct InterfacePicture {
     }
 
     /// The Baked Light section beside the props, before and after baking.
-    private static func lightBake(_ name: String, baked: Bool, light: Bool = false) -> InterfacePicture {
+    private static func lightBake(_ name: String, baked: Bool, points: Bool = false, light: Bool = false) -> InterfacePicture {
         InterfacePicture("light-bake-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 9000) { controller in
             let state = editor(controller)
             try props(state)
@@ -584,9 +584,9 @@ struct InterfacePicture {
             _ = state.commit(.addObject(object: ground, mesh: .cube(id: meshID, size: [9, 0.1, 7])))
             state.updateSelection { $0.selectedObjectIDs = ids + [ground.id]; $0.activeObjectID = ground.id }
             if baked {
-                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 256, samples: 16), in: state)
+                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 256, samples: 16), intoPoints: points, in: state)
                 for _ in 0..<1200 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
-                try expect(state.lightBakes.result != nil && state.showsBakedLight, "The light was not baked.")
+                try expect((points ? state.lightBakes.pointResult != nil : state.lightBakes.result != nil) && state.showsBakedLight, "The light was not baked.")
             } else { state.shadingMode = .sceneLit }
             let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
             let host = NSHostingController(rootView: ScrollView { LightBakeSection(editor: state).font(.system(size: 12)).padding(10) }
@@ -598,6 +598,27 @@ struct InterfacePicture {
             window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 420), display: true)
             window.isReleasedWhenClosed = false
             window.orderFront(nil)
+        }
+    }
+
+    /// The props on a ground with many points, under the lamps or as a game shows them. Nothing covers the view.
+    private static func lightCompared(_ name: String, points: Bool? = nil) -> InterfacePicture {
+        InterfacePicture("light-bake-compare-\(name)", size: NSSize(width: 1440, height: 960), settle: 6000) { controller in
+            let state = editor(controller)
+            try props(state)
+            let ids = state.selection.selectedObjectIDs, mesh = try MeshHandle.cube(size: [9, 0.1, 7]).subdivideFaces(faceIDs: nil, cuts: 40).get()
+            let white = MaterialResource(name: "Paper", baseColorFactor: [0.7, 0.7, 0.68, 1], roughnessFactor: 1)
+            let ground = SceneObject(name: "Ground", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: [0, -0.05, 0]),
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [white.id])))
+            _ = state.commit(.batch(commands: [.createMaterial(material: white), .addObject(object: ground, mesh: mesh)], label: "Ground"))
+            state.shadingMode = .sceneLit
+            if let points {
+                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 1024, samples: 64), intoPoints: points, in: state)
+                for _ in 0..<6000 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+                try expect((points ? state.lightBakes.pointResult != nil : state.lightBakes.result != nil) && state.showsBakedLight, "The light was not baked.")
+            }
+            state.overlayOptions = .none
+            state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
         }
     }
 
@@ -717,6 +738,30 @@ struct InterfacePicture {
     /// The props lie side by side, and only two of them belong together.
     private static func moveDetailAside(_ state: DocumentEditorState) async throws {
         state.updateSelection { $0.selectedObjectIDs = Array($0.selectedObjectIDs.prefix(2)); $0.activeObjectID = $0.selectedObjectIDs.last }
+    }
+
+    /// A light model whose front and back share one place in the UV map, right after a bake.
+    private static func bakeFolded(_ state: DocumentEditorState) async throws {
+        try await moveDetailAside(state)
+        let ids = state.selection.selectedObjectIDs
+        guard ids.count == 2, let data = state.snapshot.objects[ids[1]]?.kind.meshData, let mesh = state.snapshot.meshes[data.meshID] else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: try mesh.uvProjectPlanar(faceIDs: nil, axis: .z, scale: 0.4).get().mesh, label: "Set Up Picture"))
+        if let place = state.snapshot.objects[ids[0]]?.transform { _ = state.commit(.setTransform(objectID: ids[1], transform: place)) }
+        _ = state.commit(.renameObject(objectID: ids[1], newName: "Barrel_low"))
+        var settings = DetailBakeSettings()
+        settings.size = 256
+        settings.distance = 10
+        state.textureSets.run(.bake([DetailPair(low: ids[1], high: [ids[0]])], settings), in: state)
+        while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        try expect(state.textureSets.result?.overlapping == [ids[1]], "The bake does not name the folded model.")
+    }
+
+    /// The light model grew after its textures were drawn.
+    private static func changeAfterBake(_ state: DocumentEditorState) async throws {
+        try await bakeFolded(state)
+        guard let low = state.textureSets.result?.objectIDs.first, let data = state.snapshot.objects[low]?.kind.meshData, let mesh = state.snapshot.meshes[data.meshID] else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: try mesh.applyTransform(Transform(scale: [1.1, 1.2, 1.1]).matrix).get().mesh, label: "Set Up Picture"))
+        try expect(OldBake.find([low], in: state.snapshot).count == 1, "The bake is not out of date.")
     }
 
     /// A red cube that is not metal, baked onto a copy of itself. It has to look the same afterwards, though its Metal slider is at 100%.
@@ -958,7 +1003,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, hairPictures, outfitPictures, strapPictures, deletions].flatMap { $0 }
+    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, boneGroups, objectRules, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, returningFiles, hairPictures, outfitPictures, rufflePictures, strapPictures, deletions, motionKeys].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -983,20 +1028,24 @@ struct InterfacePicture {
             state.addGuideCurve(for: host, modifier: bend)
             state.frameVisibleScene()
         },
-        animeLook("cloth", .cloth), animeLook("leather", .leather, open: Set(AnimeLook.groups.map(\.title)), height: 1040),
-        animeLook("leather-light", .leather, open: Set(AnimeLook.groups.map(\.title)), light: true, height: 1040),
+        animeLook("cloth", .cloth), animeLook("leather", .leather, open: Set(AnimeLook.groups.map(\.title)), height: 1240),
+        animeLook("leather-light", .leather, open: Set(AnimeLook.groups.map(\.title)), light: true, height: 1240),
         realSize("whole"), realSize("bends", bends: true), realSize("bends-light", light: true, bends: true),
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
         vase("before", game: false), vase("after", game: true),
         lightBake("offer", baked: false), lightBake("offer-light", baked: false, light: true),
         lightBake("made", baked: true), lightBake("made-light", baked: true, light: true),
+        lightCompared("lamps"), lightCompared("image", points: false), lightCompared("points", points: true),
+        lightBake("points", baked: true, points: true), lightBake("points-light", baked: true, points: true, light: true),
         textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
         textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
         textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
         textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
         textureSet("sets", .combine) { try await mixCoats($0, combined: true) }, textureSet("sets-light", .combine, light: true) { try await mixCoats($0, combined: true) },
+        textureSet("folded", .detail, bakeFolded), textureSet("folded-light", .detail, light: true, bakeFolded),
+        textureSet("old", .detail, changeAfterBake), textureSet("old-light", .detail, light: true, changeAfterBake),
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
         InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },
@@ -1056,6 +1105,8 @@ struct InterfacePicture {
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export-colors", example: "AlpineLandscape", settle: 9000) { $0.exportGLBAction(nil) },
         InterfacePicture("export-colors-on", example: "HighlandCastleKeep", settle: 9000, prepare: joinColors),
+        InterfacePicture("export-unlit", settle: 5000, prepare: unlit(true)),
+        InterfacePicture("export-unlit-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000, prepare: unlit(false)),
         InterfacePicture("export-fbx-step", settle: 5000, prepare: fbxPictures),
         InterfacePicture("export-fbx-step-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000, prepare: fbxPictures),
         InterfacePicture("export-colors-light", example: "AlpineLandscape", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.exchangeProfilesAction(nil) },

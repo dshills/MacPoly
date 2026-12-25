@@ -1011,12 +1011,13 @@ type RigGetFields struct {
 type RigGetResult struct {
 	Name   string           `json:"name"`
 	Bones  []map[string]any `json:"bones"`
+	Groups []map[string]any `json:"groups"`
 	Poses  []map[string]any `json:"poses"`
 	Ik     []map[string]any `json:"ik"`
 	Shapes []map[string]any `json:"shapes"`
 }
 
-// RigGet: Lists the bones, saved poses, IK chains and driven shapes of an armature.
+// RigGet: Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
 func (s *Scene) RigGet(fields RigGetFields) (RigGetResult, error) {
 	var result RigGetResult
 	err := s.Command("rig.get", fields, &result)
@@ -1114,6 +1115,29 @@ type RigMirrorBoneResult struct {
 func (s *Scene) RigMirrorBone(fields RigMirrorBoneFields) (RigMirrorBoneResult, error) {
 	var result RigMirrorBoneResult
 	err := s.Command("rig.mirrorBone", fields, &result)
+	return result, err
+}
+
+// RigGroupFields are the fields of rig.group.
+type RigGroupFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Operation  *string  `json:"operation,omitempty"` // add, update, remove, ready, colors, showAll
+	GroupID    *string  `json:"groupID,omitempty"`
+	Name       *string  `json:"name,omitempty"`
+	Bones      []string `json:"bones,omitempty"`
+	GroupColor *string  `json:"groupColor,omitempty"` // blue, teal, violet, yellow, red, gray, none
+	Visible    *bool    `json:"visible,omitempty"`
+}
+
+// RigGroupResult is what rig.group returns.
+type RigGroupResult struct {
+	Groups []map[string]any `json:"groups"`
+}
+
+// RigGroup: Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+func (s *Scene) RigGroup(fields RigGroupFields) (RigGroupResult, error) {
+	var result RigGroupResult
+	err := s.Command("rig.group", fields, &result)
 	return result, err
 }
 
@@ -1321,7 +1345,7 @@ type CharacterRuffleResult struct {
 	Triangles int    `json:"triangles"`
 }
 
-// CharacterRuffle: Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
+// CharacterRuffle: Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
 func (s *Scene) CharacterRuffle(fields CharacterRuffleFields) (CharacterRuffleResult, error) {
 	var result CharacterRuffleResult
 	err := s.Command("character.ruffle", fields, &result)
@@ -1891,7 +1915,7 @@ type TexturesCombineResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
 func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
 	var result TexturesCombineResult
 	err := s.Command("textures.combine", fields, &result)
@@ -1914,7 +1938,7 @@ type TexturesBakeResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
 func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
 	var result TexturesBakeResult
 	err := s.Command("textures.bake", fields, &result)
@@ -1944,12 +1968,32 @@ func (s *Scene) TexturesBakeLight(fields TexturesBakeLightFields) (TexturesBakeL
 	return result, err
 }
 
+// TexturesBakePointLightFields are the fields of textures.bakePointLight.
+type TexturesBakePointLightFields struct {
+	IDs      []string `json:"ids"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesBakePointLightResult is what textures.bakePointLight returns.
+type TexturesBakePointLightResult struct {
+	IDs    []string `json:"ids"`
+	Points int      `json:"points"`
+	Notes  []string `json:"notes"`
+}
+
+// TexturesBakePointLight: Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+func (s *Scene) TexturesBakePointLight(fields TexturesBakePointLightFields) (TexturesBakePointLightResult, error) {
+	var result TexturesBakePointLightResult
+	err := s.Command("textures.bakePointLight", fields, &result)
+	return result, err
+}
+
 // TexturesRemoveLightFields are the fields of textures.removeLight.
 type TexturesRemoveLightFields struct {
 	IDs []string `json:"ids"`
 }
 
-// TexturesRemoveLight: Takes baked light and its UV map away again.
+// TexturesRemoveLight: Takes baked light away again, from images with their UV map and from points.
 func (s *Scene) TexturesRemoveLight(fields TexturesRemoveLightFields) error {
 	return s.Command("textures.removeLight", fields, nil)
 }
@@ -2105,6 +2149,7 @@ type MaterialSettings struct {
 	SheenRoughness         *float64 `json:"sheenRoughness,omitempty"`
 	Transmission           *float64 `json:"transmission,omitempty"`
 	Ior                    *float64 `json:"ior,omitempty"`
+	TintDepth              *float64 `json:"tintDepth,omitempty"`
 	Dispersion             *float64 `json:"dispersion,omitempty"`
 	Iridescence            *float64 `json:"iridescence,omitempty"`
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`

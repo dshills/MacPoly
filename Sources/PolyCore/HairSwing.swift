@@ -21,8 +21,16 @@ public struct HairSwing: Sendable, Hashable, Codable {
 
     // MARK: Bones
 
-    /// Whether a bone has the name of one that hair made.
-    public static func isHairBone(_ name: String) -> Bool { name.hasPrefix("Hair ") }
+    /// Whether a bone has the name of one that hair or a skirt made.
+    public static func isHairBone(_ name: String) -> Bool { name.hasPrefix("Hair ") || name.hasPrefix(clothName) }
+    static let clothName = "Cloth "
+
+    /// One bone that points along its own Y, as all bones do, and takes the shortest turn from its parent.
+    static func bone(_ name: String, id: JointID, from a: SIMD3<Double>, to b: SIMD3<Double>, under parent: JointID, _ base: simd_double4x4) -> JointNode {
+        let turn = turning(base), own = (arc(turn.act([0, 1, 0]), simd_normalize(b - a)) * turn).normalized
+        let rest = Transform(translation: base.inverse.transformPoint(a), rotation: Quatd((turn.inverse * own).normalized), scale: [1, 1, 1]), world = base * rest.matrix
+        return JointNode(id: id, name: name, parentJointID: parent, restLocalTransform: rest, inverseBindMatrix: world.inverse, boneLength: simd_distance(a, b) / max(simd_length(world.transformDirection([0, 1, 0])), 1e-9))
+    }
 
     /// The bones along one braid or lock.
     public struct Chain: Sendable, Hashable {
@@ -38,6 +46,15 @@ public struct HairSwing: Sendable, Hashable, Codable {
         public var isFlipped: Bool
         /// Half the thickness of the hair around its middle, in the space of the armature.
         public var room = 0.0
+        /// How far it may lean, for cloth that hangs around a body.
+        public var lean: Lean?
+
+        public struct Lean: Sendable, Hashable {
+            /// Away from the body at rest, in the space of the armature.
+            public var out: SIMD3<Double>
+            /// The greatest angles away from the body and to the sides, and toward the body.
+            public var away: Double, toward: Double
+        }
         /// The way in which each loose end leaves the others in the wind, in the space of its own bone.
         public var fans: [SIMD3<Double>] = []
         /// How many bones run along the braid or lock itself.
@@ -200,6 +217,13 @@ public struct HairSwing: Sendable, Hashable, Codable {
 
     // MARK: Motion
 
+    /// A leg that cloth gives way to: places along it at rest, in the space of the armature, and how thick it is there.
+    public struct Leg: Sendable, Hashable {
+        public var bone: JointID
+        public var stations: [Station]
+        public struct Station: Sendable, Hashable { public var place: SIMD3<Double>, radius: Double }
+    }
+
     /// The rotations of a chain's bones, one for each frame and bone.
     public struct Motion: Sendable, Equatable {
         /// Frame by frame, and in it bone by bone: the rotation of the bone against its parent, as clips store it.
@@ -212,7 +236,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
     ///
     /// `frames` holds the worlds of the bones, of the head at least, at every frame of the clip. When the clip loops, one more frame at its end is the start of the next round:
     /// the same pose as the first, or that pose further along when the figure travels. The result has as many frames, and its last one equals its first.
-    public func motion(of chain: Chain, head: JointID, frames: [[JointID: simd_double4x4]], fps: Double, loops: Bool, rest: [JointID: simd_double4x4], obstacles: [Obstacle] = []) -> Motion {
+    public func motion(of chain: Chain, head: JointID, frames: [[JointID: simd_double4x4]], fps: Double, loops: Bool, rest: [JointID: simd_double4x4], obstacles: [Obstacle] = [], legs: [Leg] = []) -> Motion {
         let count = chain.line
         guard count > 0, let first = frames.first?[head], let base = rest[head], fps > 0 else { return Motion(turns: [], points: []) }
         let undo = base.inverse, own = chain.points.map(undo.transformPoint), size = simd_length(chain.points[count] - chain.points[0])
@@ -230,7 +254,35 @@ public struct HairSwing: Sendable, Hashable, Codable {
         // The size of the figure decides how fast its hair swings, as with every pendulum. One meter of hair is the measure.
         let speed = (5 + 17 * stiffness) * pow(max(size, 1e-4) / 0.35, -0.25), fall = SIMD3(0, -9.81, 0) * max(size, 1e-4) / 0.6
 
-        struct Pose { var goal: [SIMD3<Double>], turn: simd_quatd, ends: [(SIMD3<Double>, SIMD3<Double>)] }
+        // Cloth gives way to a leg that comes toward it. What a leg already asks for at rest does not count.
+        let stations = legs.map { leg -> [(place: SIMD3<Double>, radius: Double)] in let back = (rest[leg.bone] ?? base).inverse; return leg.stations.map { (back.transformPoint($0.place), $0.radius) } }
+        func asked(_ places: [[SIMD3<Double>]], from top: SIMD3<Double>, _ form: SIMD3<Double>, _ out: SIMD3<Double>, _ still: [[Double]]?, isLower: Bool = false) -> [[Double]] {
+            let side = simd_cross(form, out), wide = size * 0.24
+            return zip(legs.indices, places).map { k, places in
+                // It lies on the leg and never rises steeper. A leg that points past this piece of cloth lets it hang.
+                let along = simd_normalize((places.last ?? .zero) - (places.first ?? .zero) + form * 1e-9), aim = SIMD2(simd_dot(along, out), simd_dot(along, form)), most = atan2(aim.x, aim.y) + 0.1, share = min(1, simd_length(aim) * 1.25)
+                return places.enumerated().map { j, place in
+                    let way = place - top
+                    // What a lower piece has left behind does not carry it.
+                    if isLower, simd_dot(way, along) <= 0 { return 0 }
+                    let x = simd_dot(way, out), y = simd_dot(way, form), z = abs(simd_dot(way, side)), r = stations[k][j].radius, far = hypot(x, y)
+                    // The next pieces of cloth help to carry it, less and less to the sides.
+                    let near = max(0, 1 - max(0, z - r - wide * 0.3) / (r + wide)), ease = near * near * (3 - 2 * near)
+                    guard ease > 0, far > 1e-9 else { return 0 }
+                    let angle = min(most, atan2(x, y) + asin(min(1, r / far)))
+                    return still == nil ? angle : max(0, min(1.9, angle - max(0, still![k][j]))) * ease * share
+                }
+            }
+        }
+        var still: [[[Double]]] = []
+        if let lean = chain.lean, !legs.isEmpty {
+            still = (0..<count).map { i in
+                let form = simd_normalize(chain.points[i + 1] - chain.points[i]), out = simd_normalize(lean.out - form * simd_dot(lean.out, form))
+                return asked(legs.map { $0.stations.map(\.place) }, from: chain.points[i], form, out, nil, isLower: i > 0)
+            }
+        }
+
+        struct Pose { var goal: [SIMD3<Double>], turn: simd_quatd, ends: [(SIMD3<Double>, SIMD3<Double>)], legs = [[SIMD3<Double>]]() }
         func pose(_ frame: Int, _ t: Double, travel: SIMD3<Double>) -> Pose {
             func world(_ id: JointID) -> simd_double4x4 {
                 let a = frames[frame][id] ?? frames[frame][head] ?? base
@@ -238,8 +290,10 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 return Self.between(a, frames[frame + 1][id] ?? frames[frame + 1][head] ?? base, t, moved: travel)
             }
             let top = world(head)
-            return Pose(goal: own.map(top.transformPoint), turn: (Self.turning(top) * Self.turning(base).inverse).normalized,
+            var pose = Pose(goal: own.map(top.transformPoint), turn: (Self.turning(top) * Self.turning(base).inverse).normalized,
                         ends: zip(obstacles, shapes).map { thing, ends in let m = world(thing.bone); return (m.transformPoint(ends.0), m.transformPoint(ends.1)) })
+            if chain.lean != nil { pose.legs = zip(legs, stations).map { leg, own in let m = world(leg.bone); return own.map { m.transformPoint($0.place) } } }
+            return pose
         }
         /// Keeps the length of each bone and stays out of the body.
         func fit(_ p: inout [SIMD3<Double>], _ now: Pose) {
@@ -255,6 +309,14 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 if along < Self.leastBend {
                     let aside = way - form * along, off = simd_length(aside) > 1e-9 ? simd_normalize(aside) : simd_normalize(simd_cross(form, abs(form.x) < 0.8 ? [1, 0, 0] : [0, 0, 1]))
                     p[i + 1] = p[i] + (form * Self.leastBend + off * (1 - Self.leastBend * Self.leastBend).squareRoot()) * unit[i]
+                }
+                if let lean = chain.lean {
+                    // Cloth around a body leans in its own measure: away, to the sides, and a little toward the body.
+                    let far = now.turn.act(lean.out), out = simd_normalize(far - form * simd_dot(far, form)), side = simd_cross(form, out), way = (p[i + 1] - p[i]) / unit[i]
+                    let aside = SIMD2(atan2(simd_dot(way, out), simd_dot(way, form)), asin(max(-1, min(1, simd_dot(way, side)))))
+                    let push = now.legs.isEmpty ? 0 : asked(now.legs, from: p[i], form, out, still[i], isLower: i > 0).joined().max() ?? 0
+                    let held = SIMD2(max(push > 0 ? push : -lean.toward, min(max(lean.away, push), aside.x)), max(-lean.away, min(lean.away, aside.y)))
+                    if held != aside { p[i + 1] = p[i] + ((form * cos(held.x) + out * sin(held.x)) * cos(held.y) + side * sin(held.y)) * unit[i] }
                 }
                 for _ in 0..<12 {
                     var isFree = true
@@ -475,7 +537,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
         return (far, s, far > 1e-9 ? way / far : [0, 0, 1])
     }
 
-    private static func turning(_ m: simd_double4x4) -> simd_quatd {
+    static func turning(_ m: simd_double4x4) -> simd_quatd {
         func axis(_ c: SIMD4<Double>) -> SIMD3<Double> { simd_normalize(SIMD3(c.x, c.y, c.z)) }
         return simd_quatd(simd_double3x3(axis(m.columns.0), axis(m.columns.1), axis(m.columns.2))).normalized
     }
@@ -487,7 +549,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
     }
 
     /// The shortest turn from one direction to another.
-    private static func arc(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> simd_quatd {
+    static func arc(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> simd_quatd {
         let c = simd_dot(a, b)
         if c > 1 - 1e-14 { return simd_quatd(ix: 0, iy: 0, iz: 0, r: 1) }
         if c < -1 + 1e-9 { return simd_quatd(angle: .pi, axis: simd_normalize(simd_cross(a, abs(a.x) < 0.8 ? [1, 0, 0] : [0, 0, 1]))) }

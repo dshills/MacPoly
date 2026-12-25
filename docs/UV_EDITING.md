@@ -46,6 +46,12 @@ The **Relax Brush** evens out places under the pointer. [ and ] change its size.
 
 **Stretch** under Show colors the map. Skewed Shapes compares angles, and Uneven Detail compares how much image each face gets.
 
+## Unwrap by itself
+
+**Smart UV Unwrap & Pack** in the inspector lays the whole mesh flat, gives every piece the same detail and packs the pieces. It cuts along sharp corners first. A piece that would fold over itself then gets more cuts, and only that piece. A barrel or an open pipe is rolled out with one straight cut at the back. A bent or closed surface is parted into the sides of a box, and into smaller patches where that is not enough. No face ends up on top of another.
+
+For agents this is `uv_smart_unwrap`. `uv_unwrap_and_pack` works the same way unless `autoMarkSeams` is false. Scripts use the mesh operation `uvUnwrap`. The answer of both tools counts overlapping faces.
+
 ## Line up and pack
 
 Align and even out the gaps between pieces, level them on their longest edge, stand them upright as in the scene, or stack pieces of the same shape. Pinned pieces stay.

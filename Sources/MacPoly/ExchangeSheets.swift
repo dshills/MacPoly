@@ -23,6 +23,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var useMotionPivots = false
     @State private var joinsColors = false
+    @State private var unlit = false
     @State private var includesBlinking = true
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
@@ -34,7 +35,7 @@ public struct ExchangeSheetContainerView: View {
 
     @State private var errorMessage: String?
 
-    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = [], joinsColors: Bool = false,
+    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = [], joinsColors: Bool = false, unlit: Bool = false,
                 dismiss: @escaping () -> Void) {
         self.dismiss = dismiss
         self.editorState = editorState
@@ -42,6 +43,7 @@ public struct ExchangeSheetContainerView: View {
         self.files = files
         self._currentPoseFrame = State(initialValue: editorState.currentFrame)
         self._joinsColors = State(initialValue: joinsColors)
+        self._unlit = State(initialValue: unlit)
     }
 
     public var body: some View {
@@ -129,6 +131,9 @@ public struct ExchangeSheetContainerView: View {
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
                 JoinColorsOption(isOn: $joinsColors, report: checking == nil ? preflightReport.materialJoin : nil)
                     .onChange(of: joinsColors) { _, _ in runPreflight() }
+                if editorState.committedSnapshot.hasPointLight {
+                    UnlitOption(isOn: $unlit).onChange(of: unlit) { _, _ in runPreflight() }
+                }
                 if !currentPose, editorState.committedSnapshot.hasBlinking, !editorState.committedSnapshot.clips.isEmpty {
                     Toggle("Include automatic blinking", isOn: $includesBlinking)
                         .help("Turn this off when your game blinks the eyes itself")
@@ -320,6 +325,7 @@ public struct ExchangeSheetContainerView: View {
             useMotionPivots: useMotionPivots
         )
         options.joinsColors = joinsColors
+        options.unlit = unlit
         return options
     }
 

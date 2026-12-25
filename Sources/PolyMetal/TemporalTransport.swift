@@ -48,13 +48,13 @@ public enum TemporalTransport {
         let opening = try packet(at: start)
         let closing = settings.enableAOVExport && duration > 0 ? try packet(at: start + Int64(duration.rounded())) : nil
         let calibrated = opening.calibratedLighting || plan.calibrated
-        let revision = backend == "cpu" ? (calibrated ? "v7" : "v3") : (calibrated ? "v7" : "v2")
+        let revision = backend == "cpu" ? (calibrated ? "v8" : "v3") : (calibrated ? "v8" : "v2")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         let identity = "temporal-\(revision)\(surfaces)-\(backend)-\(steps)-\(opening.calibratedLighting)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height
-            let scratch = n * (settings.enableAOVExport ? 592 + 48*opening.shaderAOVs.count : 144)
+            let scratch = n * (settings.enableAOVExport ? 592 + 48*(opening.shaderAOVs.count + LightGroupPasses(packet: opening, enabled: true).passes.count) : 144)
             guard scratch < plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("Temporal accumulation exceeds the tile budget. Reduce the tile size.")
             }
@@ -138,14 +138,14 @@ public enum TemporalTransport {
 
         mutating func finish(work: PathTraceTileWork, packet: RenderPacket) -> PathTraceTile {
             if let vectors { passes["Vector"] = vectors }
-            let bytes: [UInt8]
+            let bytes: [UInt8], dither = FineDither(width: work.width, left: work.filmX, top: work.filmY)
             if let processor = packet.filmColor {
-                bytes = processor.displayRGBA8(beauty, premultiplied: true)
+                bytes = processor.displayRGBA8(beauty, premultiplied: true, dither: dither)
             } else {
                 let gain = Float(exp2(packet.environment.exposureStops))
                 var pixels = [UInt8](repeating: 0, count: beauty.count * 4)
                 for (index, rgb) in beauty.enumerated() where rgb.w > 0 {
-                    for c in 0..<3 { pixels[index * 4 + c] = ColorService.linearToSRGB8(rgb[c] * gain / rgb.w) }
+                    for c in 0..<3 { pixels[index * 4 + c] = ColorService.linearToSRGB8(rgb[c] * gain / rgb.w, shift: dither.shift(index)) }
                     pixels[index * 4 + 3] = ColorService.linearToUInt8(rgb.w)
                 }
                 bytes = pixels

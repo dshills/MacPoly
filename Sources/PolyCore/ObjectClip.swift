@@ -1,11 +1,11 @@
 import Foundation
 import simd
 
-/// Copied objects with everything that gives them their look and motion: children, meshes, modifiers and what those
+/// Copied objects with everything that gives them their look and motion: children, what a figure wears and holds, meshes, modifiers and what those
 /// point at, materials with paint and images, rigs, grooms, recorded motion, baked smoke, joints, the bonds of shattered pieces,
 /// what particles look like, and the animation of all of these.
 public struct ObjectClip: Sendable {
-    /// The objects that were copied, with their children.
+    /// The objects that were copied, with their children and what goes along with a figure.
     public let objects: [ObjectID]
     public let names: [String]
     let contents: Contents
@@ -26,7 +26,7 @@ public struct ObjectClip: Sendable {
     /// True while everything that held the originals is still there to hold the copies too.
     func finds(in document: DocumentSnapshot) -> Bool {
         document.documentID == sourceID && characters.allSatisfy { document.objects[$0] != nil } && lost.allSatisfy { id, rules in
-            contents.scene.objects[id]?.constraints.allSatisfy { !rules.contains($0.id) || $0.bone.flatMap(document.bone) != nil } == true
+            contents.scene.objects[id]?.constraints.allSatisfy { !rules.contains($0.id) || $0.links.allSatisfy { document.bone($0) != nil } } == true
         }
     }
 
@@ -46,7 +46,7 @@ public extension DocumentSnapshot {
     /// `BoneAttachmentMotion.copy` calls this for objects that a character may hold. `free` is the scene without that character,
     /// and `places` says where the objects it let go of are at the moment of the copy.
     func copyObjects(_ selected: [ObjectID], free: DocumentSnapshot? = nil, places: [ObjectID: simd_double4x4] = [:]) throws -> ObjectClip {
-        let left = leftBehind(by: selected), contents = try contents(of: selected, without: left)
+        let selected = withCompanions(selected), left = leftBehind(by: selected), contents = try contents(of: selected, without: left)
         let copied = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil })), order = objectOrder.filter(copied.contains)
         return ObjectClip(objects: order, names: order.compactMap { objects[$0]?.name }, contents: contents,
                           free: try free.map { try $0.contents(of: order, without: ([:], []), places: places) }, lost: left.lost, characters: left.characters)
@@ -60,7 +60,7 @@ public extension DocumentSnapshot {
         var clip = self
         clip.objects = [:]; clip.objectOrder = []; clip.meshes = [:]; clip.meshNames = [:]; clip.sculpts = [:]; clip.geometrySources = [:]
         clip.materials = [:]; clip.paintStacks = [:]; clip.images = [:]; clip.skeletons = [:]; clip.grooms = [:]; clip.clips = [:]
-        clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.unknownOptionalJSON = [:]
+        clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.cadBinding = nil; clip.unknownOptionalJSON = [:]
         clip.meshMotions = [:]; clip.shatterGroups = shatterGroups.compactMap { group in
             guard var kept = group.copied({ copied.contains($0) ? $0 : nil }) else { return nil }
             (kept.original, kept.before) = (group.original, group.before)
@@ -160,9 +160,9 @@ public extension DocumentSnapshot {
         return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, places[$0] ?? worldMatrix(objectID: $0)) }), looseDrivers: loose)
     }
 
-    /// Removes objects with their children and what is animated on them, as one undo step.
+    /// Removes what `copyObjects` copies, and what is animated on it, as one undo step.
     func cutObjects(_ selected: [ObjectID]) throws -> DocumentCommand {
-        let gone = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil }))
+        let gone = objectSubtrees(rootedAt: Set(withCompanions(selected).filter { objects[$0] != nil }))
         guard !gone.isEmpty else { throw PolyCoreError.invalidOperation("Select objects to cut first.") }
         let names = objectOrder.filter(gone.contains).compactMap { objects[$0]?.name }
         let delete = DocumentCommand.deleteObjects(objectIDs: objectOrder.filter(gone.contains), keepChildren: false)
@@ -218,7 +218,7 @@ public extension DocumentSnapshot {
         // Clothes that are copied without their figure stay on its bones, as they do when they are duplicated.
         let worn = Set(objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID })
         let skins = Set(clip.objects.compactMap { source.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
-        let figures = source.figures(among: copied).rigs
+        let figures = source.figures(among: copied)
         let newRigs = Set(source.skeletons.keys.filter { id in
             !home || skeletons[id] == nil || (worn.contains(id) && (figures[id] != nil || (source.skeletons[id]?.carrier == nil && skins.contains(id))))
         })
@@ -331,7 +331,7 @@ public extension DocumentSnapshot {
         // Cues for picking up and letting go bring the keys of their object along.
         var cued = [ClipID: Set<ObjectID>](), rules = [ObjectID: Set<UUID>]()
         if home {
-            for id in added { rules[id] = source.objects[id].map { Set($0.constraints.filter { $0.bone != nil }.map(\.id)) } }
+            for id in added { rules[id] = source.objects[id].map { Set($0.constraints.filter { !$0.links.isEmpty }.map(\.id)) } }
             for curve in source.influenceCurves(of: addedObjects) where curve.target.element.map({ rules[ObjectID(rawValue: curve.target.owner)]?.contains($0) == true }) == true {
                 cued[curve.clipID, default: []].insert(ObjectID(rawValue: curve.target.owner))
             }

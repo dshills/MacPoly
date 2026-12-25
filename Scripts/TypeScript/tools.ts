@@ -1,73 +1,46 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
-export interface CharacterFaceTool {
-  /** Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
-  readonly character: string;
-  /** How strong the look is, 0 to 1. Default 1. */
-  readonly amount?: number;
-  /** -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
-  readonly blush?: number;
-  /** -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
-  readonly browArch?: number;
-  /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
-  readonly browHeight?: number;
-  /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
-  readonly browThickness?: number;
-  /** -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
-  readonly browTilt?: number;
-  /** -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
-  readonly cheeks?: number;
-  /** -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
-  readonly chin?: number;
-  /** -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
-  readonly eyeHeight?: number;
-  /** -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
-  readonly eyeLevel?: number;
-  /** -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
-  readonly eyeSpacing?: number;
-  /** -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
-  readonly eyeTilt?: number;
-  /** -1 to 1, 0 is the plain style. Narrower or wider eyes. */
-  readonly eyeWidth?: number;
-  /** -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
-  readonly faceLength?: number;
-  /** -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
-  readonly faceWidth?: number;
-  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
-  readonly highlight?: number;
-  /** -1 to 1, 0 is the plain style. A smaller or larger iris. */
-  readonly iris?: number;
-  /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
-  readonly jaw?: number;
-  /** -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
-  readonly lashTips?: number;
-  /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
-  readonly lashes?: number;
-  /** -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
-  readonly lipColor?: number;
-  /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
-  readonly lips?: number;
-  /** An expression, set with the face sliders. calm puts every slider back to its middle. */
-  readonly look?: "calm" | "smirk" | "fierce";
-  /** -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
-  readonly lowerLashes?: number;
-  /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
-  readonly mouthLevel?: number;
-  /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
-  readonly mouthWidth?: number;
-  /** -1 to 1, 0 is the plain style. The nose lower or higher. */
-  readonly noseLevel?: number;
-  /** -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
-  readonly noseShade?: number;
-  /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
-  readonly noseSize?: number;
-  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
-  readonly preset?: "classic" | "fighter" | "gentle";
-  /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
-  readonly reset?: boolean;
-  /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
-  readonly upperLid?: number;
+export interface CadLinkLoadTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkRefreshTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkFinishTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** sRGB [red, green, blue], each from 0 to 1. */
+  readonly color?: Vector;
+  /** Metallic factor from 0 to 1. */
+  readonly metallic?: number;
+  /** Opacity from 0 to 1. */
+  readonly opacity?: number;
+  /** Roughness from 0 to 1. */
+  readonly roughness?: number;
+}
+
+export interface CadLinkStudioTool {
+  /** Composition. Defaults to hero. */
+  readonly view?: "hero" | "square" | "profile";
+}
+
+export interface CadLinkSculptTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
+  readonly amountMM?: number;
+  /** Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */
+  readonly controlsMM?: readonly [number, number, number, number];
+}
+
+export interface CadLinkReturnTool {
+  /** New local file ending in .cadreturn. Existing files are protected. */
+  readonly path: string;
 }
 
 export interface GeoNodesCreateForestTool {
@@ -529,6 +502,13 @@ export interface MaterialRealSizeTool {
   readonly uvMeters?: number;
 }
 
+export interface MaterialReliefTool {
+  /** Leave out to check every material with bumps. Required with turn. */
+  readonly materials?: readonly string[];
+  /** Turn the bumps of these materials around, whatever their pictures show. */
+  readonly turn?: boolean;
+}
+
 export interface MaterialAnimeTool {
   /** Operation */
   readonly action: "set" | "remove" | "inspect";
@@ -538,6 +518,8 @@ export interface MaterialAnimeTool {
   readonly accentEdge?: number;
   /** With figures and set: start afresh on parts that are drawn already. */
   readonly again?: boolean;
+  /** A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light. */
+  readonly backLight?: boolean;
   /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
   readonly borders?: boolean;
   /** Warm light from the ground on the shadow side. From 0.0 to 1.0. */
@@ -576,6 +558,8 @@ export interface MaterialAnimeTool {
   readonly line?: number;
   /** The materials to change or look at. */
   readonly materials?: readonly string[];
+  /** How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0. */
+  readonly ownHue?: number;
   /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
   readonly paper?: number;
   /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. */
@@ -586,6 +570,8 @@ export interface MaterialAnimeTool {
   readonly rim?: number;
   /** How far the rim light reaches in. From 0.0 to 1.0. */
   readonly rimWidth?: number;
+  /** Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is. */
+  readonly roundFaces?: boolean;
   /** Draw an inner line along every edge that is marked as a seam. */
   readonly seamLines?: boolean;
   /** The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
@@ -903,7 +889,7 @@ export interface ObjectsEditTool {
   /** Lock them against changes. */
   readonly locked?: boolean;
   /** Material of one slot. A material changes on every object that uses it. */
-  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly tintDepth?: number; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
   /** One modifier that they already have. */
   readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
   /** Objects to change. Default: the selection. */
@@ -1023,6 +1009,8 @@ export interface TextureSetTool {
 }
 
 export interface DetailBakeTool {
+  /** Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings. */
+  readonly again?: string;
   /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
   readonly cut?: boolean;
   /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
@@ -1035,7 +1023,7 @@ export interface DetailBakeTool {
   readonly name?: string;
   /** Rays for each occlusion pixel, 4 to 256 (default 32). */
   readonly occlusionSamples?: number;
-  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names. */
   readonly pack?: boolean;
   /** Pixels kept free around each piece, 1 to 64 (default 8). */
   readonly padding?: number;
@@ -1050,8 +1038,12 @@ export interface DetailBakeTool {
 export interface LightBakeTool {
   /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
   readonly objects: readonly string[];
+  /** Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false). */
+  readonly again?: boolean;
   /** How often light passes on from surface to surface, 0 to 16 (default 3). */
   readonly bounces?: number;
+  /** Where the light goes (default image). Points take only samples and bounces. */
+  readonly into?: "image" | "points";
   /** Name of the image and the UV map (default Light). */
   readonly name?: string;
   /** Pixels kept free around each piece (default 4). */
@@ -1418,151 +1410,73 @@ export interface CharacterDressTool {
   readonly trim?: string;
 }
 
-export interface CharacterHandsTool {
-  /** Name or UUID of the character or its armature. */
+export interface CharacterFaceTool {
+  /** Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
   readonly character: string;
-  /** How far to go toward it, 0 to 1. Default 0.5. */
+  /** How strong the look is, 0 to 1. Default 1. */
   readonly amount?: number;
-  /** Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
-  readonly clip?: string;
-  /** On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
-  readonly curl?: number;
-  /** With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
-  readonly frame?: number;
-  /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
-  readonly grip?: string;
-  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
-  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
-  /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
-  readonly side?: "left" | "right" | "both";
-  /** -1 presses the fingers together, 1 fans them out. Default 0. */
-  readonly spread?: number;
-  /** -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
-  readonly thumb?: number;
-  /** A second pose to blend with. */
-  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
-  /** With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
-  readonly wrist?: boolean;
-}
-
-export interface CharacterRuffleTool {
-  /** add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. */
-  readonly action: "add" | "change" | "remove" | "list";
-  /** Name or UUID of the character, its armature or something it wears. */
-  readonly character: string;
-  /** The cloth, such as #f0e6d2. */
-  readonly color?: string;
-  /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
-  readonly depth?: number;
-  /** plain, a folded hem, or lace with holes. */
-  readonly edge?: "plain" | "folded" | "lace";
-  /** 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
-  readonly evenness?: number;
-  /** Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
-  readonly facing?: number;
-  /** 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
-  readonly flare?: number;
-  /** How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
-  readonly fullness?: number;
-  /** Tiers above each other, 1 to 8. */
-  readonly layers?: number;
-  /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
-  readonly length?: number;
-  /** Lets the hems fly up, as in a turn. 0.0 to 1.0. */
-  readonly lift?: number;
-  /** How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
-  readonly opening?: number;
-  /** For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. */
-  readonly place?: "waist" | "neck" | "sleeves" | "wrists";
-  /** How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
-  readonly points?: number;
-  /** A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. */
-  readonly print?: "none" | "cardSuits" | "trim" | "dots" | "stripes" | "checks";
-  /** How much shorter it is in front than behind. 0.0 to 0.8. */
-  readonly rise?: number;
-  /** Name or UUID of the ruffle to change or remove. */
-  readonly ruffle?: string;
-  /** Another number gives other folds, 0 to 1000000. */
-  readonly seed?: number;
-  /** Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
-  readonly slit?: number;
-  /** How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
-  readonly spread?: number;
-  /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
-  readonly start?: number;
-  /** A line of stitches above the edge. */
-  readonly stitches?: boolean;
-  /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
-  readonly swirl?: number;
-  /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
-  readonly top?: number;
-  /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
-  readonly triangles?: number;
-  /** Lace and stitches, such as #fff8e8. */
-  readonly trim?: string;
-}
-
-export interface CharacterStrapTool {
-  /** Name or UUID of the character, its armature or something it wears. Dress it first. */
-  readonly character: string;
-  /** For a lacing: ends in a bow. */
-  readonly bow?: boolean;
-  /** For points: true goes back to the first point. */
-  readonly closed?: boolean;
-  /** 0.5 is light for games, 1 is usual, 2 is for close-ups. */
-  readonly detail?: number;
-  /** For a corset: how far its lower edge comes to a point in front, in meters. */
-  readonly dip?: number;
-  /** 0 square to 1 round. */
-  readonly edge?: number;
-  /** For a lacing: 2 to 40 pairs. */
-  readonly eyelets?: number;
-  /** Everything on the strap. This list takes the place of the old one. */
-  readonly fittings?: readonly ({ readonly kind: "buckle" | "loop" | "rivet" | "ring" | "pouch" | "vial" | "key" | "watch" | "tail"; readonly count?: number; readonly place?: number; readonly size?: number; readonly spacing?: number; })[];
-  /** Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. */
-  readonly form?: "strap" | "lacing" | "corset" | "sole";
-  /** How far up the part: 0 at its lower end to 1 at its upper end. */
-  readonly height?: number;
-  /** 0 to 24. */
-  readonly holes?: number;
-  /** Degrees that it leans to the front, -60 to 60. */
-  readonly lean?: number;
-  /** Such as #6b4a2f. */
-  readonly leather?: string;
-  /** The color of buckles and hooks. */
-  readonly metal?: string;
-  /** Name of a new strap. */
-  readonly name?: string;
-  /** How far the end goes on beyond the buckle, in meters. */
-  readonly overlap?: number;
-  /** For a corset: 4 to 32. */
-  readonly panels?: number;
-  /** The part of the body it goes around, or up along with span. */
-  readonly part?: "neck" | "chest" | "waist" | "hips" | "corset" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
-  /** Instead of a part: places on the surface that it runs along, in the space of the character. */
-  readonly points?: readonly (readonly number[])[];
-  /** True takes off the named strap, or all of them when none is named. */
-  readonly remove?: boolean;
-  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. */
-  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "bracers" | "boots";
-  /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
-  readonly span?: number;
-  /** A line of stitches along both edges. */
-  readonly stitched?: boolean;
-  /** Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
-  readonly strap?: string;
-  /** Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle. */
-  readonly sweep?: number;
-  /** Meters. For a lacing, of the cord. */
-  readonly thickness?: number;
-  /** The color of stitches and cords. */
-  readonly thread?: string;
-  /** Degrees that it leans to the side, -60 to 60. */
-  readonly tilt?: number;
-  /** Where it closes: degrees from the front of the body toward its left. 0 is the front. */
-  readonly turn?: number;
-  /** Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
-  readonly width?: number;
+  /** -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
+  readonly blush?: number;
+  /** -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
+  readonly browArch?: number;
+  /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
+  readonly browHeight?: number;
+  /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
+  readonly browThickness?: number;
+  /** -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
+  readonly browTilt?: number;
+  /** -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
+  readonly cheeks?: number;
+  /** -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
+  readonly chin?: number;
+  /** -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
+  readonly eyeHeight?: number;
+  /** -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
+  readonly eyeLevel?: number;
+  /** -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
+  readonly eyeSpacing?: number;
+  /** -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
+  readonly eyeTilt?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider eyes. */
+  readonly eyeWidth?: number;
+  /** -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
+  readonly faceLength?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
+  readonly faceWidth?: number;
+  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris. */
+  readonly highlight?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger iris. */
+  readonly iris?: number;
+  /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
+  readonly jaw?: number;
+  /** -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
+  readonly lashTips?: number;
+  /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
+  readonly lashes?: number;
+  /** -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
+  readonly lipColor?: number;
+  /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
+  readonly lips?: number;
+  /** An expression, set with the face sliders. calm puts every slider back to its middle. */
+  readonly look?: "calm" | "smirk" | "fierce";
+  /** -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
+  readonly lowerLashes?: number;
+  /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
+  readonly mouthLevel?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
+  readonly mouthWidth?: number;
+  /** -1 to 1, 0 is the plain style. The nose lower or higher. */
+  readonly noseLevel?: number;
+  /** -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
+  readonly noseShade?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
+  readonly noseSize?: number;
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle";
+  /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
+  readonly reset?: boolean;
+  /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
+  readonly upperLid?: number;
 }
 
 export interface MoveTransferTool {
@@ -1613,6 +1527,29 @@ export interface RigAnimateTool {
   readonly loopFrame?: number;
   /** Curve through the keys. Default true. False moves evenly from key to key. */
   readonly smooth?: boolean;
+}
+
+export interface MotionToKeysTool {
+  /** list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. */
+  readonly action: "list" | "preview" | "apply";
+  /** Objects to free. A character includes its bones. */
+  readonly objects: readonly string[];
+  /** What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. */
+  readonly afterwards?: "switch_off" | "remove";
+  /** Animation name or ID. Default the active one. Without any animation, one is made. */
+  readonly clip?: string;
+  /** Last frame. Default the end of the animation. */
+  readonly endFrame?: number;
+  /** true sets a key on every frame and ignores toleranceMM. */
+  readonly everyFrame?: boolean;
+  /** Also write keys into the other animations that would change. Default true. */
+  readonly otherClips?: boolean;
+  /** Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here. */
+  readonly sources?: readonly ("rules" | "bones" | "drivers" | "blinking" | "physics")[];
+  /** First frame. Default the start of the animation. Outside the frames only the objects' own keys play. */
+  readonly startFrame?: number;
+  /** How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys. */
+  readonly toleranceMM?: number;
 }
 
 export interface AnimationCurvesTool {
@@ -2040,6 +1977,97 @@ export interface ObjectShatterTool {
   readonly strength?: number;
 }
 
+export interface LightEditTool {
+  /** set changes the light. inspect only reports it. */
+  readonly action: "set" | "inspect";
+  /** Light name or UUID. */
+  readonly light: string;
+  /** Whether objects block this light. */
+  readonly castsShadows?: boolean;
+  /** Linear RGB color. The temperature multiplies it. */
+  readonly color?: Vector;
+  /** The light falls on everything but these. An empty list means everything. */
+  readonly exceptObjects?: readonly string[];
+  /** Stops, -20 to 20. Each step up doubles the light. */
+  readonly exposure?: number;
+  /** Name shared by lights that are mixed together after rendering. null leaves the group. */
+  readonly group?: string | null;
+  /** Height of an area light in meters. */
+  readonly height?: number;
+  /** Half angle in degrees where a spot light starts to fade. */
+  readonly innerCone?: number;
+  /** Strength before exposure. 0 or more. */
+  readonly intensity?: number;
+  /** The light falls on these objects only. An empty list means none. */
+  readonly onlyObjects?: readonly string[];
+  /** Half angle in degrees where a spot light ends, up to 90. */
+  readonly outerCone?: number;
+  /** Outline of an area light. */
+  readonly outline?: "rectangle" | "ellipse";
+  /** Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. */
+  readonly picturePath?: string;
+  /** How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. */
+  readonly profile?: string | null;
+  /** Path to an .ies file from a lamp maker, instead of profile. */
+  readonly profilePath?: string;
+  /** Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard. */
+  readonly size?: number;
+  /** Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard. */
+  readonly sunAngle?: number;
+  /** Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. */
+  readonly temperature?: number | null;
+  /** Width of an area light in meters. */
+  readonly width?: number;
+}
+
+export interface SkyEditTool {
+  /** set uses this sky. remove goes back to the preset sky. inspect only reports it. */
+  readonly action: "set" | "remove" | "inspect";
+  /** Direction of the sun in degrees clockwise from north. 90 is east, 270 is west. */
+  readonly azimuth?: number;
+  /** Date there, as YYYY-MM-DD. */
+  readonly date?: string;
+  /** Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth. */
+  readonly elevation?: number;
+  /** 0 is mountain air, 1 a milky summer day. The default is 0.25. */
+  readonly haze?: number;
+  /** Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
+  readonly latitude?: number;
+  /** Place in degrees, positive to the east. */
+  readonly longitude?: number;
+  /** Turns north clockwise from -Z, in degrees. East is +X at 0. */
+  readonly north?: number;
+  /** Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees. */
+  readonly stars?: boolean;
+  /** Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. */
+  readonly sunLight?: string | null;
+  /** Time on clocks there, as HH:MM from 00:00 to 23:59. */
+  readonly time?: string;
+  /** Hours that clocks there are ahead of UTC, with daylight saving time. */
+  readonly utcOffset?: number;
+}
+
+export interface LightMixTool {
+  /** inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. */
+  readonly action: "inspect" | "picture" | "apply";
+  /** Camera name or UUID. The shot camera by default. */
+  readonly camera?: string;
+  /** Frame. The first by default. */
+  readonly frame?: number;
+  /** Height in pixels. */
+  readonly height?: number;
+  /** Return the picture in the reply too. */
+  readonly includeImage?: boolean;
+  /** Changes, one for each group. Groups that are left out stay as they are. */
+  readonly mixes?: readonly ({ readonly group: string; readonly on?: boolean; readonly stops?: number; readonly tint?: Vector; })[];
+  /** Path of a .png or .exr file for the picture. An .exr also holds each light group. */
+  readonly outputPath?: string;
+  /** Samples for each pixel, 1 to 4096. More gives less grain. */
+  readonly samples?: number;
+  /** Width in pixels. */
+  readonly width?: number;
+}
+
 export interface SceneVolumeTool {
   /** Operation */
   readonly action: "add" | "update" | "remove" | "inspect";
@@ -2270,8 +2298,14 @@ export interface ImportSceneTool {
   readonly paths: readonly string[];
   /** Default import. inspect reads the files and changes nothing. */
   readonly action?: "import" | "inspect";
+  /** With earlier replace, also add objects that only the file has now (default true). */
+  readonly addNew?: boolean;
   /** What one unit of an Alembic file is (default meters). */
   readonly alembicUnit?: "meters" | "centimeters" | "millimeters";
+  /** What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. */
+  readonly earlier?: "add" | "replace";
+  /** With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. */
+  readonly editedHere?: "ask" | "keep" | "replace";
   /** Replace the current document instead of adding to it (default false). */
   readonly replaceScene?: boolean;
   /** Folder that linked images and layers may be read from. */
@@ -2367,15 +2401,71 @@ export interface ObjectAttachToBoneTool {
   readonly place?: "keep" | "bone" | "hand";
 }
 
+export interface ObjectRuleSetTool {
+  /** Name or ID of the object that the rule moves. */
+  readonly object: string;
+  /** keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'. */
+  readonly bone?: string;
+  /** Animation name or ID for the pose to go by. Default the active one. */
+  readonly clip?: string;
+  /** Edit this rule instead of adding one. Settings that are left out stay. See constraint_list. */
+  readonly constraintID?: string;
+  /** Whether the rule is on. Default true. */
+  readonly enabled?: boolean;
+  /** The pose to go by for the distance, for followMix and for the result. Default 0. */
+  readonly frame?: number;
+  /** stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch. */
+  readonly gap?: number;
+  /** moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
+  readonly goesOn?: boolean;
+  /** stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default). */
+  readonly headroom?: number;
+  /** Strength from 0 to 1. Default 1. It can have keys. */
+  readonly influence?: number;
+  /** limitScale: largest scale [x, y, z]. */
+  readonly largest?: Vector;
+  /** stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it. */
+  readonly leans?: boolean;
+  /** keepDistance: meters between the two origins. Default the distance at 'frame'. */
+  readonly length?: number;
+  /** stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was. */
+  readonly level?: number;
+  /** followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
+  readonly members?: readonly ({ readonly target: string; readonly bone?: string; readonly share?: number; })[];
+  /** moveInStepWith: what the object does in answer. */
+  readonly result?: { readonly axis?: "x" | "y" | "z"; readonly end?: number; readonly kind?: "move" | "turn" | "size"; readonly start?: number; };
+  /** The kind of rule. Required for a new one. */
+  readonly rule?: "keepDistance" | "stayOnSurface" | "matchObject" | "limitScale" | "followMix" | "moveInStepWith";
+  /** keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). */
+  readonly slide?: "none" | "x" | "y" | "z";
+  /** limitScale: smallest scale [x, y, z]. */
+  readonly smallest?: Vector;
+  /** moveInStepWith: the movement of the target that drives it. */
+  readonly source?: { readonly axis?: "x" | "y" | "z"; readonly end?: number; readonly kind?: "move" | "turn" | "size"; readonly start?: number; };
+  /** What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor. */
+  readonly target?: string;
+  /** keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. */
+  readonly way?: "rod" | "rope" | "bumper" | "rest" | "neverThrough" | "ride";
+  /** stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot. */
+  readonly width?: number;
+}
+
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
-  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
+  /** Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
   readonly collision?: readonly ({ readonly shape: "box" | "sphere" | "capsule" | "convex" | "mesh"; readonly center?: Vector; readonly height?: number; readonly object?: string; readonly radius?: number; readonly rotationDegrees?: Vector; readonly size?: Vector; })[];
   /** Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
   readonly hideBelow?: number;
   /** LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
   readonly levels?: readonly ({ readonly below?: number; readonly keepBorders?: boolean; readonly object?: string; readonly triangles?: number; })[];
+  /** How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080. */
+  readonly screenPixels?: number;
+}
+
+export interface GameAssetTexturesTool {
+  /** Mesh objects whose images to bring down, each with everything below it. */
+  readonly objects: readonly string[];
 }
 
 export interface GameAssetCheckTool {
@@ -2385,7 +2475,7 @@ export interface GameAssetCheckTool {
   readonly engine?: "gltf" | "unreal" | "unity" | "godot";
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
   readonly format?: "fbx" | "glb" | "gltf";
-  /** Objects to check, each with everything below it. By default all objects with detail levels or collision. */
+  /** Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked. */
   readonly objects?: readonly string[];
 }
 
@@ -2416,6 +2506,19 @@ export interface GameAssetExportTool {
   readonly outputPath?: string;
   /** Replace files that are already there. Default false. */
   readonly overwrite?: boolean;
+  /** Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false. */
+  readonly unlit?: boolean;
+}
+
+export interface GameAssetFarPictureTool {
+  /** Mesh objects, each drawn on its own. */
+  readonly objects: readonly string[];
+  /** Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images. */
+  readonly below?: number;
+  /** Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round. */
+  readonly cards?: number;
+  /** Add a card for a camera that looks down. Default false. */
+  readonly fromAbove?: boolean;
 }
 
 export interface GameAssetHollowTool {
@@ -2757,6 +2860,173 @@ export interface MeshBudgetTool {
   readonly symmetric?: boolean;
 }
 
+export interface CharacterHandsTool {
+  /** Name or UUID of the character or its armature. */
+  readonly character: string;
+  /** How far to go toward it, 0 to 1. Default 0.5. */
+  readonly amount?: number;
+  /** Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
+  readonly clip?: string;
+  /** On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
+  readonly curl?: number;
+  /** With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
+  readonly frame?: number;
+  /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
+  readonly grip?: string;
+  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
+  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
+  readonly side?: "left" | "right" | "both";
+  /** -1 presses the fingers together, 1 fans them out. Default 0. */
+  readonly spread?: number;
+  /** -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
+  readonly thumb?: number;
+  /** A second pose to blend with. */
+  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+  readonly wrist?: boolean;
+}
+
+export interface CharacterRuffleTool {
+  /** add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. */
+  readonly action: "add" | "change" | "remove" | "list";
+  /** Name or UUID of the character, its armature or something it wears. */
+  readonly character: string;
+  /** Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
+  readonly bloomers?: boolean;
+  /** The cloth, such as #f0e6d2. */
+  readonly color?: string;
+  /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
+  readonly depth?: number;
+  /** plain, a folded hem, or lace with holes. */
+  readonly edge?: "plain" | "folded" | "lace";
+  /** 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
+  readonly evenness?: number;
+  /** Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
+  readonly facing?: number;
+  /** 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
+  readonly flare?: number;
+  /** How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+  readonly fullness?: number;
+  /** Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
+  readonly gathers?: number;
+  /** Tiers above each other, 1 to 8. */
+  readonly layers?: number;
+  /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+  readonly length?: number;
+  /** Lets the hems fly up, as in a turn. 0.0 to 1.0. */
+  readonly lift?: number;
+  /** How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
+  readonly opening?: number;
+  /** Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0. */
+  readonly over?: number;
+  /** For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. */
+  readonly place?: "waist" | "neck" | "sleeves" | "wrists";
+  /** How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+  readonly points?: number;
+  /** A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. */
+  readonly print?: "none" | "cardSuits" | "trim" | "dots" | "stripes" | "checks";
+  /** How much shorter it is in front than behind. 0.0 to 0.8. */
+  readonly rise?: number;
+  /** Name or UUID of the ruffle to change or remove. */
+  readonly ruffle?: string;
+  /** Another number gives other folds, 0 to 1000000. */
+  readonly seed?: number;
+  /** Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
+  readonly slit?: number;
+  /** How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
+  readonly spread?: number;
+  /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
+  readonly start?: number;
+  /** For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
+  readonly stiffness?: number;
+  /** A line of stitches above the edge. */
+  readonly stitches?: boolean;
+  /** Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. */
+  readonly style?: "layeredSkirt" | "cardSkirt" | "overskirt" | "heavyCloth" | "collar" | "sleeves" | "cuffs";
+  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
+  readonly swing?: number;
+  /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
+  readonly swirl?: number;
+  /** 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
+  readonly symbolRows?: number;
+  /** How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
+  readonly symbolSize?: number;
+  /** Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
+  readonly symbols?: readonly string[];
+  /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
+  readonly top?: number;
+  /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
+  readonly triangles?: number;
+  /** Lace and stitches, such as #fff8e8. */
+  readonly trim?: string;
+  /** Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0. */
+  readonly waves?: number;
+}
+
+export interface CharacterStrapTool {
+  /** Name or UUID of the character, its armature or something it wears. Dress it first. */
+  readonly character: string;
+  /** For a lacing: ends in a bow. */
+  readonly bow?: boolean;
+  /** For points: true goes back to the first point. */
+  readonly closed?: boolean;
+  /** 0.5 is light for games, 1 is usual, 2 is for close-ups. */
+  readonly detail?: number;
+  /** For a corset: how far its lower edge comes to a point in front, in meters. */
+  readonly dip?: number;
+  /** 0 square to 1 round. */
+  readonly edge?: number;
+  /** For a lacing: 2 to 40 pairs. */
+  readonly eyelets?: number;
+  /** Everything on the strap. This list takes the place of the old one. */
+  readonly fittings?: readonly ({ readonly kind: "buckle" | "loop" | "rivet" | "ring" | "pouch" | "vial" | "key" | "watch" | "tail"; readonly count?: number; readonly place?: number; readonly size?: number; readonly spacing?: number; })[];
+  /** Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. */
+  readonly form?: "strap" | "lacing" | "corset" | "sole";
+  /** How far up the part: 0 at its lower end to 1 at its upper end. */
+  readonly height?: number;
+  /** 0 to 24. */
+  readonly holes?: number;
+  /** Degrees that it leans to the front, -60 to 60. */
+  readonly lean?: number;
+  /** Such as #6b4a2f. */
+  readonly leather?: string;
+  /** The color of buckles and hooks. */
+  readonly metal?: string;
+  /** Name of a new strap. */
+  readonly name?: string;
+  /** How far the end goes on beyond the buckle, in meters. */
+  readonly overlap?: number;
+  /** For a corset: 4 to 32. */
+  readonly panels?: number;
+  /** The part of the body it goes around, or up along with span. */
+  readonly part?: "neck" | "chest" | "waist" | "hips" | "corset" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
+  /** Instead of a part: places on the surface that it runs along, in the space of the character. */
+  readonly points?: readonly (readonly number[])[];
+  /** True takes off the named strap, or all of them when none is named. */
+  readonly remove?: boolean;
+  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. */
+  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "bracers" | "boots";
+  /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
+  readonly span?: number;
+  /** A line of stitches along both edges. */
+  readonly stitched?: boolean;
+  /** Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
+  readonly strap?: string;
+  /** Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle. */
+  readonly sweep?: number;
+  /** Meters. For a lacing, of the cord. */
+  readonly thickness?: number;
+  /** The color of stitches and cords. */
+  readonly thread?: string;
+  /** Degrees that it leans to the side, -60 to 60. */
+  readonly tilt?: number;
+  /** Where it closes: degrees from the front of the body toward its left. 0 is the front. */
+  readonly turn?: number;
+  /** Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
+  readonly width?: number;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -2903,7 +3173,7 @@ export interface ObjectTransformTool {
 export interface ObjectDuplicateTool {
   /** Object name or UUID to duplicate. */
   readonly object: string;
-  /** List what belongs to it, such as a held sword or a horse, so the copies stay together. */
+  /** More objects to copy in the same step, such as a horse beside its rider, so the copies stay together. */
   readonly alongside?: readonly string[];
   /** Share base mesh data with source object (default false). */
   readonly linked?: boolean;
@@ -3219,7 +3489,7 @@ export interface UVProjectTool {
 export interface UVUnwrapAndPackTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Automatically mark UV seams if none exist (default true). */
+  /** Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap. */
   readonly autoMarkSeams?: boolean;
   /** Island gutter padding in pixels (default 4). */
   readonly paddingPixels?: number;
@@ -3262,6 +3532,8 @@ export interface MaterialCreateTool {
   readonly subsurfaceColor?: Vector;
   /** Built-in surface pattern that needs no texture (default 'none'). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
+  /** How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
+  readonly tintDepth?: number;
   /** Light through glass, 0 to 1. */
   readonly transmission?: number;
 }
@@ -3290,6 +3562,8 @@ export interface EnvironmentSetTool {
   readonly hdriVisibleInBackground?: boolean;
   /** Environment lighting preset. */
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
+  /** Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
+  readonly softAurora?: boolean;
 }
 
 export interface ClipActionTool {
@@ -3352,11 +3626,13 @@ export interface RenderFrameTool {
   readonly denoise?: boolean;
   /** Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). */
   readonly engine?: "raster" | "pathtracer";
+  /** Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
+  readonly estimateOnly?: boolean;
   /** Focus distance in meters. Defaults to the camera's, then the project's. */
   readonly focusDistance?: number;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
-  /** Render height in pixels (16-4096, default 512). */
+  /** Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
   readonly height?: number;
   /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
@@ -3368,11 +3644,15 @@ export interface RenderFrameTool {
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
+  /** Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. */
+  readonly size?: "HD" | "4K" | "8K" | "16K";
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
   /** Transparent background (default false). */
   readonly transparent?: boolean;
-  /** Render width in pixels (16-4096, default 512). */
+  /** Light a scene that has no lights or sky of its own with one of the app's looks. */
+  readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
+  /** Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
   readonly width?: number;
 }
 
@@ -3721,6 +4001,8 @@ export interface RigAddIkTool {
   readonly targetObject?: string;
   /** World-space IK target position [x,y,z]. */
   readonly targetPosition?: Vector;
+  /** With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false. */
+  readonly tiltsWithTarget?: boolean;
   /** IK blend weight in [0, 1] (default 1.0). */
   readonly weight?: number;
 }
@@ -3872,6 +4154,8 @@ export interface ConfigurePostProcessTool {
   readonly ssaoIntensity?: number;
   /** SSAO world-space hemisphere radius in meters [0.05..4]. */
   readonly ssaoRadius?: number;
+  /** Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do. */
+  readonly ssaoSurroundingsOnly?: boolean;
   /** View transform / filmic tone mapper (default 'aces'). */
   readonly toneMapper?: "aces" | "agx" | "neutral";
   /** Subtle radial studio vignette [0..1]. */
@@ -7434,7 +7718,7 @@ export interface ConstraintAddTool {
   readonly radius?: number;
   /** Angular velocity in deg/s for orbitAround (default 45.0). */
   readonly speedDegreesPerSecond?: number;
-  /** Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+  /** Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
   readonly targetBone?: string;
   /** Target name or UUID, required for a new Child Of. */
   readonly targetObject?: string;
@@ -7636,9 +7920,39 @@ export class Tools {
     this.session = session;
   }
 
-  /** Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
-  characterFace(settings: CharacterFaceTool): Promise<ToolReply> {
-    return this.session.tool("character_face", settings);
+  /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
+  cadLinkLoad(settings: CadLinkLoadTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_load", settings);
+  }
+
+  /** Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work. */
+  cadLinkRefresh(settings: CadLinkRefreshTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_refresh", settings);
+  }
+
+  /** Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters. */
+  cadLinkStatus(): Promise<ToolReply> {
+    return this.session.tool("cad_link_status");
+  }
+
+  /** Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
+  cadLinkFinish(settings: CadLinkFinishTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_finish", settings);
+  }
+
+  /** Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
+  cadLinkStudio(settings: CadLinkStudioTool = {}): Promise<ToolReply> {
+    return this.session.tool("cad_link_studio", settings);
+  }
+
+  /** Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */
+  cadLinkSculpt(settings: CadLinkSculptTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_sculpt", settings);
+  }
+
+  /** Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged. */
+  cadLinkReturn(settings: CadLinkReturnTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_return", settings);
   }
 
   /** Attach a seeded tree prototype with editable density and coverage fields. */
@@ -7761,6 +8075,11 @@ export class Tools {
     return this.session.tool("material_real_size", settings);
   }
 
+  /** Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit. */
+  materialRelief(settings: MaterialReliefTool = {}): Promise<ToolReply> {
+    return this.session.tool("material_relief", settings);
+  }
+
   /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
   materialAnime(settings: MaterialAnimeTool): Promise<ToolReply> {
     return this.session.tool("material_anime", settings);
@@ -7871,17 +8190,17 @@ export class Tools {
     return this.session.tool("uv_layout_image", settings);
   }
 
-  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step. */
   textureSet(settings: TextureSetTool): Promise<ToolReply> {
     return this.session.tool("texture_set", settings);
   }
 
-  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step. */
   detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
     return this.session.tool("detail_bake", settings);
   }
 
-  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
   lightBake(settings: LightBakeTool): Promise<ToolReply> {
     return this.session.tool("light_bake", settings);
   }
@@ -7911,7 +8230,7 @@ export class Tools {
     return this.session.tool("rig_pose_edit", settings);
   }
 
-  /** Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. */
+  /** Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve. */
   rigBoneRelation(settings: RigBoneRelationTool): Promise<ToolReply> {
     return this.session.tool("rig_bone_relation", settings);
   }
@@ -7966,19 +8285,9 @@ export class Tools {
     return this.session.tool("character_dress", settings);
   }
 
-  /** Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
-  characterHands(settings: CharacterHandsTool): Promise<ToolReply> {
-    return this.session.tool("character_hands", settings);
-  }
-
-  /** Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
-  characterRuffle(settings: CharacterRuffleTool): Promise<ToolReply> {
-    return this.session.tool("character_ruffle", settings);
-  }
-
-  /** Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step. */
-  characterStrap(settings: CharacterStrapTool): Promise<ToolReply> {
-    return this.session.tool("character_strap", settings);
+  /** Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
+  characterFace(settings: CharacterFaceTool): Promise<ToolReply> {
+    return this.session.tool("character_face", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
@@ -7989,6 +8298,11 @@ export class Tools {
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
   rigAnimate(settings: RigAnimateTool): Promise<ToolReply> {
     return this.session.tool("rig_animate", settings);
+  }
+
+  /** Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame. */
+  motionToKeys(settings: MotionToKeysTool): Promise<ToolReply> {
+    return this.session.tool("motion_to_keys", settings);
   }
 
   /** List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit. */
@@ -8056,6 +8370,21 @@ export class Tools {
     return this.session.tool("object_shatter", settings);
   }
 
+  /** Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
+  lightEdit(settings: LightEditTool): Promise<ToolReply> {
+    return this.session.tool("light_edit", settings);
+  }
+
+  /** Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together. */
+  skyEdit(settings: SkyEditTool): Promise<ToolReply> {
+    return this.session.tool("sky_edit", settings);
+  }
+
+  /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+  lightMix(settings: LightMixTool): Promise<ToolReply> {
+    return this.session.tool("light_mix", settings);
+  }
+
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
   sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
     return this.session.tool("scene_volume", settings);
@@ -8091,7 +8420,7 @@ export class Tools {
     return this.session.tool("mesh_paint_colors", settings);
   }
 
-  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene. */
   importScene(settings: ImportSceneTool): Promise<ToolReply> {
     return this.session.tool("import_scene", settings);
   }
@@ -8111,12 +8440,22 @@ export class Tools {
     return this.session.tool("object_attach_to_bone", settings);
   }
 
+  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+  objectRuleSet(settings: ObjectRuleSetTool): Promise<ToolReply> {
+    return this.session.tool("object_rule_set", settings);
+  }
+
   /** Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
   gameAssetSet(settings: GameAssetSetTool): Promise<ToolReply> {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
+  /** Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step. */
+  gameAssetTextures(settings: GameAssetTexturesTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_textures", settings);
+  }
+
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }
@@ -8126,7 +8465,12 @@ export class Tools {
     return this.session.tool("game_asset_export", settings);
   }
 
-  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step. */
+  /** Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step. */
+  gameAssetFarPicture(settings: GameAssetFarPictureTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_far_picture", settings);
+  }
+
+  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step. */
   gameAssetHollow(settings: GameAssetHollowTool): Promise<ToolReply> {
     return this.session.tool("game_asset_hollow", settings);
   }
@@ -8201,6 +8545,21 @@ export class Tools {
     return this.session.tool("mesh_budget", settings);
   }
 
+  /** Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
+  characterHands(settings: CharacterHandsTool): Promise<ToolReply> {
+    return this.session.tool("character_hands", settings);
+  }
+
+  /** Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+  characterRuffle(settings: CharacterRuffleTool): Promise<ToolReply> {
+    return this.session.tool("character_ruffle", settings);
+  }
+
+  /** Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step. */
+  characterStrap(settings: CharacterStrapTool): Promise<ToolReply> {
+    return this.session.tool("character_strap", settings);
+  }
+
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
   collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
     return this.session.tool("collection_export_all", settings);
@@ -8246,7 +8605,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
@@ -8326,7 +8685,7 @@ export class Tools {
     return this.session.tool("uv_project", settings);
   }
 
-  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts. */
   uvUnwrapAndPack(settings: UVUnwrapAndPackTool): Promise<ToolReply> {
     return this.session.tool("uv_unwrap_and_pack", settings);
   }
@@ -8586,7 +8945,7 @@ export class Tools {
     return this.session.tool("animation_create_turntable", settings);
   }
 
-  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding. */
   uvSmartUnwrap(settings: UVSmartUnwrapTool): Promise<ToolReply> {
     return this.session.tool("uv_smart_unwrap", settings);
   }
@@ -9516,12 +9875,12 @@ export class Tools {
     return this.session.tool("mesh_proportional_transform", settings);
   }
 
-  /** Add an object constraint, or edit an existing Child Of by constraintID. */
+  /** Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set. */
   constraintAdd(settings: ConstraintAddTool): Promise<ToolReply> {
     return this.session.tool("constraint_add", settings);
   }
 
-  /** List all active Object Constraints on an object. */
+  /** List the constraints and rules of an object, with their settings. */
   constraintList(settings: ConstraintListTool): Promise<ToolReply> {
     return this.session.tool("constraint_list", settings);
   }

@@ -30,7 +30,7 @@ final class MissingTargetRenderTests: XCTestCase {
             let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: try RenderJobRunner.preflight(request: request),
                                                  backend: MockFrameRenderBackend())
             XCTAssertEqual(result.state, .completed, result.errorMessage ?? "")
-            XCTAssertEqual(result.diagnostics.count { $0.message.contains("‘Child Of’") }, reports, "\(result.diagnostics.map(\.message))")
+            XCTAssertEqual(result.diagnostics.count { $0.message.contains("‘Carried By’") }, reports, "\(result.diagnostics.map(\.message))")
         }
     }
 }

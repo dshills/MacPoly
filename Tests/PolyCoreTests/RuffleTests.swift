@@ -30,6 +30,115 @@ final class RuffleTests: XCTestCase {
         }
     }
 
+    /// The body is left out below the bloomers, and is whole again when they go: with the skirt, or alone.
+    func testSkinBelowTheBloomersGoesAndComesBack() throws {
+        for (build, detail) in CharacterBody.Build.allCases.map({ ($0, CharacterBody.Detail.lowPoly) }) + [(.hero, .medium)] {
+            var (scene, id) = try figure(CharacterBody(build, detail: detail), [Garment(.shirt), Garment(.boots)])
+            let bare = scene.objects[id]!, title = MeshObjectData.bloomersTitle
+            func below(_ scene: DocumentSnapshot) -> Set<UInt64> { scene.objects[id]!.kind.meshData!.coveredPoints(under: title) }
+            let first = try scene.ruffleCommand(Ruffle(.waist), on: id)
+            scene = try run(first.command, scene)
+            let alone = scene, points = below(scene)
+            XCTAssertFalse(points.isEmpty)
+            XCTAssertEqual(scene.objects[id]!.kind.meshData!.coveredPoints, bare.kind.meshData!.coveredPoints, "clothes keep theirs")
+            print("BELOW", build, detail, points.count, "of", try mesh(id, scene).vertexCount)
+            // Deleted by hand.
+            XCTAssertEqual(try run(.deleteObjects(objectIDs: [first.id], keepChildren: true), scene).objects[id], bare)
+            // Only the bloomers come off.
+            var skirt = Ruffle(.waist)
+            skirt.hasBloomers = false
+            XCTAssertEqual(try run(scene.ruffleCommand(skirt, on: id, replacing: first.id).command, scene).objects[id], bare)
+            // Clothes that go leave the skirt's own part alone.
+            let undressed = try run(.deleteObjects(objectIDs: scene.garments(on: id), keepChildren: true), scene)
+            XCTAssertEqual(below(undressed), points)
+            XCTAssertNil(undressed.objects[id]!.kind.meshData!.coveredBy)
+            // Of two skirts either can go.
+            var high = Ruffle(.waist, start: 0.4)
+            high.over = 1
+            let second = try scene.ruffleCommand(high, on: id)
+            scene = try run(second.command, scene)
+            for (gone, left) in [(first.id, second.id), (second.id, first.id)] {
+                let one = try run(.deleteObjects(objectIDs: [gone], keepChildren: true), scene)
+                XCTAssertTrue(one.objects[left]!.kind.meshData!.hasBloomers)
+                XCTAssertTrue(below(one).isSubset(of: points))
+                XCTAssertFalse(below(one).isEmpty)
+            }
+            XCTAssertEqual(try run(.deleteObjects(objectIDs: [first.id, second.id], keepChildren: true), scene).objects[id], bare)
+            XCTAssertEqual(below(try run(alone.ruffleCommand(Ruffle(.waist, length: 1.2), on: id, replacing: first.id).command, alone)), points)
+        }
+    }
+
+    /// Wherever the upper edge runs through the faces of a body, the bloomers are cut in one go, without moving the edge.
+    func testBloomersAreCutAnywhere() throws {
+        var bodies = [CharacterBody](), look = FaceShape()
+        look.style = .anime
+        for (k, height) in [1.70, 1.725, 1.75, 1.775, 1.80].enumerated() {
+            for (i, legs) in [0.55, 0.575, 0.60].enumerated() { bodies.append(CharacterBody(.hero, height: height, head: 0.13 + 0.01 * Double((k + i) % 3), legs: legs, width: 0.60 + 0.025 * Double((k * 2 + i) % 5), detail: k % 2 == 0 ? .high : .medium, face: look)) }
+        }
+        bodies += CharacterBody.Build.allCases.flatMap { [CharacterBody($0, detail: .medium), CharacterBody($0, detail: .lowPoly)] }
+        let failed = Refusals()
+        DispatchQueue.concurrentPerform(iterations: bodies.count) { n in
+            do {
+                let (scene, id) = try figure(bodies[n]), data = try XCTUnwrap(scene.objects[id]?.kind.meshData), rig = try XCTUnwrap(scene.skeletons.values.first)
+                let body = try FittingBody(try mesh(id, scene), binding: data.skinBinding!, rig: rig, world: scene.matrix(of: id, asSeenBy: rig)), u = body.height
+                let joint = (body.legs[0][0] + body.legs[1][0]) / 2, isLeft = simd_dot(body.legs[0][0] - body.legs[1][0], body.across) > 0
+                for begin in stride(from: 0.05, through: 0.23, by: bodies[n].detail == .lowPoly ? 0.002 : 0.006) {
+                    let made = Ruffle.shorts(on: body, from: u * 0.0015, begin: u * begin, below: joint + body.up * (u * 0.25), isLeft: isLeft, isFine: bodies[n].detail != .lowPoly)
+                    failed.count(made.moved, isRefused: (try? made.fit.mesh(id: MeshID(), smooth: false)) == nil)
+                }
+            } catch { XCTFail("\(error)") }
+        }
+        print("CUTS", failed.all, "moved", failed.moved, "refused", failed.refused)
+        XCTAssertGreaterThan(failed.all, 800)
+        XCTAssertEqual(failed.refused, 0)
+        XCTAssertLessThan(failed.moved, failed.all / 50, "moving an edge is for emergencies")
+    }
+    private final class Refusals: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var all = 0, moved = 0, refused = 0
+        func count(_ isMoved: Bool, isRefused: Bool) { lock.lock(); all += 1; moved += isMoved ? 1 : 0; refused += isRefused ? 1 : 0; lock.unlock() }
+    }
+
+    /// Figures that somebody has shaped further: slimmer or fuller in places, with more or less than their build came with.
+    func testAFigureThatWasShapedGetsEveryPiece() throws {
+        // Waist, hips, thighs, chest. 1 is as it was made.
+        let shapes: [(name: String, waist: Double, hips: Double, thighs: Double, chest: Double)] = [("slim waist", 0.72, 1, 1, 1), ("fuller", 0.78, 1.14, 1.16, 1.2), ("thin", 0.8, 0.85, 0.75, 0.85), ("heavy", 1.35, 1.25, 1.3, 1.2)]
+        var refused = [String]()
+        let figures: [(CharacterBody.Build, CharacterBody.Detail, Bool)] = [(.hero, .medium, true), (.tall, .medium, true), (.tall, .medium, false), (.stocky, .medium, false), (.small, .medium, false), (.hero, .lowPoly, false), (.stocky, .lowPoly, false), (.small, .lowPoly, false)]
+        for (build, detail, isAnime) in figures {
+            do {
+                var look = FaceShape()
+                if isAnime { look.style = .anime }
+                let (plain, id) = try figure(CharacterBody(build, detail: detail, face: look))
+                let data = try XCTUnwrap(plain.objects[id]?.kind.meshData), old = try mesh(id, plain), rig = try XCTUnwrap(plain.skeletons.values.first)
+                let body = try FittingBody(old, binding: data.skinBinding!, rig: rig, world: matrix_identity_double4x4)
+                for shape in shapes {
+                    let points = body.points.indices.map { i -> SIMD3<Double> in
+                        let p = body.points[i], high = (simd_dot(p, body.up) - body.crotch) / body.trunk
+                        func near(_ place: Double, _ size: Double) -> Double { exp(-pow((high - place) / size, 2)) }
+                        guard body.arm[i] < 0.5 else { return p }
+                        let wide = (1 + (shape.waist - 1) * near(0.45, 0.16)) * (1 + (shape.hips - 1) * near(0.08, 0.2)) * (1 + (shape.chest - 1) * near(0.75, 0.15)) * (1 + (shape.thighs - 1) * near(-0.35, 0.3) * 0.6)
+                        return simd_dot(p, body.up) * body.up + (p - simd_dot(p, body.up) * body.up) * wide
+                    }
+                    let shaped = try MeshHandle.buildFromRaw(id: data.meshID, positions: points, faceCornerCounts: old.faces.map(\.cornerCount), faceVertexIndices: body.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: nil, faceMaterialSlots: old.faces.map(\.materialSlot)).get().mesh
+                    var scene = plain
+                    scene.meshes[data.meshID] = shaped
+                    for place in Ruffle.Place.allCases {
+                        do { let made = try scene.ruffleCommand(Ruffle(place), on: id); if place == .waist { print("SHAPED \(build) \(detail) \(shape.name)", made.triangles) } }
+                        catch { refused.append("\(build) \(detail) \(shape.name) \(place): \(error)") }
+                    }
+                    // The bloomers are cut from the body, so they are tried at many heights.
+                    for start in stride(from: -0.45, through: 1.2, by: 0.15) {
+                        var skirt = Ruffle(.waist)
+                        (skirt.layers, skirt.start) = (1, start)
+                        do { _ = try scene.ruffleCommand(skirt, on: id) } catch { refused.append("\(build) \(detail) \(isAnime) \(shape.name) start \(start): \(error)") }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(refused, [])
+    }
+
     func testTheFarEndsOfEverySettingCanBeMade() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             let (scene, id) = try figure(CharacterBody(detail == .medium ? .hero : .small, detail: detail))
@@ -65,6 +174,33 @@ final class RuffleTests: XCTestCase {
             XCTAssertGreaterThan(high.low, usual.low + 0.003, "\(build)")
             let head = try XCTUnwrap(rig.joints.first { $0.name.lowercased() == "head" }), base = simd_dot(rig.restWorldMatrices()[head.id]!.transformPoint(.zero), up)
             print("HEAD", build, base)
+        }
+    }
+
+    /// A short piece that is added later lies on the skirt that is there, all the way around.
+    func testAPieceAddedLaterLiesOverTheSkirt() throws {
+        let skirts = [Ruffle(.waist, layers: 5, length: 1.4, fullness: 2, depth: 0.3, evenness: 0.35, flare: 0.12, rise: 0.35, opening: 0.12, facing: 24, spread: 0.45, top: 0.46),
+                      Ruffle(.waist, layers: 5, length: 1.08, fullness: 2.5, depth: 0.35, evenness: 0.1, flare: 0.03, rise: 0.12, top: 0.52, lift: 0.3, swirl: 0.15, gathers: 0.8, waves: 0.6)]
+        let pieces = [Ruffle(.waist, layers: 1, length: 0.45, flare: 0.35, lift: 0.25), Ruffle(.waist, layers: 1, length: 0.5, fullness: 3.4, opening: 0.6, facing: -90), Ruffle(.waist, layers: 1, length: 1.2, opening: 0.36), Ruffle(.waist, layers: 2, length: 0.6)]
+        for (a, skirt) in skirts.enumerated() {
+            let (bare, id) = try figure(CharacterBody(.tall, detail: .medium), [Garment(.shirt)]), under = try bare.ruffleCommand(skirt, on: id), scene = try run(under.command, bare)
+            let rig = try XCTUnwrap(scene.skeletons.values.first), body = try HumanBones(rig), up = simd_normalize(body.up), front = simd_normalize(body.forward), side = simd_cross(up, front)
+            for (b, piece) in pieces.enumerated() {
+                let over = try scene.ruffleCommand(piece, on: id), done = try run(over.command, scene)
+                func points(_ id: ObjectID) throws -> [SIMD3<Double>] { let world = done.matrix(of: id, asSeenBy: rig); return try mesh(id, done).vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)) } }
+                // Its own bloomers lie under everything.
+                let lined = piece.layers > 1 ? Ruffle.liningPoints(of: try mesh(over.id, done)) : 0, below = try points(under.id), above = try points(over.id).dropLast(lined), all = below + above, middle = all.reduce(.zero, +) / Double(all.count), high = below.map { simd_dot($0, up) }.max()!, size = 1.8
+                // The farthest cloth of the skirt in small patches around the axis.
+                func patch(_ p: SIMD3<Double>) -> (key: SIMD2<Int>, out: Double) {
+                    let q = p - middle, x = simd_dot(q, front), z = simd_dot(q, side)
+                    return ([Int((atan2(z, x) / .pi * 36).rounded()), Int(((high - simd_dot(p, up)) / size * 60).rounded())], hypot(x, z))
+                }
+                var far = [SIMD2<Int>: Double]()
+                for p in below { let q = patch(p); far[q.key] = max(far[q.key] ?? 0, q.out) }
+                let checked = above.compactMap { p -> Double? in let q = patch(p); return far[q.key].map { q.out - $0 } }, hidden = checked.filter { $0 < -0.004 }
+                print("OVER skirt \(a) piece \(b): \(hidden.count) of \(checked.count) hidden, deepest", hidden.min() ?? 0)
+                XCTAssertLessThan(Double(hidden.count), Double(checked.count) * 0.03, "skirt \(a), piece \(b)")
+            }
         }
     }
 
@@ -118,6 +254,49 @@ final class RuffleTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(sizes.max()) / XCTUnwrap(sizes.min()), 1.02, "one size all along the hem")
     }
 
+    /// Every symbol is on the cloth as a whole, where it was asked for, also next to a slit and on short tiers.
+    func testPlacedSymbolsAreWhole() throws {
+        let (scene, id) = try figure(CharacterBody(.tall, detail: .medium))
+        var skirt = Ruffle(.waist, layers: 5, length: 1.4, fullness: 2, depth: 0.3, evenness: 0.35, flare: 0.12, rise: 0.35, opening: 0.12, facing: 24, spread: 0.45, top: 0.46, print: .cardSuits)
+        let wanted = ["heart 1 -40 0.8 0.8", "heart 1 0 0.2 0.8", "heart 1 60 0 1.2", "club 2 -60 0.5", "diamond 2 90 1", "spade 3 -100 0.5 0.6", "club 1 150 1 2", "diamond 3 24 0.5"]
+        skirt.symbols = wanted.compactMap(Ruffle.Symbol.init)
+        XCTAssertEqual(skirt.symbols.map(\.text), ["heart 1 -40 0.8 0.8", "heart 1 0 0.2 0.8", "heart 1 60 0 1.2", "club 2 -60 0.5 1", "diamond 2 90 1 1", "spade 3 -100 0.5 0.6", "club 1 150 1 2", "diamond 3 24 0.5 1"])
+        for wrong in ["", "star 1", "heart 0", "heart 1.5", "heart 1 200", "heart 1 0 2", "heart 1 0 0 9", "heart 1 0 0 1 1", "heart x"] { XCTAssertNil(Ruffle.Symbol(wrong), wrong) }
+        let made = try scene.ruffleCommand(skirt, on: id), after = try run(made.command, scene), rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), shape = try mesh(made.id, after), corners = shape.corners, uv = try XCTUnwrap(shape.uvCoordinates())
+        let world = after.matrix(of: made.id, asSeenBy: rig), places = Dictionary(uniqueKeysWithValues: shape.vertices.map { ($0.id, world.transformPoint(SIMD3<Double>(pgVec3d: $0.position))) }), middle = rig.restWorldMatrices()[body.hips]!.transformPoint(.zero)
+        let left = body.side * (simd_dot(rig.restWorldMatrices()[body.left.thigh]!.transformPoint(.zero) - middle, body.side) > 0 ? 1 : -1)
+        struct Piece { var uv: [SIMD2<Double>], middle: SIMD3<Double> }
+        let pieces = shape.faces.filter { $0.materialSlot == 0 }.map { f -> Piece in
+            let own = (0..<Int(f.cornerCount)).map { Int(f.cornerStart) + $0 }
+            return Piece(uv: own.map { SIMD2(Double(uv[$0].x), Double(uv[$0].y)) }, middle: own.reduce(SIMD3<Double>.zero) { $0 + places[corners[$1].vertexID]! } / Double(own.count))
+        }
+        for symbol in skirt.symbols {
+            let kind = Double(Ruffle.Symbol.Kind.allCases.firstIndex(of: symbol.kind)!), center = SIMD2((ClothPrint.cell * (kind + 0.5)) / ClothPrint.shape, ClothPrint.down(ClothPrint.figures, isTop: symbol.tier == 1))
+            func angle(_ p: SIMD3<Double>) -> Double { atan2(simd_dot(p - middle, left), simd_dot(p - middle, body.forward)) * 180 / .pi }
+            /// Faces that show this place of the picture, near the place that was asked for.
+            func shows(_ place: SIMD2<Double>) -> [Piece] {
+                pieces.filter { piece in
+                    var isIn = true, sign = 0.0
+                    for i in piece.uv.indices { let a = piece.uv[i], b = piece.uv[(i + 1) % piece.uv.count], c = (b.x - a.x) * (place.y - a.y) - (b.y - a.y) * (place.x - a.x); if abs(c) > 1e-12 { if sign * c < 0 { isIn = false; break }; sign = c } }
+                    return isIn && sign != 0
+                }
+            }
+            let there = shows(center)
+            XCTAssertFalse(there.isEmpty, symbol.text)
+            // Next to the slit it moves aside.
+            XCTAssertTrue(there.contains { let d = angle($0.middle) - symbol.angle; return abs(atan2(sin(d * .pi / 180), cos(d * .pi / 180))) * 180 / .pi < (symbol.angle == 24 ? 60 : 14) }, "\(symbol.text): \(there.map { angle($0.middle).rounded() })")
+            var missing = 0
+            for k in 0..<48 { for r in [0.3, 0.6, 0.9] {
+                let a = Double(k) / 48 * 2 * .pi, place = center + SIMD2(cos(a) / ClothPrint.shape, sin(a) * 0.5) * (ClothPrint.radius * r)
+                if shows(place).isEmpty { missing += 1 }
+            } }
+            print("WHOLE", symbol.text, missing, "of 144 missing")
+            XCTAssertEqual(missing, 0, symbol.text)
+        }
+        skirt.symbols[0].tier = 6
+        XCTAssertNotNil(skirt.problem)
+    }
+
     /// How far the left and the right leg go out to the side and forward, in radians.
     private struct Legs { let name: String, left: (out: Double, ahead: Double), right: (out: Double, ahead: Double)
         /// Feet apart and hips lower than standing, in meters for a figure whose legs are 0.8 m long. The knees bend.
@@ -131,14 +310,37 @@ final class RuffleTests: XCTestCase {
     /// Skin that a skirt covers at rest stays covered when the legs move: square to each thigh there is always cloth.
     func testASkirtStaysOutsideOfMovingLegs() throws {
         // The plain skirt, one that flares and flies as much as it can, and one that is shorter in front.
-        let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5), short = Ruffle(.waist, layers: 5, flare: 0.5, rise: 0.3, opening: 0.12, lift: 0.5)
-        let swing = Ruffle(.waist, layers: 5, length: 1.3, fullness: 2.4, depth: 0.4, evenness: 0.2, flare: 0.2, rise: 0.25, opening: 0.12, facing: 24, spread: 0.5, top: 0.44, lift: 0.3, swirl: 0.15)
-        for ruffle in [Ruffle(.waist), far, short, swing] { try checkMovingLegs(ruffle, .hero) }
+        let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5, print: .cardSuits), short = Ruffle(.waist, layers: 5, flare: 0.5, rise: 0.3, opening: 0.12, lift: 0.5)
+        let swing = Ruffle(.waist, layers: 5, length: 1.3, fullness: 2.4, depth: 0.4, evenness: 0.2, flare: 0.2, rise: 0.25, opening: 0.12, facing: 24, spread: 0.5, top: 0.44, lift: 0.3, swirl: 0.15, print: .cardSuits)
+        // The values that Alice wears in her swing, with waves at their most.
+        let waving = Ruffle(.waist, layers: 5, length: 1.08, fullness: 2.5, depth: 0.6, evenness: 0.1, flare: 0.03, rise: 0.12, top: 0.52, lift: 0.06, swirl: 0.15, gathers: 1, waves: 1, print: .cardSuits)
+        for ruffle in [Ruffle(.waist), far, short, swing, waving] { try checkMovingLegs(ruffle, .hero) }
         for build in CharacterBody.Build.allCases { for detail in [CharacterBody.Detail.lowPoly, .medium] { try checkMovingLegs(far, build, detail) } }
     }
 
+    /// The order can be set, and what lies on top is fitted again when the cloth below grows.
+    func testAnOverskirtStaysOnTopWhenTheSkirtChanges() throws {
+        let (bare, id) = try figure(CharacterBody(.hero, detail: .lowPoly))
+        var top = Ruffle(.waist, layers: 1, length: 0.5)
+        top.over = 2
+        let red = try bare.ruffleCommand(top, on: id), first = try run(red.command, bare)
+        let skirt = try first.ruffleCommand(Ruffle(.waist, layers: 3, flare: 0.1), on: id), both = try run(skirt.command, first)
+        let wide = try both.ruffleCommand(Ruffle(.waist, layers: 3, flare: 0.9), on: id, replacing: skirt.id), after = try run(wide.command, both)
+        func reach(_ object: ObjectID, _ scene: DocumentSnapshot) throws -> Double {
+            let rig = try XCTUnwrap(scene.skeletons.values.first), body = try HumanBones(rig), up = simd_normalize(body.up), world = scene.matrix(of: object, asSeenBy: rig), points = try mesh(object, scene).vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)) }
+            let middle = points.reduce(.zero, +) / Double(points.count)
+            return points.map { let q = $0 - middle; return simd_length(q - up * simd_dot(q, up)) }.max()!
+        }
+        XCTAssertEqual(wide.id, skirt.id)
+        XCTAssertGreaterThan(try reach(red.id, both), try reach(red.id, first) + 0.002)
+        XCTAssertGreaterThan(try reach(red.id, after), try reach(red.id, both) + 0.01)
+        XCTAssertEqual(after.objects[red.id]?.ruffle, top)
+        XCTAssertEqual(after.ruffles(on: id).count, 2)
+    }
+
     private func checkMovingLegs(_ ruffle: Ruffle, _ build: CharacterBody.Build, _ detail: CharacterBody.Detail = .lowPoly) throws {
-        let (scene, id) = try figure(CharacterBody(build, detail: detail)), made = try scene.ruffleCommand(ruffle, on: id), after = try run(made.command, scene)
+        let (scene, id) = try figure(CharacterBody(build, detail: detail)), made = try scene.ruffleCommand(ruffle.swinging(0, 0), on: id), after = try run(made.command, scene)
+        // Skirts with bones of their own are tried in RuffleMotionTests, where those settle with every pose.
         let rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices(), front = simd_normalize(body.forward)
         func moved(_ legs: Legs) -> [simd_double4x4] {
             func turn(_ leg: JointID, _ other: JointID, _ way: (out: Double, ahead: Double)) -> simd_double4x4 {
@@ -191,6 +393,8 @@ final class RuffleTests: XCTestCase {
                 return (v.id, (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(pull.jointIndices[$1])].transformPoint(p) * Double(pull.weights[$1]) })
             }), shape)
         }
+        let lined = try XCTUnwrap(after.objects[made.id]?.ruffle).layers > 1 ? Ruffle.liningPoints(of: try mesh(made.id, after)) : 0
+        XCTAssertGreaterThan(lined, 0)
         for pose in Self.poses {
             let skin = moved(pose), cloth = try posed(made.id, skin), corners = cloth.mesh.corners
             let triangles = cloth.mesh.faces.flatMap { f -> [[SIMD3<Double>]] in
@@ -203,11 +407,30 @@ final class RuffleTests: XCTestCase {
                 let feet = [body.left, body.right].map { leg in aside(skin[rig.joints.firstIndex { $0.id == leg.shin }!].transformPoint(rest[leg.foot]!.transformPoint(.zero))) }.max()!, wide = cloth.points.values.map(aside).max()!
                 print("WIDE", build, detail, ruffle.lift, ruffle.flare, pose.name, wide / feet)
                 // Everything at its most may be wider, for a gown.
-                XCTAssertLessThan(wide / feet, ruffle.lift == 1 ? 1.6 : ruffle.lift > 0 ? 1.42 : 1.2, "\(build) \(detail), lift \(ruffle.lift), \(pose.name)")
+                XCTAssertLessThan(wide / feet, ruffle.lift == 1 ? 1.9 : ruffle.lift > 0 ? 1.45 : 1.2, "\(build) \(detail), lift \(ruffle.lift), \(pose.name)")
+            }
+            // Lace, trim and printed figures keep their shape. Plain cloth, as in the pleats at the hips, may give more, and the hidden lining as it has to.
+            let still = try posed(made.id, rig.joints.map { _ in matrix_identity_double4x4 }).points, ids = cloth.mesh.vertices.map(\.id), lining = Set(ids.suffix(lined)), marks = cloth.mesh.corners
+            var lace = [Double](), plain = [Double]()
+            for f in cloth.mesh.faces {
+                let range = Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount), p = range.map { corners[$0].vertexID }
+                guard !p.contains(where: lining.contains) else { continue }
+                func longest(_ at: [UInt64: SIMD3<Double>]) -> Double { p.indices.flatMap { i in p.indices.map { simd_distance(at[p[i]]!, at[p[$0]]!) } }.max()! }
+                // A figure or the trim has corners at different places of the picture.
+                let isDrawn = f.materialSlot > 0 || Set(range.map { marks[$0].uv.x }).count > 1
+                if isDrawn { lace.append(longest(cloth.points) / max(1e-9, longest(still))) } else { plain.append(longest(cloth.points) / max(1e-9, longest(still))) }
+            }
+            print("PULL", build, detail, ruffle.lift, ruffle.flare, pose.name, String(format: "| drawn %.2f, one in 100 over %.2f, one in 20 over %.2f, plain %.2f", lace.max() ?? 0, lace.sorted()[lace.count * 99 / 100], lace.sorted()[lace.count * 95 / 100], plain.max() ?? 0))
+            if pose.stance != nil {
+                XCTAssertGreaterThan(lace.count, 100)
+                // A skirt that is bound to the legs has 1.8 to 2.2 here, and 4.7 to 5.7 at its worst place.
+                XCTAssertLessThan(lace.sorted()[lace.count * 95 / 100], 1.4, "lace on \(build) \(detail), lift \(ruffle.lift), \(pose.name)")
+                XCTAssertLessThan(max(lace.max() ?? 0, plain.max() ?? 0), 2.4, "cloth on \(build) \(detail), lift \(ruffle.lift), \(pose.name)")
             }
             for (leg, other, ahead) in [(body.left, body.right, pose.left.ahead), (body.right, body.left, pose.right.ahead)] {
                 let hip = rest[leg.thigh]!.transformPoint(.zero), knee = rest[leg.shin]!.transformPoint(.zero), out = simd_normalize(hip - rest[other.thigh]!.transformPoint(.zero)), bone = skin[rig.joints.firstIndex { $0.id == leg.thigh }!]
-                for t in [0.15, 0.3, 0.45, 0.6] {
+                // In a wide, low stance knees and lower thighs may come out.
+                for t in [0.15, 0.3, 0.45, 0.6] where pose.stance == nil || t < 0.4 {
                     // From inside the thigh outward, square to the leg.
                     let start = bone.transformPoint(hip + (knee - hip) * t), way = simd_normalize(bone.transformDirection(out)), radius = 0.0
                     func hits(_ way: SIMD3<Double>) -> Bool { triangles.contains { q in

@@ -647,6 +647,7 @@ export interface RigGetFields {
 export interface RigGetResult {
   name: string;
   bones: Json[];
+  groups: Json[];
   poses: Json[];
   ik: Json[];
   shapes: Json[];
@@ -708,6 +709,22 @@ export interface RigMirrorBoneFields {
 /** What rig.mirrorBone returns. */
 export interface RigMirrorBoneResult {
   bones: Json[];
+}
+
+/** The fields of rig.group. */
+export interface RigGroupFields {
+  skeletonID: string;
+  operation?: "add" | "update" | "remove" | "ready" | "colors" | "showAll";
+  groupID?: string;
+  name?: string;
+  bones?: readonly string[];
+  groupColor?: "blue" | "teal" | "violet" | "yellow" | "red" | "gray" | "none";
+  visible?: boolean;
+}
+
+/** What rig.group returns. */
+export interface RigGroupResult {
+  groups: Json[];
 }
 
 /** The fields of rig.removePose. */
@@ -1289,6 +1306,19 @@ export interface TexturesBakeLightResult {
   notes: string[];
 }
 
+/** The fields of textures.bakePointLight. */
+export interface TexturesBakePointLightFields {
+  ids: readonly string[];
+  settings?: object;
+}
+
+/** What textures.bakePointLight returns. */
+export interface TexturesBakePointLightResult {
+  ids: string[];
+  points: number;
+  notes: string[];
+}
+
 /** The fields of textures.removeLight. */
 export interface TexturesRemoveLightFields {
   ids: readonly string[];
@@ -1392,6 +1422,7 @@ export interface MaterialSettings {
   sheenRoughness?: number;
   transmission?: number;
   ior?: number;
+  tintDepth?: number;
   dispersion?: number;
   iridescence?: number;
   iridescenceThicknessNM?: number;
@@ -2158,7 +2189,7 @@ export class Commands extends Session {
     return (await this.command("object.detachFromBone", fields)) as unknown as ObjectDetachFromBoneResult;
   }
 
-  /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+  /** Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature. */
   async rigGet(fields: RigGetFields): Promise<RigGetResult> {
     return (await this.command("rig.get", fields)) as unknown as RigGetResult;
   }
@@ -2196,6 +2227,11 @@ export class Commands extends Session {
   /** Copies a bone and those below it to the other side. */
   async rigMirrorBone(fields: RigMirrorBoneFields): Promise<RigMirrorBoneResult> {
     return (await this.command("rig.mirrorBone", fields)) as unknown as RigMirrorBoneResult;
+  }
+
+  /** Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working. */
+  async rigGroup(fields: RigGroupFields): Promise<RigGroupResult> {
+    return (await this.command("rig.group", fields)) as unknown as RigGroupResult;
   }
 
   /** Deletes a saved pose. */
@@ -2238,7 +2274,7 @@ export class Commands extends Session {
     return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
   }
 
-  /** Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
+  /** Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
   async characterRuffle(fields: CharacterRuffleFields): Promise<CharacterRuffleResult> {
     return (await this.command("character.ruffle", fields)) as unknown as CharacterRuffleResult;
   }
@@ -2383,12 +2419,12 @@ export class Commands extends Session {
     return (await this.command("palette.edit", fields)) as unknown as PaletteEditResult;
   }
 
-  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object. */
   async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
     return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
   }
 
-  /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+  /** Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}. */
   async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
     return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
   }
@@ -2398,7 +2434,12 @@ export class Commands extends Session {
     return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
   }
 
-  /** Takes baked light and its UV map away again. */
+  /** Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+  async texturesBakePointLight(fields: TexturesBakePointLightFields): Promise<TexturesBakePointLightResult> {
+    return (await this.command("textures.bakePointLight", fields)) as unknown as TexturesBakePointLightResult;
+  }
+
+  /** Takes baked light away again, from images with their UV map and from points. */
   async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
     await this.command("textures.removeLight", fields);
   }

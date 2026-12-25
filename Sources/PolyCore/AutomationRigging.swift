@@ -11,6 +11,7 @@ enum AutomationRigging {
         "rig.lockBone": ["skeletonID", "boneID", "locked"], "rig.parentBone": ["skeletonID", "boneID", "parentBoneID"],
         "rig.getWeights": ["id"], "rig.setWeights": ["id", "skeletonID", "bones", "joints", "weights", "indices"],
         "rig.mirrorBone": ["skeletonID", "boneID"], "rig.removePose": ["skeletonID", "poseID"],
+        "rig.group": ["skeletonID", "operation", "groupID", "name", "bones", "groupColor", "visible"],
         "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "faceStyle", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
@@ -30,6 +31,12 @@ enum AutomationRigging {
         "mesh.layers": ["id"], "mesh.addLayer": ["id", "layer", "name"], "mesh.setLayer": ["id", "layer", "layerID", "name", "index", "active", "render"],
         "mesh.removeLayer": ["id", "layer", "layerID"], "physics.refine": ["id"]
     ]
+
+    private static func groupRecords(_ rig: SkeletonResource) -> [[String: Any]] {
+        (rig.rigAuthoring?.collections ?? []).map {
+            ["id": $0.id.uuidString, "name": $0.name, "bones": $0.joints.map(\.uuidString), "color": $0.color?.rawValue ?? "none", "visible": !$0.isHidden]
+        }
+    }
 
     /// Nil when the command belongs to someone else.
     static func perform(_ a: Action, scene: DocumentSnapshot, services: AutomationServices) throws -> Outcome? {
@@ -78,7 +85,7 @@ enum AutomationRigging {
         }
         if a.op == "character.face" { return try AutomationFace.perform(a, scene: scene) }
         if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
-        if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene) }
+        if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene, services: services) }
         if a.op == "character.hands" { return try AutomationHands.perform(a, scene: scene, services: services) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
         if a.op == "character.strap" { return try AutomationStrap.perform(a, scene: scene) }
@@ -108,6 +115,7 @@ enum AutomationRigging {
                     return item
                 },
                 "poses": settings.poses.map { ["id": $0.id.uuidString, "name": $0.name] },
+                "groups": groupRecords(rig),
                 "ik": rig.ikConstraints.map { ["id": $0.id.uuidString, "name": $0.name, "boneID": $0.endEffectorJointID.uuidString, "weight": $0.weight] as [String: Any] },
                 "shapes": settings.correctives.map { ["shapeKeyID": $0.shapeKeyID.uuidString, "boneID": $0.jointID.uuidString] }
             ])
@@ -132,6 +140,48 @@ enum AutomationRigging {
             let made = try rig.mirrorBranch(try bone(a.boneID).id)
             var outcome = changed("Mirror Bones")
             outcome.output = ["bones": made.map { ["boneID": $0.key.uuidString, "newBoneID": $0.value.uuidString] }.sorted { $0["boneID"]! < $1["boneID"]! }]
+            return outcome
+
+        case "rig.group":
+            func group() throws -> UUID {
+                guard let found = settings.collections.first(where: { $0.id == a.groupID }) else { throw AutomationError("\(a.op): 'groupID' must name a bone group of this armature. rig.get lists them.") }
+                return found.id
+            }
+            /// Only what is given changes. A color of none takes the color away.
+            func edit(_ id: UUID) throws {
+                let color = try a.groupColor.flatMap { name -> BoneGroupColor? in
+                    guard name == "none" || BoneGroupColor(rawValue: name) != nil else {
+                        throw AutomationError("\(a.op): 'groupColor' must be \(BoneGroupColor.allCases.map(\.rawValue).joined(separator: ", ")) or none.")
+                    }
+                    return BoneGroupColor(rawValue: name)
+                }
+                let joints = try a.bones.map { ids in
+                    for id in ids { _ = try bone(id, "bones") }
+                    return rig.joints.map(\.id).filter(ids.contains)
+                }
+                try rig.editBoneGroup(id) { group in
+                    if let name = a.name { group.name = name }
+                    if a.groupColor != nil { group.color = color }
+                    if let visible = a.visible { group.isHidden = !visible }
+                    if let joints { group.joints = joints }
+                }
+            }
+            let label: String
+            switch a.operation ?? "update" {
+            case "add":
+                guard let bones = a.bones, !bones.isEmpty else { throw AutomationError("\(a.op): 'bones' must name the bones of the new group.") }
+                for id in bones { _ = try bone(id, "bones") }
+                try edit(try rig.addBoneGroup(name: a.name, joints: Set(bones)))
+                label = "New Bone Group"
+            case "update": try edit(try group()); label = "Change Bone Group"
+            case "remove": try rig.removeBoneGroup(try group()); label = "Delete Bone Group"
+            case "ready": try rig.addReadyGroups(); label = "Make Bone Groups"
+            case "colors": try rig.addGroupColors(); label = "Color Bone Groups"
+            case "showAll": rig.showAllBones(); label = "Show All Bones"
+            default: throw AutomationError("\(a.op): 'operation' must be add, update, remove, ready, colors or showAll.")
+            }
+            var outcome = changed(label)
+            outcome.output = ["groups": groupRecords(rig)]
             return outcome
 
         case "rig.removePose":

@@ -42,7 +42,22 @@ struct FaceSection: View {
                 }
                 .disabled(object.locked)
             }
+        } else if isPlainPerson {
+            StudioSection("Face", systemImage: "face.smiling", open: true, identifier: "macpoly.inspector.face.plain") {
+                VStack(alignment: .leading, spacing: 8) {
+                    StudioHint("The sliders for eyes, nose, mouth and chin come with an anime figure.")
+                    Button("Add an Anime Figure", systemImage: "plus") { editor.addAnimeFigure() }
+                        .controlSize(.small).help("Puts one beside this figure and selects it. Its face sliders are here at once.").accessibilityIdentifier("macpoly.face.addAnime")
+                }
+            }
         }
+    }
+
+    /// A person with bones whose face came without settings.
+    private var isPlainPerson: Bool {
+        let scene = editor.snapshot
+        guard object.garment == nil, object.hair == nil, let rig = object.kind.meshData?.skinBinding?.skeletonID, scene.wearer(following: rig) == object.id, let bones = scene.skeletons[rig] else { return false }
+        return (try? HumanBones(bones)) != nil
     }
 
     private func look(_ look: FaceLook) -> some View {

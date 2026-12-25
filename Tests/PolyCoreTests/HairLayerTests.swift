@@ -43,6 +43,44 @@ final class HairLayerTests: XCTestCase {
         XCTAssertNotNil(braid.problem)
     }
 
+    func testAGuideBendsUnderThePointerAndItsNeighborsFollow() throws {
+        let (scene, id) = try hero(), head = try scene.hairHead(of: id)
+        var side = HairLayer("Side", guides: [[[0.45, 0.4, 0.1], [0.55, 0.1, 0.1], [0.58, -0.2, 0.1], [0.58, -0.5, 0.1], [0.58, -0.8, 0.1]]])
+        side.isMirrored = true
+        let other = HairLayer("Other", guides: [[[0, 0.5, 0], [0, 0.6, 0.4], [0, 0.2, 0.7]]])
+        func look(_ x: Double, _ y: Double) throws -> HairGuideDrag.Ray { try XCTUnwrap(.init(origin: [x, y, 5], direction: [0, 0, -1])) }
+        func handle(_ x: Double, _ y: Double) throws -> HairGuideDrag.Handle? { try HairGuideDrag.handle(under: look(x, y), beside: look(x + 0.05, y), in: [other, side], chosen: side.id) }
+        // The mirrored side has points of its own, and empty space has none.
+        XCTAssertEqual(try handle(0.59, -0.21), .init(layer: side.id, guide: 0, point: 2))
+        XCTAssertEqual(try handle(-0.59, -0.21), .init(layer: side.id, guide: 0, point: 2, isFlipped: true))
+        XCTAssertEqual(try handle(0.01, 0.2)?.layer, other.id)
+        XCTAssertNil(try handle(1.2, 0))
+        for (x, sign) in [(0.59, 1.0), (-0.59, -1.0)] {
+            let held = try XCTUnwrap(HairGuideDrag(XCTUnwrap(handle(x, -0.21)), in: [other, side], on: head, ray: look(x, -0.21)))
+            let bent = try XCTUnwrap(held.bent(to: look(x + 0.3 * sign, -0.31))).guides[0], old = side.guides[0]
+            // It goes outward on both sides by as much as the pointer, and does not jump to it.
+            XCTAssertEqual(bent[2], old[2] + [0.3, -0.1, 0], accuracy: 1e-6)
+            XCTAssertEqual(bent[3], old[3] + [0.15, -0.05, 0], accuracy: 1e-6)
+            XCTAssertEqual(bent[0], old[0], accuracy: 1e-9)
+        }
+        // Pushed into the head, the lock lies on the skin.
+        let inward = try XCTUnwrap(XCTUnwrap(HairGuideDrag(.init(layer: side.id, guide: 0, point: 1), in: [side], on: head, ray: look(0.55, 0.1))).bent(to: look(0.1, 0.1))).guides[0][1]
+        XCTAssertGreaterThan(simd_length(inward), head.radius(simd_normalize(inward)) + 0.019)
+    }
+
+    func testRemovingTheLastLockOfALayerTakesTheLayerAlong() throws {
+        let (scene, id) = try hero()
+        var style = try scene.drawnStyle(.layered, on: id)
+        let first = try XCTUnwrap(style.layers?.first), count = try XCTUnwrap(style.layers?.count)
+        for left in stride(from: first.guides.count - 1, through: 0, by: -1) {
+            style = try style.removing(.init(layer: first.id, guide: 0, point: 0))
+            XCTAssertEqual(style.layers?.first { $0.id == first.id }?.guides.count, left == 0 ? nil : left)
+        }
+        XCTAssertEqual(style.layers?.count, count - 1)
+        style.layers = [HairLayer("One", guides: [first.guides[0]])]
+        XCTAssertThrowsError(try style.removing(.init(layer: XCTUnwrap(style.layers?.first).id, guide: 0, point: 0)))
+    }
+
     func testTonesFollowTheHairAndBlackHairShinesClearly() throws {
         let (start, id) = try hero()
         // The ready styles leave the band of light to the look, so this hair asks for a painted one.

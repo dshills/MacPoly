@@ -309,6 +309,13 @@ public enum BoneAttachmentMotion {
         var held = [ObjectID](), constraints = Set<UUID>(), watching = [ObjectID: Set<UUID>]()
         for id in scene.objectOrder where !gone.objects.contains(id) {
             for constraint in scene.objects[id]?.constraints ?? [] {
+                guard constraint.bone != nil || constraint.links.isEmpty else {
+                    // The deletion itself takes out the parts of a mix whose character goes.
+                    if constraint.links.contains(where: { (gone.rigs.contains($0.skeletonID) || gone.joints.contains($0.jointID)) && $0.characterID.map(gone.objects.contains) != true }) {
+                        watching[id, default: []].insert(constraint.id)
+                    }
+                    continue
+                }
                 guard let link = constraint.bone, gone.rigs.contains(link.skeletonID) || gone.joints.contains(link.jointID)
                         || link.characterID.map(gone.objects.contains) == true else { continue }
                 // The deletion itself takes this rule off and names the object.
@@ -334,7 +341,10 @@ public enum BoneAttachmentMotion {
         change.influence += added.influence
         for index in change.placements.indices {
             guard let lost = watching[change.placements[index].objectID] else { continue }
-            change.placements[index].constraints.removeAll { lost.contains($0.id) }
+            change.placements[index].constraints = change.placements[index].constraints.compactMap { constraint in
+                guard lost.contains(constraint.id) else { return constraint }
+                return constraint.mappingBones { gone.rigs.contains($0.skeletonID) || gone.joints.contains($0.jointID) ? nil : $0 }
+            }
         }
         if !watching.isEmpty { change.notes.append("\(watching.count == 1 ? "One object" : "\(watching.count) objects") followed a bone that is gone, and no longer does.") }
         if held.isEmpty { return .batch(commands: [.changeAttachments(change), command], label: command.undoLabel) }
@@ -348,7 +358,7 @@ public enum BoneAttachmentMotion {
     /// Copies objects, also to other projects. What is attached to a character that is not copied has nothing to hold it there,
     /// so the copy also knows how it stands free, in the place where it is now.
     public static func copy(_ ids: [ObjectID], in scene: DocumentSnapshot, at moment: Moment) throws -> ObjectClip {
-        let (lost, characters) = scene.leftBehind(by: ids)
+        let ids = scene.withCompanions(ids), (lost, characters) = scene.leftBehind(by: ids)
         guard !characters.isEmpty else { return try scene.copyObjects(ids) }
         var stage = scene
         stage.isReadOnly = false
@@ -357,7 +367,12 @@ public enum BoneAttachmentMotion {
             stage.objects[id]?.locked = false
             for index in stage.objects[id]?.constraints.indices ?? 0..<0 {
                 // A bone that is known without its character goes with it all the same.
-                guard let rule = stage.objects[id]?.constraints[index], rules.contains(rule.id), let old = rule.bone, old.characterID == nil else { continue }
+                guard let rule = stage.objects[id]?.constraints[index], rules.contains(rule.id) else { continue }
+                guard let old = rule.bone else {
+                    stage.objects[id]?.constraints[index] = rule.mappingBones { BoneLink(skeletonID: $0.skeletonID, jointID: $0.jointID, characterID: $0.characterID ?? scene.skeletons[$0.skeletonID]?.carrier?.objectID) } ?? rule
+                    continue
+                }
+                guard old.characterID == nil else { continue }
                 let bone = BoneLink(skeletonID: old.skeletonID, jointID: old.jointID, characterID: scene.skeletons[old.skeletonID]?.carrier?.objectID)
                 if var attachment = rule.kind.attachment {
                     attachment.bone = bone

@@ -28,6 +28,16 @@ final class ToolGuideTests: XCTestCase {
         XCTAssertEqual(all["tools"]?.arrayValue?.count, MCPToolRegistry.allSchemas.count)
     }
 
+    /// Nobody should be asked for permission when an agent only wants to look.
+    func testToolsThatOnlyReadSaySo() {
+        for tool in ["geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails"] {
+            XCTAssertEqual(MCPToolGuide.annotations(for: tool)["readOnlyHint"], .bool(true), tool)
+        }
+        for tool in ["geo_nodes_edit_graph", "geo_group_edit", "rig_set_weights"] {
+            XCTAssertEqual(MCPToolGuide.annotations(for: tool)["readOnlyHint"], .bool(false), tool)
+        }
+    }
+
     func testPlainWordsFindTheTool() {
         for (words, tool) in [("spiral staircase", "object_add_spiral_staircase"), ("round the edges", "mesh_bevel"), ("make a hole", "mesh_boolean"),
                               ("fog", "configure_atmosphere"), ("cloth", "physics_simulate_cloth"), ("sunset sky", "environment_set"),
@@ -39,7 +49,7 @@ final class ToolGuideTests: XCTestCase {
 
     /// What an AI that built a game character searched for. The best answer has to come first.
     func testGameWordsFindTheToolFirst() {
-        for (words, tool) in [("level of detail for games", "game_asset_set"), ("collision for unreal", "game_asset_set"), ("check game ready", "game_asset_check"),
+        for (words, tool) in [("level of detail for games", "game_asset_set"), ("collision for unreal", "game_asset_set"), ("impostor cards for distant trees", "game_asset_far_picture"), ("check game ready", "game_asset_check"),
                               ("export fbx", "game_asset_export"), ("palette texture atlas", "game_asset_palette"), ("import a picture", "image_add"), ("low poly character", "character_add"), ("feet sliding", "motion_check"), ("put bones in a standing person", "rig_add_human"),
                               ("idle walk animation cycle", "character_moves"), ("animate with whole poses", "rig_animate"), ("retarget animation to another skeleton", "move_transfer"), ("mocap bvh onto my character", "move_transfer"), ("copy a move from a video", "move_transfer"), ("style theme", "scene_palette_harmonize")] {
             XCTAssertEqual(MCPToolGuide.search(words).first?.name, tool, "\(words): \(MCPToolGuide.search(words).prefix(4).map(\.name))")

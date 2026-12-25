@@ -30,8 +30,12 @@ public struct LightTracer: Sendable {
     /// Lamps with a size throw soft shadows and need many tries. The others look the same every time.
     private let wide: [EvaluatedLight], sharp: [EvaluatedLight]
     private let all: [EvaluatedLight]
+    /// Lamps with a size, an outline or a pattern.
+    private let shapes: [ObjectID: LightShapes.Shape]
+    private let objects: [UInt32: ObjectID]
     private let surfaces: [MaterialID: Surface]
     private let maps: [ImageID: TexturePaintCanvas]
+    private let finishes: [ImageID: SurfaceDataMap]
     private let sky: Sky
     private let calibrated: Bool
     private static let near: Float = 0.00005
@@ -40,16 +44,21 @@ public struct LightTracer: Sendable {
         guard !packet.hasBlockingErrors else { throw PolyCoreError.invalidOperation("Repair the scene before its light can be baked.") }
         scene = try CPURayScene(packet: packet, isCancelled: isCancelled)
         all = packet.lights.filter { $0.renderVisible && $0.intensity > 0 }
-        wide = all.filter { if case .area = $0.kind { true } else { false } }
-        sharp = all.filter { if case .area = $0.kind { false } else { true } }
+        let shapes = Dictionary(zip(all.map(\.objectID), LightShapes(all, images: packet.images).shapes).filter { !$0.1.isPlain }) { first, _ in first }
+        wide = all.filter { LampSample.isWide($0, shape: shapes[$0.objectID]) }
+        sharp = all.filter { !LampSample.isWide($0, shape: shapes[$0.objectID]) }
+        self.shapes = shapes
+        objects = packet.pickIDToObjectID
         calibrated = packet.calibratedLighting
-        var surfaces = [MaterialID: Surface](), maps = [ImageID: TexturePaintCanvas]()
+        var surfaces = [MaterialID: Surface](), maps = [ImageID: TexturePaintCanvas](), finishes = [ImageID: SurfaceDataMap]()
         for (id, material) in packet.materials {
-            func map(_ binding: TextureBinding?) throws -> ImageID? {
+            func map(_ binding: TextureBinding?, finish: Bool = false) throws -> ImageID? {
                 // Rays know the ordinary map of a surface only.
                 guard let binding, binding.uvLayerID == nil, binding.udimTiles == nil, let image = packet.images[binding.imageID],
                       !image.isMissingOrCorrupt, image.format != .hdr else { return nil }
-                if maps[binding.imageID] == nil { maps[binding.imageID] = try TexturePaintCanvas(decoding: image) }
+                if finish {
+                    if finishes[binding.imageID] == nil { finishes[binding.imageID] = try SurfaceDataMap(image) }
+                } else if maps[binding.imageID] == nil { maps[binding.imageID] = try TexturePaintCanvas(decoding: image) }
                 return binding.imageID
             }
             if isCancelled() { throw CancellationError() }
@@ -62,19 +71,23 @@ public struct LightTracer: Sendable {
             surface.glass = Float(material.transmissionFactor)
             surface.mode = material.alphaMode
             surface.colorMap = try map(material.baseColorTexture)
-            surface.metalMap = try map(material.metallicRoughnessTexture)
+            surface.metalMap = try map(material.metallicRoughnessTexture, finish: true)
             surface.glowMap = try map(material.emissiveTexture)
             surfaces[id] = surface
         }
         self.surfaces = surfaces
         self.maps = maps
+        self.finishes = finishes
         let environment = packet.environment
         let dome: HDRIImageBuffer
-        if let id = environment.hdriImageID, let image = packet.images[id], !image.isMissingOrCorrupt,
+        if let sunSky = environment.sunSky {
+            // The sun is a lamp of the scene. Its small disc in the sky would only add grain.
+            dome = HDRILoader.sky(sunSky, width: 256, height: 128, showsSun: false)
+        } else if let id = environment.hdriImageID, let image = packet.images[id], !image.isMissingOrCorrupt,
            let decoded = try? HDRILoader.decodeRadianceHDR(data: image.encodedBytes) {
             dome = decoded
         } else {
-            dome = HDRILoader.generateProceduralHDRI(preset: environment.preset)
+            dome = HDRILoader.generateProceduralHDRI(preset: environment.preset, softAurora: environment.softAurora)
         }
         sky = Sky(width: dome.width, height: dome.height, values: dome.float32RGBA, strength: Float(environment.ambientIntensity),
                   turn: Float(environment.hdriRotationDegrees * .pi / 180))
@@ -106,9 +119,9 @@ public struct LightTracer: Sendable {
         // Lamps of a size need many tries for a soft shadow. A shift from point to point turns bands into fine grain.
         for sample in 0..<samples {
             random = RaySampler(number, 0, sample, stratified: true)
-            sum += light(of: wide, at: origin, normal: point.normal, face: point.face, random: &random)
+            sum += light(of: wide, on: point.object, at: origin, normal: point.normal, face: point.face, random: &random)
             // A few tries are for see-through surfaces, which let some of the rays pass.
-            if sample < tries { sum += light(of: sharp, at: origin, normal: point.normal, face: point.face, random: &random) * (Float(samples) / Float(tries)) }
+            if sample < tries { sum += light(of: sharp, on: point.object, at: origin, normal: point.normal, face: point.face, random: &random) * (Float(samples) / Float(tries)) }
             var direction = random.hemisphere(point.normal)
             let rise = simd_dot(direction, point.face)
             if rise <= 0 { direction = simd_normalize(direction + point.face * (0.02 - rise)) }
@@ -124,12 +137,12 @@ public struct LightTracer: Sendable {
     }
 
     /// Lamps at one point of a white surface that sends light back evenly.
-    private func light(of lights: [EvaluatedLight], at p: RGB, normal: RGB, face: RGB, random: inout RaySampler) -> RGB {
+    private func light(of lights: [EvaluatedLight], on object: ObjectID?, at p: RGB, normal: RGB, face: RGB, random: inout RaySampler) -> RGB {
         var sum = RGB.zero
         for light in lights {
-            var draw = SIMD2<Float>.zero
-            if case .area = light.kind { draw = random.pair() }
-            guard let lamp = LampSample(light, at: p, draw: draw, calibrated: calibrated) else { continue }
+            if let object, !light.shaping.reach.includes(object) { continue }
+            let shape = shapes[light.objectID], draw = LampSample.isWide(light, shape: shape) ? random.pair() : .zero
+            guard let lamp = LampSample(light, at: p, draw: draw, calibrated: calibrated, shape: shape) else { continue }
             let slope = simd_dot(normal, lamp.direction)
             guard slope > 0, simd_dot(face, lamp.direction) > 0 else { continue }
             var way = RGB.one
@@ -181,8 +194,8 @@ public struct LightTracer: Sendable {
             // With many lamps, one of them stands for all.
             if all.count > 2 {
                 let pick = all[min(all.count - 1, Int(random.unit() * Float(all.count)))]
-                sum += carried * light(of: [pick], at: origin, normal: normal, face: face, random: &random) * Float(all.count)
-            } else { sum += carried * light(of: all, at: origin, normal: normal, face: face, random: &random) }
+                sum += carried * light(of: [pick], on: objects[hit.pickID], at: origin, normal: normal, face: face, random: &random) * Float(all.count)
+            } else { sum += carried * light(of: all, on: objects[hit.pickID], at: origin, normal: normal, face: face, random: &random) }
             d = random.hemisphere(normal)
             if simd_dot(d, face) <= 0 { d = simd_normalize(d + face * (0.02 - simd_dot(d, face))) }
             bounce += 1
@@ -212,7 +225,7 @@ public struct LightTracer: Sendable {
             look.color *= linear(c)
             look.alpha *= Float(c.w) / 255
         }
-        if let map = look.metalMap.flatMap({ maps[$0] }) { look.metal *= Float(map.pixel(atUV: hit.uv).z) / 255 }
+        if let map = look.metalMap.flatMap({ finishes[$0] }) { look.metal *= map.value(at: hit.uv).z }
         if let map = look.glowMap.flatMap({ maps[$0] }), look.glow.max() > 0 { look.glow *= linear(map.pixel(atUV: hit.uv)) }
         // Glass has no color of its own to pass on. Metal sends its color back, only less evenly, which counts as even here.
         return look
@@ -234,6 +247,16 @@ public extension LightBaker {
             try tracer.light(on: points, samples: settings.samples, bounces: settings.bounces, progress: report)
         }
     }
+
+    /// The same light, kept in the points of the meshes.
+    static func bakePoints(_ ids: [ObjectID], settings: LightBakeSettings, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(),
+                           progress: @escaping (Double) -> Void = { _ in }) throws -> PointLightResult {
+        try settings.validate()
+        let tracer = try LightTracer(evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full))
+        return try bakePoints(ids, settings: settings, in: snapshot, evaluator: evaluator, progress: progress) { points, report in
+            try tracer.light(on: points, samples: settings.samples, bounces: settings.bounces, progress: report)
+        }
+    }
 }
 
 public extension AutomationServices {
@@ -241,6 +264,7 @@ public extension AutomationServices {
     static func traced(images: [ImageID: ImageResource] = [:]) -> Self {
         var services = evaluated(images: images)
         services.bakeLight = { ids, settings, scene in try LightBaker.bake(ids, settings: settings, in: scene) }
+        services.bakePointLight = { ids, settings, scene in try LightBaker.bakePoints(ids, settings: settings, in: scene) }
         return services
     }
 }

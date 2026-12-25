@@ -13,6 +13,7 @@ final class ObjectClipCoverageTests: XCTestCase {
         "name": "The project's own.", "displayUnit": "The project's own. Lengths are stored in meters.",
         "rootCollectionID": "A copy goes into a collection of its new project.", "collections": "A copy goes into a collection of its new project.",
         "sceneLayout": "Scenes and view layers belong to the project.", "libraryLinks": "A copy is no longer linked.",
+        "cadBinding": "The project owns the assembly link. Copies keep independent geometry and materials.",
         "textBlocks": "Notes of the project.", "referencePictures": "Pictures beside the scene, not part of an object.",
         "palettes": "The project's own. A copy keeps its colors and no longer follows a palette.",
         "nodeGroups": "Groups the project offers in its library. An object's own nodes carry every group they use.",

@@ -36,7 +36,7 @@ final class ChildOfExchangeTests: XCTestCase {
             let losses: Set<ExchangeLossCode> = keyed ? [.animation] : []
             let (glb, report) = try GLBExporter.exportGLB(snapshot: doc,
                 options: .init(selectedObjectIDs: [cargo.id], approvedLosses: losses))
-            XCTAssertTrue(report.informationalNotes.contains { $0.contains("Child Of") })
+            XCTAssertTrue(report.informationalNotes.contains { $0.contains("Carried By") })
             let read = try GLBImporter.importGLB(data: glb).snapshot
             let readCargo = try XCTUnwrap(read.objects.values.first { $0.name == "Cargo" })
             XCTAssertTrue(readCargo.constraints.isEmpty)
@@ -45,7 +45,7 @@ final class ChildOfExchangeTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(packet.worldMatrices[readCargo.id])[3].x, expected, accuracy: 1e-5)
             let (usd, _, conversion) = try USDExporter.exportUSDA(snapshot: doc,
                 options: .init(selectedObjectIDs: [cargo.id], approvedLosses: losses))
-            XCTAssertTrue(conversion.informationalNotes.contains { $0.contains("Child Of") })
+            XCTAssertTrue(conversion.informationalNotes.contains { $0.contains("Carried By") })
             XCTAssertTrue(usd.contains("xformOp:translate.timeSamples"))
             let samples = try ConstrainedMotion.sample(snapshot: doc, clip: clip, objectIDs: [cargo.id], frame: 12)
             XCTAssertEqual(try XCTUnwrap(samples[cargo.id]?.first).transform.translation.x, expected, accuracy: 1e-9)

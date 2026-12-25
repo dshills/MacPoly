@@ -70,6 +70,23 @@ final class SkyLightTests: XCTestCase {
 
     /// Every direction gets the light of a sun of a few pixels, as much as it should and without edges.
     @MainActor
+    /// The gentle northern lights have the same shapes at a tenth of the strength, and both kinds can be in use at once.
+    func testGentleNorthernLightsAreASkyOfTheirOwn() throws {
+        let bright = HDRILoader.generateProceduralHDRI(preset: .auroraNight), gentle = HDRILoader.generateProceduralHDRI(preset: .auroraNight, softAurora: true)
+        func greenest(_ sky: HDRIImageBuffer) -> Float { stride(from: 1, to: sky.float32RGBA.count, by: 4).map { index in
+            // Leave out the moon, which is as bright as before.
+            sky.float32RGBA[index] > sky.float32RGBA[index + 1] ? sky.float32RGBA[index] : 0
+        }.max() ?? 0 }
+        XCTAssertGreaterThan(greenest(bright), 2)
+        XCTAssertEqual(greenest(gentle) / greenest(bright), 0.1, accuracy: 0.03)
+        XCTAssertEqual(HDRILoader.generateProceduralHDRI(preset: .auroraNight).float32RGBA, bright.float32RGBA)
+        XCTAssertEqual(HDRILoader.generateProceduralHDRI(preset: .sunset, softAurora: true).float32RGBA, HDRILoader.generateProceduralHDRI(preset: .sunset).float32RGBA)
+
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let cache = try GPUResourceCache(device: device)
+        XCTAssertFalse(cache.proceduralHDRITexture(preset: .auroraNight) === cache.proceduralHDRITexture(preset: .auroraNight, softAurora: true))
+    }
+
     func testSoftLightCountsTheWholeSky() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("No Metal device") }
         let width = 512, height = 256, sun = (x: 300, y: 90), base: Float = 0.2, bright: Float = 4000

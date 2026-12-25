@@ -71,13 +71,19 @@ extension EnvironmentSettings {
     /// A rotation that somebody set stays. The studio and no sky have nothing to see.
     public mutating func choose(_ next: EnvironmentPreset) {
         if hdriRotationDegrees == 0 || hdriRotationDegrees == preset.light?.suggestedRotation { hdriRotationDegrees = next.light?.suggestedRotation ?? 0 }
+        // Choosing the sky that is there already does not change its brightness.
+        if next != preset || sunSky != nil { softAurora = next == .auroraNight }
         preset = next
+        sunSky = nil
         hdriVisibleInBackground = next.light != nil
     }
 
-    /// The light that belongs to this sky. A sky nobody can see and a picture of their own have none.
+    /// Whether the gentle northern lights are the sky of this scene.
+    public var showsSoftAurora: Bool { softAurora && preset == .auroraNight && sunSky == nil && hdriImageID == nil }
+
+    /// The light that belongs to this sky. A sky nobody can see, a calculated sky and a picture of their own have none.
     var sun: (data: LightData, rotation: Quatd)? {
-        guard hdriVisibleInBackground, hdriImageID == nil, let light = preset.light else { return nil }
+        guard sunSky == nil, hdriVisibleInBackground, hdriImageID == nil, let light = preset.light else { return nil }
         return (light.data, light.turned(rotation: hdriRotationDegrees))
     }
 }
