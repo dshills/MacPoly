@@ -1736,6 +1736,8 @@ pub struct CharacterAddFields<'a> {
     pub width: Option<f64>,
     /// lowPoly, medium, high, highest
     pub detail: Option<&'a str>,
+    /// natural, anime
+    pub face_style: Option<&'a str>,
     pub skin: Option<Color>,
     pub hair: Option<Color>,
     pub top: Option<Color>,
@@ -1770,6 +1772,7 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("legs", &self.legs);
         out.optional("width", &self.width);
         out.optional("detail", &self.detail);
+        out.optional("faceStyle", &self.face_style);
         out.optional("skin", &self.skin);
         out.optional("hair", &self.hair);
         out.optional("top", &self.top);
@@ -1835,6 +1838,10 @@ pub struct CharacterHairFields<'a> {
     pub density: Option<f64>,
     pub seed: Option<i64>,
     pub color: Option<Color>,
+    pub layers: Option<&'a [Json]>,
+    pub swing: Option<f64>,
+    pub stiffness: Option<f64>,
+    pub ribbon_color: Option<Color>,
 }
 
 impl Fields for CharacterHairFields<'_> {
@@ -1851,6 +1858,10 @@ impl Fields for CharacterHairFields<'_> {
         out.optional("density", &self.density);
         out.optional("seed", &self.seed);
         out.optional("color", &self.color);
+        out.optional("layers", &self.layers);
+        out.optional("swing", &self.swing);
+        out.optional("stiffness", &self.stiffness);
+        out.optional("ribbonColor", &self.ribbon_color);
     }
 }
 
@@ -1859,6 +1870,9 @@ impl Fields for CharacterHairFields<'_> {
 pub struct CharacterHairResult {
     pub id: String,
     pub triangles: i64,
+    pub layers: Option<Vec<Json>>,
+    pub swing: Option<f64>,
+    pub stiffness: Option<f64>,
 }
 
 impl FromJson for CharacterHairResult {
@@ -1866,6 +1880,48 @@ impl FromJson for CharacterHairResult {
         Some(CharacterHairResult {
             id: needed(json, "id")?,
             triangles: needed(json, "triangles")?,
+            layers: maybe(json, "layers")?,
+            swing: maybe(json, "swing")?,
+            stiffness: maybe(json, "stiffness")?,
+        })
+    }
+}
+
+/// The fields of character.face.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterFaceFields<'a> {
+    pub id: &'a str,
+    pub settings: Option<&'a dyn Fields>,
+    /// calm, smirk, fierce
+    pub look: Option<&'a str>,
+    pub amount: Option<f64>,
+    pub reset: Option<bool>,
+}
+
+impl Fields for CharacterFaceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("settings", &self.settings);
+        out.optional("look", &self.look);
+        out.optional("amount", &self.amount);
+        out.optional("reset", &self.reset);
+    }
+}
+
+/// What character.face returns.
+#[derive(Clone, Debug)]
+pub struct CharacterFaceResult {
+    pub id: String,
+    pub look: String,
+    pub settings: Json,
+}
+
+impl FromJson for CharacterFaceResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterFaceResult {
+            id: needed(json, "id")?,
+            look: needed(json, "look")?,
+            settings: needed(json, "settings")?,
         })
     }
 }
@@ -3356,14 +3412,19 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
 
-    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself, to one side or the other. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. tuft: How long the loose end of a braid is. 1 is the height of the head.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
+    }
+
+    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1.
+    pub fn character_face(&self, fields: CharacterFaceFields) -> Result<CharacterFaceResult> {
+        self.command("character.face", &fields)
     }
 
     /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.

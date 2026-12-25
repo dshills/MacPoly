@@ -1329,6 +1329,7 @@ typedef struct {
     mp_number legs; /* optional */
     mp_number width; /* optional */
     const char *detail; /* lowPoly, medium, high, highest, optional */
+    const char *face_style; /* natural, anime, optional */
     mp_color skin; /* optional */
     mp_color hair; /* optional */
     mp_color top; /* optional */
@@ -1359,7 +1360,7 @@ typedef struct {
     const mp_json *grip; /* optional */
     const mp_json *gun_grip; /* optional */
 } mp_character_add_result;
-/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
+/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear. */
 mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
 
 typedef struct {
@@ -1375,13 +1376,35 @@ typedef struct {
     mp_number density; /* optional */
     mp_integer seed; /* optional */
     mp_color color; /* optional */
+    const char *layers; /* JSON, optional */
+    mp_number swing; /* optional */
+    mp_number stiffness; /* optional */
+    mp_color ribbon_color; /* optional */
 } mp_character_hair_fields;
 typedef struct {
     const char *id;
     long triangles;
+    const mp_json *layers; /* optional */
+    mp_number swing; /* optional */
+    mp_number stiffness; /* optional */
 } mp_character_hair_result;
-/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
+/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself, to one side or the other. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. tuft: How long the loose end of a braid is. 1 is the height of the head. */
 mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *settings; /* JSON, optional */
+    const char *look; /* calm, smirk, fierce, optional */
+    mp_number amount; /* optional */
+    mp_flag reset; /* optional */
+} mp_character_face_fields;
+typedef struct {
+    const char *id;
+    const char *look;
+    const mp_json *settings;
+} mp_character_face_result;
+/* Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1. */
+mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_face_fields fields);
 
 typedef struct {
     const char *id;

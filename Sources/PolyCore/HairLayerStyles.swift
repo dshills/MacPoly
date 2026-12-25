@@ -96,6 +96,8 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             var long = HairLayer("Long Locks", guides: [100.0, 121, 142, 162, 180].enumerated().map { i, turn in
                 let a = turn * .pi / 180, wide = 0.50 + 0.05 * Double(i % 2), low = -1.45 - 0.16 * Double((i * 2) % 3)
                 func hang(_ y: Double, _ r: Double, _ extra: Double = 0) -> SIMD3<Double> { [sin(a + extra) * r, y, cos(a + extra) * r * 0.9 - 0.06] }
+                // The first one on each side falls in front of the shoulder and rests on the chest.
+                if i == 0 { return [parting(0.74, 0.3), over(turn, 74, 0.150), over(turn, 38, 0.14), over(turn, 6, 0.12), [0.43, -0.36, 0.02], [0.37, -0.70, 0.30], [0.35, -1.05, 0.46], [0.31, -1.50, 0.50]] }
                 return [parting(0.74, 0.3), over(turn, 74, 0.150), over(turn, 38, 0.14), over(turn, 6, 0.12), hang(-0.36, 0.47), hang(-0.75, wide, 0.08), hang(-1.10, wide + 0.08, -0.06), hang(low, wide + 0.04, 0.10)]
             })
             (long.isMirrored, long.locks, long.width, long.thickness, long.spread, long.bunch, long.taper) = (true, 1, 0.175, 0.080, 0, 0, 0.45)
