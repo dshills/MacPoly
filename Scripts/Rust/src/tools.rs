@@ -4943,6 +4943,8 @@ pub struct CharacterRuffleTool<'a> {
     pub fullness: Option<f64>,
     /// Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
     pub gathers: Option<f64>,
+    /// How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5.
+    pub lace_depth: Option<f64>,
     /// Tiers above each other, 1 to 8.
     pub layers: Option<i64>,
     /// How long it is, where 1 is usual for the place. 0.3 to 2.0.
@@ -5010,6 +5012,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("flare", &self.flare);
         out.optional("fullness", &self.fullness);
         out.optional("gathers", &self.gathers);
+        out.optional("laceDepth", &self.lace_depth);
         out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("lift", &self.lift);

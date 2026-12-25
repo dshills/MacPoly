@@ -4172,6 +4172,8 @@ type CharacterRuffleTool struct {
 	Fullness *float64 `json:"fullness,omitempty"`
 	// Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
 	Gathers *float64 `json:"gathers,omitempty"`
+	// How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5.
+	LaceDepth *float64 `json:"laceDepth,omitempty"`
 	// Tiers above each other, 1 to 8.
 	Layers *int `json:"layers,omitempty"`
 	// How long it is, where 1 is usual for the place. 0.3 to 2.0.

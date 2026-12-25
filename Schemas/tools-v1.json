@@ -10343,6 +10343,10 @@
             "description" : "Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.",
             "type" : "number"
           },
+          "laceDepth" : {
+            "description" : "How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5.",
+            "type" : "number"
+          },
           "layers" : {
             "description" : "Tiers above each other, 1 to 8.",
             "type" : "integer"
