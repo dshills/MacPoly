@@ -764,6 +764,13 @@ export interface CharacterAddFields {
   pupils?: Color;
   brows?: Color;
   mouth?: Color;
+  nails?: Color;
+  hands?: "full" | "simple";
+  handSize?: number;
+  fingerLength?: number;
+  fingerThickness?: number;
+  knuckles?: number;
+  nailLength?: number;
   expressions?: boolean;
   blinks?: boolean;
   translation?: Vector;
@@ -817,6 +824,28 @@ export interface CharacterBlinkFields {
 export interface CharacterBlinkResult {
   id: string;
   enabled: boolean;
+}
+
+/** The fields of character.hands. */
+export interface CharacterHandsFields {
+  skeletonID: string;
+  side?: "left" | "right" | "both";
+  pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  amount?: number;
+  curl?: number;
+  spread?: number;
+  thumb?: number;
+  gripID?: string;
+  clipID?: string;
+  frame?: number;
+}
+
+/** What character.hands returns. */
+export interface CharacterHandsResult {
+  touching: Json[];
+  clips: string[];
+  notes: string[];
 }
 
 /** The fields of character.dress. */
@@ -2133,7 +2162,7 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. handSize, fingerLength, fingerThickness, knuckles and nailLength are 1 for an ordinary hand, and a nailLength of 0 leaves the nails out. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
@@ -2146,6 +2175,11 @@ export class Commands extends Session {
   /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
   async characterBlink(fields: CharacterBlinkFields): Promise<CharacterBlinkResult> {
     return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
+  }
+
+  /** Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. */
+  async characterHands(fields: CharacterHandsFields): Promise<CharacterHandsResult> {
+    return (await this.command("character.hands", fields)) as unknown as CharacterHandsResult;
   }
 
   /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */

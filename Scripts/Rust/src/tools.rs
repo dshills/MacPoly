@@ -1965,6 +1965,7 @@ pub struct CharacterAddTool<'a> {
     pub expressions: Option<bool>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
+    pub hands: Option<&'a Json>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
     pub head: Option<f64>,
     /// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -1993,6 +1994,7 @@ impl Fields for CharacterAddTool<'_> {
         out.optional("detail", &self.detail);
         out.optional("expressions", &self.expressions);
         out.optional("fps", &self.fps);
+        out.optional("hands", &self.hands);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
         out.optional("legs", &self.legs);
@@ -2164,6 +2166,48 @@ impl Fields for CharacterDressTool<'_> {
         out.optional("takeOff", &self.take_off);
         out.optional("triangles", &self.triangles);
         out.optional("trim", &self.trim);
+    }
+}
+
+/// The settings of `Tools::character_hands`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHandsTool<'a> {
+    /// Name or UUID of the character or its armature.
+    pub character: &'a str,
+    /// How far to go toward it, 0 to 1. Default 0.5.
+    pub amount: Option<f64>,
+    /// Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+    pub clip: Option<&'a str>,
+    /// On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+    pub curl: Option<f64>,
+    /// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+    pub frame: Option<i64>,
+    /// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+    pub grip: Option<&'a str>,
+    /// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+    pub pose: Option<&'a str>,
+    /// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
+    pub side: Option<&'a str>,
+    /// -1 presses the fingers together, 1 fans them out. Default 0.
+    pub spread: Option<f64>,
+    /// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+    pub thumb: Option<f64>,
+    /// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+    pub toward: Option<&'a str>,
+}
+impl Fields for CharacterHandsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("amount", &self.amount);
+        out.optional("clip", &self.clip);
+        out.optional("curl", &self.curl);
+        out.optional("frame", &self.frame);
+        out.optional("grip", &self.grip);
+        out.optional("pose", &self.pose);
+        out.optional("side", &self.side);
+        out.optional("spread", &self.spread);
+        out.optional("thumb", &self.thumb);
+        out.optional("toward", &self.toward);
     }
 }
 
@@ -12977,6 +13021,11 @@ impl Tools<'_> {
     /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
     pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
         self.0.tool("character_dress", &settings)
+    }
+
+    /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step.
+    pub fn character_hands(&self, settings: CharacterHandsTool) -> Result<ToolReply> {
+        self.0.tool("character_hands", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.

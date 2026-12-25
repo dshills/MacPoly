@@ -1,0 +1,44 @@
+# Hands
+
+Characters with medium detail or more have full hands: separate fingers with three joints each, knuckles and nails. Low-poly characters keep a simple hand, where all fingers move together, because games count bones.
+
+## Pose the hands
+
+Select the character and open **Hands** in the inspector. Choose the left hand, the right hand or both, then a pose: Flat, Relaxed, Open, Fist, Pointing, On the Hip or Holding.
+
+| Slider | What it does |
+| --- | --- |
+| Curl | Opens or closes the fingers |
+| Spread | Presses the fingers together or fans them out |
+| Thumb | Moves the thumb out to the side, or in over the palm |
+
+**Blend Toward** mixes in a second pose.
+
+The pose holds in the still figure and in every animation that moves these fingers. Scripts and agents can also set a key at one frame, to open or close a hand over time.
+
+## Hold something
+
+1. Put the object in the hand. Agents use `object_attach_to_bone` with `place` `hand`.
+2. Choose the object under **Close Around** and click **Close**.
+
+Each finger bends until it touches the surface, and the thumb closes over it. Fingers stay on the object while it moves. For something held in both hands, choose **Both**. Gloves count as part of the finger.
+
+If a hand is too far from the object, MacPoly says so and changes nothing.
+
+## Shape the hands
+
+Agents and scripts set these when they add a character. 1 is an ordinary hand.
+
+| Setting | From | To |
+| --- | --- | --- |
+| Size | 0.6 | 1.6 |
+| Finger length | 0.7 | 1.4 |
+| Finger thickness | 0.7 | 1.4 |
+| Knuckles | 0 | 2 |
+| Nail length | 0, without nails | 3 |
+
+Choose simple hands to save 26 bones, for example for a crowd in a game.
+
+## Existing characters
+
+Characters in saved projects keep the hands they have. The bones for the hand and for all fingers together have the same names and places as before, so animations made earlier move a new character too.

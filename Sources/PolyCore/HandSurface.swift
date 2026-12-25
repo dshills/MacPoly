@@ -20,8 +20,8 @@ extension HandModel {
         }
         let arch = { (c: Double) in 0.055 - 0.12 * (c + 0.15) * (c + 0.15) }
         let ring0 = flat({ _ in 0.04 }, wide: wide, thick: wide * 0.76) { _ in [(-1, 0.45), (0, 0.55)] }
-        let heel = flat({ _ in 0.42 }, wide: 0.68, thick: 0.42, shift: 0.02) { _ in [(-1, 0.05), (0, 0.95)] }
-        let mid = flat({ _ in 1.22 }, wide: 0.86, thick: 0.40, drop: { arch($0) * 0.6 }) { _ in [(0, 1)] }
+        let heel = flat({ _ in 0.42 }, wide: 0.68, thick: 0.42, shift: 0.02) { c in c < 1 ? [(-1, 0.05), (0, 0.95 - (c == 0.5 ? 0.08 : 0)), (1, c == 0.5 ? 0.08 : 0)] : [(-1, 0.05), (0, 0.67), (1, 0.28)] }
+        let mid = flat({ _ in 1.22 }, wide: 0.86, thick: 0.40, drop: { arch($0) * 0.6 }) { c in c < 0.5 ? [(0, 1)] : c < 1 ? [(0, 0.92), (1, 0.08)] : [(0, 0.72), (1, 0.28)] }
         wall(arm, ring0); wall(ring0, heel); wall(heel, mid, skip: [4, 5])
         // A column between two fingers belongs to both of them.
         func owners(_ c: Double, _ own: Double) -> Shares {
@@ -74,7 +74,7 @@ extension HandModel {
         }
         // The thumb grows out of the opening at the front of the palm.
         tube(0, [heel[4], heel[5], heel[6], mid[6], mid[5], mid[4]], [(-0.87, 0.5), (0, 1), (0.87, 0.5), (0.87, -0.5), (0, -1), (-0.87, -0.5)],
-             rings(0, first: [(0.60, 1.06, [(0, 0.40), (bone(0, 0), 0.60)])]))
+             rings(0, first: [(0.62, 1.06, [(0, 0.30), (bone(0, 0), 0.70)])]))
     }
 
     /// The forms that a finer surface shows: knuckles, sinews, the balls of the palm, the hollow between them, the pads and folds of the fingers.
@@ -116,7 +116,7 @@ extension HandModel {
             for i in 0...rows {
                 let t = Double(i) / Double(rows), x = from + (to - from) * t
                 // Round at the root and at the free edge.
-                let narrow = (1 - pow(max(0, (t - 0.55) / 0.45), 3.0) * 0.80).squareRoot() * (1 - 0.35 * pow(1 - t, 6))
+                let narrow = (1 - pow(max(0, (t - 0.55) / 0.45), 2.6) * 0.92).squareRoot() * (1 - 0.35 * pow(1 - t, 6))
                 let around = simd_mix(r, c.radii[3] * 0.98, min(1, x / l)) * 0.94, sink = max(0, x - l) * 0.28 + 0.03 * r * pow(max(0, x / l - 0.6), 2)
                 for j in 0...cols {
                     let a = (Double(j) / Double(cols) * 2 - 1) * wide * narrow, rim = i == 0 || i == rows || j == 0 || j == cols

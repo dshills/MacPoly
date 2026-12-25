@@ -11,13 +11,13 @@ extension MCPToolRegistry {
             description: "Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.",
             inputSchema: S.object(properties: [
                 "character": S.string("Name or UUID of the character, its armature or a piece of its clothing."),
-                "outfit": S.string("Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat.", enumValues: Outfit.allCases.map(\.rawValue)),
+                "outfit": S.string("Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat.", enumValues: Outfit.allCases.map(\.rawValue)),
                 "pieces": S.array(items: S.string("A piece.", enumValues: kinds), description: "Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named."),
                 "takeOff": S.array(items: S.string("A piece.", enumValues: kinds), description: "Pieces to take off."),
                 "replace": S.boolean("True takes off everything that is not named here. Default false."),
                 "looseness": S.number("0 close to the body to 1 wide."),
-                "length": S.number("0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat."),
-                "sleeves": S.number("For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist."),
+                "length": S.number("0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm."),
+                "sleeves": S.number("For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0.2 leaves the fingers free, 1 covers the tips. Free fingers need full hands."),
                 "color": S.string("Such as #6b3a1e. Default: the colors of the outfit, or of the project palette."), "trim": S.string("The color of collars, cuffs, soles and hat bands."),
                 "triangles": S.integer("A limit for all clothes together. If it is too small, the reply names the smallest that works.")
             ], required: ["character"]))]

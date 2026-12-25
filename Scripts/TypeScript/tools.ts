@@ -1132,13 +1132,14 @@ export interface CharacterAddTool {
   readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly nails?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
   /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
   readonly expressions?: boolean;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
+  readonly hands?: { readonly fingerLength?: number; readonly fingerThickness?: number; readonly kind?: "full" | "simple"; readonly knuckles?: number; readonly nailLength?: number; readonly size?: number; };
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
   readonly head?: number;
   /** Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1250,6 +1251,31 @@ export interface CharacterDressTool {
   readonly triangles?: number;
   /** The color of collars, cuffs, soles and hat bands. */
   readonly trim?: string;
+}
+
+export interface CharacterHandsTool {
+  /** Name or UUID of the character or its armature. */
+  readonly character: string;
+  /** How far to go toward it, 0 to 1. Default 0.5. */
+  readonly amount?: number;
+  /** Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
+  readonly clip?: string;
+  /** On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
+  readonly curl?: number;
+  /** With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
+  readonly frame?: number;
+  /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
+  readonly grip?: string;
+  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
+  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
+  readonly side?: "left" | "right" | "both";
+  /** -1 presses the fingers together, 1 fans them out. Default 0. */
+  readonly spread?: number;
+  /** -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
+  readonly thumb?: number;
+  /** A second pose to blend with. */
+  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
 }
 
 export interface MoveTransferTool {
@@ -7637,6 +7663,11 @@ export class Tools {
   /** Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
   characterDress(settings: CharacterDressTool): Promise<ToolReply> {
     return this.session.tool("character_dress", settings);
+  }
+
+  /** Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step. */
+  characterHands(settings: CharacterHandsTool): Promise<ToolReply> {
+    return this.session.tool("character_hands", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */

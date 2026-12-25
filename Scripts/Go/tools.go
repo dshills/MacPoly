@@ -1635,6 +1635,8 @@ type CharacterAddColors struct {
 	Lips *string `json:"lips,omitempty"`
 	// Color of the mouth, such as #c98a5e.
 	Mouth *string `json:"mouth,omitempty"`
+	// Color of the nails, such as #c98a5e. Not for lowPoly.
+	Nails *string `json:"nails,omitempty"`
 	// Color of the pupils, such as #c98a5e. Not for lowPoly.
 	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
@@ -1643,6 +1645,22 @@ type CharacterAddColors struct {
 	Skin *string `json:"skin,omitempty"`
 	// Color of the top, such as #c98a5e.
 	Top *string `json:"top,omitempty"`
+}
+
+// CharacterAddHands is one part of CharacterAddHands.
+type CharacterAddHands struct {
+	// 0.7 to 1.4. Default 1.
+	FingerLength *float64 `json:"fingerLength,omitempty"`
+	// 0.7 to 1.4. Lower is more slender. Default 1.
+	FingerThickness *float64 `json:"fingerThickness,omitempty"`
+	// full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full. One of: full, simple.
+	Kind *string `json:"kind,omitempty"`
+	// How clearly knuckles and sinews show, 0 to 2. Default 1.
+	Knuckles *float64 `json:"knuckles,omitempty"`
+	// 0 without nails, 1 short, up to 3 long.
+	NailLength *float64 `json:"nailLength,omitempty"`
+	// The whole hand, 0.6 to 1.6. Default 1.
+	Size *float64 `json:"size,omitempty"`
 }
 
 // CharacterAddTool holds the settings of Tools.CharacterAdd.
@@ -1659,7 +1677,8 @@ type CharacterAddTool struct {
 	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
 	Expressions *bool `json:"expressions,omitempty"`
 	// Frames per second of the clips. Default 30.
-	Fps *int `json:"fps,omitempty"`
+	Fps   *int               `json:"fps,omitempty"`
+	Hands *CharacterAddHands `json:"hands,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
 	Head *float64 `json:"head,omitempty"`
 	// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -1806,6 +1825,37 @@ type CharacterDressTool struct {
 // CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
 	return t.scene.Tool("character_dress", settings)
+}
+
+// CharacterHandsTool holds the settings of Tools.CharacterHands.
+type CharacterHandsTool struct {
+	// Name or UUID of the character or its armature.
+	Character string `json:"character"`
+	// How far to go toward it, 0 to 1. Default 0.5.
+	Amount *float64 `json:"amount,omitempty"`
+	// Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+	Clip *string `json:"clip,omitempty"`
+	// On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+	Curl *float64 `json:"curl,omitempty"`
+	// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+	Frame *int `json:"frame,omitempty"`
+	// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+	Grip *string `json:"grip,omitempty"`
+	// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+	Pose *string `json:"pose,omitempty"`
+	// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
+	Side *string `json:"side,omitempty"`
+	// -1 presses the fingers together, 1 fans them out. Default 0.
+	Spread *float64 `json:"spread,omitempty"`
+	// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+	Thumb *float64 `json:"thumb,omitempty"`
+	// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+	Toward *string `json:"toward,omitempty"`
+}
+
+// CharacterHands: Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step.
+func (t Tools) CharacterHands(settings CharacterHandsTool) (*ToolReply, error) {
+	return t.scene.Tool("character_hands", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.

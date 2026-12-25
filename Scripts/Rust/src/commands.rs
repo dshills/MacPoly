@@ -1816,6 +1816,14 @@ pub struct CharacterAddFields<'a> {
     pub pupils: Option<Color>,
     pub brows: Option<Color>,
     pub mouth: Option<Color>,
+    pub nails: Option<Color>,
+    /// full, simple
+    pub hands: Option<&'a str>,
+    pub hand_size: Option<f64>,
+    pub finger_length: Option<f64>,
+    pub finger_thickness: Option<f64>,
+    pub knuckles: Option<f64>,
+    pub nail_length: Option<f64>,
     pub expressions: Option<bool>,
     pub blinks: Option<bool>,
     pub translation: Option<Vector>,
@@ -1850,6 +1858,13 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("pupils", &self.pupils);
         out.optional("brows", &self.brows);
         out.optional("mouth", &self.mouth);
+        out.optional("nails", &self.nails);
+        out.optional("hands", &self.hands);
+        out.optional("handSize", &self.hand_size);
+        out.optional("fingerLength", &self.finger_length);
+        out.optional("fingerThickness", &self.finger_thickness);
+        out.optional("knuckles", &self.knuckles);
+        out.optional("nailLength", &self.nail_length);
         out.optional("expressions", &self.expressions);
         out.optional("blinks", &self.blinks);
         out.optional("translation", &self.translation);
@@ -1964,6 +1979,59 @@ impl FromJson for CharacterBlinkResult {
         Some(CharacterBlinkResult {
             id: needed(json, "id")?,
             enabled: needed(json, "enabled")?,
+        })
+    }
+}
+
+/// The fields of character.hands.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHandsFields<'a> {
+    pub skeleton_id: &'a str,
+    /// left, right, both
+    pub side: Option<&'a str>,
+    /// rest, relaxed, open, fist, point, hip, hold
+    pub pose: Option<&'a str>,
+    /// rest, relaxed, open, fist, point, hip, hold
+    pub toward: Option<&'a str>,
+    pub amount: Option<f64>,
+    pub curl: Option<f64>,
+    pub spread: Option<f64>,
+    pub thumb: Option<f64>,
+    pub grip_id: Option<&'a str>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for CharacterHandsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("side", &self.side);
+        out.optional("pose", &self.pose);
+        out.optional("toward", &self.toward);
+        out.optional("amount", &self.amount);
+        out.optional("curl", &self.curl);
+        out.optional("spread", &self.spread);
+        out.optional("thumb", &self.thumb);
+        out.optional("gripID", &self.grip_id);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What character.hands returns.
+#[derive(Clone, Debug)]
+pub struct CharacterHandsResult {
+    pub touching: Vec<Json>,
+    pub clips: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for CharacterHandsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterHandsResult {
+            touching: needed(json, "touching")?,
+            clips: needed(json, "clips")?,
+            notes: needed(json, "notes")?,
         })
     }
 }
@@ -3434,7 +3502,7 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. handSize, fingerLength, fingerThickness, knuckles and nailLength are 1 for an ordinary hand, and a nailLength of 0 leaves the nails out. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
@@ -3447,6 +3515,11 @@ impl Scene {
     /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
     pub fn character_blink(&self, fields: CharacterBlinkFields) -> Result<CharacterBlinkResult> {
         self.command("character.blink", &fields)
+    }
+
+    /// Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key.
+    pub fn character_hands(&self, fields: CharacterHandsFields) -> Result<CharacterHandsResult> {
+        self.command("character.hands", &fields)
     }
 
     /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.

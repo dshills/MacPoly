@@ -1434,6 +1434,7 @@ typedef struct {
     const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
+    const char *hands; /* JSON. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
@@ -1454,6 +1455,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
     mp_set_text(&w, "detail", settings.detail);
     mp_set_flag(&w, "expressions", settings.expressions);
     mp_set_integer(&w, "fps", settings.fps);
+    mp_set_json(&w, "hands", settings.hands);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
     mp_set_number(&w, "legs", settings.legs);
@@ -1582,6 +1584,36 @@ static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_cha
     mp_set_integer(&w, "triangles", settings.triangles);
     mp_set_text(&w, "trim", settings.trim);
     return mp_tool(scene, "character_dress", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of the character or its armature. */
+    mp_number amount; /* How far to go toward it, 0 to 1. Default 0.5. */
+    const char *clip; /* Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
+    mp_number curl; /* On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
+    mp_integer frame; /* With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
+    const char *grip; /* Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
+    const char *pose; /* The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold. */
+    const char *side; /* Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both. */
+    mp_number spread; /* -1 presses the fingers together, 1 fans them out. Default 0. */
+    mp_number thumb; /* -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
+    const char *toward; /* A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold. */
+} mp_tool_character_hands_settings;
+/* Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step. */
+static inline mp_tool_reply mp_tool_character_hands(mp_scene *scene, mp_tool_character_hands_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_number(&w, "curl", settings.curl);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "grip", settings.grip);
+    mp_set_text(&w, "pose", settings.pose);
+    mp_set_text(&w, "side", settings.side);
+    mp_set_number(&w, "spread", settings.spread);
+    mp_set_number(&w, "thumb", settings.thumb);
+    mp_set_text(&w, "toward", settings.toward);
+    return mp_tool(scene, "character_hands", mp_end(&w));
 }
 
 typedef struct {

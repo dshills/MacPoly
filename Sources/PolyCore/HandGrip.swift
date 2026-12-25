@@ -29,7 +29,7 @@ public struct HandGrip: Sendable {
             }
             let now = f == 0 ? pose.thumb : pose.fingers[f - 1], own = f == 0 ? start.thumb : start.fingers[f - 1], d = (now - own) / 90
             // The tip bends along with the middle joint, as sinews make it.
-            let coupled = f == 0 ? 0 : pow((now.z - now.y * 0.55) / 90, 2) * 0.10
+            let coupled = f == 0 ? pow((now.w - 40) / 90, 2) * 0.10 : pow((now.z - now.y * 0.55) / 90, 2) * 0.10
             return sum + (f == 0 ? 0.06 : 0.012) * simd_dot(d, d) + (f == 0 ? 0 : 0.6 * pow(d.w, 2)) + coupled
         }
         func settle(_ f: Int, _ way: (V) -> Double) {

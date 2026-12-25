@@ -4145,6 +4145,10 @@
                 "description" : "Color of the mouth, such as #c98a5e.",
                 "type" : "string"
               },
+              "nails" : {
+                "description" : "Color of the nails, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
               "pupils" : {
                 "description" : "Color of the pupils, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
@@ -4181,6 +4185,39 @@
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
             "type" : "integer"
+          },
+          "hands" : {
+            "properties" : {
+              "fingerLength" : {
+                "description" : "0.7 to 1.4. Default 1.",
+                "type" : "number"
+              },
+              "fingerThickness" : {
+                "description" : "0.7 to 1.4. Lower is more slender. Default 1.",
+                "type" : "number"
+              },
+              "kind" : {
+                "description" : "full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full.",
+                "enum" : [
+                  "full",
+                  "simple"
+                ],
+                "type" : "string"
+              },
+              "knuckles" : {
+                "description" : "How clearly knuckles and sinews show, 0 to 2. Default 1.",
+                "type" : "number"
+              },
+              "nailLength" : {
+                "description" : "0 without nails, 1 short, up to 3 long.",
+                "type" : "number"
+              },
+              "size" : {
+                "description" : "The whole hand, 0.6 to 1.6. Default 1.",
+                "type" : "number"
+              }
+            },
+            "type" : "object"
           },
           "head" : {
             "description" : "Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.",
@@ -4600,6 +4637,86 @@
         "type" : "object"
       },
       "summary" : "Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "character_hands",
+      "settings" : {
+        "properties" : {
+          "amount" : {
+            "description" : "How far to go toward it, 0 to 1. Default 0.5.",
+            "type" : "number"
+          },
+          "character" : {
+            "description" : "Name or UUID of the character or its armature.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.",
+            "type" : "string"
+          },
+          "curl" : {
+            "description" : "On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.",
+            "type" : "integer"
+          },
+          "grip" : {
+            "description" : "Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.",
+            "type" : "string"
+          },
+          "pose" : {
+            "description" : "The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.",
+            "enum" : [
+              "rest",
+              "relaxed",
+              "open",
+              "fist",
+              "point",
+              "hip",
+              "hold"
+            ],
+            "type" : "string"
+          },
+          "side" : {
+            "description" : "Which hand. Default both. With grip, a hand that is not near the object only takes the pose.",
+            "enum" : [
+              "left",
+              "right",
+              "both"
+            ],
+            "type" : "string"
+          },
+          "spread" : {
+            "description" : "-1 presses the fingers together, 1 fans them out. Default 0.",
+            "type" : "number"
+          },
+          "thumb" : {
+            "description" : "-1 moves the thumb out to the side, 1 in over the palm. Default 0.",
+            "type" : "number"
+          },
+          "toward" : {
+            "description" : "A second pose to blend with.",
+            "enum" : [
+              "rest",
+              "relaxed",
+              "open",
+              "fist",
+              "point",
+              "hip",
+              "hold"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step."
     },
     {
       "changes" : true,

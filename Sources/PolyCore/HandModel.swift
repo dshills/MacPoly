@@ -66,8 +66,8 @@ public struct HandModel: Sendable, Equatable {
         }
         // The thumb starts at the wrist and stands out to the side.
         let root = V(0.34, -0.14, 0.46) * s, w1 = simd_normalize(V(0.78, -0.10, 0.62)), w2 = simd_normalize(V(0.88, -0.10, 0.46)), w3 = simd_normalize(V(0.93, -0.06, 0.36))
-        let t1 = root + w1 * (1.06 * s), t2 = t1 + w2 * (0.80 * s * long), t3 = t2 + w3 * (0.62 * s * long)
-        chains = [Chain(points: [root, t1, t2, t3], radii: [0.34, 0.232, 0.205, 0.150].enumerated().map { $1 * s * ($0 == 0 ? 1 : thick) }, back: simd_normalize(V(-0.30, 0.62, 0.72))),
+        let t1 = root + w1 * (1.06 * s), t2 = t1 + w2 * (0.66 * s * long), t3 = t2 + w3 * (0.50 * s * long)
+        chains = [Chain(points: [root, t1, t2, t3], radii: [0.34, 0.235, 0.205, 0.158].enumerated().map { $1 * s * ($0 == 0 ? 1 : thick) }, back: simd_normalize(V(-0.30, 0.62, 0.72))),
                   finger(1.96, 0.015, 0.640, 4.5, [0.98, 0.60, 0.50], [0.235, 0.190, 0.166, 0.122]),
                   finger(2.02, 0.050, 0.215, 0.5, [1.08, 0.70, 0.52], [0.240, 0.194, 0.168, 0.124]),
                   finger(1.93, 0.020, -0.212, -4.0, [1.00, 0.66, 0.52], [0.228, 0.182, 0.160, 0.118]),
@@ -97,10 +97,10 @@ public struct HandPose: Sendable, Equatable, Codable {
             case .rest: HandPose(fingers: [.zero, .zero, .zero, .zero], thumb: .zero)
             case .relaxed: HandPose(fingers: [[14, 20, 10, -1], [22, 26, 13, 0], [28, 31, 15, 1], [32, 33, 16, 2]], thumb: [18, 8, 10, 14])
             case .open: HandPose(fingers: [[-8, 3, 2, 8], [-6, 3, 2, 1], [-5, 5, 2, -7], [-4, 7, 3, -15]], thumb: [2, -20, -4, -6])
-            case .fist: HandPose(fingers: [[80, 102, 58, 0], [84, 102, 62, 0], [87, 101, 62, 2], [90, 98, 60, 6]], thumb: [70, -18, 26, 26])
-            case .point: HandPose(fingers: [[2, 5, 3, 0], [76, 100, 58, 0], [82, 100, 60, 2], [86, 98, 58, 5]], thumb: [64, -8, 18, 24])
+            case .fist: HandPose(fingers: [[88, 108, 64, 0], [90, 107, 66, 0], [92, 105, 66, 2], [94, 102, 64, 6]], thumb: [78, -10, 30, 52])
+            case .point: HandPose(fingers: [[2, 5, 3, 0], [88, 106, 64, 0], [91, 105, 64, 2], [93, 102, 62, 5]], thumb: [74, -4, 28, 48])
             case .hip: HandPose(fingers: [[20, 12, 6, 4], [28, 16, 8, 0], [32, 18, 10, 0], [36, 22, 12, -2]], thumb: [6, -24, -6, 0])
-            case .hold: HandPose(fingers: [[58, 70, 40, 0], [62, 72, 42, 0], [66, 72, 42, 1], [70, 70, 40, 3]], thumb: [84, -14, 14, 34])
+            case .hold: HandPose(fingers: [[58, 70, 40, 0], [62, 72, 42, 0], [66, 72, 42, 1], [70, 70, 40, 3]], thumb: [84, -14, 18, 44])
             }
         }
     }

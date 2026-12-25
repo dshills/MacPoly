@@ -1170,35 +1170,42 @@ func (s *Scene) RigDriveShape(fields RigDriveShapeFields) error {
 
 // CharacterAddFields are the fields of character.add.
 type CharacterAddFields struct {
-	ID          string   `json:"id"`
-	SkeletonID  string   `json:"skeletonID"`
-	Name        string   `json:"name"`
-	Build       *string  `json:"build,omitempty"` // hero, tall, small, stocky, realistic
-	Height      *float64 `json:"height,omitempty"`
-	Head        *float64 `json:"head,omitempty"`
-	Legs        *float64 `json:"legs,omitempty"`
-	Width       *float64 `json:"width,omitempty"`
-	Detail      *string  `json:"detail,omitempty"` // lowPoly, medium, high, highest
-	Skin        *Color   `json:"skin,omitempty"`
-	Hair        *Color   `json:"hair,omitempty"`
-	Top         *Color   `json:"top,omitempty"`
-	Bottom      *Color   `json:"bottom,omitempty"`
-	Shoes       *Color   `json:"shoes,omitempty"`
-	Eyes        *Color   `json:"eyes,omitempty"`
-	Lips        *Color   `json:"lips,omitempty"`
-	Belt        *Color   `json:"belt,omitempty"`
-	EyeWhites   *Color   `json:"eyeWhites,omitempty"`
-	Pupils      *Color   `json:"pupils,omitempty"`
-	Brows       *Color   `json:"brows,omitempty"`
-	Mouth       *Color   `json:"mouth,omitempty"`
-	Expressions *bool    `json:"expressions,omitempty"`
-	Blinks      *bool    `json:"blinks,omitempty"`
-	Translation *Vector  `json:"translation,omitempty"`
-	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
-	Moves       []string `json:"moves,omitempty"`
-	Style       *string  `json:"style,omitempty"` // natural, bouncy, heavy
-	Speed       *float64 `json:"speed,omitempty"`
-	Fps         *int     `json:"fps,omitempty"`
+	ID              string   `json:"id"`
+	SkeletonID      string   `json:"skeletonID"`
+	Name            string   `json:"name"`
+	Build           *string  `json:"build,omitempty"` // hero, tall, small, stocky, realistic
+	Height          *float64 `json:"height,omitempty"`
+	Head            *float64 `json:"head,omitempty"`
+	Legs            *float64 `json:"legs,omitempty"`
+	Width           *float64 `json:"width,omitempty"`
+	Detail          *string  `json:"detail,omitempty"` // lowPoly, medium, high, highest
+	Skin            *Color   `json:"skin,omitempty"`
+	Hair            *Color   `json:"hair,omitempty"`
+	Top             *Color   `json:"top,omitempty"`
+	Bottom          *Color   `json:"bottom,omitempty"`
+	Shoes           *Color   `json:"shoes,omitempty"`
+	Eyes            *Color   `json:"eyes,omitempty"`
+	Lips            *Color   `json:"lips,omitempty"`
+	Belt            *Color   `json:"belt,omitempty"`
+	EyeWhites       *Color   `json:"eyeWhites,omitempty"`
+	Pupils          *Color   `json:"pupils,omitempty"`
+	Brows           *Color   `json:"brows,omitempty"`
+	Mouth           *Color   `json:"mouth,omitempty"`
+	Nails           *Color   `json:"nails,omitempty"`
+	Hands           *string  `json:"hands,omitempty"` // full, simple
+	HandSize        *float64 `json:"handSize,omitempty"`
+	FingerLength    *float64 `json:"fingerLength,omitempty"`
+	FingerThickness *float64 `json:"fingerThickness,omitempty"`
+	Knuckles        *float64 `json:"knuckles,omitempty"`
+	NailLength      *float64 `json:"nailLength,omitempty"`
+	Expressions     *bool    `json:"expressions,omitempty"`
+	Blinks          *bool    `json:"blinks,omitempty"`
+	Translation     *Vector  `json:"translation,omitempty"`
+	TurnDegrees     *float64 `json:"turnDegrees,omitempty"`
+	Moves           []string `json:"moves,omitempty"`
+	Style           *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed           *float64 `json:"speed,omitempty"`
+	Fps             *int     `json:"fps,omitempty"`
 }
 
 // CharacterAddResult is what character.add returns.
@@ -1212,7 +1219,7 @@ type CharacterAddResult struct {
 	GunGrip     []map[string]any `json:"gunGrip,omitempty"`
 }
 
-// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. handSize, fingerLength, fingerThickness, knuckles and nailLength are 1 for an ordinary hand, and a nailLength of 0 leaves the nails out. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)
@@ -1264,6 +1271,35 @@ type CharacterBlinkResult struct {
 func (s *Scene) CharacterBlink(fields CharacterBlinkFields) (CharacterBlinkResult, error) {
 	var result CharacterBlinkResult
 	err := s.Command("character.blink", fields, &result)
+	return result, err
+}
+
+// CharacterHandsFields are the fields of character.hands.
+type CharacterHandsFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Side       *string  `json:"side,omitempty"`   // left, right, both
+	Pose       *string  `json:"pose,omitempty"`   // rest, relaxed, open, fist, point, hip, hold
+	Toward     *string  `json:"toward,omitempty"` // rest, relaxed, open, fist, point, hip, hold
+	Amount     *float64 `json:"amount,omitempty"`
+	Curl       *float64 `json:"curl,omitempty"`
+	Spread     *float64 `json:"spread,omitempty"`
+	Thumb      *float64 `json:"thumb,omitempty"`
+	GripID     *string  `json:"gripID,omitempty"`
+	ClipID     *string  `json:"clipID,omitempty"`
+	Frame      *int     `json:"frame,omitempty"`
+}
+
+// CharacterHandsResult is what character.hands returns.
+type CharacterHandsResult struct {
+	Touching []map[string]any `json:"touching"`
+	Clips    []string         `json:"clips"`
+	Notes    []string         `json:"notes"`
+}
+
+// CharacterHands: Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key.
+func (s *Scene) CharacterHands(fields CharacterHandsFields) (CharacterHandsResult, error) {
+	var result CharacterHandsResult
+	err := s.Command("character.hands", fields, &result)
 	return result, err
 }
 
