@@ -159,7 +159,7 @@ final class MotionKeysTests: XCTestCase {
         let (after, result) = try proves(s.doc, [wheel], clip: s.clip.id)
         XCTAssertNil(after.propertyAnimation)
         XCTAssertEqual(result.driversRemoved, 2)
-        XCTAssertTrue(result.notes.contains { $0.contains("2 drivers were removed") && $0.contains("Undo") }, "\(result.notes)")
+        XCTAssertTrue(result.notes.contains { $0.contains("2 drivers go") && $0.contains("Undo") }, "\(result.notes)")
     }
 
     /// A driver that reads the crate sees its value before the rule. Afterwards it would see the keys.

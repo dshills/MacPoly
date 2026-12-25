@@ -45,7 +45,7 @@ final class MotionKeysToolTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(done["keys"]?.doubleValue), try XCTUnwrap(done["keysOnEveryFrame"]?.doubleValue))
         XCTAssertEqual(done["afterwards"]?.stringValue, "switched off")
         XCTAssertEqual(done["driversRemoved"]?.doubleValue, 1)
-        XCTAssertTrue(done["notes"]?.arrayValue?.contains { $0.stringValue?.contains("driver was removed") == true } == true)
+        XCTAssertTrue(done["notes"]?.arrayValue?.contains { $0.stringValue?.contains("driver goes") == true } == true)
         XCTAssertEqual(after.objects.values.first { $0.name == "Crate" }?.constraints.map(\.enabled), [false])
         XCTAssertNil(after.propertyAnimation)
         _ = try await host.undo()
