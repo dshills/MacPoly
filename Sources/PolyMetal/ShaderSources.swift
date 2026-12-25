@@ -4720,9 +4720,9 @@ kernel void shaft_gather_kernel(
     if (to - from > 1e-4f * reach) {
         float before = computeHeightFogFactor(float3(0.0f), ray, from, frame.fogColorAndDensity, frame.fogHeightParams);
         lit = float3(before + total - computeHeightFogFactor(float3(0.0f), ray, to, frame.fogColorAndDensity, frame.fogHeightParams));
-        // Sixteen neighbors look at sixteen different places, and the next step takes their average.
-        constexpr uint order[16] = { 0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u };
-        const float shift = (float(order[(gid.x & 3u) + 4u * (gid.y & 3u)]) + 0.5f) / 16.0f;
+        // Neighbors look at different places, and the next step takes their average. Pictures that are averaged look at other places
+        // again. They differ by a part of a pixel, which picks these.
+        const float shift = fract(dot(float2(gid), float2(0.7548777f, 0.5698403f)) + 0.5f * frame.viewportParams.z * frame.viewportParams.x);
         const uint looks = 14u;
         for (uint i = 0u; i < looks; ++i) {
             // Shorter steps near the eye, where beams are thin in the picture.
@@ -4755,7 +4755,7 @@ kernel void shaft_gather_kernel(
 // How much two places count as neighbors by their distance. Never quite zero, so that thin things take the nearest there is.
 inline float shaftNear(float one, float other) { return exp(-10.0f * abs(one - other) / max(min(one, other), 1e-3f)) + 1e-4f; }
 
-// The average of sixteen neighbors, which holds each of the sixteen places once.
+// The average of the neighbors, with less of the outer ones. An even one leaves stripes on walls that run away from the eye.
 kernel void shaft_soft_kernel(
     uint2 gid [[thread_position_in_grid]],
     texture2d<float, access::read> in [[texture(0)]],
@@ -4765,10 +4765,11 @@ kernel void shaft_soft_kernel(
     const int2 last = int2(out.get_width() - 1u, out.get_height() - 1u);
     const float away = in.read(gid).w;
     float4 sum = float4(0.0f);
-    for (int y = -1; y <= 2; ++y) {
-        for (int x = -1; x <= 2; ++x) {
+    for (int y = -2; y <= 2; ++y) {
+        for (int x = -2; x <= 2; ++x) {
             const float4 one = in.read(uint2(clamp(int2(gid) + int2(x, y), int2(0), last)));
-            sum += float4(one.rgb, 1.0f) * shaftNear(one.w, away);
+            const float share = (abs(x) == 2 ? 0.5f : 1.0f) * (abs(y) == 2 ? 0.5f : 1.0f);
+            sum += float4(one.rgb, 1.0f) * (share * shaftNear(one.w, away));
         }
     }
     out.write(float4(sum.rgb / sum.w, away), gid);
