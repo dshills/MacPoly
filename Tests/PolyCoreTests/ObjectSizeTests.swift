@@ -15,7 +15,7 @@ final class ObjectSizeTests: XCTestCase {
     func testWearAndPhysicsAreWrittenOnlyWhenPresent() throws {
         var object = SceneObject(name: "Crate", collectionID: CollectionID(), kind: .empty)
         var keys = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(object)) as? [String: Any]).keys
-        XCTAssertFalse(keys.contains("physics") || keys.contains("surfaceWear") || keys.contains("volume") || keys.contains("particles") || keys.contains("forceField") || keys.contains("hair") || keys.contains("garment") || keys.contains("parentID"))
+        XCTAssertFalse(keys.contains("physics") || keys.contains("figure") || keys.contains("surfaceWear") || keys.contains("volume") || keys.contains("particles") || keys.contains("forceField") || keys.contains("hair") || keys.contains("garment") || keys.contains("parentID"))
         object.parentID = ObjectID()
         object.gameAsset = GameAssetSpec()
         object.physics = ObjectPhysics()
@@ -26,6 +26,7 @@ final class ObjectSizeTests: XCTestCase {
         object.hair = HairStyle(.short)
         object.garment = Garment(.shirt)
         object.importSource = ImportSource(file: "crate.glb", place: "", part: "Crate")
+        object.figure = FigureShape(CharacterBody(.hero))
         let data = try JSONEncoder().encode(object)
         keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
         // A new property of SceneObject needs a line in its `encode(to:)`.
