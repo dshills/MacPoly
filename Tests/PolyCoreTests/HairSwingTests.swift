@@ -40,8 +40,9 @@ final class HairSwingTests: XCTestCase {
 
     func testBonesFollowTheGuidesAndShortHairGetsNone() throws {
         let f = try figure(), chains = f.chains
-        XCTAssertEqual(chains.map(\.bones.count), [4, 4, 2])
-        XCTAssertEqual(Set(chains.flatMap { $0.bones.map(\.name) }).count, 10)
+        XCTAssertEqual(chains.map(\.line), [4, 4, 2])
+        XCTAssertEqual(chains.map(\.bones.count), [7, 7, 2], "The three loose ends of a braid have a bone each")
+        XCTAssertEqual(Set(chains.flatMap { $0.bones.map(\.name) }).count, 16)
         XCTAssertEqual(chains[0].bones[0].name, "Hair Braids 1 1.L")
         XCTAssertEqual(chains[1].bones[0].name, "Hair Braids 1 1.R")
         // The bones stand where the chain says, and point along it.
@@ -49,7 +50,7 @@ final class HairSwingTests: XCTestCase {
         rig.joints += chains.flatMap(\.bones)
         let worlds = rig.restWorldMatrices()
         for chain in chains {
-            for (i, bone) in chain.bones.enumerated() {
+            for (i, bone) in chain.bones.prefix(chain.line).enumerated() {
                 let world = try XCTUnwrap(worlds[bone.id])
                 XCTAssertLessThan(simd_distance(world.transformPoint(.zero), chain.points[i]), 1e-9)
                 XCTAssertLessThan(simd_distance(world.transformPoint([0, bone.boneLength, 0]), chain.points[i + 1]), 1e-9)
@@ -70,7 +71,10 @@ final class HairSwingTests: XCTestCase {
             before = now
         }
         XCTAssertEqual(chain.influence(at: 0, indices: indices, head: 7).jointIndices[0], 7)
-        XCTAssertEqual(chain.influence(at: 2, indices: indices, head: 7).jointIndices[0], UInt16(49 + chain.bones.count))
+        XCTAssertEqual(chain.influence(at: 2, indices: indices, head: 7).jointIndices[0], UInt16(49 + chain.line))
+        XCTAssertEqual(chain.influence(at: 1, end: 1, indices: indices, head: 7).weights, chain.influence(at: 1, indices: indices, head: 7).weights, "An end begins as part of the braid")
+        XCTAssertEqual(chain.influence(at: 2, end: 1, indices: indices, head: 7).jointIndices[0], UInt16(51 + chain.line))
+        XCTAssertEqual(chain.influence(at: 1.1, end: 1, indices: indices, head: 7).weights.sum(), 1, accuracy: 1e-5)
         XCTAssertEqual(chain.share(near: chain.points[2]), chain.marks[2], accuracy: 1e-6)
     }
 
@@ -90,10 +94,26 @@ final class HairSwingTests: XCTestCase {
         // A quarter of a second for a turn of 50 degrees, then three seconds of rest.
         let turn = f.frames(80) { simd_quatd(angle: min(1, $0 / 6) * 50 * .pi / 180, axis: [0, 1, 0]) }
         let motion = f.move(chain, turn, loops: false, HairSwing(swing: 1, stiffness: 0.3)), fixed = f.move(chain, turn, loops: false, HairSwing(swing: 0))
-        let tip = chain.bones.count, size = simd_distance(chain.points[0], chain.points[tip])
+        let tip = chain.line, size = simd_distance(chain.points[0], chain.points[tip])
         XCTAssertGreaterThan(simd_distance(motion.points[4][tip], fixed.points[4][tip]), size * 0.05, "The tip comes later than the head")
         XCTAssertLessThan(simd_distance(motion.points[60][tip], motion.points[79][tip]), size * 0.01, "It comes to rest")
         XCTAssertLessThan(simd_distance(motion.points[79][tip], motion.points[78][tip]), size * 0.0005)
+    }
+
+    func testLooseEndsFanOutInFastAirAndCloseAgain() throws {
+        let f = try figure(), chain = f.chains[0], rest = f.rest
+        let turn = f.frames(90) { simd_quatd(angle: min(1, $0 / 8) * 1.4, axis: [0, 1, 0]) }
+        func apart(_ motion: HairSwing.Motion, _ frame: Int) -> Double {
+            var above = turn[frame][f.body.head]!
+            for i in 0..<chain.line { var local = chain.bones[i].restLocalTransform; local.rotation = motion.turns[frame][i]; above = above * local.matrix }
+            let ways = (chain.line..<chain.bones.count).map { i -> SIMD3<Double> in var local = chain.bones[i].restLocalTransform; local.rotation = motion.turns[frame][i]; return simd_normalize((above * local.matrix).transformDirection([0, 1, 0])) }
+            return [(0, 1), (1, 2), (0, 2)].map { acos(min(1, simd_dot(ways[$0.0], ways[$0.1]))) * 180 / .pi }.max()!
+        }
+        XCTAssertNotNil(rest[f.body.head])
+        let free = f.move(chain, turn, loops: false, HairSwing(swing: 1, stiffness: 0.2)), fixed = f.move(chain, turn, loops: false, HairSwing(swing: 0))
+        XCTAssertGreaterThan((4...16).map { apart(free, $0) }.max()!, 15, "Fast air drives the ends apart")
+        XCTAssertLessThan(apart(free, 89), 4, "At rest they lie together again")
+        XCTAssertLessThan((0..<90).map { apart(fixed, $0) }.max()!, 4)
     }
 
     func testALoopHasNoJump() throws {
@@ -122,7 +142,7 @@ final class HairSwingTests: XCTestCase {
                 for swing in [0.0, 0.5, 1] {
                     let motion = f.move(chain, frames, loops: false, HairSwing(swing: swing, stiffness: 0.2))
                     for (frame, points) in motion.points.enumerated() {
-                        for i in chain.bones.indices {
+                        for i in 0..<chain.line {
                             let long = simd_distance(chain.points[i], chain.points[i + 1])
                             XCTAssertEqual(simd_distance(points[i], points[i + 1]), long, accuracy: long * 1e-6)
                             for thing in f.obstacles {
@@ -158,7 +178,7 @@ final class HairSwingTests: XCTestCase {
         }
         for frame in [0, 9, 20] {
             var world = frames[frame][f.body.head]!
-            for (i, bone) in chain.bones.enumerated() {
+            for (i, bone) in chain.bones.prefix(chain.line).enumerated() {
                 var local = bone.restLocalTransform
                 local.rotation = motion.turns[frame][i]
                 world = world * local.matrix

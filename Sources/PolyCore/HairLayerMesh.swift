@@ -55,10 +55,12 @@ struct HairLayerMesh {
     var points: [SIMD3<Double>] = [], faces: [[Int]] = [], normals: [[SIMD3<Double>]] = [], uvs: [[SIMD2<Float>]] = [], slots: [UInt32] = []
 
     /// Where a point belongs: its layer and guide, and its share of the way along that guide. The loose end of a braid runs on past 1.
-    struct Place { var layer = 0, guide = 0, isFlipped = false, share = 0.0 }
+    struct Place { var layer = 0, guide = 0, isFlipped = false, share = 0.0, end: Int? }
     var places: [Place] = []
     /// The guide that is being laid, and which part of it the current piece covers.
     var span = (layer: 0, guide: 0, isFlipped: false, start: 0.0, end: 1.0)
+    /// Which loose end of a braid the current piece is part of.
+    var looseEnd: Int?
 
     /// Which part of the picture of lines the current piece shows: where it begins across, and how wide it is.
     var strip: (from: Double, wide: Double) = (0, 1)
@@ -66,8 +68,21 @@ struct HairLayerMesh {
 
     mutating func put(_ point: SIMD3<Double>, at t: Double) -> Int {
         points.append(point)
-        places.append(Place(layer: span.layer, guide: span.guide, isFlipped: span.isFlipped, share: span.start + (span.end - span.start) * t))
+        places.append(Place(layer: span.layer, guide: span.guide, isFlipped: span.isFlipped, share: span.start + (span.end - span.start) * t, end: looseEnd))
         return points.count - 1
+    }
+
+    /// Around a braid: the way to its side and the way out from the body.
+    static func sides(at: SIMD3<Double>, way: SIMD3<Double>) -> (side: SIMD3<Double>, out: SIMD3<Double>) {
+        let raw = simd_normalize(SIMD3(at.x, 0, at.z + 0.25)), out = simd_normalize(raw - way * simd_dot(raw, way))
+        return (simd_cross(way, out), out)
+    }
+
+    /// Where the loose ends of a braid stand around its middle.
+    static let looseTurns = [0.3, 2.4, 4.4]
+    static func loose(at: SIMD3<Double>, way: SIMD3<Double>) -> [SIMD3<Double>] {
+        let (side, out) = sides(at: at, way: way)
+        return looseTurns.map { side * sin($0) + out * cos($0) }
     }
 
     /// Light falls on drawn hair as on one round head, and below the ears as on a column.
@@ -266,8 +281,8 @@ struct HairLayerGrowth {
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
         let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 26), wide = layer.width
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
-            let at = curve.at(t), way = curve.way(t), raw = simd_normalize(SIMD3(at.x, 0, at.z + 0.25)), out = simd_normalize(raw - way * simd_dot(raw, way))
-            return (at, simd_cross(way, out), out)
+            let at = curve.at(t), way = curve.way(t), (side, out) = HairLayerMesh.sides(at: at, way: way)
+            return (at, side, out)
         }
         // It begins slim below the hair that runs into it.
         func size(_ t: Double) -> Double { let grow = min(1, t * curve.length / 0.32); return (1 - 0.35 * t * layer.taper) * (0.45 + 0.55 * grow * grow * (3 - 2 * grow)) }
@@ -295,7 +310,9 @@ struct HairLayerGrowth {
             (loose.bend, loose.split) = (0.12, 2)
             // The ends fall in one soft wave and flick outward.
             let hand = end.x < 0 ? -1.0 : 1, aside = simd_dot(side, [1, 0, 0]) < 0 ? -hand : hand
-            for (i, turn) in [0.3, 2.4, 4.4].enumerated() {
+            defer { mesh.looseEnd = nil }
+            for (i, turn) in HairLayerMesh.looseTurns.enumerated() {
+                mesh.looseEnd = i
                 let off = side * sin(turn) + out * cos(turn), long = layer.tuft * (1 - 0.12 * Double(i)), sway = side * (aside * long)
                 bundle([end - way * 0.03 + off * wide * 0.15, end + way * long * 0.3 + off * wide * 0.55 - sway * 0.03, end + way * long * 0.65 + off * wide * 0.60 + sway * 0.06, end + way * long * 0.90 + off * wide * 0.25 + sway * (0.20 + 0.05 * Double(i)),
                         end + way * long + sway * (0.32 + 0.07 * Double(i))], loose, isFree: true)

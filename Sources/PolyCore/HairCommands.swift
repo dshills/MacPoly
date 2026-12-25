@@ -193,7 +193,7 @@ public extension DocumentSnapshot {
         for (i, vertex) in made.mesh.vertices.enumerated() {
             if made.places.indices.contains(i), let at = made.places[i], layers.indices.contains(at.layer),
                let chain = chains.first(where: { $0.layer == layers[at.layer].id && $0.guide == at.guide && $0.isFlipped == at.isFlipped }) {
-                pulls[vertex.id] = chain.influence(at: at.share, indices: numbers, head: head)
+                pulls[vertex.id] = chain.influence(at: at.share, end: at.end, indices: numbers, head: head)
                 continue
             }
             let low = max(0, min(1, (-0.55 - back.transformPoint(SIMD3(pgVec3d: vertex.position)).y) / 0.7)), share = Float(low * low * (3 - 2 * low)) * 0.85
