@@ -499,7 +499,7 @@ def cat_head_look(p, n):
     back = smoothstep(.040, .0, x)
     flow = add((-1, .32 * smoothstep(-.006, .01, y), 0), mul((0, -.35, k * .8), smoothstep(.012, -.012, y)))
     flow = mix(flow, (-.35, -1, k * .25), smoothstep(-.45, -.85, n[1]))
-    size = lerp(.085, .30, smoothstep(.050, .018, x) * smoothstep(-.012, .012, y))
+    size = lerp(.105, .30, smoothstep(.050, .018, x) * smoothstep(-.012, .012, y))
     size = max(size, lerp(.085, .19, smoothstep(.050, .015, x)))
     size = lerp(size, .50, smoothstep(.010, -.030, x))
     ruff = smoothstep(.022, -.012, x) * smoothstep(.006, -.022, y)
@@ -698,17 +698,32 @@ def cat(s, folder, at, yaw=0.0, size=1.0):
 
 
 # ---- Materials that need pictures -------------------------------------------
-def wood_picture(path, light, dark, seed=1, W=320, H=640):
-    """Grain that runs up the picture."""
-    def pixel(x, y):
-        u, v = x / W, y / H
-        bend = u * 9 + .9 * noise(u * 3, v * 1.6, 0, seed) + .25 * noise(u * 9, v * 4, 0, seed + 1)
-        ring = .5 + .5 * sin(bend * tau * .8)
-        streak = .5 + .5 * noise(u * 60, v * 3, 0, seed + 2)
-        pore = smoothstep(.45, .85, noise(u * 150, v * 14, 0, seed + 3))
-        t = clamp(.16 + .32 * ring + .35 * streak + .12 * noise(u * 2, v * 2, 4, seed))
-        return srgb(mul(mix(dark, light, t), 1 - .38 * pore))
-    return write_png(path, W, H, pixel)
+def wood_picture(path, light, dark, seed=1, W=512, H=1024, bumps=None):
+    """Old oiled wood: growth rings in long arches, fine fibers and open pores that run up the picture. `bumps` gets their relief."""
+    relief = [[0.0] * W for _ in range(H)]
+    colors = []
+    for y in range(H):
+        v, row = y / H, []
+        for x in range(W):
+            u = x / W
+            c = u - .5 + .16 * noise(v * 1.7, 3, 0, seed)
+            bend = 15 * sqrt(c * c + .010 + .05 * (v - .5) ** 2) + .55 * noise(u * 5, v * 2.2, 0, seed + 1)
+            ring = bend % 1
+            late = smoothstep(.35, .93, ring) * smoothstep(1.0, .95, ring)          # slow to darken, then a sharp edge
+            fiber = noise(u * 170, v * 5, 0, seed + 2)
+            fine = noise(u * 75, v * 2.4, 0, seed + 4)
+            pore = smoothstep(.34, .74, noise(u * 210, v * 24, 0, seed + 3)) * (.45 + .55 * (1 - late))
+            t = clamp(.62 - .40 * late + .16 * fine + .12 * fiber + .16 * noise(u * 2, v * 2, 4, seed))
+            row.append(mul(mix(dark, light, t), 1 - .52 * pore))
+            relief[y][x] = .22 * fiber + .12 * fine - .95 * pore - .20 * late
+        colors.append(row)
+    if bumps:
+        def slope(x, y):
+            gx = relief[y][min(W - 1, x + 1)] - relief[y][max(0, x - 1)]
+            gy = relief[min(H - 1, y + 1)][x] - relief[max(0, y - 1)][x]
+            return tuple(k * .5 + .5 for k in unit((-gx * .55, gy * .55, 1)))
+        write_png(bumps, W, H, slope)
+    return write_png(path, W, H, lambda x, y: srgb(colors[y][x]))
 
 
 SPINES = 32
@@ -1010,9 +1025,9 @@ def pillow(size, thick, seed, n=14):
     """A plump square pillow that stands on its edge, face toward +Z: full rounded sides, pointed corners and soft creases."""
     m = SkinMesh()
     def at(a, b, side):
-        tip = 1 + .085 * (a * b) ** 6
-        x = a * size / 2 * tip * (1 + .012 * (1 - b * b))
-        y = b * size / 2 * tip * (1 + .020 * (1 - a * a))
+        tip = 1 + .075 * (a * b) ** 6
+        x = a * size / 2 * tip * (1 + .035 * (1 - b * b))
+        y = b * size / 2 * tip * (1 + .085 * (1 - a * a))
         full = ((1 - a * a) * (1 - b * b)) ** .54
         u, v = 1 - abs(a), 1 - abs(b)
         r, turn = hypot(u, v), atan2(v, u + 1e-6)

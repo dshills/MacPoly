@@ -432,7 +432,7 @@ def paint_coat(path, points, faces, infos, coat, scale, strokes, seed=3, width=5
         dx, dy = dx - dy * turn, dy + dx * turn
         # Each stroke takes one side of a border, so borders turn into ragged points.
         white = smoothstep(.30, .70, white + rng.gauss(0, .13))
-        black = smoothstep(.36, .74, black + rng.gauss(0, .10)) if black > .30 else black * .4
+        black = smoothstep(.36, .74, black + rng.gauss(0, .10)) if black > .30 else black * .8
         c = mul(color(white, black, rng.random()), lerp(.74, 1.02, shade) * rng.uniform(.90, 1.08))
         n = max(3, int(long_ * scale * max(.22, size) * rng.uniform(.6, 1.1)))
         x0, y0 = i % width + rng.random(), i // width + rng.random()

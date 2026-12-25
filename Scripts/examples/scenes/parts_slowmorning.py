@@ -9,6 +9,7 @@ from base64 import b85decode
 from math import *
 import random
 import struct
+import subprocess
 import zlib
 from kit import Mesh, add, sub, mul, dot, cross, unit, length, mix, clamp, smoothstep, lerp, noise, fbm, frame, rotate
 
@@ -33,15 +34,7 @@ def hexes(text): return [tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in 
 
 
 TONES = {
-    "crust": hexes("fbe9b8 f5d48c eab353 d68d2c b56a1a 874512 562a0c"),
-    "figskin": hexes("8a8a4e 77504f 54284a 3a1a3c 2a122e 4a3a5a"),
-    "figflesh": hexes("a8292f c23b45 d95f62 b93440 d77a70 f0c9a8 f7ecd2 efe6c4 6b3a55"),
-    "berry": hexes("1c2140 2b3563 445390 6c7cb4 9aa8cf"),
-    "daisy": hexes("e2e4b8 f6f3e6 fdfbf4 ffffff"),
-    "yolk": hexes("8a4a08 c97d0c eba91c f7cf45"),
-    "cornflower": hexes("43267c 4640b4 4a61da 6a8bee a6bdf8"),
     "leaf": hexes("2c4820 476c2d 698d3e 95af5a c0cc86"),
-    "buttercup": hexes("c98a06 f0b90f fbd52e ffe768"),
     "beech": hexes("8a5a30 b17c46 cda066 dfba84"),
     "butter": hexes("e9c765 f3db8c f9e9b0 fdf4d2"),
     "straw": hexes("8f7440 b99a5c d8bf84 ead9ab"),
@@ -193,12 +186,442 @@ def curve(points, steps):
     return out + [points[-1]]
 
 
+# ---- Painted surfaces ----------------------------------------------------------
+def jpeg(path, quality):
+    """Rewrite a PNG as a much smaller JPEG beside it, with the picture tool of the Mac."""
+    out = path.with_suffix(".jpg")
+    subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), str(path), "--out", str(out)], check=True, capture_output=True)
+    path.unlink()
+    return out
+
+
+def layer(width, height, across, down, seed=0):
+    """Smooth noise from -1 to 1 that repeats at the borders, one row after another. Much faster than noise() for a whole picture."""
+    rng = random.Random(seed * 7919 + across * 31 + down)
+    ease = lambda f: f * f * (3 - 2 * f)
+    xs = [(int(x * across / width), (int(x * across / width) + 1) % across, ease(x * across / width % 1)) for x in range(width)]
+    grid = {}
+    lattice = [[rng.uniform(-1, 1) for _ in range(across)] for _ in range(down)]
+    def wide(j):
+        if j not in grid:
+            if len(grid) > 3: grid.clear()
+            g = lattice[j]
+            grid[j] = [g[i] + (g[k] - g[i]) * f for i, k, f in xs]
+        return grid[j]
+    for y in range(height):
+        t = y * down / height
+        a, b, f = wide(int(t)), wide((int(t) + 1) % down), ease(t % 1)
+        yield [p + (q - p) * f for p, q in zip(a, b)]
+
+
+def rows_png(path, width, height, rows):
+    """Write rows of bytes, three for each pixel."""
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    packer = zlib.compressobj(1)
+    data = b"".join([packer.compress(b"\0" + bytes(r)) for r in rows]) + packer.flush()
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", data) + chunk(b"IEND", b""))
+
+
+def bumps(path, width, height, h, across, down, quality=82):
+    """A normal map from heights. across and down turn a height step between neighbors into a slope."""
+    def rows():
+        for y in range(height):
+            here, up, low = h[y * width:(y + 1) * width], h[(y - 1) % height * width:((y - 1) % height + 1) * width], h[(y + 1) % height * width:((y + 1) % height + 1) * width]
+            out = bytearray(width * 3)
+            out[0::3] = bytes([max(0, min(255, int(127.5 - 127.5 * (b - a) * across))) for a, b in zip(here[-1:] + here[:-1], here[1:] + here[:1])])
+            out[1::3] = bytes([max(0, min(255, int(127.5 + 127.5 * (b - a) * down))) for a, b in zip(up, low)])
+            out[2::3] = bytes([max(128, int(127.5 + 127.5 * sqrt(max(0.0, 1 - ((x - 127.5) ** 2 + (z - 127.5) ** 2) / 16256)))) for x, z in zip(out[0::3], out[1::3])])
+            yield out
+    rows_png(path, width, height, rows())
+    return jpeg(path, quality)
+
+
+def shine(path, width, height, values, quality=80):
+    """Roughness from 0 to 1 in the green channel, where materials read it. Every second pixel each way is enough."""
+    def rows():
+        for y in range(0, height, 2):
+            line = values[y * width:(y + 1) * width:2]
+            out = bytearray(len(line) * 3)
+            out[0::3] = b"\xff" * len(line)
+            out[1::3] = bytes([max(0, min(255, int(255 * v))) for v in line])
+            yield out
+    rows_png(path, width // 2, height // 2, rows())
+    return jpeg(path, quality)
+
+
+def spot(h, width, height, cx, cy, rx, ry, turn, change):
+    """Call change(index, distance) for every pixel inside an ellipse. The picture repeats."""
+    c, s, big = cos(turn), sin(turn), max(rx, ry)
+    for y in range(int(cy - big), int(cy + big) + 2):
+        for x in range(int(cx - big), int(cx + big) + 2):
+            dx, dy = x - cx, y - cy
+            d = hypot((dx * c + dy * s) / rx, (dy * c - dx * s) / ry)
+            if d < 1: change(y % height * width + x % width, d)
+
+
+# ---- Wood ------------------------------------------------------------------------
+def board(dark=(82, 54, 35), pale=(140, 102, 70), middle=.4, cut=30, taper=.05, rings=.09, pores=1.0, wear=1.0, stains=.5, knots=(), split=0):
+    """How one board looks. Colors are sRGB. The board is a flat cut through a tree trunk with round growth rings:
+    middle: where the heart of the tree lies across the board, 0 to 1, or outside it for straight grain.
+    cut, taper: how deep the cut is under the heart in pixels, and how much deeper it gets along the board. A small cut with taper gives arches.
+    rings: growth rings for each pixel. pores, wear, stains: 0 for none, 1 for an open-grained, well used board.
+    knots: (along 0 to 1, across 0 to 1, radius in pixels). split: length in pixels of a crack that starts at the left end."""
+    return dict(dark=dark, pale=pale, middle=middle, cut=cut, taper=taper, rings=rings, pores=pores, wear=wear, stains=stains, knots=knots, split=split)
+
+
+def wood_maps(folder, name, boards, wide=3072, deep=288, seed=31):
+    """Paint boards one above the other, the grain along U: name.jpg (color), name-bumps.jpg (normal) and name-shine.jpg (roughness).
+    The picture repeats along U. V of board k runs from k / len(boards) to (k + 1) / len(boards)."""
+    width, height = wide, len(boards) * deep
+    rng, total, unit_ = random.Random(seed), width * height, wide / 3072
+    mark, dull, dark = array("f", bytes(4 * total)), array("f", bytes(4 * total)), array("f", [1.0]) * total
+    for b, look in enumerate(boards):
+        top, wear = b * deep, look["wear"]
+        # Pores are short dark slits that lie along the grain, a fraction of a millimeter wide.
+        for _ in range(int(9000 * look["pores"] * total / len(boards) / 884736)):
+            x, y, long = rng.randrange(width), top + rng.randrange(2, deep - 2), int(rng.triangular(4, 46, 9))
+            k, slope = rng.uniform(.35, 1), rng.uniform(-.02, .02)
+            for i in range(long):
+                at = min(height - 1, int(y + i * slope)) * width + (x + i) % width
+                fade = k * min(1, 4 * min(i + 1, long - i) / long)
+                mark[at] -= 1.5 * fade; dark[at] *= 1 - .60 * fade; dull[at] += .25 * fade
+        for _ in range(int(9 * look["stains"])):  # old spills, darker toward their edge
+            rx, ry, k = rng.uniform(60, 260), rng.uniform(14, 60), rng.uniform(.08, .26)
+            def stain(i, d): dark[i] *= 1 - k * min(1, 3 * (1 - d)) * (.75 + .25 * d)
+            spot(mark, width, height, rng.randrange(width), top + rng.uniform(ry, deep - ry), rx, ry, 0, stain)
+        for _ in range(int(26 * wear)):  # dents
+            r_ = rng.uniform(4, 20)
+            def dent(i, d, k=rng.uniform(.8, 2.4)): mark[i] -= k * (1 - d * d) ** 2 * r_ * .22; dark[i] *= 1 - .12 * (1 - d)
+            spot(mark, width, height, rng.randrange(width), top + rng.uniform(r_, deep - r_), r_ * rng.uniform(1, 2.4), r_ * .8, rng.uniform(-.5, .5), dent)
+        for _ in range(int(80 * wear)):  # knife marks and scratches, paler than the oiled surface
+            x, y, turn, k = rng.randrange(width), top + rng.randrange(deep), rng.choice((rng.gauss(0, .3), rng.uniform(-1.4, 1.4))), rng.uniform(.25, 1.0) ** 1.5
+            long, bend = int(rng.triangular(20, 380, 50)), rng.gauss(0, .0012)
+            for i in range(long):
+                turn += bend; x += cos(turn); y += sin(turn)
+                if not top <= y < top + deep: break
+                at, e = int(y) * width + int(x) % width, k * min(1, 5 * min(i + 1, long - i) / long)
+                mark[at] -= 1.2 * e; dark[at] *= 1 + .30 * e; dull[at] += .14 * e
+        for _ in range(int(5 * wear)):  # drying cracks
+            x, y, long, k = rng.randrange(width), top + rng.uniform(20, deep - 20), rng.randrange(140, 620), rng.uniform(.6, 1)
+            for i in range(long):
+                y += rng.gauss(0, .16)
+                if not top + 2 < y < top + deep - 3: break
+                e = k * min(1, 6 * min(i, long - i) / long)
+                for o in (0, 1): mark[int(y + o) * width + (x + i) % width] -= 3 * e; dark[int(y + o) * width + (x + i) % width] *= 1 - .75 * e
+        y = top + .46 * deep
+        for i in range(look["split"]):
+            y += rng.gauss(.05, .30)
+            half = 5.5 * (1 - i / look["split"]) ** .7
+            for o in range(int(-half - 1), int(half + 2)):
+                e = clamp(half + .5 - abs(o))
+                mark[int(y + o) * width + i] -= 5 * e; dark[int(y + o) * width + i] *= 1 - .9 * e
+    ring = [(.08 + .92 * (f / 256) ** 2.4) * smoothstep(256, 240, f) for f in range(256)]
+    rough = array("f", bytes(4 * total))
+    cells = lambda along, across, k: layer(width, height, max(2, round(along * unit_)), max(2, round(across * height / 1728)), seed + k)
+    makers = [cells(90, 860, 1), cells(420, 1728, 2), cells(22, 60, 3), cells(7, 30, 4), cells(60, 24, 5), cells(900, 430, 6), cells(36, 420, 7)]
+    def rows():
+        for y in range(height):
+            look, v = boards[y // deep], (y % deep + .5) / deep
+            if y % deep == 0:
+                r2 = random.Random(seed + y)
+                p = [r2.uniform(0, tau) for _ in range(5)]
+                far = []
+                for x in range(width):  # the cut deepens slowly along most of the board and comes back quickly, so that the arches point one way
+                    t = (x / width + p[0] / tau) % 1
+                    f = smoothstep(0, 1, t / .62) * .5 + t / .62 * .5 if t < .62 else smoothstep(1, .62, t)
+                    d = look["cut"] + look["taper"] * width * f + 9 * sin(tau * 3 * x / width + p[1]) + 5 * sin(tau * 7 * x / width + p[2])
+                    far.append(d * d)
+                bend = [11 * sin(tau * x / width + p[3]) + 5 * sin(tau * 3 * x / width + p[1]) + 2.5 * sin(tau * 8 * x / width + p[4]) for x in range(width)]
+                (lr, lg, lb), high, count = look["dark"], look["pale"], look["rings"] * 256
+                hr, hg, hb = (h - l for h, l in zip(high, look["dark"]))
+            off = (v - look["middle"]) * deep
+            grow = [sqrt(d + (off + e) * (off + e)) for d, e in zip(far, bend)]
+            inside = {}
+            for kx, kv, size in look["knots"]:
+                dy = (v - kv) * deep
+                for x in range(int(kx * width - size * 11), int(kx * width + size * 11)):
+                    dx = (x - kx * width) / 1.5
+                    d = hypot(dx, dy) / size
+                    grow[x % width] += size * 1.9 * exp(-(dx / (size * 3.2)) ** 2 - (dy / (size * 1.6)) ** 2) * (1 if dy > 0 else -1) * min(1, abs(dy) / size)
+                    if d < 1.35: inside[x % width] = d
+            noises, start = [next(m) for m in makers], y * width
+            edge, wear = smoothstep(.0, .10, min(v, 1 - v)), look["wear"]
+            reds, greens, blues = [], [], []
+            mr, dr, kr = mark[start:start + width], dull[start:start + width], dark[start:start + width]
+            for x, (g, f, h, t, n, w, fl, st, m, d, k) in enumerate(zip(grow, *noises, mr, dr, kr)):
+                late = ring[int((g + 1.6 * w + .7 * f) * count) & 255] * (.72 + .28 * n)
+                if x in inside:
+                    q = inside[x]
+                    core = 1 if q < 1 else (1.35 - q) / .35
+                    late = late * (1 - core) + core * (.75 + .35 * sin(q * 17 + 2 * w))
+                    k *= 1 - .30 * core - (.35 if .92 < q < 1.08 else 0)
+                pale = 1 - late + .20 * f + .16 * h + .10 * t + .16 * st
+                bright = k * (1 + .13 * n + .08 * t + .07 * fl) * (.78 + .22 * edge)
+                reds.append((lr + hr * pale) * bright); greens.append((lg + hg * pale) * bright); blues.append((lb + hb * pale) * bright)
+                mr[x] = m + 1.0 * late + .55 * f + .50 * h + .25 * fl
+                dr[x] = .78 - .30 * late + d + .07 * h + .06 * t - .16 * wear * (1 - edge) * (n > -.2)
+            mark[start:start + width] = mr; rough[start:start + width] = dr
+            out = bytearray(width * 3)
+            for c, line in enumerate((reds, greens, blues)): out[c::3] = bytes([0 if v_ < 0 else 255 if v_ > 255 else int(v_) for v_ in line])
+            yield out
+    rows_png(folder / f"{name}.png", width, height, rows())
+    jpeg(folder / f"{name}.png", 78)
+    bumps(folder / f"{name}-bumps.png", width, height, mark, .085, .085, 70)
+    shine(folder / f"{name}-shine.png", width, height, rough, 66)
+
+
+BOARD_LONG = 7.2  # units along the picture of the boards
+TABLE = [board((92, 58, 36), (150, 108, 72), .42, 20, .060, .080, knots=((.38, .34, 15),), stains=.6),
+         board((62, 39, 25), (112, 77, 50), 1.7, 60, .030, .110, stains=1.0),
+         board((102, 66, 40), (166, 122, 82), .56, 8, .085, .070, knots=((.74, .66, 20), (.2, .2, 7)), split=430, stains=.4),
+         board((76, 53, 38), (128, 96, 70), -.8, 90, .020, .140, stains=.7),
+         board((70, 42, 26), (126, 84, 54), .64, 34, .070, .100, knots=((.56, .3, 12),), stains=.8),
+         board((166, 116, 70), (204, 156, 104), 2.0, 160, .010, .040, pores=.45, wear=.15, stains=0)]
+
+
+def board_uv(k, along, over):
+    """along in units, over from 0 to 1 across the board."""
+    return (along / BOARD_LONG, (k + .012 + .976 * clamp(over)) / len(TABLE))
+
+
+# ---- Crust -------------------------------------------------------------------------
+CRUST_WIDE, CRUST_DEEP, CRUST_STRIPS = 1024, 128, 10  # nine turns of dough, and one strip for loose sheets
+
+
+def crust_uv(strip, u, q): return (.004 + .992 * clamp(u), (strip + .02 + .96 * clamp(q)) / CRUST_STRIPS)
+
+
+def crust(folder):
+    """Every turn of dough gets a strip: U runs round it, V from under the turn before to its own lip."""
+    width, deep, height = CRUST_WIDE, CRUST_DEEP, CRUST_DEEP * CRUST_STRIPS
+    rng, total = random.Random(8), width * height
+    h, stain, rough = array("f", bytes(4 * total)), array("f", bytes(4 * total)), array("f", bytes(4 * total))
+    for _ in range(1500):  # blisters, most of them tiny
+        r = rng.triangular(1.6, 9, 2.4)
+        def blister(i, d, k=rng.uniform(.5, 1.2)):
+            h[i] += k * r * .55 * (1 - d * d) ** .7
+            stain[i] += .10 * k * (1 - d * d) - (.10 * k if d > .8 else 0)
+        spot(h, width, height, rng.randrange(width), rng.randrange(height), r * rng.uniform(1, 2.2), r, rng.uniform(-.3, .3), blister)
+    stops = hexes("f2dcae e6bd7c d69c50 c27e34 a55f22 854417 622c0d 431b07")
+    table = [tuple(int(c) for c in mix(stops[min(6, int(i / 1023 * 7))], stops[min(6, int(i / 1023 * 7)) + 1], i / 1023 * 7 - min(6, int(i / 1023 * 7)))) for i in range(1024)]
+    makers = [layer(width, height, *a) for a in ((26, 640, 1), (90, 320, 2), (9, 30, 3), (34, 90, 4), (7, 40, 5), (170, 210, 6), (44, 66, 7), (340, 640, 8), (16, 70, 9))]
+    def rows():
+        for y in range(height):
+            strip, q = y // deep, (y % deep + .5) / deep
+            wrinkle, lump, blotch, patch, sweep, crackle, butter, fine, sway = (next(m) for m in makers)
+            low, high = (-.5, 1.5) if strip in (7, 8) else (-.3, 1.3)
+            if strip == 0: q = .30 + .70 * abs(2 * q - 1)
+            if strip in (7, 8): q *= .93
+            start, out = y * width, bytearray(width * 3)
+            hs, st, rs = h[start:start + width], stain[start:start + width], rough[start:start + width]
+            colors = []
+            for x, (a, l, n, p, sw, c, bu, f, wa) in enumerate(zip(wrinkle, lump, blotch, patch, sweep, crackle, butter, fine, sway)):
+                top = .5 + .62 * sin(pi * (low + (high - low) * x / width))
+                top = 0 if top < 0 else 1 if top > 1 else top
+                place = q + .07 * sw + .03 * wa
+                # A smooth band, brushed with egg, bakes dark and shiny. On both sides the layers of the dough lie open like bark.
+                glaze = smoothstep(.40, .52, place) * smoothstep(.86, .76, place) if strip != 9 else 0
+                bark = 1 - glaze
+                step = (q * (15 if strip != 9 else 7) + 1.5 * sw + .85 * wa + .28 * l + .12 * a) % 1
+                t = .37 + .10 * n + .08 * p + .05 * a + .04 * f + st[x] * .7 + glaze * (.13 + .22 * top + .10 * n)
+                t += bark * ((.20 if step < .10 else -.13 * (1 - step) if step < .5 else .07 * step) * (.7 + .5 * p)) - .05 * (1 - top) * bark
+                t -= .16 * smoothstep(.22, .08, q)
+                lift = (1.1 * a + .5 * l + .35 * f) * (.45 + .55 * bark) + hs[x] * (.5 + .5 * bark) + bark * 5.5 * step
+                if -.05 < c < .05 and p > .05: t += .09; lift -= .9
+                t = int(1023 * (0 if t < 0 else 1 if t > 1 else t))
+                colors.append(table[t])
+                hs[x] = lift
+                rs[x] = .74 - glaze * (.18 + .20 * max(0, min(1, .5 + 1.4 * bu))) + .06 * f + .05 * c
+            for c in range(3): out[c::3] = bytes([v[c] for v in colors])
+            h[start:start + width] = hs; rough[start:start + width] = rs
+            yield out
+    rows_png(folder / "crust.png", width, height, rows())
+    jpeg(folder / "crust.png", 86)
+    bumps(folder / "crust-bumps.png", width, height, h, .12, .12, 78)
+    shine(folder / "crust-shine.png", width, height, rough, 78)
+
+
+# ---- Fruit -----------------------------------------------------------------------
+def fig_skin(folder, width=768, height=384):
+    """Dark skin with fine ribs from stem to base, and a dusty bloom that fingers rubbed off. V = 0 is the stem."""
+    h, rough = array("f", bytes(4 * width * height)), array("f", bytes(4 * width * height))
+    stops = hexes("7f8450 6b5a4a 4d2a45 331733 25102a 1d0c22")
+    makers = [layer(width, height, *a) for a in ((58, 3, 1), (150, 5, 2), (12, 6, 3), (40, 26, 4), (300, 200, 5), (7, 4, 6))]
+    def rows():
+        for y in range(height):
+            v, out, line = y / height, bytearray(), y * width
+            for x, (rib, thin, patch, rub, grain, wide) in enumerate(zip(*(next(m) for m in makers))):
+                r = 1 - abs(rib) * 1.6
+                t = clamp(.02 + 1.15 * smoothstep(.02, .42, v) + .10 * patch - .14 * r * (1 - v) + .05 * thin, 0, .999) * 5
+                c = mix(stops[int(t)], stops[int(t) + 1], t % 1)
+                dust = clamp(.34 + .55 * wide + .35 * rub + .22 * grain) * smoothstep(.10, .4, v) * .46
+                pale = .30 * smoothstep(.55, .95, r) * smoothstep(.15, .5, v)
+                out += bytes(int(a) for a in mix(mix(c, (104, 62, 84), pale), (136, 130, 156), dust))
+                h[line + x] = 1.6 * rib + .9 * thin + .35 * grain
+                rough[line + x] = .42 + .75 * dust + .04 * grain
+            yield out
+    rows_png(folder / "figskin.png", width, height, rows())
+    jpeg(folder / "figskin.png", 84)
+    bumps(folder / "figskin-bumps.png", width, height, h, .14, .10, 80)
+    shine(folder / "figskin-shine.png", width, height, rough)
+
+
+def fig_uv(p): return (.5 + p[0] / .70, 1 - (p[1] + .02) / .82)
+
+
+def fig_flesh(folder, ring, size=512, seed=4):
+    """The cut face, seen straight on: a white rim, then hundreds of threads that point to the hollow middle, with seeds between."""
+    rng, total = random.Random(seed), size * size
+    h, rough = array("f", bytes(4 * total)), array("f", [.62]) * total
+    heart = (0, .27)
+    polar = sorted((atan2(p[1] - heart[1], p[0] - heart[0]), hypot(p[0] - heart[0], p[1] - heart[1])) for p in ring)
+    polar = [(polar[-1][0] - tau, polar[-1][1])] + polar + [(polar[0][0] + tau, polar[0][1])]
+    reach, k = [], 0
+    for i in range(720):
+        a = -pi + tau * i / 720
+        while polar[k + 1][0] < a: k += 1
+        (a0, r0), (a1, r1) = polar[k:k + 2]
+        reach.append(lerp(r0, r1, (a - a0) / max(1e-9, a1 - a0)))
+    def place(a, q):
+        r = reach[int((a + pi) / tau * 720) % 720] * q
+        u, v = fig_uv((heart[0] + r * cos(a), heart[1] + r * sin(a)))
+        return u * size, v * size
+    color, soft, fine, wave = [None] * total, layer(size, size, 24, 28, 3), layer(size, size, 66, 78, 5), layer(size, size, 13, 13, 7)
+    for y in range(size):
+        for x, (n1, n2, n3) in enumerate(zip(next(soft), next(fine), next(wave))):
+            px, py, n = ((x + .5) / size - .5) * .70 - heart[0], (1 - (y + .5) / size) * .82 - .02 - heart[1], .5 * n1 + .5 * n2
+            q = hypot(px, py) / reach[int((atan2(py, px) + pi) / tau * 720) % 720] + .030 * n3 + .010 * n2
+            c = mix((104, 18, 28), (142, 28, 40), smoothstep(.1, .7, q) + .3 * n)
+            c = mix(c, (212, 112, 100), smoothstep(.79, .88, q))
+            c = mix(c, mix((232, 208, 160), (246, 232, 198), .5 + .5 * n), smoothstep(.85, .93, q))
+            c = mix(c, (150, 112, 92), smoothstep(.970, .988, q))
+            c = mix(c, (52, 24, 44), smoothstep(.988, 1.0, q))
+            color[y * size + x] = c
+            h[y * size + x] = 4 * smoothstep(.82, .93, q) + .4 * n - 4 * smoothstep(.16, .0, q)
+            rough[y * size + x] = .60 + .12 * n if q > .88 else .36
+    def dab(x, y, r, tint, up, gloss, cover=1.0):
+        for j in range(int(y - r), int(y + r) + 2):
+            for i in range(int(x - r), int(x + r) + 2):
+                d = hypot(i - x, j - y) / r
+                if d < 1 and 0 <= i < size and 0 <= j < size:
+                    at = j * size + i
+                    color[at] = mix(color[at], tint, cover * min(1, 1.9 * (1 - d)))
+                    if up > h[at]: h[at] += (up - h[at]) * (1 - d * d)
+                    rough[at] = gloss
+    # Thick wavy threads, pale along the top, with dark red between them.
+    for n in range(620):
+        a, q0 = rng.uniform(-pi, pi), rng.uniform(.30, .89) ** .8
+        q0 = min(q0, .89)
+        q1, sway, speed, start = max(.10, q0 - rng.uniform(.16, .34)), rng.uniform(.02, .07), rng.uniform(5, 11), rng.uniform(0, tau)
+        thick, up = rng.uniform(2.6, 4.2), rng.uniform(3.0, 6.0)
+        body, crest = rng.choice(((178, 48, 58), (196, 74, 78), (160, 36, 46))), rng.choice(((236, 178, 160), (226, 148, 136), (240, 196, 176), (214, 116, 112)))
+        path = [place(a + sway * sin(speed * t / 17 + start) * (1 + t / 17), lerp(q0, q1, t / 17)) for t in (i * 17 / 69 for i in range(70))]
+        for i, (x, y) in enumerate(path): dab(x, y, thick * (1 - .25 * i / 69) + 1.0, (104, 14, 26), up * .3, .34, .8)
+        for i, (x, y) in enumerate(path): dab(x, y, thick * (1 - .25 * i / 69), body, up * .8, .34)
+        for i, (x, y) in enumerate(path): dab(x - .5, y - .6, thick * .55 * (1 - .2 * i / 69), mix(crest, body, .25 * (i < 12)), up, .30, .85)
+    for n in range(190):  # seeds, most of them near the middle
+        x, y = place(rng.uniform(-pi, pi), .05 + .66 * rng.random() ** .9)
+        r, tint = rng.uniform(3.0, 4.4), rng.choice(((186, 92, 44), (204, 122, 62), (222, 160, 96), (164, 70, 38)))
+        dab(x, y, r * 1.35, (96, 16, 22), 3.0, .36, .7)
+        dab(x, y, r, tint, 8.0, .32)
+        dab(x - 1, y - 1, r * .42, (246, 214, 160), 8.6, .26)
+    rows_png(folder / "figflesh.png", size, size, (bytearray(max(0, min(255, int(v))) for p in color[y * size:(y + 1) * size] for v in p) for y in range(size)))
+    jpeg(folder / "figflesh.png", 88)
+    bumps(folder / "figflesh-bumps.png", size, size, h, .075, .075, 84)
+    shine(folder / "figflesh-shine.png", size, size, rough)
+
+
+def berry_skin(folder, width=384, height=192):
+    """Nearly black skin under a pale powder that is rubbed off in places. V = 0 is the scar, V = 1 the middle of the crown."""
+    rough = array("f", bytes(4 * width * height))
+    makers = [layer(width, height, *a) for a in ((5, 4, 1), (14, 9, 2), (46, 30, 3), (190, 96, 4), (30, 5, 5))]
+    def rows():
+        for y in range(height):
+            v, out = (y + .5) / height, bytearray()
+            for x, (wide, patch, small, grain, smear) in enumerate(zip(*(next(m) for m in makers))):
+                powder = smoothstep(-.50, .42, .55 * wide + .42 * patch + .22 * small + .20 * smear + .62 * (v - .42))
+                powder = powder * (.80 + .13 * grain + .10 * small)
+                c = mix((26, 28, 42), (38, 33, 52), clamp(.5 + .7 * patch))
+                c = mix(c, (116, 128, 154), .74 * powder)
+                if v > .80: c = mix(c, (30, 28, 36), smoothstep(.80, .84, v) * .85)
+                if v > .90: c = mix(c, (26, 18, 26), smoothstep(.90, .95, v))
+                if v < .055: c = mix((150, 118, 82), (92, 66, 54), clamp(v / .055 + .3 * small))
+                out += bytes(max(0, min(255, int(a))) for a in c)
+                rough[y * width + x] = .36 + .50 * powder if .055 < v < .9 else .85
+            yield out
+    rows_png(folder / "berry.png", width, height, rows())
+    jpeg(folder / "berry.png", 86)
+    shine(folder / "berry-shine.png", width, height, rough, 84)
+
+
+# ---- Petals ------------------------------------------------------------------------
+PETALS = ("daisy", "cornflower", "buttercup", "yolk")
+
+
+def petal_uv(kind, s, t): return ((PETALS.index(kind) + .04 + .92 * clamp(s)) / 4, .02 + .96 * clamp(t))
+
+
+def petals(folder, tile=192):
+    """Four squares side by side. U runs across a petal and V from its root to its tip, with fine grooves along it."""
+    width, height = tile * 4, tile
+    h = array("f", bytes(4 * width * height))
+    tints = [hexes("dfe0a8 f3ecd8 faf5e8 fdfaf2"), hexes("3c1e70 4634ac 5a5ed0 8f98ea"), hexes("c98f10 eeb41a f8cc34 fbdc60"), hexes("8a4a08 c4790c e6a41c f2c244")]
+    makers = [layer(width, height, *a) for a in ((56, 3, 1), (150, 5, 2), (20, 8, 3), (300, 120, 4))]
+    def rows():
+        for y in range(height):
+            t, out = y / (height - 1), bytearray()
+            for x, (groove, thin, patch, grain) in enumerate(zip(*(next(m) for m in makers))):
+                kind, s = x // tile, (x % tile) / tile * 2 - 1
+                f = clamp(t * 1.05 + .06 * patch, 0, .999) * 3
+                c = mix(tints[kind][int(f)], tints[kind][int(f) + 1], f % 1)
+                k = 1 - (.075, .20, .06, .10)[kind] * max(0, -groove) - .05 * abs(thin) - .06 * smoothstep(.8, 1, abs(s)) + .02 * grain
+                out += bytes(max(0, min(255, int(v * k))) for v in c)
+                h[y * width + x] = 1.7 * groove + .6 * thin + .25 * grain
+            yield out
+    rows_png(folder / "petals.png", width, height, rows())
+    jpeg(folder / "petals.png", 88)
+    bumps(folder / "petals-bumps.png", width, height, h, .16, .10, 84)
+
+
+def coffee_ring(path, size=384):
+    """The mark a wet cup left: two thin broken lines and a drop, in the opacity."""
+    def pixel(x, y):
+        u, v = (x + .5) / size * 2 - 1, (y + .5) / size * 2 - 1
+        r, a = hypot(u, v), atan2(v, u)
+        wave = .012 * noise(cos(a) * 3, sin(a) * 3, 1)
+        gone = smoothstep(-.35, .35, noise(cos(a) * 1.7 + 4, sin(a) * 1.7, 2) + .25 * noise(a * 9, 0, 3) + .15)
+        line = exp(-((r - .80 - wave) / .016) ** 2) + .45 * exp(-((r - .74 - wave) / .035) ** 2) + .55 * exp(-((r - .69 - 2 * wave) / .010) ** 2) * (noise(a * 2, 5) > 0)
+        d = hypot(u - .84, v + .52)
+        drop = exp(-((d - .060) / .012) ** 2) + .35 * (d < .06)
+        return (58, 30, 14, 255 * clamp(.62 * line * gone * (.8 + .3 * noise(u * 30, v * 30)) + .5 * drop))
+    png(path, size, size, pixel)
+
+
+def worn(path, size, seed, base, lines, spots):
+    """Roughness for a glaze that is used every day: thin scratches and dull places."""
+    rng, rough = random.Random(seed), array("f", bytes(4 * size * size))
+    clouds = layer(size, size, 7, 7, seed)
+    fine = layer(size, size, 60, 60, seed + 1)
+    for y in range(size): rough[y * size:(y + 1) * size] = array("f", [base + .07 * a + .025 * b for a, b in zip(next(clouds), next(fine))])
+    for _ in range(spots):
+        def rub(i, d, k=rng.uniform(.08, .24)): rough[i] += k * (1 - d * d)
+        r = rng.uniform(5, 38) * size / 640
+        spot(rough, size, size, rng.randrange(size), rng.randrange(size), r * 1.6, r, rng.uniform(0, pi), rub)
+    for _ in range(lines):
+        x, y, a, k, bend = rng.randrange(size), rng.randrange(size), rng.uniform(0, tau), rng.uniform(.10, .32), rng.gauss(0, .004)
+        for i in range(rng.randrange(20, 190) * size // 640):
+            a += bend; x += cos(a); y += sin(a)
+            rough[int(y) % size * size + int(x) % size] += k
+    shine(path, size, size, rough, 82)
+
+
 # ---- Linen -----------------------------------------------------------------
 # A sheet of 88 by 64 points, solved as cloth: gathered, dropped on the table and pressed flat under the plate.
 LINEN_ACROSS, LINEN_DOWN, LINEN_STEP = 88, 64, .064
 
 
-def linen_points():
+def linen_points(soften=2):
+    """The cloth, with its folds softened a little."""
     raw, n = zlib.decompress(b85decode(LINEN)), LINEN_ACROSS * LINEN_DOWN
     axes = []
     for c in range(3):
@@ -211,7 +634,16 @@ def linen_points():
         axes.append(line)
     # The front hem settles on the table, so that nobody looks in under a fold.
     down = lambda k: .15 + .85 * smoothstep(0, 9, LINEN_DOWN - 1 - k // LINEN_ACROSS)
-    return [(x, .012 + (y - .012) * down(k), z) for k, (x, y, z) in enumerate(zip(*axes))]
+    points = [(x, .012 + (y - .012) * down(k), z) for k, (x, y, z) in enumerate(zip(*axes))]
+    for _ in range(soften):
+        old = points
+        for j in range(1, LINEN_DOWN - 1):
+            for i in range(1, LINEN_ACROSS - 1):
+                k = j * LINEN_ACROSS + i
+                around = [old[q] for q in (k - 1, k + 1, k - LINEN_ACROSS, k + LINEN_ACROSS)]
+                points[k] = mix(old[k], mul((sum(p[0] for p in around), sum(p[1] for p in around), sum(p[2] for p in around)), .25), .5)
+        points = list(points)
+    return points
 
 
 def rest_height(points, x, z, radius):
@@ -248,6 +680,24 @@ def linen(points):
     return m
 
 
+def loose_threads(points, seed=9):
+    """Threads that came out of the hem on the left, and a few along the front."""
+    rng, m, n = random.Random(seed), Sheet(), LINEN_ACROSS
+    starts = [(points[j * n], points[j * n + 1]) for j in range(24, LINEN_DOWN) for _ in range(rng.choice((0, 1, 1, 2)))]
+    starts += [(points[(LINEN_DOWN - 1) * n + i], points[(LINEN_DOWN - 2) * n + i]) for i in range(0, n - 18) if rng.random() < .3]
+    for a, b in starts:
+        out = unit((a[0] - b[0], 0, a[2] - b[2]))
+        p, turn = add(a, (rng.uniform(-.03, .03) * out[2], .004, rng.uniform(-.03, .03) * out[0])), rng.gauss(0, .5)
+        long, path = rng.choice((.04, .06, .08, .11, .22)) * rng.uniform(.7, 1.3), [mix(a, b, .2)]
+        for i in range(4):
+            path.append(p)
+            turn += rng.gauss(0, .5)
+            p = add(p, (long / 4 * (out[0] * cos(turn) - out[2] * sin(turn)), 0, long / 4 * (out[0] * sin(turn) + out[2] * cos(turn))))
+            p = (p[0], max(.008, p[1] * .7), p[2])
+        pipe(path, lambda t: .0045 * (1 - .4 * t), 3, lambda t, k: (.05 + .1 * t, .05 + .03 * k), into=m)
+    return m
+
+
 def weave(folder):
     """One repeat of 32 by 32 linen threads, thick and thin: a color picture and a normal map."""
     rng = random.Random(4)
@@ -267,12 +717,12 @@ def weave(folder):
     table = [[height(x + .5, y + .5) for x in range(size)] for y in range(size)]
     def color(x, y):
         h, t = table[y][x]
-        k = .70 + .30 * h + .022 * t
+        k = .50 + .50 * h + .035 * t
         return (240 * k, 231 * k, 214 * k)
     def normal(x, y):
         dx = table[y][(x + 1) % size][0] - table[y][x - 1][0]
         dy = table[(y + 1) % size][x][0] - table[y - 1][x][0]
-        nx, ny, nz = unit((-dx * .9, dy * .9, 1))
+        nx, ny, nz = unit((-dx * 1.3, dy * 1.3, 1))
         return (127.5 + 127.5 * nx, 127.5 + 127.5 * ny, 127.5 + 127.5 * nz)
     png(folder / "weave.png", size, size, color)
     png(folder / "weave-bumps.png", size, size, normal)
@@ -280,87 +730,98 @@ def weave(folder):
 
 # ---- Croissant ---------------------------------------------------------------
 def croissant(seed=3):
-    """Rolled dough: the middle turn lies on top and every next turn slips out from under it toward the tips."""
+    """Rolled dough: the middle turn lies on top and every next turn slips out from under it toward the tips.
+    Below each lip, thin sheets of baked dough stick out a little further each, with ragged edges."""
     rng, m = random.Random(seed), Sheet()
     turn = .93
     def center(s):
         a = 1.20 * s
         return (turn * sin(a), 0, turn * (1 - cos(a)) * .85), unit((cos(a), 0, sin(a) * .85))
-    def body(s):
-        return .026 + .365 * max(0.0, 1 - abs(s) ** 1.45) ** 1.12
+    def body(s, a):
+        return (.026 + .365 * max(0.0, 1 - abs(s) ** 1.45) ** 1.12) * (1 + .055 * noise(s * 3.1, cos(a) * 1.1, sin(a) * 1.1 + 5))
+    def place(s, a, r):
+        c, d = center(s)
+        x, y = cos(a) * r * 1.08, sin(a) * r * .94
+        floor_ = -.27 * (r / .4) ** .5
+        if y < floor_: y = floor_ + (y - floor_) * .12
+        return add(c, add(mul(cross(d, (0, 1, 0)), x), (0, y, 0)))
     edges = [.17, .40, .60, .77, 1.0]
     sizes = {(way, e): e + d for way, row in ((-1, (.03, .05, -.01, .02, 0)), (1, (-.03, -.02, .045, .01, 0))) for e, d in zip(edges, row)}
     around = 36
-    qs = [0, .14, .30, .46, .60, .70, .77, .785, .85, .865, .925, .94, .98, 1.0, 1.0, .985]
     lips = {(way, e): (way * rng.uniform(.05, .085), rng.uniform(1.2, 2.5), rng.uniform(0, 90)) for way in (-1, 1) for e in edges}
+    puffs = {(k, side): rng.uniform(.80, 1.2) for k in range(5) for side in (-1, 1)}
+    puffs[0, 1] = puffs[0, -1]
+    def edge(e, a, way):
+        lean, phase, mark = lips[way, e]
+        return sizes[way, e] + (lean * cos(a - phase) + .020 * noise(a * 2.2, mark, 1.7) + .009 * noise(a * 7, mark, 5)) * (1 - .55 * e)
+    def lift(k, side, q, a):
+        """How high the turn stands over the roll: it rises from its seam and ends in a step."""
+        up = .062 * puffs[k, side] * (1 - .20 * k / 4) * (1 + .22 * noise(a * 1.3, k * 5 + side, 3))
+        if k == 0: return up * (1 - .22 * (1 - q) ** 2) - .010 * smoothstep(.86, 1, q)
+        up = -.040 * (1 - smoothstep(0, .3, q)) + up * smoothstep(-.05, .72, q) - .010 * smoothstep(.86, 1, q)
+        return up * (1 - .8 * smoothstep(.6, 1, q)) if k == 4 else up
     def band(k, side):
         """k = 0 is the middle turn, which has a lip on both sides."""
         low, high = (-.30 * pi, 1.30 * pi) if k < 4 else (-.5 * pi, 1.5 * pi)
-        puff, tag = rng.uniform(.75, 1.2), k * 3 + side + 20
-        def edge(e, a, way=side):
-            lean, phase, mark = lips[way, e]
-            return sizes[way, e] + (lean * cos(a - phase) + .018 * noise(a * 2.2, mark, 1.7) + .007 * noise(a * 8, mark, 5)) * (1 - .55 * e)
-        rows, shade = [], []
-        steps = [(-1, q) for q in reversed(qs[4:])] + [(1, .5)] + [(1, q) for q in qs[4:]] if k == 0 else [(side, q) for q in (qs if k < 4 else qs[:-2])]
-        for n, (way, q) in enumerate(steps):
-            curl = (len(steps) - 1 - n) if way * (1 if k else way) > 0 or k else n
-            curl = min(n, len(steps) - 1 - n) if k == 0 else len(steps) - 1 - n
-            row, tones_ = [], []
+        strip, tag = 0 if k == 0 else 2 * k - (side < 0), k * 3 + side + 20
+        if k == 0: steps = [(w, q, u) for w, half in ((-1, (1, .92, .78, .58, .34, .14)), (1, (.14, .34, .58, .78, .92, 1))) for q in half for u in ([1, 0] if q == 1 and w < 0 else [0, 1] if q == 1 else [0])]
+        elif k < 4: steps = [(side, q, u) for q, u in ((0, 0), (.18, 0), (.32, 0), (.46, 0), (.60, 0), (.73, 0), (.84, 0), (.93, 0), (1, 0), (1, 1))]
+        else: steps = [(side, q, 0) for q in (0, .18, .32, .46, .60, .73, .84, .93, .98)]
+        rows, vs = [], []
+        for way, q, under in steps:
+            row = []
             for j in range(around + 1):
                 a = lerp(low, high, j / around)
-                if k == 0: s = way * edge(edges[0], a, way) * ((q - .5) / .5)
+                if k == 0: s = way * edge(edges[0], a, way) * q
                 else:
-                    inner = edge(edges[k - 1], a) - .07
-                    outer = edge(edges[k], a) if k < 4 else 1.0
+                    inner = edge(edges[k - 1], a, side) - .07
+                    outer = edge(edges[k], a, side) if k < 4 else 1.0
                     s = side * lerp(inner, outer, q)
-                c, d = center(s)
-                r = body(s)
-                bulge = sin(pi * clamp(q * .80 + (.10 if k else .1))) ** .8 if k else 1 - .35 * (2 * q - 1) ** 2
-                stair = (.013 + .005 * noise(a * 3, tag, 8)) * ((q >= .785) + (q >= .865) + (q >= .94)) * (1 if k else .30)
-                lift = .052 * puff * bulge * (1 - .25 * k / 4) - (0 if k == 0 else .045 * (1 - smoothstep(0, .3, q))) - stair * .55
-                if k == 4: lift *= 1 - .8 * smoothstep(.6, 1, q)
-                if curl < 2: lift -= (.022, .058)[1 - curl] if k < 4 else 0
-                grain = noise(s * 26, a * 1.6, tag) * .006 + noise(s * 7, a * 3.4, tag + 9) * .013 + abs(noise(s * 13, a * 7, tag + 4)) * .007
-                r += lift + grain
-                x, y = cos(a) * r * 1.08, sin(a) * r * .94
-                floor_ = -.27 * (r / .4) ** .5
-                if y < floor_: y = floor_ + (y - floor_) * .12
-                n3 = cross(d, (0, 1, 0))
-                row.append(add(c, add(mul(n3, x), (0, y, 0))))
-                t = .17 + .09 * noise(tag * 1.7, 3) + .47 * smoothstep(.12, .75, q if k else abs(2 * q - 1) * .4 + .33) + 3.4 * grain + .17 * noise(s * 5, a * 2, tag + 2) + .10 * sin(a)
-                t += .10 * smoothstep(.70, .76, q) - (.16 * (.775 < q < .80) + .13 * (.86 < q < .88) + .12 * (.935 < q < .95)) * (1 if k else .25)
-                t += .06 * noise(s * 40, a * 2.5, tag + 6)
-                if a < 0 or a > pi: t -= .22 * smoothstep(0, .9, -a if a < 0 else a - pi)
-                if curl < 2: t = .30 + .15 * noise(a * 9, tag, 3) if curl == 0 else .85
-                if k == 4 and q > .8: t += .12
-                tones_.append(clamp(t, .04, .97))
-            rows.append(row); shade.append(tones_)
+                r = body(s, a) + lift(k, way, q, a)
+                r += noise(s * 9, a * 1.7, tag) * .006 + noise(s * 6, a * 3.4, tag + 9) * .009 - .026 * under
+                row.append(place(s - way * .022 * under, a, r))
+            rows.append(row)
+            v = (.5 + .5 * way * q) if k == 0 else q
+            vs.append(clamp(v + (.0 if not under else (-.03 if v > .5 else .03))))
         if k == 4:
             tip = mul((sum(p[0] for p in rows[-1]), sum(p[1] for p in rows[-1]), sum(p[2] for p in rows[-1])), 1 / (around + 1))
             rows += [[mix(p, tip, .35) for p in rows[-1]], [tip] * (around + 1)]
-            shade += [[.8] * (around + 1), [.7] * (around + 1)]
-        m.rows(rows, lambda i, j, p: tone("crust", shade[i][j]), flip=(side > 0 if k else True))
+            vs += [.99, 1.0]
+        m.rows(rows, lambda i, j, p: crust_uv(strip, j / around, vs[i]), flip=(side > 0 if k else True))
     for k in range(4, 0, -1):
         for side in (-1, 1): band(k, side)
     band(0, 1)
-    # Paper-thin flakes that lifted from the edges while baking.
+    # The layers of the dough, seen from the side at every lip.
     for way, e in list(lips):
         if e == 1.0: continue
-        lean, phase, mark = lips[way, e]
-        for _ in range(2 if e < .5 else 3):
-            a0, wide, long, lift = rng.uniform(.05, .85) * pi, rng.uniform(.16, .42), rng.uniform(.035, .060), rng.uniform(.001, .006)
-            rows, dark = [], rng.uniform(.56, .70)
-            for q in (0, .5, 1):
+        k, mark = edges.index(e), lips[way, e][2]
+        low, high, n, thick = -.10 * pi, 1.10 * pi, 42, .0062 * (1 - .25 * k / 4)
+        for i in range(4):
+            offset, rows = rng.random(), []
+            for q in (0, .6, 1):
                 row = []
-                for j in range(7):
-                    u = j / 6 * 2 - 1
-                    a = a0 + u * wide * (1 - .15 * q)
-                    s = way * (sizes[way, e] + lean * cos(a - phase) * (1 - .55 * e) - long * (1 - q) + long * .30 * q * (noise(j * 1.7, mark, a0) - abs(u)))
-                    c, d = center(s)
-                    r = body(s) + .027 + (.006 + lift * q ** 1.6) * (1 - u * u) - .024 * u * u
-                    row.append(add(c, add(mul(cross(d, (0, 1, 0)), cos(a) * r * 1.08), (0, sin(a) * r * .94, 0))))
+                for j in range(n + 1):
+                    a = lerp(low, high, j / n)
+                    out = .010 * (i + 1) * (1 + .75 * noise(a * 2.6, mark, i * 7)) + .012 * noise(a * 8.5, mark, i * 5 + 2) + .006 * rng.uniform(-1, 1) * (q == 1)
+                    s = way * (edge(e, a, way) + lerp(-.035, out, q) * (1 - .30 * e))
+                    top = body(s, a) + lift(k, way, 1, a) - thick * (i + .7)
+                    curl = .010 * max(0.0, noise(a * 3.4, mark, i * 11 + 4) - .1) * (q == 1) - .003 * q
+                    row.append(place(s, a, top + curl))
                 rows.append(row)
-            m.rows(rows, lambda i, j, p: tone("crust", dark - .10 * (i == 0) + .06 * (i == 2)), flip=way > 0)
+            m.rows(rows, lambda r, j, p: crust_uv(9, (offset + .55 * j / n) % 1 if (offset + .55) < 1 else offset * .45 + .55 * j / n, (.04, .5, .97)[r]), flip=way > 0)
+    # A few larger flakes that came loose on top.
+    for way, e, a0, wide, long, up in ((1, .17, 1.30, .30, .085, .016), (-1, .17, 1.05, .22, .070, .012), (1, .40, 1.75, .26, .080, .014), (-1, .40, 1.45, .34, .075, .015), (1, .60, 1.2, .30, .06, .012), (-1, .60, 1.9, .3, .06, .010)):
+        k, rows = edges.index(e), []
+        for q in (0, .35, .7, 1):
+            row = []
+            for j in range(8):
+                u = j / 7 * 2 - 1
+                a = a0 + u * wide * (1 - .25 * q + .12 * noise(q * 5, u * 3, a0))
+                s = way * (edge(e, a, way) - .06 + long * (1 - q) * -1 + .012 * noise(j * 1.9, a0, q * 3))
+                span = 1 - long / max(.1, e - (edges[k - 1] if k else 0)) * (1 - q)
+                row.append(place(s, a, body(s, a) + lift(k, way, clamp(span - .2), a) + .004 + up * q ** 2 * (1 - .6 * u * u) - .006 * (abs(u) > .8)))
+            rows.append(row)
+        m.rows(rows, lambda i, j, p: crust_uv(9, .1 + .1 * j + a0 * .1, .35 + .2 * i), flip=way > 0)
     drop = min(p[1] for p in m.points)
     m.points = [(x, y - drop, z) for x, y, z in m.points]
     return m
@@ -370,17 +831,14 @@ def flakes(places, seed=5):
     """Thin curled crumbs of crust, at (x, y, z, size)."""
     rng, m = random.Random(seed), Sheet()
     for x, y, z, size in places:
-        w, d, bend, t = size * rng.uniform(.6, 1.2), size * rng.uniform(.35, .8), rng.uniform(.2, .9), rng.uniform(.25, .85)
-        turn, tilt = rng.uniform(0, 360), rng.uniform(-16, 16)
-        rag = [[rng.uniform(.70, 1.18) for _ in range(4)] for _ in range(3)]
-        rows = []
-        for thick in (0, 1):
-            for i in (range(3) if thick == 0 else range(2, -1, -1)):
-                rows.append([rotate(((j / 3 - .5) * w * rag[i][j], (size * bend * ((j / 3 - .5) ** 2) * 1.4 + size * .10 * rag[i][3 - j] - (0 if thick == 0 else size * .07)),
-                              (i / 2 - .5) * d * rag[2 - i][j]), (tilt, turn, tilt * .5)) for j in range(4)])
+        w, d, bend = size * rng.uniform(.6, 1.2), size * rng.uniform(.35, .8), rng.uniform(.2, .9)
+        turn, tilt = rng.uniform(0, 360), rng.uniform(-18, 18)
+        a, b = (3, 2) if size > .03 else (2, 1)
+        u0, v0 = rng.uniform(0, .9), rng.uniform(.1, .7)
+        rows = [[rotate(((j / a - .5) * w * rng.uniform(.65, 1.2), size * bend * ((j / a - .5) ** 2) * 1.5 + size * rng.uniform(.04, .14), (i / b - .5) * d * rng.uniform(.6, 1.2)), (tilt, turn, tilt * .5)) for j in range(a + 1)] for i in range(b + 1)]
         low = min(p[1] for r in rows for p in r)
         rows = [[(p[0] + x, p[1] - low + y + .002, p[2] + z) for p in r] for r in rows]
-        m.rows(rows + [rows[0]], lambda i, j, p: tone("crust", t + .1 * ((i + j) % 2)), flip=True)
+        m.rows(rows, lambda i, j, p: crust_uv(9, u0 + size * .8 * j, v0 + .12 * i))
     return m
 
 
@@ -393,77 +851,65 @@ def fig_radius(a, r, y, seed=0):
     return r * (1 + .07 * noise(cos(a) * 1.3, sin(a) * 1.3, y * 2 + seed)) + rib * .30
 
 
+def skin_uv(turn, y): return (turn, .99 - .98 * clamp(y / .772))
+
+
 def fig():
-    def uv(i, j, p):
-        a = j / 40 * tau
-        t = .74 - .62 * smoothstep(.45, .76, p[1]) + .16 * noise(cos(a) * 2, sin(a) * 2, p[1] * 5) + .10 * cos(a * 14)
-        return tone("figskin", t)
-    return turned(FIG, 40, uv, lambda a, r, y, i: (fig_radius(a, r, y), y))
+    return turned(FIG, 40, lambda i, j, p: skin_uv(j / 40, p[1]), lambda a, r, y, i: (fig_radius(a, r, y), y))
 
 
 def half_fig(seed=1):
     """Cut from stem to base. The cut lies in the plane z = 0 and faces +Z. Slot 0 is skin, slot 1 is wet flesh."""
-    m, sides = Sheet(), 26
+    m, sides = Sheet(), 30
     rows = []
     for r, y in FIG:
         rows.append([(fig_radius(pi * j / sides + pi, r, y, seed) * cos(pi * j / sides + pi) if r else 0, y,
                       fig_radius(pi * j / sides + pi, r, y, seed) * sin(pi * j / sides + pi) if r else 0) for j in range(sides + 1)])
-    m.rows(rows, lambda i, j, p: tone("figskin", .72 - .62 * smoothstep(.45, .76, p[1]) + .14 * noise(j * .5, p[1] * 6, seed)), flip=True)
+    m.rows(rows, lambda i, j, p: skin_uv(.5 * j / sides, p[1]), flip=True)
     outline = [r[0] for r in rows] + [r[-1] for r in reversed(rows)][1:-1]
     # Even steps round the outline.
     outline = [p for k, p in enumerate(outline) if k == 0 or length(sub(p, outline[k - 1])) > 1e-6]
     total = [0]
     for a, b in zip(outline, outline[1:] + outline[:1]): total.append(total[-1] + length(sub(a, b)))
-    n, ring = 46, []
+    n, ring = 60, []
     for k in range(n):
         want, i = total[-1] * k / n, 0
         while total[i + 1] < want: i += 1
         ring.append(mix(outline[i], outline[(i + 1) % len(outline)], (want - total[i]) / (total[i + 1] - total[i])))
-    heart, levels = (0, .27, 0), [1, .985, .955, .90, .84, .77, .69, .60, .51, .42, .33, .24, .15, .07, 0]
-    cut, shade = [], []
+    m.ring = ring
+    heart, levels, cut = (0, .27, 0), [1, .985, .95, .90, .83, .72, .58, .43, .28, .14, 0], []
     for i, q in enumerate(levels):
-        row, line = [], []
+        row = []
         for k, p in enumerate(ring):
-            seed_bump = noise(k * .9, i * 1.25, seed + 3)
-            wet = smoothstep(.95, .74, q)
-            pith = .010 * smoothstep(1, .95, q) - .006 * smoothstep(.95, .8, q)
-            z = pith + wet * (.018 * seed_bump + .012 * noise(k * 2.1, i * 2.3, seed + 5)) - .045 * smoothstep(.35, 0, q)
-            jitter = 1 + wet * smoothstep(.1, .4, q) * .05 * noise(k * 1.7, i * 1.9, seed + 7)
-            row.append(add(mix(heart, p, q * jitter if q < .95 else q), (0, 0, z if q else z)))
-            if q > .985: t = .97
-            else: t = lerp(.05, .84, smoothstep(.55, .955, q + .05 * noise(k * .45, 1, seed))) + wet * (.20 * seed_bump + .12 * noise(k * 1.9, i * 2.2, seed + 9))
-            line.append(t)
-        if q == 0: row = [row[0]] * n
-        cut.append(row); shade.append(line)
-    m.rows(cut, lambda i, j, p: tone("figflesh", shade[i][j % n]), True, 1, flip=True)
-    rng = random.Random(seed)
-    for _ in range(46):  # seeds
-        k, i = rng.randrange(n), rng.randrange(5, 12)
-        c = add(mix(cut[i][k], cut[i + 1][(k + 1) % n], rng.random()), (0, 0, .002))
-        turn, size = rng.uniform(0, 180), rng.uniform(.007, .011)
-        at = [m.point(add(c, rotate((x * size, y * size * .7, z * size * .7), (0, 0, turn)))) for x, y, z in ((1.4, 0, 0), (0, 1, 0), (-1.4, 0, 0), (0, -1, 0), (0, 0, 1))]
-        for a in range(4): m.poly((at[a], at[(a + 1) % 4], at[4]), [tone("figflesh", .80)] * 3, 1)
+            wet = smoothstep(.93, .76, q)
+            z = .009 * smoothstep(1, .95, q) - .010 * smoothstep(.93, .84, q) + wet * (.016 * smoothstep(.45, .75, q) + .007 * noise(k * .8, i * 1.25, seed + 3)) - .050 * smoothstep(.42, 0, q)
+            row.append(add(mix(heart, p, q), (0, 0, z)))
+        cut.append([row[0]] * n if q == 0 else row)
+    m.rows(cut, lambda i, j, p: fig_uv(p), True, 1, flip=True)
     return m
 
 
 def blueberry():
-    r = .078
-    profile = [(r * sin(pi * i / 11) if i else 0, -r * .92 * cos(pi * i / 11)) for i in range(10)]
-    top = profile[-1][1]
-    profile += [(r * .40, top + .006), (r * .33, top + .012), (r * .26, top - .006), (r * .12, top - .012), (0, top - .010)]
+    """A squashed ball with a five-pointed crown round a dark hollow, and the scar of its stem below."""
+    r, sides = .078, 20
+    profile = [(0, -r * .795), (r * .13, -r * .805), (r * .20, -r * .825)] + [(r * sin(pi * i / 11), -r * .84 * cos(pi * i / 11)) for i in range(1, 9)]
+    top = r * .84 * cos(pi * 2.3 / 11)
+    profile += [(r * .56, top + .002), (r * .53, top + .010), (r * .52, top + .019), (r * .47, top + .008), (r * .41, top - .010), (r * .18, top - .016), (0, top - .013)]
+    point = lambda a: 1 - 2 * abs((5 * a / tau) % 1 - .5) * 2 + 0.0
     def wobble(a, q, y, i):
-        return (q * (1 + (.16 * cos(5 * a) if i in (10, 11) else 0)), y + (.007 * cos(5 * a) if i in (10, 11) else 0))
-    def uv(i, j, p):
-        a = j / 18 * tau
-        return tone("berry", (.52 + .34 * noise(cos(a) * 1.5, sin(a) * 1.5, p[1] * 14)) if i < 10 else (.62 if i < 12 else .06))
-    return turned(profile, 18, uv, wobble)
+        if i == 13: return q * (1.04 + .16 * point(a) + .07 * cos(2 * a)), y + .011 * point(a) + .004 * cos(3 * a)
+        if i in (12, 14): return q * (1 + .10 * point(a)), y + .003 * point(a)
+        return q * (1 + .03 * cos(2 * a + 1) * (y > -.06)), y
+    n = len(profile) - 1
+    vs = [0, .03, .06] + [.06 + .74 * i / 8 for i in range(1, 9)] + [.82, .85, .88, .92, .95, .98, 1]
+    return turned(profile, sides, lambda i, j, p: (j / sides, .01 + .98 * vs[i]), wobble)
 
 
 # ---- Pottery, glass ------------------------------------------------------------
 def pot_wobble(amount, seed):
     def f(a, r, y, i):
         k = 1 + amount * noise(cos(a) * .9 + seed, sin(a) * .9, y * .8) + amount * .25 * noise(cos(a) * 3, sin(a) * 3 + seed, y * 9)
-        return r * k, y + amount * .5 * noise(cos(a) * 1.2 + 7, sin(a) * 1.2, seed) * smoothstep(0, .2, y)
+        return r * k, y + amount * .28 * noise(cos(a) * .7 + 7, sin(a) * .7, seed) * smoothstep(0, .2, y)
     return f
 
 
@@ -615,54 +1061,57 @@ def steam(path, width=256, height=512):
             # Each wisp is dense on one side and trails off softly on the other.
             a += power * exp(-d * d * (2.2 if d < 0 else .55)) * (.55 + .45 * noise(x1 * 3.0 + at * 9, y1 * 5.5, 21))
         a *= smoothstep(0, .16, v) * (1 - smoothstep(.30, .92, v)) * smoothstep(1, .55, abs(u))
-        return (255, 255, 255, 255 * clamp(a * .36))
+        return (255, 255, 255, 255 * clamp(a * .62))
     png(path, width, height, pixel)
 
 
 # ---- Flowers -------------------------------------------------------------------
-def petal(m, row, long, wide, turn, lift, curl, tones_, steps=5, across=3, root=.02, notch=0.0, cup=.0, seed=0):
+def petal(m, kind, long, wide, turn, lift, curl, steps=5, across=3, root=.02, notch=0.0, cup=.0, seed=0):
     """One petal that points away from the middle. lift is the start angle in degrees, curl bends it over its length."""
-    rows = []
+    rng, rows = random.Random(seed), []
     a, y, r = lift * pi / 180, 0.0, root
+    teeth = [(notch * long * rng.uniform(.5, 1.2) if abs(j - across / 2) % 2 > .9 else -notch * long * rng.uniform(0, .3)) for j in range(across + 1)]
+    twist = rng.uniform(-.25, .25)
     for i in range(steps + 1):
         t = i / steps
         w = wide * sin(pi * clamp(.10 + .82 * t ** .85)) ** .75 * (1 if i < steps else .62)
         line = []
         for j in range(across + 1):
             s = j / across * 2 - 1
-            reach = r - (notch * long * (abs(s * across) % 2 > .9) if i == steps else 0) - .10 * wide * s * s * t
-            line.append(rotate((reach, y + cup * wide * s * s + .05 * wide * noise(seed * 3.1 + j, t * 3), s * w / 2), (0, turn, 0)))
+            reach = r - (teeth[j] if i == steps else 0) - .10 * wide * s * s * t
+            groove = .035 * wide * (1 if j % 2 else -1) * sin(pi * min(1, t * 1.2))
+            line.append(rotate((reach, y + cup * wide * s * s + twist * w * s * t + groove + .05 * wide * noise(seed * 3.1 + j, t * 3), s * w / 2), (0, turn, 0)))
         rows.append(line)
         a += curl * pi / 180 / steps
         r += cos(a) * long / steps
         y += sin(a) * long / steps
-    m.rows(rows, lambda i, j, p: tone(row, lerp(tones_[0], tones_[1], i / steps) + .05 * noise(j * 2, seed, i)))
+    m.rows(rows, lambda i, j, p: petal_uv(kind, j / across, i / steps))
 
 
 def daisy(seed=1, petals=17, droop=-28):
     rng, m = random.Random(seed), Sheet()
     for k in range(petals):
-        petal(m, "daisy", .235 * rng.uniform(.9, 1.08), .072, 360 * k / petals + rng.uniform(-5, 5), rng.uniform(8, 24), droop + rng.uniform(-14, 14), (.18, .95), 4, 2, .055, cup=.10, seed=k)
+        petal(m, "daisy", .235 * rng.uniform(.88, 1.08), .072, 360 * k / petals + rng.uniform(-5, 5), rng.uniform(8, 24), droop + rng.uniform(-18, 14), 4, 3, .055, notch=.035, cup=.16, seed=k)
     dome = [(0, -.035), (.05, -.025), (.078, .005), (.075, .032), (.058, .052), (.034, .064), (0, .066)]
-    turned(dome, 14, lambda i, j, p: tone("yolk", .25 + .16 * i + .22 * ((i + j) % 2)), lambda a, r, y, i: (r * (1 + .05 * cos(7 * a + i * 2)), y), into=m)
+    turned(dome, 14, lambda i, j, p: petal_uv("yolk", j / 14, .15 + .12 * i + .16 * ((i + j) % 2)), lambda a, r, y, i: (r * (1 + .05 * cos(7 * a + i * 2)), y), into=m)
     return m
 
 
 def cornflower(seed=2):
     rng, m = random.Random(seed), Sheet()
     for k in range(10):
-        petal(m, "cornflower", .20 * rng.uniform(.88, 1.1), .135, 36 * k + rng.uniform(-6, 6), rng.uniform(28, 46), rng.uniform(-24, 4), (.22, .86), 4, 5, .02, notch=.30, cup=-.18, seed=k + 40)
+        petal(m, "cornflower", .20 * rng.uniform(.85, 1.12), .125, 36 * k + rng.uniform(-6, 6), rng.uniform(28, 48), rng.uniform(-24, 6), 4, 6, .02, notch=.34, cup=-.24, seed=k + 40)
     for k in range(9):
-        petal(m, "cornflower", .11 * rng.uniform(.8, 1.1), .035, 40 * k + 13, rng.uniform(55, 80), -20, (.02, .20), 3, 1, .01, seed=k)
+        petal(m, "cornflower", .11 * rng.uniform(.8, 1.1), .035, 40 * k + 13, rng.uniform(55, 80), -20, 3, 1, .01, seed=k)
     cup = [(0, -.15), (.035, -.14), (.052, -.10), (.045, -.045), (.028, .0), (0, .01)]
-    turned(cup, 9, lambda i, j, p: tone("leaf", .30 + .25 * ((i + j) % 2)), into=m)
+    turned(cup, 9, lambda i, j, p: tone("leaf", .30 + .25 * ((i + j) % 2)), into=m, slot=1)
     return m
 
 
 def buttercup(seed=3):
     rng, m = random.Random(seed), Sheet()
-    for k in range(5): petal(m, "buttercup", .15, .145, 72 * k + rng.uniform(-6, 6), 22, 50, (.30, .85), 4, 3, .012, cup=.16, seed=k)
-    turned([(0, -.02), (.03, 0), (.034, .025), (.02, .045), (0, .048)], 9, lambda i, j, p: tone("buttercup", .1 + .5 * ((i + j) % 2)), into=m)
+    for k in range(5): petal(m, "buttercup", .15, .145, 72 * k + rng.uniform(-6, 6), 22, 50, 4, 3, .012, cup=.20, seed=k)
+    turned([(0, -.02), (.03, 0), (.034, .025), (.02, .045), (0, .048)], 9, lambda i, j, p: petal_uv("buttercup", j / 9, .05 + .3 * ((i + j) % 2)), into=m)
     return m
 
 
@@ -672,14 +1121,14 @@ def lace(seed=4):
     heads = [(0, 0)] + [(.13, tau * k / 6 + .3) for k in range(6)] + [(.25, tau * k / 11) for k in range(11)]
     for r, a in heads:
         top = (r * cos(a), .22 - .35 * r * r + rng.uniform(-.01, .01), r * sin(a))
-        pipe([(0, 0, 0), add(mul(top, .55), (0, .02 - .06 * r, 0)), top], lambda t: .005, 3, lambda t, k: tone("leaf", .6), into=m)
+        pipe([(0, 0, 0), add(mul(top, .55), (0, .02 - .06 * r, 0)), top], lambda t: .005, 3, lambda t, k: petal_uv("daisy", .5, .02), into=m)
         for _ in range(6):
             d, b, size = .062 * sqrt(rng.random()), rng.uniform(0, tau), rng.uniform(.018, .027)
             c = add(top, (d * cos(b), .012 - d * .25 + rng.uniform(0, .01), d * sin(b)))
             tilt, turn = rng.uniform(-28, 28), rng.uniform(0, 360)
             ring = [add(c, rotate((size * (1 if k % 2 else .72) * cos(tau * k / 8), .004 * (k % 2), -size * (1 if k % 2 else .72) * sin(tau * k / 8)), (tilt, turn, tilt))) for k in range(8)]
             ids = [m.point(p) for p in ring]
-            m.poly(ids, [tone("daisy", .45 + .5 * (k % 2)) for k in range(8)], 0, False)
+            m.poly(ids, [petal_uv("daisy", .5 + .4 * cos(k), .5 + .4 * (k % 2)) for k in range(8)], 0, False)
     return m
 
 
