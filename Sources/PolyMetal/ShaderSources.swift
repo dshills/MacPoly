@@ -4076,7 +4076,17 @@ kernel void post_ssao_kernel(
     float radiusMeters = max(pp.params0.y, 0.05f);
     float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
     float viewDist = max(abs(centerPos.z), 0.1f);
-    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
+    float trueRadius = (radiusMeters / viewDist) * float(pp.height) * 0.45f;
+    // Far away the effect is smaller than the picture can show, and depth has steps as large as a pixel. Both would draw marks on
+    // surfaces that are smooth, so the effect fades out before.
+    float depthStep = abs(postReconstructViewPos(uv, centerDepth - 1.2e-7f, pp.invProjMatrix).z - centerPos.z);
+    float pixelSize = max(length(posR.xy - posL.xy) * 0.5f, 1e-9f);
+    float fade = smoothstep(2.0f * pp.params1.z, 4.0f * pp.params1.z, trueRadius) * (1.0f - smoothstep(0.08f, 0.2f, depthStep / pixelSize));
+    if (fade <= 0.0f) {
+        hdrOut.write(src, gid);
+        return;
+    }
+    float pixelRadius = clamp(trueRadius, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
@@ -4108,7 +4118,7 @@ kernel void post_ssao_kernel(
         occluded += horizon * rangeFalloff * rangeFalloff;
     }
 
-    float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity);
+    float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity * fade);
     ao = max(ao, 0.18f);
     hdrOut.write(float4(src.rgb * ao, src.a), gid);
 }
