@@ -16,7 +16,7 @@ extension MCPToolRegistry {
                 name: "character_add",
                 description: "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. "
                     + "The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. "
-                    + "It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.",
+                    + "It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.",
                 inputSchema: S.object(properties: [
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),

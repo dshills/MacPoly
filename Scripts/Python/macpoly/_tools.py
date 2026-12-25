@@ -815,7 +815,7 @@ class Tools:
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
 
     def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
-        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
         blinks: Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
@@ -886,6 +886,23 @@ class Tools:
         volume: 0.3 to 2.5, where 1 is usual for the style.
         """
         return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
+
+    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
+        """Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+
+        character: Name or UUID of the character, its armature or a piece of its clothing.
+        color: Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+        looseness: 0 close to the body to 1 wide.
+        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat.
+        pieces: Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+        replace: True takes off everything that is not named here. Default false.
+        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+        take_off: Pieces to take off.
+        triangles: A limit for all clothes together. If it is too small, the reply names the smallest that works.
+        trim: The color of collars, cuffs, soles and hat bands.
+        """
+        return self._run('character_dress', {"character": character, "color": color, "length": length, "looseness": looseness, "outfit": outfit, "pieces": pieces, "replace": replace, "sleeves": sleeves, "takeOff": take_off, "triangles": triangles, "trim": trim})
 
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
@@ -1059,7 +1076,7 @@ class Tools:
         self_collision: Keep the surface from passing through itself.
         shape: Collision shape. automatic uses a hull for moving bodies and the exact surface for obstacles. mesh is for obstacles only. gameAsset uses the collision shapes of the object's Game Asset settings.
         shear: Resistance to skewing, 0 to 1.
-        starts_asleep: Stay still until something touches it.
+        starts_asleep: Stay still until something touches it or a force is strong enough to move it.
         stretch: Resistance to stretching, 0 to 1.
         thickness: Gap in meters kept between the surface and anything it touches.
         velocity: Starting speed in world space, meters per second.
@@ -1182,7 +1199,7 @@ class Tools:
         action: Operation
         focus: World position that gets the smallest pieces. By default they are all about the same size.
         focus_strength: 0 is even, 1 puts most pieces at the focus. Default 0.7.
-        hold: Pieces stay together until something hits them. Default true.
+        hold: Pieces stay together until something hits them or a strong force breaks them apart. Default true.
         inside_material: Material name or UUID for the broken faces. By default a new one.
         mass: Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
         object: Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
@@ -1277,26 +1294,28 @@ class Tools:
         """
         return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up, "squeeze": squeeze})
 
-    def shape_key_edit(self, *, action: Literal["move_points", "rename", "reorder", "duplicate", "mute", "solo", "range", "mirror", "blend", "build_on", "copy", "clear", "remove"], object: str, shape_key: str, amount: float | None = None, center: Vector | None = None, maximum: float | None = None, minimum: float | None = None, name: str | None = None, offset: Vector | None = None, on: bool | None = None, other: str | None = None, place: int | None = None, points: Mapping[str, Any] | None = None, radius: float | None = None, targets: Sequence[str] | None = None) -> Any:
+    def shape_key_edit(self, *, action: Literal["move_points", "rename", "reorder", "duplicate", "mute", "solo", "range", "mirror", "blend", "build_on", "limit", "copy", "clear", "remove"], object: str, shape_key: str, amount: float | None = None, center: Vector | None = None, group: str | None = None, inverted: bool | None = None, maximum: float | None = None, minimum: float | None = None, name: str | None = None, offset: Vector | None = None, on: bool | None = None, other: str | None = None, place: int | None = None, points: Mapping[str, Any] | None = None, radius: float | None = None, targets: Sequence[str] | None = None) -> Any:
         """Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
 
-        action: move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.
+        action: move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only.
         object: Mesh object name or UUID.
         shape_key: Shape key name or UUID.
         amount: Share to blend. Default 1.
-        center: For move_points without points: middle of the area, in the object's space.
+        center: For move_points without points, or limit without group: middle of the area, in the object's space.
+        group: For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+        inverted: For limit: true to work everywhere but in the area. Default false.
         maximum: Highest weight for range, up to 10. Default: as it is.
         minimum: Lowest weight for range, from -10. Default: as it is.
         name: New name for rename.
         offset: How far the middle of the area moves.
-        on: For mute and solo. Default true.
+        on: For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
         other: Other shape key for build_on and blend. Leave out for the base shape.
         place: Position in the list for reorder, from 0.
         points: For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
-        radius: Size of that area. The move fades out toward its edge.
+        radius: Size of that area. It fades out toward its edge. limit makes a vertex group from it.
         targets: Objects that get the key with copy. They need the same points.
         """
-        return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
+        return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "group": group, "inverted": inverted, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
 
     def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove", "blink"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, on: bool | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
         """Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
@@ -1406,7 +1425,7 @@ class Tools:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
 
         objects: Mesh objects to set up alike.
-        collision: Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.
+        collision: Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
         hide_below: Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
         levels: LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
         """
@@ -1440,6 +1459,15 @@ class Tools:
         overwrite: Replace files that are already there. Default false.
         """
         return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+
+    def game_asset_hollow(self, *, objects: Sequence[str], keep_others: bool | None = None, limit: int | None = None) -> Any:
+        """Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+
+        objects: Mesh objects, each fitted on its own.
+        keep_others: Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.
+        limit: Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough.
+        """
+        return self._run('game_asset_hollow', {"objects": objects, "keepOthers": keep_others, "limit": limit})
 
     def game_asset_palette(self, *, colors: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, palette: str | None = None) -> Any:
         """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
@@ -1635,10 +1663,10 @@ class Tools:
         """
         return self._run('modifier_copy', {"from": from_, "to": to, "modifiers": modifiers, "replace": replace})
 
-    def group_edit(self, *, action: Literal["list", "assign", "fill", "rename", "remove"], object: str, area: Literal["height", "near", "picture"] | None = None, axis: Literal["x", "y", "z"] | None = None, end: float | None = None, from_: float | None = None, full: float | None = None, group: str | None = None, image: str | None = None, name: str | None = None, near: str | None = None, to: float | None = None, uv_layer: int | None = None, vertex_i_ds: Sequence[int] | None = None, weight: float | None = None) -> Any:
-        """List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    def group_edit(self, *, action: Literal["list", "assign", "fill", "soften", "rename", "remove"], object: str, area: Literal["height", "near", "picture"] | None = None, axis: Literal["x", "y", "z"] | None = None, end: float | None = None, from_: float | None = None, full: float | None = None, group: str | None = None, image: str | None = None, name: str | None = None, near: str | None = None, to: float | None = None, uv_layer: int | None = None, vertex_i_ds: Sequence[int] | None = None, weight: float | None = None, width: float | None = None) -> Any:
+        """List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
 
-        action: assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture.
+        action: assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge.
         object: Mesh object name or UUID.
         area: fill: what to measure.
         axis: height: the object axis that points up (default y).
@@ -1653,8 +1681,9 @@ class Tools:
         uv_layer: picture: UV map ID. Omit for the main map.
         vertex_i_ds: assign: the vertices. Without IDs the current selection is used.
         weight: assign: from 0 to 1 (default 1). 0 takes vertices out.
+        width: soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
         """
-        return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight})
+        return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight, "width": width})
 
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.

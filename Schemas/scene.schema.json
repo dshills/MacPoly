@@ -1733,7 +1733,8 @@
                 { "type": "object", "required": ["type", "size"], "properties": { "type": { "const": "box" }, "size": { "$ref": "#/$defs/vec3" } } },
                 { "type": "object", "required": ["type", "radius"], "properties": { "type": { "const": "sphere" }, "radius": { "type": "number", "exclusiveMinimum": 0 } } },
                 { "type": "object", "required": ["type", "radius", "height"], "properties": { "type": { "const": "capsule" }, "radius": { "type": "number", "exclusiveMinimum": 0 }, "height": { "description": "Total height along local Y, both caps included.", "type": "number", "exclusiveMinimum": 0 } } },
-                { "description": "Without objectID the owner's own mesh is the source.", "type": "object", "required": ["type"], "properties": { "type": { "enum": ["convex", "mesh"] }, "objectID": { "$ref": "#/$defs/uuid" } } }
+                { "description": "Without objectID the owner's own mesh is the source.", "type": "object", "required": ["type"], "properties": { "type": { "enum": ["convex", "mesh"] }, "objectID": { "$ref": "#/$defs/uuid" } } },
+                { "description": "The convex solid around these corners. Requires the hollow-collision.v1 package feature.", "type": "object", "required": ["type", "points"], "properties": { "type": { "const": "hull" }, "points": { "type": "array", "minItems": 4, "maxItems": 64, "items": { "$ref": "#/$defs/vec3" } } } }
               ] }
             }
           }

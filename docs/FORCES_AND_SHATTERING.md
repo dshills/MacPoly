@@ -25,7 +25,17 @@ Fields can have keys, constraints and parents. A field that rides on a body that
 - Moving air takes a body along through drag. A large light body follows it quickly, a small heavy one hardly at all, and none gets faster than the air. The size that counts is about that of the body's shadow. Air that a field moves pushes on the middle of a body and does not turn it.
 - Cloth and soft bodies feel the air on each face, scaled by the fabric's air drag, and attraction at each point.
 - The wind of the physics scene works as before: rigid bodies feel it only through their damping.
-- A resting body wakes when the force on it changes. A body that starts asleep waits for something to touch it, and a field does not count as a touch.
+- A resting body wakes when the force on it changes.
+- A body that starts asleep waits until something touches it or a force is strong enough to move it. The pieces of a shattered object are judged together, because their bonds hold them together. So a blast throws them, and a light breeze leaves them standing.
+
+A force is strong enough when one of these is true:
+
+- **It pushes harder than friction holds**, with at least 0.06 m/s² to spare. With a friction of 0.5 on Earth that is about 5 m/s². Something slower would fall asleep again at once: bodies rest when they stay below 0.03 m/s for half a second.
+- **It tips the object over**, with the same to spare. Tall, narrow objects fall before they slide.
+- **It lifts the object.**
+- **It tears a bond**, for example when a blast reaches only one corner of a wall.
+
+What a sleeping body stands on counts as just as rough as the body itself. An object that starts asleep in mid air follows the same rules.
 
 Fields act in a run from the first physics frame. Particles are described on their own page.
 
@@ -39,7 +49,7 @@ A closed mesh of up to 200,000 triangles becomes 2 to 500 pieces. The original i
 | Seed | Another number breaks the object along other lines. |
 | Focus | A point where the pieces are smaller, and how much smaller |
 | Inside material | For the broken faces. Without one, a new rough material takes the color of the outside. |
-| Hold | Whether the pieces stay together until something hits them |
+| Hold | Whether the pieces stay together until something hits them or a strong force breaks them apart |
 | Strength | The pull that a broken face withstands, in newtons per square meter. 100,000 unless you change it. |
 
 The object breaks as it looks at the first physics frame, with its modifiers, shape keys and sculpting. The pieces have no modifiers, keys or parent. The outside keeps its materials, maps, vertex colors and shading, so nothing shows until the pieces part. The broken faces are flat and mapped in meters.

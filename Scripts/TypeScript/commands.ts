@@ -779,6 +779,39 @@ export interface CharacterHairResult {
   triangles: number;
 }
 
+/** The fields of character.blink. */
+export interface CharacterBlinkFields {
+  id: string;
+  enabled?: boolean;
+}
+
+/** What character.blink returns. */
+export interface CharacterBlinkResult {
+  id: string;
+  enabled: boolean;
+}
+
+/** The fields of character.dress. */
+export interface CharacterDressFields {
+  skeletonID: string;
+  outfit?: "everyday" | "explorer" | "rider" | "winter";
+  pieces?: readonly string[];
+  takeOff?: readonly string[];
+  looseness?: number;
+  length?: number;
+  sleeves?: number;
+  color?: Color;
+  trim?: Color;
+  triangles?: number;
+  replace?: boolean;
+}
+
+/** What character.dress returns. */
+export interface CharacterDressResult {
+  pieces: Json[];
+  triangles: number;
+}
+
 /** The fields of character.moves. */
 export interface CharacterMovesFields {
   skeletonID: string;
@@ -2065,6 +2098,16 @@ export class Commands extends Session {
   /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
   async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
+  }
+
+  /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
+  async characterBlink(fields: CharacterBlinkFields): Promise<CharacterBlinkResult> {
+    return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
+  }
+
+  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+  async characterDress(fields: CharacterDressFields): Promise<CharacterDressResult> {
+    return (await this.command("character.dress", fields)) as unknown as CharacterDressResult;
   }
 
   /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */

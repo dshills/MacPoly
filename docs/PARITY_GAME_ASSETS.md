@@ -7,13 +7,15 @@ Give a mesh detail levels and collision shapes, then deliver them with its mater
 Select a mesh and open **Game Asset** in the Object inspector.
 
 - **Levels of Detail.** LOD0 is the object itself. A generated level reduces the evaluated mesh to a share of its triangles. A level can also use another mesh you modeled. **Below** is the share of the screen height under which the level replaces the previous one. **Hide below** removes the object at small sizes. **Make Editable** turns a generated level into a mesh beside the object.
-- **Collision.** Fit a box, sphere, capsule or convex hull to the evaluated mesh, use the mesh itself, or take the convex hull of another object. Several hulls can cover a hollow prop.
+- **Collision.** Fit a box, sphere, capsule or convex hull to the evaluated mesh, use the mesh itself, or take the convex hull of another object.
+- **Keep Openings Free**, at the top of the collision menu, is for hollow props. It splits the mesh into up to 16 convex hulls that follow it, so that a character can walk through an arch, enter a hut or sit on a chair. It replaces the other shapes. The hulls keep their form when the mesh changes, so press the round arrow to fit them again.
+- Select the object to see its collision as fine lines on the canvas. **Show physics shapes, joints and pins** in the view options hides them.
 
 An authored level is placed as if its origin were the owner's origin, so it can stand beside the owner in the scene. A collision object counts where it stands relative to the owner. Meshes used as levels or collision are not exported a second time on their own.
 
-The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
+The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Fitted hulls add `hollow-collision.v1`, which needs 1.17. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
 
-From the command line, write a new package and export it.
+From the command line, write a new package and export it. For an arch, a hut or a chair, use `--collision hollow`. AI agents use `game_asset_hollow`.
 
 ```sh
 macpoly exchange game-asset Crate.macpoly --object Crate --output Asset.macpoly \
@@ -38,7 +40,7 @@ No convention is read everywhere, so the engine is a choice and the file format 
 Two details follow from reading the importers rather than the specifications.
 
 - OMI capsules go out as convex meshes. The specification measures the straight section, while Godot reads the same number as the full height.
-- Unreal treats every `UCX_` mesh as convex. Mesh collision gets a warning, because hollows would be filled.
+- Unreal treats every `UCX_` mesh as convex. Mesh collision gets a warning, because hollows would be filled. Fitted hulls are convex already, so they arrive as they are.
 
 Other formats omit detail levels and collision with a `hierarchy` loss.
 

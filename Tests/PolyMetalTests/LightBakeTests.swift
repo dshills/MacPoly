@@ -219,6 +219,29 @@ final class LightBakeTests: XCTestCase {
         XCTAssertTrue(baked.contains { $0.y < 0.02 }, "The shadow is there too.")
     }
 
+    /// The faster shader for plain surfaces knows no baked light, so a plain color with nothing but a light image must not get it.
+    @MainActor
+    func testAPlainColorKeepsItsBakedLight() throws {
+        var scene = try Scene()
+        scene.addSun(Double.pi)
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -0.5, 0], scale: [8, 1, 8]))
+        scene.add("Camera", .camera(CameraData()), at: Transform(translation: [0, 6, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -90)))
+        var after = try bake(scene, [floor]).1
+        for id in after.objectOrder where after.objects[id]?.name == "Sun" { after.objects[id]?.renderVisible = false }
+        let id = try XCTUnwrap(after.objects[floor]?.kind.meshData?.materialSlots.first.flatMap { $0 }), material = try XCTUnwrap(after.materials[id])
+        XCTAssertNotNil(material.bakedLight)
+        XCTAssertNil(material.baseColorTexture)
+        let renderer = try OffscreenRenderer()
+        // A clear coat too thin to see takes the full shader in any case.
+        let pictures = try [0, 5e-6].map { coat in
+            after.materials[id]?.clearcoatFactor = coat
+            let packet = SceneEvaluator().evaluate(snapshot: after, frame: 0, quality: .full)
+            return try renderer.renderDiagnosticLinear(packet: packet, width: 64, height: 64, mode: .none, bakedLight: true)
+        }
+        XCTAssertGreaterThan(pictures[0][64 * 32 + 32].y, 0.1, "The floor is lit.")
+        XCTAssertLessThan(zip(pictures[0], pictures[1]).map { abs($0.y - $1.y) }.max() ?? 1, 0.002)
+    }
+
     /// Real size pictures and baked light can be on one material, and each keeps its own numbers.
     func testRealSizeAndBakedLightStayApart() throws {
         var scene = try Scene()

@@ -137,13 +137,13 @@ final class PhysicsForceTests: XCTestCase {
 
     func testARestingBodyWakesWhenItsForceChanges() throws {
         var scene = Scene(.init(endFrame: 96))
-        let resting = scene.add(.cube(size: .one), .init(friction: 0.1), at: at(0, 0.5, 0)), waiting = scene.add(.cube(size: .one), .init(startsAsleep: true), at: at(0, 0.5, 5))
+        let resting = scene.add(.cube(size: .one), .init(friction: 0.1), at: at(0, 0.5, 0)), waiting = scene.add(.cube(size: .one), .init(friction: 0.6, startsAsleep: true), at: at(0, 0.5, 5))
         let field = scene.add(nil, force: .init(kind: .attraction, strength: 5, radius: 20, falloff: 0))
         scene.use(AnimationClip(name: "Arrive", endFrame: 96, tracks: [moves(field, [(0, [100, 0, 0]), (59, [100, 0, 0]), (60, [10, 0.5, 2.5]), (96, [10, 0.5, 2.5])])]))
         let bake = try PhysicsRun.bake(scene.doc)
         XCTAssertLessThan(simd_distance(try place(bake, resting, 58), [0, 0.5, 0]), 0.01)
         XCTAssertGreaterThan(try place(bake, resting, 96).x, 1)
-        // Only a touch wakes this one.
+        // Its friction holds 5.9 m/s², so only a touch or something stronger wakes this one.
         XCTAssertEqual(try place(bake, waiting, 96), [0, 0.5, 5])
     }
 
