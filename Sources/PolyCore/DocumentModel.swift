@@ -1637,6 +1637,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
+            if !realistic.sceneGlow { feedTag("no-scene-glow.v1") }
         }
         if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 

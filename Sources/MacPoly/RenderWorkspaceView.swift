@@ -337,6 +337,9 @@ struct RenderWorkspaceView: View {
             Toggle("Clean up grain", isOn: $editorState.pathTracerSettings.enableDenoiser)
                 .help("Smooths the speckles that are left after the last pass")
                 .accessibilityIdentifier("macpoly.render.pathTracer.denoiserToggle")
+            Toggle("Scene glow", isOn: $editorState.pathTracerSettings.sceneGlow)
+                .help("Shows the glow around bright areas as the live view does. Its strength and reach are in the scene's look.")
+                .accessibilityIdentifier("macpoly.render.pathTracer.glowToggle")
         }
         .accessibilityIdentifier("macpoly.render.pathTracerControls")
     }

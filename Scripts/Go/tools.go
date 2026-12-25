@@ -4230,8 +4230,10 @@ type CompositeGraphTool struct {
 	// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
 	Samples *int `json:"samples,omitempty"`
 	// For source: scene name or UUID.
-	Scene    *string        `json:"scene,omitempty"`
-	Settings map[string]any `json:"settings,omitempty"`
+	Scene *string `json:"scene,omitempty"`
+	// Path tracer: show the glow of the scene's look. Default from the project, or true.
+	SceneGlow *bool          `json:"sceneGlow,omitempty"`
+	Settings  map[string]any `json:"settings,omitempty"`
 	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
 	Shutter *float64 `json:"shutter,omitempty"`
 	// For render: see-through background. Default false.
@@ -4319,6 +4321,8 @@ type DeliverShotsTool struct {
 	Resume *bool `json:"resume,omitempty"`
 	// Raster samples: 1 or 4.
 	Samples *int `json:"samples,omitempty"`
+	// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// For create.
 	Shots []DeliverShotsShots `json:"shots,omitempty"`
 	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
@@ -5618,6 +5622,8 @@ type RenderFrameTool struct {
 	Region []float64 `json:"region,omitempty"`
 	// For raster: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
+	// Path tracer: show the glow of the scene's look. Default from the project, or true.
+	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
 	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
@@ -5694,6 +5700,8 @@ type RenderMovieTool struct {
 	Quality *string `json:"quality,omitempty"`
 	// Samples per pixel: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
+	// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
 	ShadingMode *string `json:"shadingMode,omitempty"`
 	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.

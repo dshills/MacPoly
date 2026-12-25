@@ -247,9 +247,17 @@ final class CompositingToolTests: XCTestCase {
     }
 
     /// Real renders through both tools give the picture that an ordinary render gives.
-    func testPicturesMatchOrdinaryRenders() async throws {
+    func testPicturesMatchOrdinaryRenders() async throws { try await checkPictures(.makeDefault()) }
+
+    func testPicturesOfAGlowingSceneMatchOrdinaryRenders() async throws {
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.postProcess = PostProcessSettings(bloomEnabled: true, bloomThreshold: 0.3, bloomIntensity: 1, bloomSpread: 0.1)
+        try await checkPictures(scene)
+    }
+
+    private func checkPictures(_ scene: DocumentSnapshot) async throws {
         guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }
-        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeDefault()), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

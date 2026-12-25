@@ -1052,7 +1052,7 @@ public enum RenderJobRunner {
         }
         if manifest.contentHash != expectedContentHash {
             throw RenderJobError.staleResumeManifest(
-                "Source scene or render settings changed (contentHash mismatch); a new output set is required."
+                "The scene or its render settings changed since these frames were made, or this version of MacPoly draws them differently, for example with the glow of the scene (contentHash mismatch). The finished frames are untouched. Render into a new folder."
             )
         }
     }

@@ -92,7 +92,7 @@ extension MCPToolRegistry {
             let transparent = settings.transparentBackground
             let (picture, png) = try renderEngine.withPathTracer { tracer in
                 let picture = try known ?? LightMixPicture.trace(packet, width: width, height: height, settings: tracing, transparentBackground: transparent, with: tracer)
-                return (picture, try tracer.finishedPNG(picture, mixes: mixes, look: packet, denoise: tracing.enableDenoiser, transparentBackground: transparent))
+                return (picture, try tracer.finishedPNG(picture, mixes: mixes, look: packet, denoise: tracing.enableDenoiser, sceneGlow: tracing.sceneGlow, transparentBackground: transparent))
             }
             // A large picture takes hundreds of megabytes, so it is not kept.
             Self.kept.withLock { $0 = width * height <= 1_100_000 ? Kept(key: key, picture: picture) : nil }

@@ -164,12 +164,19 @@ extension MetalPathTracer {
     }
 
     /// Exposure, tone mapping, look and grain of a normal render.
-    func displayRGBA8(linear: [SIMD4<Float>], width: Int, height: Int, packet: RenderPacket, isTransparent: Bool) throws -> [UInt8] {
-        if let color = packet.filmColor { return color.displayRGBA8(linear, premultiplied: true, dither: FineDither(width: width)) }
+    func displayRGBA8(linear: [SIMD4<Float>], width: Int, height: Int, packet: RenderPacket, isTransparent: Bool, hasGlow: Bool = false) throws -> [UInt8] {
+        let uncovers = hasGlow && isTransparent
+        if let color = packet.filmColor {
+            var bytes = color.displayRGBA8(linear, premultiplied: true, dither: FineDither(width: width))
+            if uncovers { GlowPicture.uncover(&bytes, light: color.lightRGBA8(linear, dither: FineDither(width: width))) }
+            return bytes
+        }
         let source = try upload(linear, width, height, .rgba32Float, "MacPoly.PT.Film.Linear")
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderWrite, .shaderRead], storage: .shared, label: "MacPoly.PT.Film.Display")
         let environment = packet.environment, fx = environment.postProcess
+        var light: (any MTLTexture)?
         try finish("display conversion") { commands in
+            if uncovers { light = try encodeLight(of: source, packet: packet, commands: commands) }
             encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: output, exposureStops: environment.exposureStops,
                               transparentBackground: isTransparent, applyToneMap: true, encodeSRGB: true, toneMapper: fx.toneMapper,
                               anamorphicGlare: fx.anamorphicGlare, chromaticAberration: fx.chromaticAberration, vignetteIntensity: fx.vignetteIntensity,
@@ -179,6 +186,7 @@ extension MetalPathTracer {
         bytes.withUnsafeMutableBytes {
             output.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
+        if let light { GlowPicture.uncover(&bytes, light: self.bytes(of: light)) }
         return bytes
     }
 
@@ -241,6 +249,7 @@ public extension LinearFilm {
     /// What the display step needs besides the colors.
     mutating func carryDisplayInformation(from render: LinearFilm?, engine: RenderEngineKind) {
         metadata[SceneFilmSource.engineKey] = engine.rawValue
+        metadata[SceneFilmSource.glowKey] = render?.metadata[SceneFilmSource.glowKey]
         channels[OffscreenRenderer.screenDepthChannel] = render?.channels[OffscreenRenderer.screenDepthChannel]
     }
 }

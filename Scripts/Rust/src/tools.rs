@@ -4989,6 +4989,8 @@ pub struct CompositeGraphTool<'a> {
     pub samples: Option<i64>,
     /// For source: scene name or UUID.
     pub scene: Option<&'a str>,
+    /// Path tracer: show the glow of the scene's look. Default from the project, or true.
+    pub scene_glow: Option<bool>,
     pub settings: Option<&'a Json>,
     /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
@@ -5031,6 +5033,7 @@ impl Fields for CompositeGraphTool<'_> {
         out.optional("region", &self.region);
         out.optional("samples", &self.samples);
         out.optional("scene", &self.scene);
+        out.optional("sceneGlow", &self.scene_glow);
         out.optional("settings", &self.settings);
         out.optional("shutter", &self.shutter);
         out.optional("transparent", &self.transparent);
@@ -5075,6 +5078,8 @@ pub struct DeliverShotsTool<'a> {
     pub resume: Option<bool>,
     /// Raster samples: 1 or 4.
     pub samples: Option<i64>,
+    /// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+    pub scene_glow: Option<bool>,
     /// For create.
     pub shots: Option<&'a Json>,
     /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
@@ -5106,6 +5111,7 @@ impl Fields for DeliverShotsTool<'_> {
         out.optional("quality", &self.quality);
         out.optional("resume", &self.resume);
         out.optional("samples", &self.samples);
+        out.optional("sceneGlow", &self.scene_glow);
         out.optional("shots", &self.shots);
         out.optional("shutter", &self.shutter);
         out.optional("spp", &self.spp);
@@ -6510,6 +6516,8 @@ pub struct RenderFrameTool<'a> {
     pub region: Option<&'a [f64]>,
     /// For raster: 1 or 4 (default 1).
     pub samples: Option<i64>,
+    /// Path tracer: show the glow of the scene's look. Default from the project, or true.
+    pub scene_glow: Option<bool>,
     /// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
     /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
@@ -6543,6 +6551,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("quality", &self.quality);
         out.optional("region", &self.region);
         out.optional("samples", &self.samples);
+        out.optional("sceneGlow", &self.scene_glow);
         out.optional("shadingMode", &self.shading_mode);
         out.optional("shutter", &self.shutter);
         out.optional("size", &self.size);
@@ -6617,6 +6626,8 @@ pub struct RenderMovieTool<'a> {
     pub quality: Option<&'a str>,
     /// Samples per pixel: 1 or 4 (default 1).
     pub samples: Option<i64>,
+    /// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+    pub scene_glow: Option<bool>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
     pub shading_mode: Option<&'a str>,
     /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
@@ -6644,6 +6655,7 @@ impl Fields for RenderMovieTool<'_> {
         out.optional("overwrite", &self.overwrite);
         out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
+        out.optional("sceneGlow", &self.scene_glow);
         out.optional("shadingMode", &self.shading_mode);
         out.optional("shutter", &self.shutter);
         out.optional("spp", &self.spp);

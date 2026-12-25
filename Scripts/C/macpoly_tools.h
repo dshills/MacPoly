@@ -3586,6 +3586,7 @@ typedef struct {
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
     const char *scene; /* For source: scene name or UUID. */
+    mp_flag scene_glow; /* Path tracer: show the glow of the scene's look. Default from the project, or true. */
     const char *settings; /* JSON. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_flag transparent; /* For render: see-through background. Default false. */
@@ -3624,6 +3625,7 @@ static inline mp_tool_reply mp_tool_composite_graph(mp_scene *scene, mp_tool_com
     mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "scene", settings.scene);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_json(&w, "settings", settings.settings);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_flag(&w, "transparent", settings.transparent);
@@ -3650,6 +3652,7 @@ typedef struct {
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_flag resume; /* For run: continue earlier work. Default false. */
     mp_integer samples; /* Raster samples: 1 or 4. */
+    mp_flag scene_glow; /* Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true. */
     const char *shots; /* JSON. For create. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
@@ -3676,6 +3679,7 @@ static inline mp_tool_reply mp_tool_deliver_shots(mp_scene *scene, mp_tool_deliv
     mp_set_text(&w, "quality", settings.quality);
     mp_set_flag(&w, "resume", settings.resume);
     mp_set_integer(&w, "samples", settings.samples);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_json(&w, "shots", settings.shots);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
@@ -4689,6 +4693,7 @@ typedef struct {
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For raster: 1 or 4 (default 1). */
+    mp_flag scene_glow; /* Path tracer: show the glow of the scene's look. Default from the project, or true. */
     const char *shading_mode; /* Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     const char *size; /* Instead of width and height. One of: HD, 4K, 8K, 16K. */
@@ -4716,6 +4721,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "quality", settings.quality);
     mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_text(&w, "size", settings.size);
@@ -4765,6 +4771,7 @@ typedef struct {
     mp_flag overwrite; /* Overwrite existing output file (default true). */
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
+    mp_flag scene_glow; /* Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true. */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
@@ -4788,6 +4795,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
     mp_set_flag(&w, "overwrite", settings.overwrite);
     mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);

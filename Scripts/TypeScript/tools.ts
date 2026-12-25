@@ -2964,6 +2964,8 @@ export interface CompositeGraphTool {
   readonly samples?: number;
   /** For source: scene name or UUID. */
   readonly scene?: string;
+  /** Path tracer: show the glow of the scene's look. Default from the project, or true. */
+  readonly sceneGlow?: boolean;
   readonly settings?: Json;
   /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
@@ -3010,6 +3012,8 @@ export interface DeliverShotsTool {
   readonly resume?: boolean;
   /** Raster samples: 1 or 4. */
   readonly samples?: number;
+  /** Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true. */
+  readonly sceneGlow?: boolean;
   /** For create. */
   readonly shots?: readonly ({ readonly end: number; readonly start: number; readonly camera?: string; readonly clip?: string; readonly cuts?: readonly ({ readonly camera: string; readonly frame: number; })[]; readonly drawing?: boolean; readonly image?: "png" | "exr"; readonly layer?: string; readonly movie?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444"; readonly name?: string; readonly passes?: boolean; readonly scene?: string; })[];
   /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
@@ -3852,6 +3856,8 @@ export interface RenderFrameTool {
   readonly region?: readonly number[];
   /** For raster: 1 or 4 (default 1). */
   readonly samples?: number;
+  /** Path tracer: show the glow of the scene's look. Default from the project, or true. */
+  readonly sceneGlow?: boolean;
   /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
   /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
@@ -3916,6 +3922,8 @@ export interface RenderMovieTool {
   readonly quality?: "draft" | "good" | "final";
   /** Samples per pixel: 1 or 4 (default 1). */
   readonly samples?: number;
+  /** Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true. */
+  readonly sceneGlow?: boolean;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
   /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */

@@ -720,7 +720,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         let effectiveTransparent = transparentBackground || (packet.environment.preset == .transparent && forRender)
 
         let prepared = try tile?.prepared ?? prepareScene(packet: packet, forRender: forRender, recovery: recovery, isCancelled: isCancelled)
-        let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil ? .shared : .private
+        // A tile does not see the whole picture, so it has no glow.
+        let glow = tile == nil ? SceneGlow(packet, settings) : nil
+        let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil || glow != nil ? .shared : .private
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
                                   calibrated: packet.calibratedLighting || resident.plan.calibrated, surfaces: packet.realisticSurfaces,
@@ -951,6 +953,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             cleaned = texture
         }
         var tileColor: any MTLTexture = accumBeauty
+        // The separate passes stay without glow.
+        var plainBeauty: (any MTLTexture)?, light: (any MTLTexture)?
         // The filter only reads the traced textures, so after a reset it can simply run again.
         let finalLinearBeauty: any MTLTexture = try recovery.run(cancelled: isCancelled) {
             // One command buffer for each step, so that a large picture never holds the graphics processor for long.
@@ -993,18 +997,27 @@ public final class MetalPathTracer: @unchecked Sendable {
                     }
                 }
             }
+            plainBeauty = finalLinearBeauty
+            if let glow { finalLinearBeauty = try glowing(finalLinearBeauty, glow) }
             if prepared.maps.hasInk, tile?.plan.transport.panoramic != true, tile?.plan.transport.eye ?? .mono == .mono {
                 let part = tile.map { InkPart(left: $0.left, top: $0.top, width: width, height: height, fullWidth: $0.plan.width, fullHeight: $0.plan.height) }
                     ?? InkPart(finalLinearBeauty)
                 let isRaw = finalLinearBeauty === accumBeauty
                 let source = finalLinearBeauty
                 finalLinearBeauty = try post { try drawInk(InkRenderer(), over: source, part: part, packet: packet, commands: $0) }
+                if glow != nil, settings.enableAOVExport, let plain = plainBeauty {
+                    plainBeauty = try post { try drawInk(InkRenderer(), over: plain, part: part, packet: packet, commands: $0) }
+                }
                 // The color among the extra outputs of a tile is the traced light, with the same lines.
                 if let tile, tile.linesInColor, settings.enableAOVExport {
                     tileColor = isRaw ? finalLinearBeauty : try post { try drawInk(InkRenderer(), over: accumBeauty, part: part, packet: packet, commands: $0) }
                 }
             }
             let linear = finalLinearBeauty
+            if glow == nil { plainBeauty = linear }
+            if glow != nil, effectiveTransparent, packet.filmColor == nil {
+                light = try post { try encodeLight(of: linear, packet: packet, commands: $0) }
+            }
 
             _ = try post { commands in
                 encodeResolveSRGB(
@@ -1047,7 +1060,8 @@ public final class MetalPathTracer: @unchecked Sendable {
                     from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
             }
             rgba8 = color.displayRGBA8(hdr, premultiplied: true, dither: FineDither(width: width))
-        }
+            if glow != nil, effectiveTransparent { GlowPicture.uncover(&rgba8, light: color.lightRGBA8(hdr, dither: FineDither(width: width))) }
+        } else if let light { GlowPicture.uncover(&rgba8, light: bytes(of: light)) }
         let pngData = try OffscreenRenderer.encodeSRGBPNG(
             rgba8Bytes: rgba8,
             width: width,
@@ -1059,7 +1073,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let aovBundle: PathTraceAOVBundle?
         if settings.enableAOVExport {
             aovBundle = try encodeAOVBundle(
-                linearBeautyTexture: finalLinearBeauty,
+                linearBeautyTexture: plainBeauty ?? finalLinearBeauty,
                 albedoTexture: aovAlbedo,
                 normalTexture: aovNormal,
                 depthTexture: aovDepth,
