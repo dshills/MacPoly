@@ -877,7 +877,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
             postCmdBuf.label = "MacPoly.PT.DenoiseAndResolve"
 
-            let finalLinearBeauty: any MTLTexture
+            var finalLinearBeauty: any MTLTexture
             if settings.enableDenoiser {
                 let denoiseA = try makeTexture(
                     pixelFormat: .rgba32Float,
@@ -907,6 +907,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                 )
             } else {
                 finalLinearBeauty = accumBeauty
+            }
+            if tile == nil, prepared.maps.hasInk {
+                let raster = try SceneRenderEncoder(device: device, pipelines: SharedShaders.raster(device: device, bundle: .main), cache: resourceCache)
+                finalLinearBeauty = try InkRenderer().draw(over: finalLinearBeauty, packet: packet, encoder: raster, commandBuffer: postCmdBuf, forRender: true)
             }
 
             encodeResolveSRGB(

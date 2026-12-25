@@ -371,6 +371,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
             )
         }
 
+        if shadingMode == .sceneLit || shadingMode == .materialPreview {
+            finalLinearSource = try InkRenderer().draw(over: finalLinearSource, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender)
+        }
+
         // A configured view replaces the legacy tone map and display look.
         // Explicitly copy private textures before reading float or half pixels.
         if let color = packet.filmColor {

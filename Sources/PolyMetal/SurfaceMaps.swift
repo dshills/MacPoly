@@ -20,7 +20,7 @@ struct SurfaceMapUniforms: Sendable {
     var light = empty
     /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
-    /// x: where the corner colors start.
+    /// x: where the corner colors start. z: zero, or one more than the index of an anime record in the tile table.
     var pointColor = empty
 }
 
@@ -62,6 +62,8 @@ final class SurfaceMaps: @unchecked Sendable {
     let textures: [any MTLTexture]
     let warnings: [String]
     let hasBlend: Bool
+    /// Whether some material is drawn with ink lines.
+    let hasInk: Bool
     let supportsStudioLighting: Bool
     /// Where the corner colors of each mesh start. See `PointColors`.
     let pointColors: [String: UInt32]
@@ -74,10 +76,14 @@ final class SurfaceMaps: @unchecked Sendable {
         var resolved = packet.materials
         var warnings = Set(packet.diagnostics.filter { $0.code.hasPrefix("MATERIAL_") }.map(\.message))
         var used: [SurfaceKey: EvaluatedRenderMesh] = [:]
+        var slotsOf: [SurfaceKey: Set<UInt32>] = [:]
         func include(_ instance: RenderInstance) {
             guard let mesh = packet.meshes[instance.contentKey] else { return }
-            for case let id? in instance.materialSlots {
-                used[SurfaceKey(hash: mesh.renderCacheKey, material: id)] = mesh
+            for (slot, id) in instance.materialSlots.enumerated() {
+                guard let id else { continue }
+                let key = SurfaceKey(hash: mesh.renderCacheKey, material: id)
+                used[key] = mesh
+                if resolved[id]?.anime != nil { slotsOf[key, default: []].insert(UInt32(slot)) }
             }
         }
         for host in packet.instances { include(host) }
@@ -98,7 +104,7 @@ final class SurfaceMaps: @unchecked Sendable {
                 for message in ir.approximations { warnings.insert("\(mat.name): \(message)") }
             }
             if case .blend = mat.alphaMode { blend = true }
-            if mat.alphaMode != .opaque || mat.normalTexture != nil || mat.surfacePattern.shaderCode != 0 {
+            if mat.alphaMode != .opaque || mat.normalTexture != nil || mat.surfacePattern.shaderCode != 0 || mat.anime != nil {
                 studio = false
             }
             func map(_ role: MapRole) throws -> SIMD4<UInt32> {
@@ -175,6 +181,11 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
             layout.light.x = try offset(mat.bakedLight?.texture)
+            if let look = mat.anime {
+                layout.pointColor.z = UInt32(tiles.count + 1)
+                let part = Self.extent(of: mat.id, on: mesh, slots: slotsOf[key] ?? [], when: look.calm > 0)
+                tiles += look.record(center: (part.min + part.max) / 2, half: (part.max - part.min) / 2)
+            }
             if let size = mat.realSize {
                 let maps = [mat.baseColorTexture, mat.metallicRoughnessTexture, mat.normalTexture].compactMap { $0 }
                 if mat.alphaMode != .opaque || maps.isEmpty || maps.contains(where: { $0.udimTiles != nil }) {
@@ -203,6 +214,7 @@ final class SurfaceMaps: @unchecked Sendable {
         self.materials = resolved
         self.warnings = warnings.sorted()
         hasBlend = blend
+        hasInk = resolved.values.contains { ($0.anime?.line ?? 0) > 0 } && layouts.values.contains { $0.pointColor.z > 0 }
         supportsStudioLighting = studio
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")
@@ -268,6 +280,22 @@ final class SurfaceMaps: @unchecked Sendable {
                 cache.recordPaintUpload(bytes: update.bytes.count)
             }
         }
+    }
+
+    /// The part of a mesh that has one material. A calm face is shaded around the middle of it, not of the whole body.
+    private static func extent(of material: MaterialID, on mesh: EvaluatedRenderMesh, slots: Set<UInt32>, when needed: Bool)
+        -> (min: SIMD3<Double>, max: SIMD3<Double>) {
+        var low = SIMD3<Float>(repeating: .infinity), high = -low
+        if needed {
+            let vertices = mesh.displayMesh.vertices, indices = mesh.displayMesh.indices
+            for part in mesh.displayMesh.submeshes where slots.contains(part.materialSlot) {
+                for index in indices[Int(part.indexOffset)..<Int(part.indexOffset + part.indexCount)] {
+                    let p = vertices[Int(index)].position, at = SIMD3(p.x, p.y, p.z)
+                    (low, high) = (simd_min(low, at), simd_max(high, at))
+                }
+            }
+        }
+        return low.x <= high.x ? (SIMD3<Double>(low), SIMD3<Double>(high)) : (mesh.localBounds.min, mesh.localBounds.max)
     }
 
     func texture(_ role: MapRole) -> any MTLTexture { textures[role.rawValue] }

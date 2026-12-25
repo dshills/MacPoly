@@ -42,6 +42,34 @@ final class RealMaterialStorageTests: XCTestCase {
         }
     }
 
+    func testAnimeLooksSurviveSavingAndOnlyTheyNeedTheNewReader() throws {
+        let root = try temp()
+        for preset in AnimeLook.Preset.allCases {
+            var scene = DocumentSnapshot.makeDefault(), look = AnimeLook(preset)
+            let id = try XCTUnwrap(scene.materials.keys.first)
+            (look.softness, look.borders) = (0.35, preset != .hair)
+            try look.validate()
+            scene.materials[id]?.anime = look
+            let url = root.appending(path: "\(preset).macpoly"), manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+            XCTAssertTrue(manifest.requiredFeatures.contains("anime-look.v1"))
+            let back = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(back.materials[id]?.anime, look)
+            XCTAssertEqual(back.semanticHash(), scene.semanticHash())
+            for setting in AnimeLook.settings {
+                var other = scene
+                other.materials[id]?.anime?[keyPath: setting.path] += 0.01
+                XCTAssertNotEqual(back.semanticHash(), other.semanticHash(), setting.key)
+            }
+        }
+        let plain = try PackageWriter().write(snapshot: .makeDefault(), to: root.appending(path: "Plain.macpoly")).manifest
+        XCTAssertFalse(plain.requiredFeatures.contains("anime-look.v1"))
+        var wrong = AnimeLook()
+        wrong.tones = 4
+        XCTAssertThrowsError(try wrong.validate())
+        (wrong.tones, wrong.line) = (2, .nan)
+        XCTAssertThrowsError(try wrong.validate())
+    }
+
     func testEveryMaterialHasItsOwnNamePlaceAndSurface() throws {
         let all = RealMaterial.all
         XCTAssertGreaterThanOrEqual(all.count, 60)

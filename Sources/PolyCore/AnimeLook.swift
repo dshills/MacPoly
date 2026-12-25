@@ -1,0 +1,154 @@
+import Foundation
+
+/// Draws a material as in a hand-drawn film: a few clean tones in place of soft light, and ink lines.
+/// The working view and final pictures read the same record, so both show the same picture.
+public struct AnimeLook: Sendable, Hashable, Codable {
+    public enum Shine: String, CaseIterable, Sendable, Codable, Hashable {
+        case none
+        /// A crisp spot, for leather, eyes and lacquer.
+        case spot
+        /// A ring around the head, for hair.
+        case band
+        /// Dark, middle and bright steps, for brass and steel.
+        case metal
+
+        var code: UInt32 { UInt32(Self.allCases.firstIndex(of: self)!) }
+    }
+
+    /// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+    public var tones = 3
+    /// The base color is multiplied by this in the shadow.
+    public var shadow = SIMD3(0.56, 0.40, 0.43)
+    /// The same for the deepest places.
+    public var accent = SIMD3(0.30, 0.19, 0.24)
+    public var shadowEdge = 0.08
+    public var accentEdge = -0.52
+    public var softness = 0.0
+    public var receivedShadow = 1.0
+    public var shine = Shine.none
+    public var shineStrength = 0.6
+    public var shineSize = 0.4
+    public var rim = 0.4
+    public var rimWidth = 0.4
+    public var calm = 0.0
+    public var paper = 0.25
+    public var line = 1.0
+    public var innerLine = 0.55
+    public var folds = 0.5
+    public var ink = SIMD3(0.014, 0.006, 0.008)
+    /// Draw a line where this material meets another one on the same object. Both materials have to agree.
+    public var borders = true
+
+    public init() {}
+
+    public enum Preset: String, CaseIterable, Sendable {
+        case cloth, skin, face, hair, leather, metal, scenery, flat
+
+        public var title: String {
+            switch self {
+            case .cloth: "Cloth"
+            case .skin: "Skin"
+            case .face: "Face"
+            case .hair: "Hair"
+            case .leather: "Leather"
+            case .metal: "Metal"
+            case .scenery: "Scenery"
+            case .flat: "Plain Color"
+            }
+        }
+    }
+
+    public init(_ preset: Preset) {
+        self.init()
+        switch preset {
+        case .cloth: break
+        case .skin, .face:
+            tones = 2
+            shadow = SIMD3(0.88, 0.55, 0.47)
+            accent = SIMD3(0.74, 0.41, 0.36)
+            (shadowEdge, rim, paper) = (0.02, 0.25, 0.05)
+            ink = SIMD3(0.10, 0.028, 0.020)
+            if preset == .face { (shadowEdge, rim, calm, folds) = (-0.12, 0, 0.92, 0.15) }
+        case .hair:
+            shadow = SIMD3(0.62, 0.38, 0.27)
+            accent = SIMD3(0.36, 0.19, 0.15)
+            (shine, shineStrength, shineSize, paper) = (.band, 0.55, 0.35, 0)
+            ink = SIMD3(0.055, 0.018, 0.009)
+        case .leather:
+            shadow = SIMD3(0.42, 0.30, 0.32)
+            accent = SIMD3(0.22, 0.15, 0.19)
+            shine = .spot
+        case .metal:
+            shadow = SIMD3(0.50, 0.32, 0.28)
+            accent = SIMD3(0.20, 0.12, 0.10)
+            (shine, shineStrength, paper) = (.metal, 1, 0)
+        case .scenery: (rim, paper, line, innerLine) = (0.15, 0.5, 0.7, 0.45)
+        case .flat: (tones, rim, paper, folds) = (1, 0, 0, 0)
+        }
+    }
+
+    /// One number of the look, with the words that the app and its tools use for it.
+    public struct Setting {
+        public let key: String
+        public let path: WritableKeyPath<AnimeLook, Double>
+        public let range: ClosedRange<Double>
+        public let title: String
+        public let help: String
+    }
+
+    public static var settings: [Setting] { [
+        .init(key: "shadowEdge", path: \.shadowEdge, range: -1...1, title: "Shadow start",
+              help: "Where light turns into shadow. Higher values give more shadow."),
+        .init(key: "accentEdge", path: \.accentEdge, range: -1...1, title: "Accent start",
+              help: "Where the shadow turns into the deeper accent. Used with three tones."),
+        .init(key: "softness", path: \.softness, range: 0...1, title: "Soft edge", help: "0 is a crisp edge between tones, 1 a wide blend."),
+        .init(key: "receivedShadow", path: \.receivedShadow, range: 0...1, title: "Cast shadows",
+              help: "How strongly the shadows of other shapes fall on this one."),
+        .init(key: "shineStrength", path: \.shineStrength, range: 0...1, title: "Shine", help: "How bright the stepped shine is."),
+        .init(key: "shineSize", path: \.shineSize, range: 0...1, title: "Shine size", help: "How large the spot or how wide the band is."),
+        .init(key: "rim", path: \.rim, range: 0...1, title: "Rim light", help: "A bright edge on the side away from the main light."),
+        .init(key: "rimWidth", path: \.rimWidth, range: 0...1, title: "Rim width", help: "How far the rim light reaches in."),
+        .init(key: "calm", path: \.calm, range: 0...1, title: "Calm face",
+              help: "Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces."),
+        .init(key: "paper", path: \.paper, range: 0...1, title: "Paper grain", help: "A quiet, uneven pigment as on paper."),
+        .init(key: "line", path: \.line, range: 0...4, title: "Line weight", help: "Thickness of the outer ink line. 0 draws no lines."),
+        .init(key: "innerLine", path: \.innerLine, range: 0...1, title: "Inner lines", help: "Thickness of lines inside the shape, compared with the outer one."),
+        .init(key: "folds", path: \.folds, range: 0...1, title: "Fold lines", help: "How easily folds and creases get a line. 0 draws none."),
+    ] }
+
+    public struct Tint {
+        public let key: String
+        public let path: WritableKeyPath<AnimeLook, SIMD3<Double>>
+        public let title: String
+        public let help: String
+    }
+
+    public static var tints: [Tint] { [
+        .init(key: "shadowColor", path: \.shadow, title: "Shadow color", help: "The color is multiplied by this in the shadow."),
+        .init(key: "accentColor", path: \.accent, title: "Accent color", help: "The color is multiplied by this in the deepest places."),
+        .init(key: "inkColor", path: \.ink, title: "Ink", help: "The color of the lines."),
+    ] }
+
+    public func validate() throws {
+        guard (1...3).contains(tones) else { throw PolyCoreError.invalidOperation("An anime look has 1 to 3 tones.") }
+        for setting in Self.settings where !setting.range.contains(self[keyPath: setting.path]) {
+            throw PolyCoreError.invalidOperation("\(setting.key) must be from \(setting.range.lowerBound) to \(setting.range.upperBound).")
+        }
+        for tint in Self.tints {
+            let color = self[keyPath: tint.path]
+            guard (0..<3).allSatisfy({ (0.0...1.0).contains(color[$0]) }) else {
+                throw PolyCoreError.invalidOperation("\(tint.key) needs three values from 0 to 1.")
+            }
+        }
+    }
+
+    /// The record for the shaders. `center` and `half` describe the part that has this material, in the object's own space.
+    public func record(center: SIMD3<Double>, half: SIMD3<Double>) -> [SIMD2<UInt32>] {
+        let flags = UInt32(tones) | shine.code << 4 | (borders ? 1 << 8 : 0)
+        let values = [shadow.x, shadow.y, shadow.z, accent.x, accent.y, accent.z, shadowEdge, accentEdge, softness, receivedShadow,
+                      shineStrength, shineSize, rim, rimWidth, calm, paper, line, innerLine, folds, ink.x, ink.y, ink.z,
+                      center.x, center.y, center.z, half.x, half.y, half.z]
+        let words = [flags, 0] + values.map { Float($0).bitPattern }
+        return stride(from: 0, to: words.count, by: 2).map { SIMD2(words[$0], words[$0 + 1]) }
+    }
+}

@@ -1396,6 +1396,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("color link \(link.material.uuidString)")
                 feedDouble(link.shade)
             }
+            if let look = mat.anime {
+                feedTag("anime \(look.tones) \(look.shine.rawValue) \(look.borders)")
+                for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
+                for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
+            }
             if let size = mat.realSize {
                 feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
                 feedDouble(size.meters)

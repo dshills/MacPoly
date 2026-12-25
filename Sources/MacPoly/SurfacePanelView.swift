@@ -221,6 +221,8 @@ struct SurfacePanelView: View {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
 
+        AnimeLookSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
+
         RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
 
         shapeSections
