@@ -51,7 +51,7 @@ public extension DocumentSnapshot {
     /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen.
     func hairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
         let head = try hairHead(of: wearer)
-        guard let figure = objects[wearer], let body = figure.kind.meshData, let binding = body.skinBinding, let rig = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
+        guard let figure = objects[wearer], let body = figure.kind.meshData, let binding = body.skinBinding, let known = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
         let before = old.flatMap { objects[$0] }, id = old ?? objectID
         if let old, before?.hair == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not hair with settings.") }
         // Hair that follows the palette has the color of the look that shows. Only a new choice of color changes what it follows.
@@ -59,7 +59,10 @@ public extension DocumentSnapshot {
         let follows = isChosen ? hairSlot(for: wanted.color, on: wearer, now: used) : used.flatMap { palette?.slot(of: $0) }
         var style = wanted
         if let paint = follows.flatMap({ palette?.paint(slot: $0) }) { style.color = paint.color }
-        let made = try style.make(on: head, meshID: before?.kind.meshData?.meshID ?? MeshID()), pulls = try Self.hairPulls(made, on: rig)
+        let made = try style.make(on: head, meshID: before?.kind.meshData?.meshID ?? MeshID())
+        // Braids and long locks have bones of their own, so that they can swing.
+        let (start, chains) = try layingHairBones(for: style, instead: before?.hair, hair: id, on: known, place: matrix(of: wearer, asSeenBy: known) * made.place)
+        let rig = start.skeletons[known.id] ?? known, pulls = try Self.hairPulls(made, on: rig, chains, style.layers ?? [])
         var commands: [DocumentCommand] = [], slots = before?.kind.meshData?.materialSlots ?? []
         let tint = SIMD4(style.color.x, style.color.y, style.color.z, 1)
 
@@ -142,21 +145,28 @@ public extension DocumentSnapshot {
         let label = before == nil ? "Add Hair" : "Edit Hair", triangles = made.groom.map { $0.segmentCount * 6 } ?? made.triangles
         var shared = palette
         for case let material? in Set([hair, isChosen ? painted?.id : nil]) where shared?.slot(of: material) != follows { shared?.link(material, to: follows) }
-        if let shared, shared != palette {
+        if shared != palette || rig != known {
             // One change from here to the finished hair, as for new figures.
-            var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
+            var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: start, selection: .init()).get().snapshot
             scene.revision = revision
-            return (.batch(commands: [.applyLibrary(LibraryTransition(before: self, after: try scene.applying(shared), label: label))], label: label), id, triangles)
+            if let shared, shared != palette { scene = try scene.applying(shared) }
+            return (.batch(commands: [.applyLibrary(LibraryTransition(before: self, after: scene, label: label))], label: label), id, triangles)
         }
         return (.batch(commands: commands, label: label), id, triangles)
     }
 
-    /// Hair follows the head. What hangs below the chin goes over to the chest, so that long hair lies on the back.
-    private static func hairPulls(_ made: HairStyle.Made, on rig: SkeletonResource) throws -> [UInt64: VertexSkinInfluence] {
+    /// Locks with bones follow them along their guides. Other hair follows the head. What hangs below the chin goes over to the chest, so that long hair lies on the back.
+    private static func hairPulls(_ made: HairStyle.Made, on rig: SkeletonResource, _ chains: [HairSwing.Chain], _ layers: [HairLayer]) throws -> [UInt64: VertexSkinInfluence] {
         let bones = try HumanBones(rig), back = made.place.inverse
         guard let head = rig.joints.firstIndex(where: { $0.id == bones.head }), let chest = rig.joints.firstIndex(where: { $0.id == bones.chest }) else { throw PolyCoreError.invalidOperation("The armature has no head.") }
         var pulls = [UInt64: VertexSkinInfluence]()
-        for vertex in made.mesh.vertices {
+        let numbers = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, $0) })
+        for (i, vertex) in made.mesh.vertices.enumerated() {
+            if made.places.indices.contains(i), let at = made.places[i], layers.indices.contains(at.layer),
+               let chain = chains.first(where: { $0.layer == layers[at.layer].id && $0.guide == at.guide && $0.isFlipped == at.isFlipped }) {
+                pulls[vertex.id] = chain.influence(at: at.share, indices: numbers, head: head)
+                continue
+            }
             let low = max(0, min(1, (-0.55 - back.transformPoint(SIMD3(pgVec3d: vertex.position)).y) / 0.7)), share = Float(low * low * (3 - 2 * low)) * 0.85
             pulls[vertex.id] = VertexSkinInfluence(jointIndices: [UInt16(head), share > 0 ? UInt16(chest) : 0, 0, 0], weights: [1 - share, share, 0, 0])
         }

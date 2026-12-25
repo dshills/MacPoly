@@ -240,10 +240,11 @@ public enum ScriptingAPI {
                   + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. "
                   + "\(LayeredCut.allCases.map(\.toolName).joined(separator: ", ")) are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, "
                   + HairLayerSetting.all.map(\.key).joined(separator: ", ") + "}. A new name makes a layer from guides, or from the layer named in like. "
+                  + "Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. "
                   + "A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. "
                   + HairLayerSetting.all.map { "\($0.key): \($0.words)" }.joined(separator: " "),
-              "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records",
-              returns: "id:id! triangles:integer! layers:records"),
+              "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records swing:number stiffness:number",
+              returns: "id:id! triangles:integer! layers:records swing:number stiffness:number"),
         .init("character.blink", .edit, "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.",
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "

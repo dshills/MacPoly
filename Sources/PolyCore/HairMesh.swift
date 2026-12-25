@@ -148,6 +148,8 @@ public extension HairStyle {
         public let groom: GroomResource?
         /// The lowest points of the head and the measure of it, to tell what follows the head and what the chest.
         let place: simd_double4x4
+        /// Where each vertex of drawn hair lies along its guide, or nil on the cap. Empty for other hair.
+        var places: [HairLayerMesh.Place?] = []
     }
 
     func make(on head: HairHead, meshID: MeshID = MeshID()) throws -> Made {

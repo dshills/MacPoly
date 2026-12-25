@@ -38,8 +38,11 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 | Mess | How far the locks differ in length and place |
 | Depth | How much of the hair takes the darker tone |
 | Shine | How tall the band of light across the locks is |
-| Plaits, Loose End, Ribbon | For braids: how often the strands cross, how long the end is, and whether a bow ties it |
+| Plaits, Loose End | For braids: how often the strands cross, and how long the end is |
+| Ribbon | Ties the end of a braid, or the roots of locks such as a ponytail, with a bow |
 | On Both Sides | Also grows the layer on the other side of the head |
+
+**Swing** and **Stiffness** are for all layers together. Braids and long locks have bones of their own under the head bone, and these settings decide how the bones trail behind the motion of the head. With Swing at 0 the hair has no bones and follows the head and chest. When a figure wears two pieces of drawn hair, only the first has bones.
 
 The band of light and the darker tone are materials of their own, **Hair Shine** and **Hair Shade**. They follow the hair color, also through the palette, until you give them another color. They are part of the shape and not a picture, so they stay sharp from close by and go into game files.
 
