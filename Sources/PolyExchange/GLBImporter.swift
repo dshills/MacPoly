@@ -314,6 +314,12 @@ public enum GLBImporter {
         func note(_ code: String, _ text: String) { warnings.append(DiagnosticItem(code: code, severity: .warning, message: text)) }
         for text in rigs.notes { note("GLB_SKELETON", text) }
 
+        // Files for game engines, ours too, hold collision and lower detail levels beside the mesh that shows.
+        let standIns = findStandIns(rawNodes, parsedNodes)
+        if !standIns.isEmpty {
+            note("GLB_STAND_INS_SKIPPED", "Lower detail levels and collision meshes were left out: \(FBXImporter.list(standIns.sorted().map { parsedNodes[$0].name })).")
+        }
+
         // Determine which joint nodes have no non-joint payload (mesh/camera/light) so pure joint nodes live only in SkeletonResource
         var hasNonJointPayloadMemo: [Int: Bool] = [:]
         func nodeHasNonJointPayload(_ idx: Int) -> Bool {
@@ -348,6 +354,7 @@ public enum GLBImporter {
 
         var rejectedInfluences = 0
         func emitNode(nodeIdx: Int, parentObjID: ObjectID?, siblingOrder: Int) {
+            if standIns.contains(nodeIdx) { return }
             if rigs.taken.contains(nodeIdx) && !nodeHasNonJointPayload(nodeIdx) {
                 return
             }
@@ -516,6 +523,14 @@ public enum GLBImporter {
             isPartialPreview: &isPartialPreview,
             warnings: &warnings
         )
+
+        if !standIns.isEmpty {
+            let shown = Set(objects.values.compactMap { $0.kind.meshData?.meshID })
+            for index in Set(standIns.compactMap { parsedNodes[$0].meshIndex }) {
+                guard let id = importedMeshes[index]?.meshID, !shown.contains(id) else { continue }
+                (meshesByID[id], meshNamesByID[id]) = (nil, nil)
+            }
+        }
 
         // 17. Assemble fresh isolated DocumentSnapshot & compute world bounds
         let rootCollection = CollectionNode(
@@ -2360,6 +2375,19 @@ public enum GLBImporter {
             }
         }
         return result
+    }
+
+    /// Nodes that stand in for another mesh in physics or at a distance. Nothing counts when no other mesh would remain.
+    private static func findStandIns(_ rawNodes: [Any], _ nodes: [ParsedNode]) -> Set<Int> {
+        let names = Set(nodes.map(\.name))
+        let found = Set(nodes.indices.filter { index in
+            let node = nodes[index]
+            guard node.cameraIndex == nil, node.lightIndex == nil, GameAssetNaming.standsIn(node.name, among: names) else { return false }
+            // The physics records of glTF need no mesh on the node.
+            let extensions = (rawNodes[index] as? [String: Any])?["extensions"] as? [String: Any]
+            return node.meshIndex != nil || extensions?[OMIPhysics.bodyExtension] != nil
+        })
+        return nodes.indices.contains { nodes[$0].meshIndex != nil && !found.contains($0) } ? found : []
     }
 
     private static func resolveSceneRoots(root: [String: Any], parsedNodes: [ParsedNode]) throws -> [Int] {

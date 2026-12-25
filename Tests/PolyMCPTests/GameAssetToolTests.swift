@@ -154,6 +154,35 @@ final class GameAssetToolTests: XCTestCase {
         XCTAssertNil(none)
     }
 
+    func testCollisionFollowsALateChange() async throws {
+        try await call("object_add_primitive", #"{"kind":"cube","name":"Crate","size":[1.2,0.8,0.8]}"#)
+        try await call("game_asset_set", #"{"objects":["Crate"],"collision":[{"shape":"box"},{"shape":"box","size":[1,1,1]}]}"#)
+        try await call("object_transform", #"{"object":"Crate","scale":[1.5,1,1]}"#)
+        try await call("object_apply_transform", #"{"object":"Crate"}"#)
+        func shapes(_ check: [String: JSONValue]) -> [[String: JSONValue]] {
+            (check["assets"]?.arrayValue?.first?.objectValue?["collision"]?.arrayValue ?? []).compactMap(\.objectValue)
+        }
+        let boxes = try await call("game_asset_check", #"{"engine":"godot"}"#)
+        XCTAssertEqual(shapes(boxes).first?["size"]?.vec3Value?.x ?? 0, 1.8, accuracy: 1e-6)
+        XCTAssertEqual(shapes(boxes).first?["followsMesh"]?.boolValue, true)
+        XCTAssertEqual(shapes(boxes).last?["size"]?.vec3Value, [1, 1, 1])
+        XCTAssertNil(shapes(boxes).last?["followsMesh"])
+        XCTAssertEqual(boxes["ready"]?.boolValue, true)
+
+        // Hulls stay as they were until they are fitted again, and the check says so.
+        try await call("game_asset_hollow", #"{"objects":["Crate"]}"#)
+        let fresh = try await call("game_asset_check", "{}")
+        XCTAssertEqual(fresh["ready"]?.boolValue, true)
+        try await call("mesh_extrude", #"{"object":"Crate","faceDirection":"right","distance":0.4}"#)
+        let late = try await call("game_asset_check", "{}")
+        XCTAssertEqual(late["ready"]?.boolValue, false)
+        XCTAssertEqual(late["assets"]?.arrayValue?.first?.objectValue?["outOfDate"]?.arrayValue?.first?.stringValue, "collision")
+        XCTAssertTrue((late["warnings"]?.arrayValue ?? []).contains { $0.stringValue?.contains("game_asset_hollow") == true })
+        try await call("game_asset_hollow", #"{"objects":["Crate"]}"#)
+        let again = try await call("game_asset_check", "{}")
+        XCTAssertEqual(again["ready"]?.boolValue, true)
+    }
+
     func testRefusalsSayWhatToDoAndChangeNothing() async throws {
         try await pack()
         let before = await host.readSnapshot().semanticHash()

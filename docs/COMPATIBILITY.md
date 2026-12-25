@@ -205,6 +205,8 @@ New projects have the field `realisticSurfaces` in `scene.json` and the required
 
 An object whose Game Asset collision was fitted with **Keep Openings Free** stores the corners of each convex hull, up to 64 per hull. The project then has the required feature `hollow-collision.v1`, and earlier versions of MacPoly refuse to open it. Projects without fitted hulls are written as before.
 
+A box, sphere or capsule that follows its mesh adds the required feature `following-collision.v1`, also with reader 1.17.0. Shapes with a size set by hand, and those from earlier projects, are written as before and keep their size.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
