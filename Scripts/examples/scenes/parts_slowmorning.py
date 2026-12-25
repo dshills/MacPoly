@@ -1144,41 +1144,70 @@ def butter():
     return m
 
 
-def sheer_linen(path, width=512, height=48, folds=14):
-    """Thin linen in front of a bright garden. U = 1 is the open edge, where it fades. The rounded folds are light in front, and denser where the cloth turns away."""
+def sheer_linen(path, seed, width=360, height=150):
+    """Thin linen before a bright garden. U = 1 is the open edge. No two folds have the same width or depth; where one laps over
+    the next, the cloth is double, darker and denser. Fine uneven threads run both ways."""
+    rng = random.Random(seed)
+    ends, depth = [0.0], []
+    while ends[-1] < 1:
+        ends.append(ends[-1] + rng.choice((.05, .08, .11, .17)) * rng.uniform(.85, 1.2)); depth.append(rng.choice((.35, .6, 1.0)) * rng.uniform(.8, 1.1))
+    up, over = [rng.gauss(0, 1) for _ in range(width)], [rng.gauss(0, 1) for _ in range(height)]
     def pixel(x, y):
         u, v = (x + .5) / width, (y + .5) / height
-        c = .5 + .5 * cos(tau * (folds * u + .55 * noise(u * 9, v * .8, 3) + .16 * noise(u * 25, v * 1.2, 8)))
-        deep = .75 + .25 * noise(u * 11, v, 5)  # no two folds are equally deep
-        k = 1 - (1 - c) * .42 * deep
-        cover = (.36 + .22 * (1 - c) ** 1.4 * deep + .02 * noise(x * .9, y * .9, 2)) * smoothstep(1.0, .84, u + .012 * noise(v * 3, 1, 1))
-        return (252 * k, 246 * k, 231 * k, 255 * cover)
+        w = clamp(u + .030 * noise(v * 2.6, u * 4, seed) + .030 * (v - .5) * sin(u * 13 + seed), 0, .9999)
+        k = next(i for i, e in enumerate(ends[1:]) if w < e)
+        s, d = (w - ends[k]) / (ends[k + 1] - ends[k]), depth[k]
+        hump = sin(pi * clamp(s) ** .70) ** 1.1
+        lap = d * smoothstep(0, .07, s) * smoothstep(.46, .06, s)  # a quick start and a slow end
+        hem = smoothstep(.955, .962, u + .004 * noise(v * 6, 2, seed))
+        thread = .011 * up[x] + .005 * over[y]
+        light = 1 - .50 * d * (1 - hump) - .30 * lap - .10 * hem + thread
+        cover = (.27 + .20 * d * (1 - hump) + .30 * lap + .10 * hem + .8 * thread) * smoothstep(1.0, .955, u)
+        return (252 * light, 244 * light, 226 * light, int(255 * clamp(cover, 0, .86)) & ~1)
     png(path, width, height, pixel)
 
 
-def vase_glass(tint, glints, width=256, height=256):
-    """The vase and its water as one picture: the darker green edge, the thick foot and the water line in `tint`,
+def vase_glass(tint, glints, width=384, height=256):
+    """The vase and its water as one picture: the cool green edge, the thick foot and the water line in `tint`,
     the light that they catch in `glints`. U runs round, with .75 toward the camera. V is the height, 1.24 at the lip."""
     line = lambda y, at, wide: exp(-((y - at) / wide) ** 2)
+    wavy = [noise(cos(tau * x / width) * 4, sin(tau * x / width) * 4, 6) for x in range(width)]
     def place(x, y): return ((x + .5) / width - .75 + .5) % 1 - .5, (y + .5) / height * 1.24
-    def body(x, y):
-        a, h = place(x, y)
-        edge = line(abs(a), .245, .034)
-        foot = smoothstep(.135, .10, h)
-        k = .06 + .66 * edge + .34 * foot + .40 * line(h, .118, .012) + .50 * line(h, .832, .013) + .50 * line(h, 1.200, .012) + (.06 if h < .85 else 0)
-        return (118, 150, 128, 255 * clamp(max(k, 1.15 * light(x, y)[0] / 255), 0, .92))  # a glint fades with the glass, so the glass is denser there
     def light(x, y):
         a, h = place(x, y)
-        wall = smoothstep(.17, .22, h) * smoothstep(1.17, 1.12, h)
-        pane = smoothstep(-.182, -.174, a) * smoothstep(-.128, -.136, a) * (1 - .8 * line(h, .66, .012))
-        thin = smoothstep(.166, .172, a) * smoothstep(.188, .182, a)
-        rim = .62 * line(h, 1.232, .012) * (.65 + .35 * cos(tau * (a + .12)))
-        water = .42 * line(h, .850, .009) * (.6 + .4 * cos(tau * (a + .15)))
-        foot = (.34 * line(h, .092, .010) + .20 * line(h, .03, .014)) * (.55 + .45 * cos(tau * (a - .12)))
-        k = clamp(.50 * pane * wall + .36 * thin * wall + 1.35 * rim + 1.6 * water + 1.5 * foot + .16 * line(abs(a), .222, .006) * wall)
-        return (255 * k, 252 * k, 238 * k)
+        wall = smoothstep(.15, .20, h) * smoothstep(1.18, 1.13, h)
+        front = .72 + .28 * cos(tau * (a + .10))  # brighter where the window is
+        side = (.62 * line(abs(a), .226, .007) + .22 * line(abs(a), .205, .016)) * smoothstep(.02, .06, h) * smoothstep(1.24, 1.20, h)
+        # The window in the glass: two bright panes with a bar between, on the left, and a thin one on the right.
+        pane = smoothstep(-.186, -.180, a) * smoothstep(-.118, -.124, a) * (1 - .85 * line(a, -.150, .004)) * (1 - .85 * line(h, .60, .014)) * smoothstep(.24, .30, h) * smoothstep(1.10, 1.02, h)
+        thin = smoothstep(.150, .156, a) * smoothstep(.176, .170, a) * wall
+        rim = (.95 * line(h, 1.228, .015) + .30 * line(h, 1.186, .006)) * front
+        water = (.85 * line(h, .846, .010) + .25 * line(h, .806, .006)) * front
+        foot = (.80 * line(h, .118, .009) + .62 * line(h, .024, .012) + .30 * smoothstep(.02, .04, h) * smoothstep(.11, .08, h) * smoothstep(.15, .5, wavy[x])) * front
+        return clamp(.46 * pane + .34 * thin + side + rim + water + foot)
+    def glow(x, y):
+        k, h = light(x, y), place(x, y)[1]
+        cool = .035 if h < .85 else .015  # water and glass are never quite colorless
+        return (255 * clamp(k + .5 * cool), 255 * clamp(.99 * k + cool), 255 * clamp(.94 * k + .85 * cool))
+    def body(x, y):
+        a, h = place(x, y)
+        k = .07 + (.09 if h < .85 else 0) + .60 * line(abs(a), .246, .022) + .36 * smoothstep(.13, .10, h) + .45 * line(h, .826, .010) + .45 * line(h, 1.205, .010) + .30 * line(h, .098, .008)
+        return (104, 146, 126, 255 * clamp(max(k, 1.1 * light(x, y)), 0, .94))  # a glint fades with the glass, so the glass is denser there
     png(tint, width, height, body)
-    png(glints, width, height, light)
+    png(glints, width, height, glow)
+
+
+def vase_light(path, width=128, height=64):
+    """What the low sun leaves on the table behind a vase of water: a soft shadow with a bright heart. U = 0 is at the foot."""
+    def pixel(x, y):
+        u, v = (x + .5) / width, (y + .5) / height * 2 - 1
+        w = .40 + .10 * u
+        shade = smoothstep(w + .22, w - .10, abs(v)) * smoothstep(0, .06, u) * smoothstep(1, .35, u)
+        heart = exp(-(v / .26) ** 2) * smoothstep(.0, .30, u) * smoothstep(.85, .35, u)
+        edge = .5 * exp(-((abs(v) - w * .82) / .05) ** 2) * smoothstep(.05, .2, u) * smoothstep(.7, .3, u)
+        k = clamp(heart + .25 * edge)
+        return mix((34, 22, 14), (255, 226, 170), k) + (255 * clamp(.42 * shade * (1 - k) + .26 * k),)
+    png(path, width, height, pixel)
 
 
 def behind_jar(p, x, z, eye=(.3, 4.3, 14)):

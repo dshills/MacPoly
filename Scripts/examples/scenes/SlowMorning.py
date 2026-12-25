@@ -16,7 +16,7 @@ def build(s):
 
     # ---- Pictures -------------------------------------------------------
     def picture(name, file): s.tool("image_add", name=name, path=str(jpeg(folder / file, 86) if file in solid else folder / file))
-    solid = ("label.png", "plate.png", "cup.png", "crema.png", "garden.png", "weave.png", "vase-glow.png")
+    solid = ("label.png", "plate.png", "cup.png", "crema.png", "garden.png", "weave.png", "weave-bumps.png", "vase-glow.png")
     tones(folder / "colors.png"); picture("Breakfast Colors", "colors.png")
     weave(folder); picture("Linen Weave", "weave.png"); picture("Linen Threads", "weave-bumps.png")
     stoneware(folder / "plate.png", 640, 3, (233, 224, 205), (150, 104, 66)); picture("Speckled Glaze", "plate.png")
@@ -25,8 +25,9 @@ def build(s):
     garden(folder / "garden.png"); picture("Garden Light", "garden.png")
     sheen(folder / "sheen.png"); picture("Window in Glass", "sheen.png")
     vase_glass(folder / "vase.png", folder / "vase-glow.png"); picture("Vase Tint", "vase.png"); picture("Vase Glints", "vase-glow.png")
+    vase_light(folder / "vase-light.png"); picture("Light through Water", "vase-light.png")
     steam(folder / "steam.png"); picture("Steam", "steam.png")
-    sheer_linen(folder / "curtain.png"); picture("Sheer Folds", "curtain.png")
+    sheer_linen(folder / "curtain.png", 11); picture("Sheer Folds", "curtain.png")
     half = half_fig(1)
     wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder); butter_maps(folder)
     honey_maps(folder, "honey", cloudiness=.22); label(folder / "label.png"); picture("Honey Label", "label.png")
@@ -76,14 +77,15 @@ def build(s):
     mat("Vase Glass", rough=.01, image="Vase Tint", transmission=1.0, ior=1.5, emissive=[1, 1, 1], extra=glass)
     mat("Water", rough=.01, image="Vase Tint", transmission=1.0, ior=1.33, emissive=[1, 1, 1], extra=glass)
     steps(*({"op": "material.texture", "materialID": name, "channel": "emissive", "imageID": "Vase Glints"} for name in ("Vase Glass", "Water")))
-    mat("Water Surface", (.92, .98, .96, .50), .01, transmission=1.0, ior=1.33, extra=glass)
+    mat("Water Surface", (.86, .96, .92, .42), .01, transmission=1.0, ior=1.33, emissive=[.045, .065, .055], extra=glass)
+    mat("Light on the Table", rough=.9, image="Light through Water", extra=glass)
     # The way through the honey gives its color: pale in the thread, amber in the jar (needs tint-depth.v1).
     mat("Honey", (.86, .40, .03), bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .12, **HONEY_DEPTH}, transmission=.92, ior=1.49)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
     mat("Twine", (.50, .34, .17), .9)
     mat("Brushed Steel", rough=.27, metal=.72, image=C, emissive=[.045, .048, .052])
     mat("Painted Window", (.78, .70, .56), .5)
-    mat("Sheer Curtain", rough=.9, image="Sheer Folds", doubleSided=True, emissive=[.50, .47, .40], extra={"alphaMode": "blend"})
+    mat("Sheer Curtain", rough=.9, image="Sheer Folds", doubleSided=True, emissive=[.64, .60, .51], extra={"alphaMode": "blend"})
     steps({"op": "material.texture", "materialID": "Sheer Curtain", "channel": "emissive", "imageID": "Sheer Folds"})  # the garden shines through
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
     steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
@@ -263,7 +265,7 @@ def build(s):
         else: s.place("Blueberry", at, turn, size)
 
     # ---- Knife ------------------------------------------------------------
-    knife(put, (-2.11, .008, 1.48), (0, 33, 0))
+    knife(put, (-1.92, .009, 1.58), (0, 50, 0), .74)
 
     # ---- Flowers -----------------------------------------------------------
     flowers(s, put, steps, (-.72, -1.72))
@@ -276,14 +278,15 @@ def build(s):
         wood.points += [add(p, (x, y, z)) for p in b.points]
         for f, m in zip(b.faces, b.smooth): wood.poly([base + i for i in f], [(0, 0)] * len(f), 0, m)
     for x, w in ((-9.6, .8), (-4.1, .34), (1.7, .75), (7.3, .34), (12.8, .8)): bar(x, -9, -15, w, 22, .5)
-    for x, w in ((-4.1, 10.6), (7.3, 10.6)):
+    for x, w in ((-4.015, 10.87), (7.29, 10.62)):  # the ends reach a little way into the posts
         for y, h in ((-9, .8), (-1.9, .3), (3.0, .3), (12.6, .8)): bar(x, y, -15, w, h, .42)
     put("Window Frame", wood, "Painted Window")
-    for name, wall, edge, phase in (("Left Curtain", -11.5, -2.95, 0), ("Right Curtain", 13.5, 4.75, 4)):
+    for name, wall, edge, phase in (("Left Curtain", -8.3, -4.45, 0), ("Right Curtain", 9.4, 5.15, 4)):
         # Shallow folds: deep ones shade each other in the low sun, with hard borders. The picture does the rest.
-        veil, n = Sheet(), 54
-        rows = [[(lerp(wall, edge, j / n), y, -13.4 + .055 * sin(j * 1.63 + phase + .6 * noise(j * .2, y * .12)) + .05 * noise(j * .3, y * .3, phase)) for j in range(n + 1)] for y in (-9, 1, 11)]
-        veil.rows(rows, lambda i, j, p: (j / n, i / 2), flip=wall > 0)
+        # The left one ends beside the post, so that the steam rises before dark wood.
+        veil, n = Sheet(), 36
+        rows = [[(lerp(wall, edge + .20 * noise(y * .55, phase) + .03 * y, j / n), y, -13.4 + .10 * noise(j * .42, y * .10, phase) + .04 * noise(j * 1.1, y * .2, phase + 5)) for j in range(n + 1)] for y in (-3.4, .2, 3.9, 7.6)]
+        veil.rows(rows, lambda i, j, p: (j / n, 1 - i / 3), flip=wall > 0)
         put(name, veil, "Sheer Curtain", smooth=1)
     view = Sheet()
     view.rows([[(-16, 10, -34), (17, 10, -34)], [(-16, -12, -34), (17, -12, -34)]], lambda i, j, p: (j, i), flip=True)
@@ -303,7 +306,7 @@ def build(s):
     s.bounces, s.spp = 10, 300
 
 
-def knife(put, at, turn):
+def knife(put, at, turn, size):
     """A table knife. The round handle lies on the boards, and the blade slopes down to its tip."""
     blade, rows = Sheet(), []
     for i in range(15):
@@ -316,8 +319,8 @@ def knife(put, at, turn):
     blade.rows([[mix(rows[0][0], rows[0][3], .5)] * 7] + rows + [[mix(rows[-1][0], rows[-1][3], .5)] * 7], lambda i, j, p: tone("steel", shades[j % 7]), True, flip=True)
     grip = pipe([(-.95, .050, 0), (-.91, .050, 0), (-.72, .052, 0), (-.45, .051, 0), (-.2, .049, 0), (-.03, .049, 0), (.03, .050, 0)], lambda t: .066 - .016 * smoothstep(.25, .9, t) - .022 * smoothstep(.06, 0, t), 12,
                 lambda t, k: board_uv(1, 1 + 1.05 * t, .12 + .55 * abs(2 * k - 1)), squash=.70, up=(0, 1, 0))
-    put("Knife Blade", blade, "Brushed Steel", at, turn, smooth=1)
-    put("Knife Handle", grip, "Dark Handle", at, turn, smooth=1)
+    put("Knife Blade", blade, "Brushed Steel", at, turn, (size,) * 3, smooth=1)
+    put("Knife Handle", grip, "Dark Handle", at, turn, (size,) * 3, smooth=1)
 
 
 WATER = .845
@@ -341,6 +344,10 @@ def flowers(s, put, steps, at):
     body = turned(water, 32, lambda i, j, p: (j / 32, p[1] / 1.24), pot_wobble(.010, 3))
     body.slots = [1 if all(body.points[i][1] > .83 for i in f) else 0 for f in body.faces]
     put("Water", body, ["Water", "Water Surface"], (x0, .003, z0), smooth=1)
+
+    card, far = Sheet(), atan2(.44, -.82)  # away from the sun
+    card.rows([[(u * cos(far) - v * sin(far) * .62, 0, u * sin(far) + v * cos(far) * .62) for u in (.22, .8, 1.4, 2.0)] for v in (1, 0, -1)], lambda i, j, p: (j / 3, i / 2))
+    put("Light through the Vase", card, "Light on the Table", (x0, .013, z0))
 
     kinds = {"daisy": (daisy(), "Daisy", "Petals"), "blue": (cornflower(), "Cornflower", ["Petals", "Stems and Leaves"]), "yellow": (buttercup(), "Buttercup", "Petals"),
              "lace": (lace(), "Lace Flower", "Petals"), "oat": (oat(), "Wild Oat", "Dry Grass")}
