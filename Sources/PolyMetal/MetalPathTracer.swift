@@ -206,6 +206,8 @@ internal struct PTFrameUniforms: Sendable {
     /// Exposure and film curve, or -1 where a view of its own replaces the curve. Drawn surfaces behind glass and in mirrors undo it.
     /// z = strength of light patterns under water, w = seconds.
     var film = SIMD4<Float>(1, -1, 0, 0)
+    /// How much more of a night sky reaches matte surfaces than mirrors.
+    var nightSky = SIMD4<Float>.zero
 }
 
 internal struct PTDenoiseUniforms: Sendable {
@@ -1966,7 +1968,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             camForwardAndOrthoFlag: SIMD4<Float>(camForward, isOrtho ? 1.0 : 0.0),
             backgroundAndAlpha: SIMD4<Float>(bgRGB, transparentBackground ? 1.0 : 0.0),
             hdriParams: SIMD4<Float>(hdriRot, hdriVisible, ambientIntensity, exposureLinear),
-            shutterParams: SIMD4<Float>(effectiveShutter, 0.0, 0.0, 0.0),
+            shutterParams: SIMD4<Float>(effectiveShutter, 0, 0, 0),
             fogColorAndDensity: fogColorAndDensity,
             fogHeightParams: fogHeightParams,
             width: UInt32(width),
@@ -1981,7 +1983,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse,
-            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds)
+            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds),
+            nightSky: SIMD4(Float(env.nightLift - 1), 0, 0, 0)
         )
     }
 

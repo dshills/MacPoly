@@ -175,6 +175,7 @@ extension DocumentSnapshot {
         if environment.ambientIntensity > 0 {
             sky.add(environment.hdriRotationDegrees, step: 1e4)
             if environment.fullSkyLight { sky.add("full sky light") }
+            if environment.nightLift > 1 { sky.add(environment.nightLift, step: 1e4) }
         }
         if let sun = environment.sunSky {
             sky.add("sun and sky")

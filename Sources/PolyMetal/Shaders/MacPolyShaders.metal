@@ -50,7 +50,7 @@ struct FrameUniforms {
     float4x4 invViewProjMatrix;
     float4x4 lightViewProjMatrix;
     float4 backgroundColor;
-    float4 envSkyColor;
+    float4 envSkyColor; // x = how much more of a night sky reaches matte surfaces, 1 = no more, w = ambientIntensity
     float4 envGroundColor;
     float4 viewportParams;
     float4 shadowParams;
@@ -4471,10 +4471,12 @@ fragment float4 pbr_fragment_instanced(
             soft = soft * fibers.y + sheenColor * (fibers.z * (1.0f - transmissionFactor));
             share.rgb *= fibers.y;
         }
-        float3 iblBase = (soft * envDiff + envSpec * share.rgb) * (ambientIntensity * ao);
+        // Eyes used to the dark see matte things by a night sky's light. Mirrors go on showing the sky as it is.
+        const float night = frame.envSkyColor.x;
+        float3 iblBase = (soft * envDiff * night + envSpec * share.rgb * mix(1.0f, night, smoothstep(0.3f, 0.7f, clampedRoughness))) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
-            iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
+            iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity * night);
         }
 
         // Fresnel-weighted transmission / glass blend with refracted HDRI environment lookup
@@ -4512,7 +4514,7 @@ fragment float4 pbr_fragment_instanced(
             float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
             float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, geomN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
-            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao);
+            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao * mix(1.0f, night, smoothstep(0.3f, 0.7f, clearcoatRoughness)));
         }
 
         Lo += iblBase;
@@ -5155,7 +5157,7 @@ kernel void post_ssao_kernel(
         float4 lifted = frame.invViewProjMatrix * float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, centerDepth, 1.0f);
         float3 N = safeNormalize(float3(dot(frame.viewMatrix[0].xyz, viewN), dot(frame.viewMatrix[1].xyz, viewN), dot(frame.viewMatrix[2].xyz, viewN)), float3(0.0f, 1.0f, 0.0f));
         const float3 eye = float3(0.2126f, 0.7152f, 0.0722f);
-        float sky = dot(skyDiffuse(skyTex, skyLightTex, skySampler, N, frame.hdriParams.x), eye) * max(frame.hdriParams.w, 0.0f);
+        float sky = dot(skyDiffuse(skyTex, skyLightTex, skySampler, N, frame.hdriParams.x), eye) * max(frame.hdriParams.w * frame.envSkyColor.x, 0.0f);
         float lamps = lampLight(lifted.xyz / lifted.w, N, float2(gid) + 0.5f, frame, lights, shadowMapTex, clearShadowLight, clearShadowDepth, shadowSampler);
         ao = 1.0f - (1.0f - ao) * min(sky / max(sky + lamps, 1e-6f), sky / max(dot(src.rgb, eye), 1e-6f));
     }
