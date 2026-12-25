@@ -920,6 +920,43 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// Fog in the shape of a mesh takes away light by its cells and by its own falloff together.
+    func testShapedFogMatchesBetweenEngines() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (0.5, 0, 0) }
+        for (shape, share) in [(FogShape(edge: 0, isShaped: true), 1.0), (FogShape(falloff: .height, height: 1, edge: 0, isShaped: true), nil)] as [(FogShape, Double?)] {
+            var stage = Stage()
+            stage.width = 1.6
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(fog(2, shape: shape), bake: bake)
+            let side = 16
+            let expected = (0..<side * side).map { i -> Double in
+                let height = 1.8 - (Double(i / side) + 0.5) / Double(side) * 1.6
+                return exp(-2 * 0.5 * (share ?? exp(-height)))
+            }
+            for engine in Engine.allCases { check(engine, try picture(engine, stage.packet(), side: side), expected.reduce(0, +) / Double(expected.count), "\(shape.falloff)") }
+        }
+        // Noise and a soft edge each work on the shape, too, and neither may turn it back into a box.
+        for (index, shape) in [FogShape(edge: 0.6, isShaped: true), FogShape(edge: 0, noise: 1, noiseSize: 0.4, isShaped: true)].enumerated() {
+            var stage = Stage()
+            stage.width = 1.6
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(fog(3, shape: shape), bake: bake)
+            let packet = stage.packet(), side = 16
+            let medium = try XCTUnwrap(EvaluatedVolume.drawn(in: packet, forRender: true).first?.medium)
+            XCTAssertEqual(medium.cells.w, 2, "shape \(index)")
+            let expected: [Double] = (0..<side * side).map { i in
+                let x = (Double(i % side) + 0.5) / Double(side) * 1.6 - 0.8, y = 0.8 - (Double(i / side) + 0.5) / Double(side) * 1.6
+                let sum = (0..<400).reduce(0.0) { $0 + Double(CPUVolumeTracer.fog(medium, SIMD3(Float(x / 2 + 0.5), Float(y / 2 + 0.5), (Float($1) + 0.5) / 400))) }
+                return exp(-3 * 0.5 * sum / 400)
+            }
+            for engine in Engine.allCases { check(engine, try picture(engine, packet, side: side), expected.reduce(0, +) / Double(expected.count), "shape \(index)") }
+        }
+        // Without its shape there is nothing to show.
+        var bare = Stage()
+        bare.volume(fog(2, shape: FogShape(isShaped: true)))
+        XCTAssertTrue(EvaluatedVolume.drawn(in: bare.packet(), forRender: true).isEmpty)
+    }
+
     func testOnlyEightVolumesAreDrawnAndUnbakedSmokeIsNot() throws {
         var stage = Stage()
         try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)

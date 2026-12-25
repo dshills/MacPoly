@@ -136,7 +136,7 @@ public enum SurfaceWearBaker {
 
     // MARK: - Inspection
 
-    public static func inspect(objectID id: ObjectID, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) throws -> Inspection {
+    public static func inspect(objectID id: ObjectID, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> Inspection {
         let target = try target(for: id, in: snapshot, evaluator: evaluator)
         let bounds = target.mesh.bounds
         let extent = bounds.max - bounds.min
@@ -296,7 +296,7 @@ public enum SurfaceWearBaker {
     ///   - unwrap: Allow a new UV layout when the object has none that works.
     ///   - progress: From 0 to 1, on the calling thread.
     public static func bake(objects ids: [ObjectID], recipe: SurfaceWear.Recipe, in snapshot: DocumentSnapshot, unwrap: Bool = false,
-                            evaluator: SceneEvaluator = SceneEvaluator(), progress: (Double) -> Void = { _ in }) throws -> Result {
+                            evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden), progress: (Double) -> Void = { _ in }) throws -> Result {
         try recipe.validate()
         var seen = Set<ObjectID>()
         let ids = ids.filter { seen.insert($0).inserted }

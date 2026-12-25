@@ -100,6 +100,9 @@ extension InterfacePicture {
         InterfacePicture("assets-check", settle: 500) { try await checkAssets($0) },
         InterfacePicture("assets-poses", size: NSSize(width: 1024, height: 740), settle: 2500) { try await showPage(poseShelf($0), light: false) },
         InterfacePicture("assets-poses-light", size: NSSize(width: 1024, height: 740), appearance: .light, settle: 2500) { try await showPage(poseShelf($0), light: true) },
+        InterfacePicture("assets-groups", size: NSSize(width: 1024, height: 740), settle: 2500) { try await showPage(groupShelf($0), light: false) },
+        InterfacePicture("assets-groups-light", size: NSSize(width: 1024, height: 740), appearance: .light, settle: 2500) { try await showPage(groupShelf($0), light: true) },
+        InterfacePicture("assets-group-check", settle: 1500) { try await checkGroup($0) },
         InterfacePicture("assets-pose-check", settle: 1500) { try await checkPose($0) },
         InterfacePicture("assets-key-check", settle: 500) { try await checkKeyOffer($0) },
         InterfacePicture("assets-pose-key", size: NSSize(width: 1024, height: 700), settle: 800) { try await offerKey($0) },
@@ -122,6 +125,48 @@ extension InterfacePicture {
             _ = state.commit(try AssetMark.set(AssetMark(target: target), preview: picture, in: state.snapshot))
         }
         return state
+    }
+
+    /// The window of a building, a roof and a fence, kept as groups. No object uses any of them.
+    private static func groupShelf(_ controller: StudioWindowController) async throws -> DocumentEditorState {
+        await forgetLibraries()
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil })?.id else { throw CheckFailure(description: "No cube") }
+        let building = GeometryStarter.building.graph()
+        guard let window = building.groups.first?.id else { throw CheckFailure(description: "No window") }
+        _ = state.commit(.setGeometryGraph(objectID: cube, graph: building))
+        for id in [window, GeometryReadyGroup.roof.groupID, GeometryReadyGroup.fence.groupID] {
+            let picture = try await StudioThumbnails.shared.assetPicture(.group(id), in: state.snapshot)
+            try check(state.commit(try AssetMark.set(AssetMark(target: .group(id), catalog: "Houses"), preview: picture, in: state.snapshot)), "the group goes into the library")
+        }
+        _ = state.commit(.setGeometryGraph(objectID: cube, graph: nil))
+        try check(state.snapshot.objects(usingGeometryGroup: window).isEmpty && state.snapshot.nodeGroups.count == 3, "the groups stay without users")
+        return state
+    }
+
+    /// Drops a group that no object uses onto a cube, and takes a group out of the library.
+    private static func checkGroup(_ controller: StudioWindowController) async throws {
+        let state = try await groupShelf(controller), roof = GeometryReadyGroup.roof.groupID
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }), let entry = AssetCatalog.assets(in: state.snapshot, url: nil).first(where: { $0.target == .group(roof) }) else {
+            throw CheckFailure(description: "No roof")
+        }
+        state.frameVisibleScene()
+        try await Task.sleep(for: .milliseconds(800))
+        let before = state.snapshot, (view, moving) = try await drag(LibraryItem(title: entry.name, kind: .group, origin: .asset(entry)), over: state.evaluatedBounds([cube.id]).center, controller)
+        defer { moving.draggingPasteboard.releaseGlobally() }
+        try check(view.draggingEntered(moving) == .copy && view.performDragOperation(moving), "the cube takes the group")
+        AssetDrag.current = nil
+        for _ in 0..<200 where state.snapshot.revision == before.revision { try await Task.sleep(for: .milliseconds(50)) }
+        guard let group = state.snapshot.objects[cube.id]?.kind.meshData?.geometryGraph?.group(roof) else { throw CheckFailure(description: "No roof on the cube: \(state.statusBannerMessage ?? "no message")") }
+        try check(state.snapshot.standing(of: group) == .shared, "it is the version of the library")
+        try await nextEvent()
+        state.unmarkAsset(.group(GeometryReadyGroup.fence.groupID))
+        try check(state.statusBannerMessage?.contains("the group is gone") == true, "a group without users says that it is gone")
+        try await nextEvent()
+        state.performUndo()
+        try await Task.sleep(for: .milliseconds(500))
+        try check(state.snapshot.nodeGroups.count == 3, "undo brings it back")
+        print("GROUP CHECKS PASSED")
     }
 
     /// Drops the saved pose on a character whose bones have keys. The canvas then asks about a key.

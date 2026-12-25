@@ -37,6 +37,16 @@ final class AgentScriptTests: XCTestCase {
         XCTAssertNil(applied)
     }
 
+    func testAQuestionThatWasTakenBackCannotStart() async throws {
+        let run = AgentScriptRun(Self.python("scene.add('Ball', 'sphere')"))
+        run.stop()
+        XCTAssertEqual(run.report.state, .stopped)
+        try start(run)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(run.report.state, .stopped)
+        XCTAssertNil(applied)
+    }
+
     func testTheCopyIsShownAndThenApplied() async throws {
         let run = AgentScriptRun(Self.python("for i in range(4):\n        scene.add(f'Ball {i}', 'sphere')\n        time.sleep(0.2)\n    print('made 4')"))
         var shown = [Int?]()
@@ -79,6 +89,16 @@ final class AgentScriptTests: XCTestCase {
         run.isHeld = false
         let report = try await end(run)
         XCTAssertEqual(report.state, .done, "\(report)")
+    }
+
+    func testAScriptGetsNothingBeyondTheYes() async throws {
+        let more = AgentScript(text: "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\", \"material.edit\"]) as scene:\n    scene.add('Ball', 'sphere')\n", language: .python, label: "T")
+        let run = AgentScriptRun(more, approved: [.edit])
+        try start(run)
+        let report = try await end(run)
+        XCTAssertEqual(report.state, .failed, "\(report)")
+        XCTAssertTrue(report.output.contains("not allowed to use") && report.output.contains("material.edit"), report.output)
+        XCTAssertNil(applied)
     }
 
     func testAProjectThatMovedOnIsLeftAlone() async throws {

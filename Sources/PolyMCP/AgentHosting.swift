@@ -28,6 +28,8 @@ public struct AgentStatus: Sendable {
 public protocol AgentAwareHost: MCPDocumentHost {
     /// The name the agent gave when it connected.
     func identify(_ name: String) async
+    /// The agent closed its connection and will not hear an answer. A call it made before may still be running.
+    func leave() async
     /// Waits while the person has control. Throws when the call may not go ahead.
     func begin(_ call: AgentCall) async throws
     /// Returns what the person changed since the agent last looked.

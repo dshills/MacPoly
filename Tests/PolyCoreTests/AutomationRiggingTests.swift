@@ -33,6 +33,21 @@ final class AutomationRiggingTests: XCTestCase {
         return (try XCTUnwrap(reply["results"] as? [[String: Any]]), history.currentSnapshot)
     }
 
+    func testBlinkingCanBeSwitchedByScripts() throws {
+        let empty = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let made = try empty.characterCommand(.init(), name: "Hero", objectID: id, moves: .init(moves: [])).command
+        let scene = try DocumentReducer.apply(command: made, to: empty, selection: .init()).get().snapshot
+        let (replies, off) = try run([["op": "character.blink", "id": id.uuidString, "enabled": false]], on: scene)
+        XCTAssertEqual(replies[0]["enabled"] as? Bool, false)
+        XCTAssertFalse(off.hasBlinking)
+        let (again, on) = try run([["op": "character.blink", "id": id.uuidString]], on: off)
+        XCTAssertEqual(again[0]["enabled"] as? Bool, true)
+        XCTAssertEqual(on.objects[id], scene.objects[id])
+        // A cube has no shape that closes eyes.
+        XCTAssertThrowsError(try run([["op": "character.blink", "id": cube.uuidString]], on: base)) { XCTAssertTrue("\($0)".contains("blink"), "\($0)") }
+        XCTAssertThrowsError(try run([["op": "character.blink", "id": UUID().uuidString]], on: scene))
+    }
+
     func testAnArmatureCanBeReadLockedMirroredAndTidied() throws {
         let (scene, rig, shape) = try rigged(), id = rig.id.uuidString, leg = knee.id.uuidString
         let pose = try XCTUnwrap(rig.rigAuthoring?.poses.first?.id.uuidString), foot = rig.ikConstraints[0].id.uuidString

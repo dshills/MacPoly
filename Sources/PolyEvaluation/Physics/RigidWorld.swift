@@ -54,6 +54,18 @@ struct RigidProperties: Sendable {
     }
 }
 
+/// What the force fields do to one body.
+struct RigidForce: Hashable, Sendable {
+    /// An acceleration.
+    var push = SIMD3<Double>.zero
+    /// How fast the air around it moves, and how quickly that takes it along, per second.
+    var air = SIMD3<Double>.zero
+    var drag = 0.0
+
+    /// The acceleration of a body at rest.
+    var pull: SIMD3<Double> { push + air * drag }
+}
+
 struct RigidWorld: Sendable {
     let bodies: [PhysicsBody]
     let gravity: SIMD3<Double>
@@ -72,9 +84,23 @@ struct RigidWorld: Sendable {
     var stillTime: [Double]
     var broad: RigidBroadPhase
     var pairs = [RigidPair]()
-    /// Joined pairs that must not collide, and pairs whose joint broke while they overlapped.
+    /// Joined pairs that must not collide, and pairs that overlapped when their joint broke. Those do not collide
+    /// until they are no deeper in each other than the distance given here.
     var apart: Set<UInt64>
-    var overlapping = Set<UInt64>()
+    var overlapping = [UInt64: Double]()
+    /// Bodies with the same number are held together by bonds, and never collide. Empty without bonds.
+    private(set) var lumpOf = [Int]()
+    /// Whether there were bonds at first.
+    private(set) var hasPieces = false
+    /// Bodies that a contact pushed in the last step. Only kept while there are bonds.
+    var pushed = [Int]()
+    /// Forces of fields, one for each body. Empty without fields.
+    private(set) var forces = [RigidForce]()
+    /// What each body felt when it last moved, and bodies that wait for something to touch them.
+    private var felt = [SIMD3<Double>]()
+    private var isWaiting = [Bool]()
+    /// Where the bodies started, which is how the pieces of a lump belong together.
+    let layout: [PhysicsPose]
     /// Length of the last small step. Impulses are reused in proportion.
     var lastSmallStep = 0.0
 
@@ -135,6 +161,7 @@ struct RigidWorld: Sendable {
                 current[index].angularVelocity = .zero
             }
         }
+        layout = current.map(\.pose)
         targets = Array(repeating: nil, count: bodies.count)
         stillTime = Array(repeating: 0, count: bodies.count)
         broad = RigidBroadPhase(count: bodies.count)
@@ -143,6 +170,65 @@ struct RigidWorld: Sendable {
         for joint in joints where joint.settings.isEnabled {
             self.joints.append(try RigidJointState(joint, states: current))
             if !joint.settings.connectedCollide, let second = joint.second { apart.insert(RigidPair.key(joint.first, second)) }
+        }
+        if self.joints.contains(where: { $0.bond != nil }) { lumpOf = findLumps(); hasPieces = true }
+        isWaiting = current.map(\.isAsleep)
+        keepPiecesFromBursting()
+    }
+
+    /// The hulls of hollow or curved pieces reach into their neighbours, which would throw them apart. Pieces of one
+    /// object that overlap at first do not collide until they are clear of each other.
+    private mutating func keepPiecesFromBursting() {
+        guard hasBonds else { return }
+        let bounds = bodies.indices.map { bodies[$0].collider.bounds(current[$0].pose) }
+        for pieces in bonded() {
+            for (n, a) in pieces.enumerated() {
+                for b in pieces[(n + 1)...] where bounds[a].overlaps(bounds[b]) { overlapping[RigidPair.key(a, b)] = clearance(a, b) }
+            }
+        }
+    }
+
+    private func clearance(_ a: Int, _ b: Int) -> Double { min(0.005, 0.02 * min(properties[a].thickness, properties[b].thickness)) }
+
+    /// Takes the fields for the next step. `sample` tells how the air moves and what else pushes at a place.
+    /// A body that came to rest wakes when its force changes. One that waits for a touch wakes when the force moves it.
+    mutating func feel(_ sample: (SIMD3<Double>) -> (air: SIMD3<Double>, push: SIMD3<Double>)) {
+        var exposed = bodies.indices.map { index -> Double in
+            guard properties[index].inverseMass > 0 else { return 0 }
+            // About the size of its shadow, from any side.
+            let bounds = bodies[index].collider.bounds(PhysicsPose()), size = bounds.upper - bounds.lower, box = size.x * size.y * size.z
+            let filled = box > 0 ? simd_clamp(bodies[index].collider.volume / box, 0, 1) : 1
+            return (size.x * size.y + size.y * size.z + size.z * size.x) / 3 * pow(filled, 2 / 3.0)
+        }
+        // Air cannot reach a face that is still joined. A shadow is a quarter of the surface on average.
+        for joint in joints {
+            guard let area = joint.bond, let second = joint.second else { continue }
+            exposed[joint.first] -= area / 4
+            exposed[second] -= area / 4
+        }
+        if felt.isEmpty { felt = Array(repeating: .zero, count: bodies.count) }
+        forces = bodies.indices.map { index in
+            guard properties[index].inverseMass > 0 else { return RigidForce() }
+            let found = sample(current[index].pose.position)
+            // Air of 1.2 kg/m³ and a drag coefficient of one. It fades with the field, so that its edge is never a wall.
+            let drag = 0.6 * simd_length(found.air) * max(exposed[index], 0) * properties[index].inverseMass
+            return RigidForce(push: found.push, air: found.air + wind, drag: drag)
+        }
+        let isChanged = bodies.indices.map { properties[$0].inverseMass > 0 && simd_distance(forces[$0].pull, felt[$0]) > 0.05 }
+        let moved = Set(movedByFields(isWaiting, changed: isChanged))
+        for index in bodies.indices where properties[index].inverseMass > 0 {
+            let pull = forces[index].pull
+            if current[index].isAsleep {
+                guard isWaiting[index] ? moved.contains(index) : isChanged[index] else {
+                    // Too weak. It is looked at again when the force changes.
+                    if isChanged[index] { felt[index] = pull }
+                    continue
+                }
+                current[index].isAsleep = false
+                stillTime[index] = 0
+            }
+            isWaiting[index] = false
+            felt[index] = pull
         }
     }
 
@@ -177,7 +263,7 @@ struct RigidWorld: Sendable {
         updatePairs(starts: starts, ends: ends)
         collide(starts: starts, ends: ends, dt: dt)
         let island = connectIslands(dt)
-        solve(dt)
+        if hasBonds { solveBreaking(dt) } else { solve(dt) }
         for index in current.indices {
             let state = current[index]
             guard state.pose.isFinite, simd_length(state.velocity).isFinite, simd_length(state.angularVelocity).isFinite else {
@@ -187,6 +273,7 @@ struct RigidWorld: Sendable {
             }
         }
         stopFastBodies(starts: starts)
+        alignLumps()
         for index in targets.indices {
             guard let target = targets[index] else { continue }
             current[index].pose = target
@@ -213,6 +300,7 @@ struct RigidWorld: Sendable {
             } else if !current[index].isAsleep {
                 let state = current[index]
                 ends[index].position += (state.velocity + gravity * dt) * dt
+                if !forces.isEmpty { ends[index].position += forces[index].pull * dt * dt }
                 ends[index].rotation = (RigidMath.rotation(state.angularVelocity * dt) * state.pose.rotation).normalized
             }
         }
@@ -294,10 +382,45 @@ struct RigidWorld: Sendable {
 
     // MARK: Joints that break
 
-    private mutating func breakJoints(_ dt: Double) {
+    /// Solves a step again without the bonds that broke in it, so that what is hit gives way at once.
+    private mutating func solveBreaking(_ dt: Double) {
+        for round in 1...Self.breakingRounds {
+            var before = (current, pairs, joints, lastSmallStep)
+            solve(dt)
+            // A blow can come at the very end of a step, before anything seemed to touch. What slept through it stood
+            // like a wall, so it wakes and gets the blow itself.
+            let struck = struckAsleep()
+            if !struck.isEmpty {
+                (current, pairs, joints, lastSmallStep) = before
+                for index in struck {
+                    current[index].isAsleep = false
+                    stillTime[index] = 0
+                }
+                before.0 = current
+                solve(dt)
+            }
+            guard round < Self.breakingRounds else { return }
+            let broken = Set(joints.indices.filter { joints[$0].bond != nil && isOverloaded(joints[$0], dt) })
+            guard !broken.isEmpty else { return }
+            (current, pairs, joints, lastSmallStep) = before
+            breakJoints(dt, broken)
+        }
+    }
+
+    /// Sleeping bodies that something pushed in the last solution, each with everything it is bonded to.
+    private func struckAsleep() -> [Int] {
+        let lumps = Set(pushed.lazy.filter { properties[$0].inverseMass > 0 && current[$0].isAsleep }.map { lumpOf[$0] })
+        return lumps.isEmpty ? [] : current.indices.filter { current[$0].isAsleep && properties[$0].inverseMass > 0 && lumps.contains(lumpOf[$0]) }
+    }
+
+    func isOverloaded(_ joint: RigidJointState, _ dt: Double) -> Bool {
+        joint.settings.breakForce.map { joint.load(current) / dt > $0 } ?? false
+    }
+
+    private mutating func breakJoints(_ dt: Double, _ chosen: Set<Int>? = nil) {
         var isBroken = false
         for index in joints.indices {
-            guard let limit = joints[index].settings.breakForce, simd_length(joints[index].reaction) / dt > limit else { continue }
+            guard chosen?.contains(index) ?? isOverloaded(joints[index], dt) else { continue }
             isBroken = true
             joints[index].isBroken = true
             brokenJoints.insert(joints[index].settings.id)
@@ -309,6 +432,7 @@ struct RigidWorld: Sendable {
         guard isBroken else { return }
         let gone = joints.filter(\.isBroken)
         joints.removeAll(where: \.isBroken)
+        if hasBonds { lumpOf = joints.contains { $0.bond != nil } ? findLumps() : [] }
         apart = Set(joints.compactMap { joint in
             guard !joint.settings.connectedCollide, let second = joint.second else { return nil }
             return RigidPair.key(joint.first, second)
@@ -317,7 +441,7 @@ struct RigidWorld: Sendable {
         for joint in gone {
             guard let second = joint.second else { continue }
             let key = RigidPair.key(joint.first, second)
-            if !joint.settings.connectedCollide, !apart.contains(key) { overlapping.insert(key) }
+            if !joint.settings.connectedCollide, !apart.contains(key) { overlapping[key] = joint.bond == nil ? 0.005 : clearance(joint.first, second) }
         }
         broad.isDirty = true
     }

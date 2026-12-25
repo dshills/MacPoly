@@ -11,14 +11,27 @@ extension EvaluatedPose {
         return control.limited([axis(.faceControlX, control.value.x), axis(.faceControlY, control.value.y)])
     }
 
-    /// Face sliders add to the weight a key already has. Several sliders can move the same key.
+    /// How far an object that blinks by itself has closed its eyes at this time, from 0 to 1.
+    public func blinkAmount(of objectID: ObjectID, in snapshot: DocumentSnapshot) -> Double {
+        guard let clip = clipID.flatMap({ snapshot.clips[$0] }) else {
+            return Blinking.amount(at: TimeClock.ticksToSeconds(evaluatedTick), length: nil, fps: 24, owner: objectID.rawValue)
+        }
+        return Blinking.amount(at: TimeClock.ticksToSeconds(evaluatedTick - clip.startTick), length: clip.blinkLength,
+                               fps: clip.preciseFPS, owner: objectID.rawValue)
+    }
+
+    /// Face sliders and automatic blinking add to the weight a key already has. Several sliders can move the same key.
     mutating func applyFaceControls(of snapshot: DocumentSnapshot) {
         for object in snapshot.objects.values {
-            guard let data = object.kind.meshData, !data.faceControls.isEmpty else { continue }
+            guard let data = object.kind.meshData, !data.faceControls.isEmpty || data.blinking != nil else { continue }
             var added = [ShapeKeyID: Double]()
             for control in data.faceControls {
                 let knob = value(of: control, on: object.id)
                 for link in control.links { added[link.shapeKeyID, default: 0] += link.direction.amount(knob) * link.amount }
+            }
+            if let blinking = data.blinking {
+                let closed = blinkAmount(of: object.id, in: snapshot)
+                for id in blinking.keys { added[id, default: 0] += closed * (data.shapeKeys.key(id)?.range.upperBound ?? 1) }
             }
             for key in data.shapeKeys {
                 // A slider at rest still names its keys, so that a bake holds them on every frame.

@@ -1341,7 +1341,7 @@ final class PolyExchangeTests: XCTestCase {
         ]
 
         let glb = try assembleGLB(jsonObj: jsonObj, bin: bin)
-        let imported = try GLBImporter.importGLB(data: glb)
+        let imported = try GLBImporter.importGLB(data: glb, options: .init(projectFPS: 24))
         XCTAssertFalse(imported.isPartialPreview)
 
         // Check normalized UNSIGNED_SHORT UVs decoded accurately

@@ -63,6 +63,21 @@ final class GameAssetToolTests: XCTestCase {
         XCTAssertEqual(again["code"]?.stringValue, "FILE_EXISTS")
     }
 
+    func testPlainColorsShareOneMaterialOnlyInTheFile() async throws {
+        try await call("character_add", #"{"name":"Hero"}"#)
+        let before = await host.readSnapshot().semanticHash()
+        let check = try await call("game_asset_check", #"{"engine":"godot","objects":["Hero"]}"#)
+        let found = try XCTUnwrap(check["materials"]?.arrayValue?.first?.objectValue), count = try XCTUnwrap(found["materials"]?.intValue)
+        XCTAssertGreaterThan(count, 3)
+        XCTAssertEqual(found["withJoinColors"]?.objectValue?["materials"]?.intValue, 1)
+        let made = try await call("game_asset_export", #"{"objects":["Hero"],"engine":"godot","outputDirectory":"\#(folder.path)","joinColors":true,"allowLoss":["materials","animation"]}"#)
+        let file = try XCTUnwrap(made["files"]?.arrayValue?.first?.objectValue)
+        XCTAssertEqual(file["materials"]?.objectValue?["joinedMaterials"]?.intValue, 1)
+        XCTAssertEqual(try ExchangeRegistry.read(.glb, from: URL(fileURLWithPath: try XCTUnwrap(file["path"]?.stringValue))).snapshot.materials.count, 1)
+        let after = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(after, before)
+    }
+
     func testOneRefusedObjectLeavesTheOtherFiles() async throws {
         try await pack()
         try await call("object_add_primitive", #"{"kind":"cube","name":"Lid"}"#)

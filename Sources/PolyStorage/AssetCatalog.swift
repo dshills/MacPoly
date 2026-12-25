@@ -71,7 +71,11 @@ public enum AssetCatalog {
         guard let project = manifest["documentUUID"]?.stringValue.flatMap(DocumentID.init(uuidString:)) else { throw LibraryError("“\(package.lastPathComponent)” is damaged.") }
         let scene = try object("scene.json", in: package, limits: limits)
         // A project can hold linked assets without offering any.
-        guard let list = scene["assets"] else { return [] }
+        guard let all = scene["assets"] else { return [] }
+        // A newer version can offer kinds that this one does not know. The others stay useful.
+        let known = all.arrayValue?.filter { $0.objectValue?["kind"]?.stringValue.map { AssetTarget.Kind(rawValue: $0) != nil } ?? true }
+        if known?.isEmpty == true, all.arrayValue?.isEmpty == false { return [] }
+        let list = known.map(CanonicalJSONValue.array) ?? all
         var files = [ImageID: AssetPicture]()
         let url = package.standardizedFileURL
         for item in scene["resources"]?.objectValue?["imageResources"]?.arrayValue ?? [] {

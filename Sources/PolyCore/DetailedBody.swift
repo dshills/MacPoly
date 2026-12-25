@@ -8,7 +8,7 @@ public extension CharacterBody {
         public var id: String { rawValue }
         public var title: String { self == .lowPoly ? "Low Poly" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
         /// Roughly how many triangles one figure has.
-        public var triangles: Int { [750, 17_000, 65_000, 250_000][levels] }
+        public var triangles: Int { [820, 17_000, 65_000, 250_000][levels] }
         var levels: Int { Self.allCases.firstIndex(of: self)! }
     }
 }
@@ -30,10 +30,22 @@ extension CharacterBody {
             figure.roundHairline(level == 0 ? 20 : 12)
         }
         try figure.settle(on: shape)
+        figure.closeLips(shape)
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
+        let skin = figure.points.count
+        var brows = [Range<Int>]()
         for sign in [1.0, -1.0] {
             figure.add(DetailedBody.eye(shape, sign, levels), bone: skull)
+            let first = figure.points.count
             figure.add(DetailedBody.brow(shape, sign, levels), bone: skull)
+            brows.append(first..<figure.points.count)
+        }
+        let u = shape.s.hh, form = FaceExpressions(u: u, chin: shape.s.chin, front: { x, y in
+            DetailedBody.hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u * 0.6).z / u
+        }, isLowPoly: false)
+        let lowest = shape.s.chin - u * 0.12
+        func region(_ i: Int) -> FaceExpressions.Region? {
+            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : brows.contains { $0.contains(i) } ? .brow : .eye
         }
 
         let slots = Part.allCases, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
@@ -42,7 +54,8 @@ extension CharacterBody {
             .smoothlyShaded()
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: figure.points.count)
         for (vertex, pull) in zip(mesh.vertices, figure.pulls) { weights[vertex.id] = pull.influence }
-        return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots)
+        return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots,
+                    expressions: FaceExpression.allCases.map { ($0, Self.byVertex(form.shifts($0, figure.points, region), mesh)) })
     }
 }
 
@@ -196,6 +209,15 @@ extension DetailedBody {
             }
         }
 
+        /// Smoothing leaves a gap between the lips. This presses them together, most at the line where they meet.
+        mutating func closeLips(_ shape: Shape) {
+            let u = shape.s.hh, line = shape.s.chin + u * FaceExpressions.lipLine
+            for i in points.indices where abs(points[i].x) < u * 0.1 && points[i].z > u * 0.2 && abs(points[i].y - line) < u * 0.016 {
+                let off = points[i].y - line
+                points[i].y = line + off * mixd(1, 0.08 + 0.92 * ease(0.003, 0.016, abs(off) / u), ease(0.1, 0.085, abs(points[i].x) / u))
+            }
+        }
+
         private func isFolded(_ p: [V]) -> Bool {
             let n = simd_cross(p[2] - p[0], p[3] - p[1]), l = simd_length_squared(n)
             if (0..<4).contains(where: { k in simd_dot(simd_cross(p[(k + 1) % 4] - p[k], p[(k + 3) % 4] - p[k]), n) < 0.03 * l }) { return true }
@@ -248,12 +270,12 @@ extension DetailedBody {
         }
         for i in 0..<steps { for k in 0..<6 { let a = i * 6 + k, b = i * 6 + (k + 1) % 6; piece.faces.append([a, a + 6, b + 6, b]) } }
         for end in [0, steps * 6] { piece.faces.append([end, end + 1, end + 2, end + 3]); piece.faces.append([end, end + 3, end + 4, end + 5]) }
-        piece.parts = piece.faces.map { _ in .hair }
+        piece.parts = piece.faces.map { _ in .brows }
         return piece
     }
 }
 
-private extension MeshHandle {
+extension MeshHandle {
     func smoothlyShaded() throws -> MeshHandle { try setFaceAttributes(faceIDs: faces.map(\.id), smooth: true).get().mesh }
 }
 

@@ -1,0 +1,148 @@
+[
+  {
+    "name": "A text has a find of its own",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    text = \"a chair\"\n    if text.find(\"a\") >= 0:\n        scene.add(\"Chair\")\n",
+    "sure": []
+  },
+  {
+    "name": "A text has a find of its own",
+    "language": "cpp",
+    "script": "#include \"macpoly.hpp\"\n#include <string>\nint main() {\n    return macpoly::run(\"T\", macpoly::EditDocument, [](macpoly::Scene &scene) {\n        std::string text = \"a chair\";\n        if (text.find(\"a\") != std::string::npos) scene.add(\"Chair\");\n    });\n}\n",
+    "sure": []
+  },
+  {
+    "name": "A text has a find of its own",
+    "language": "rs",
+    "script": "use macpoly::*;\nfn main() {\n    run(\"T\", &[Permission::EditDocument], |scene| {\n        let text = \"a chair\";\n        if text.find(\"a\").is_some() { scene.add(\"Chair\", \"cube\")?; }\n        Ok(())\n    });\n}\n",
+    "sure": []
+  },
+  {
+    "name": "A list and other objects have methods with our names",
+    "language": "ts",
+    "script": "import { run } from \"macpoly\";\nawait run(\"T\", [\"document.edit\"], async (scene) => {\n  const parts = [1, 2];\n  const sum = parts.reduce(add, 0);\n  const text = store.read(\"a\").find(\"b\");\n  await scene.add(\"Chair\", \"cube\");\n});\n",
+    "sure": []
+  },
+  {
+    "name": "The project itself is asked",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    scene.add(\"Chair\")\n    seat = scene.find(\"Seat\")\n",
+    "sure": [
+      "document.read"
+    ]
+  },
+  {
+    "name": "The project itself is asked",
+    "language": "cpp",
+    "script": "#include \"macpoly.hpp\"\n#include <string>\nint main() {\n    return macpoly::run(\"T\", macpoly::EditDocument, [](macpoly::Scene &scene) {\n        auto seat = scene.find(\"Seat\");\n    });\n}\n",
+    "sure": [
+      "document.read"
+    ]
+  },
+  {
+    "name": "The project itself is asked",
+    "language": "rs",
+    "script": "use macpoly::*;\nfn main() {\n    run(\"T\", &[Permission::EditDocument], |scene| {\n        let seat = scene.find(\"Seat\")?;\n        Ok(())\n    });\n}\n",
+    "sure": [
+      "document.read"
+    ]
+  },
+  {
+    "name": "The project itself is asked",
+    "language": "ts",
+    "script": "import { run } from \"macpoly\";\nawait run(\"T\", [\"document.edit\"], async (scene) => {\n  const seat = await scene.find(\"Seat\");\n});\n",
+    "sure": [
+      "document.read"
+    ]
+  },
+  {
+    "name": "The project itself is asked",
+    "language": "go",
+    "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"T\", build, macpoly.EditDocument)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\tseat, err := scene.Find(\"Seat\")\n\treturn nil\n}\n",
+    "sure": [
+      "document.read"
+    ]
+  },
+  {
+    "name": "What the project gave back is changed",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    seat = scene.add(\"Seat\")\n    seat.mesh.bevel(0.1)\n    seat.modifiers.mirror()\n    oak = scene.add_material(\"Oak\")\n",
+    "sure": [
+      "mesh.edit",
+      "material.edit",
+      "modifier.edit"
+    ]
+  },
+  {
+    "name": "What the project gave back is changed",
+    "language": "cpp",
+    "script": "#include \"macpoly.hpp\"\n#include <string>\nint main() {\n    return macpoly::run(\"T\", macpoly::EditDocument, [](macpoly::Scene &scene) {\n        auto seat = scene.add(\"Seat\", \"cube\");\n        seat.inset(macpoly::All, {.thickness = 0.1});\n    });\n}\n",
+    "sure": [
+      "mesh.edit"
+    ]
+  },
+  {
+    "name": "What the project gave back is changed",
+    "language": "go",
+    "script": "package main\n\nimport macpoly \"macpoly.com/scripting\"\n\nfunc main() {\n\tmacpoly.Main(\"T\", build, macpoly.EditDocument)\n}\n\nfunc build(scene *macpoly.Scene) error {\n\tseat, err := scene.Add(\"Seat\", \"cube\")\n\terr = seat.Mesh().Inset(macpoly.All, macpoly.InsetSettings{})\n\treturn nil\n}\n",
+    "sure": [
+      "mesh.edit"
+    ]
+  },
+  {
+    "name": "The tools",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    scene.tools.render_frame()\n",
+    "sure": [
+      "tools.run"
+    ]
+  },
+  {
+    "name": "A name that later holds a text",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    seat = scene.add(\"Seat\")\n    seat = \"a seat\"\n    seat.find(\"a\")\n",
+    "sure": []
+  },
+  {
+    "name": "Only the name of what came back",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    name = scene.add(\"Seat\").name\n    name.find(\"a\")\n",
+    "sure": []
+  },
+  {
+    "name": "A function has a name of its own",
+    "language": "py",
+    "script": "import macpoly\ndef look(seat):\n    return seat.find(\"a\")\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    seat = scene.add(\"Seat\")\n    look(\"a seat\")\n",
+    "sure": []
+  },
+  {
+    "name": "A loop has a name of its own",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    seat = scene.add(\"Seat\")\n    for seat in [\"a\", \"b\"]:\n        seat.find(\"a\")\n",
+    "sure": []
+  },
+  {
+    "name": "A function has a name of its own",
+    "language": "cpp",
+    "script": "#include \"macpoly.hpp\"\n#include <string>\nbool look(const std::string &seat) {\n    return seat.find(\"a\") == 0;\n}\nint main() {\n    return macpoly::run(\"T\", macpoly::EditDocument, [](macpoly::Scene &scene) {\n        auto seat = scene.add(\"Seat\", \"cube\");\n    });\n}\n",
+    "sure": []
+  },
+  {
+    "name": "A function has a name of its own",
+    "language": "ts",
+    "script": "import { run } from \"macpoly\";\nclass Words {\n  look(\n    seat\n  ) {\n    return seat.find(\"a\");\n  }\n}\nawait run(\"T\", [\"document.edit\"], async (scene) => {\n  const seat = await scene.add(\"Seat\", \"cube\");\n});\n",
+    "sure": []
+  },
+  {
+    "name": "A material of another library",
+    "language": "py",
+    "script": "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as scene:\n    oak = shop.find_material(\"Oak\")\n    oak.rename(\"Ash\")\n    mesh = load(\"a\")\n    mesh.bevel(1)\n    scene.add(\"Chair\")\n",
+    "sure": []
+  },
+  {
+    "name": "A file that is opened as scene",
+    "language": "py",
+    "script": "import macpoly\nwith open(\"a\") as scene:\n    scene.find(\"a\")\nwith macpoly.script(\"T\", needs=[\"document.edit\"]) as project:\n    project.add(\"Chair\")\n",
+    "sure": []
+  }
+]

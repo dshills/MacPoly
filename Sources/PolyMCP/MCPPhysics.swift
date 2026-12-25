@@ -30,7 +30,7 @@ extension MCPToolRegistry {
                     "angularDamping": S.number("Share of spin lost per second, 0 to 1."),
                     "velocity": S.vec3("Starting speed in world space, meters per second."),
                     "angularVelocity": S.vec3("Starting spin about the world axes, degrees per second."),
-                    "startsAsleep": S.boolean("Stay still until something touches it."),
+                    "startsAsleep": S.boolean("Stay still until something touches it or a force is strong enough to move it."),
                     "releaseFrame": clearable("Follow the object's own keys until this frame, then fall with the speed it has. null releases it at the first frame."),
                     "groups": S.array(items: S.integer("1 to 32"), description: "Collision groups. Two objects collide when they share one. Default [1]. An empty list collides with nothing."),
                     "fabric": S.string("Cloth and soft bodies: starting stiffness, damping and air drag. Keeps pins, thickness and volume.",

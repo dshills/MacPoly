@@ -220,6 +220,30 @@ extension InterfacePicture {
         _ = state.commit(.selectObjects(ids: chosen))
     }
 
+    /// Two heroes with guns, stopped while they aim. The guns were made the way the panel makes them.
+    private static func armed(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.undoManager = nil
+        var figures = [ObjectID]()
+        for gun in [HumanGun.rifle, .pistol] {
+            state.addCharacter(.hero)
+            guard let id = state.selection.activeObjectID, let rig = state.snapshot.objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return try expect(false, "a figure") }
+            let made = try state.snapshot.gunCommand(GunRequest(gun, skeletonID: rig), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+            try expect(state.addMoves((made.command, made.moves)), "a \(gun.rawValue) in the hand")
+            guard let aim = made.moves.first(where: { $0.motion.move == (gun == .rifle ? .rifleAim : .pistolAim) }) else { return try expect(false, "an aim") }
+            state.showClip(aim.clipID)
+            try expect(state.snapshot.objects[made.gunID]?.viewportVisible == true && state.snapshot.heldGuns(skeletonID: rig).count == 1, "the hand holds the \(gun.rawValue)")
+            figures.append(id)
+        }
+        state.stopPlayback()
+        state.updateSelection { $0.selectedObjectIDs = figures; $0.activeObjectID = figures.last }
+        state.frameSelection()
+        state.clearSelection()
+        try await Task.sleep(for: .seconds(1))
+    }
+
     /// A smooth standing body in an A pose, made of round limbs.
     private static func body(cell: Double = 0.03) throws -> MeshHandle {
         let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
@@ -808,6 +832,7 @@ extension InterfacePicture {
                     try deletedCharacter(controller.macPolyDocument.editorState)
                 },
                 InterfacePicture("character-select" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 1500) { try await selectWhilePlaying($0) },
+                InterfacePicture("character-guns" + end, size: size, appearance: look, settle: 2500) { try await armed($0) },
                 InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }

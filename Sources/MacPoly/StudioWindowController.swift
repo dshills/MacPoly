@@ -569,7 +569,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     // MARK: - Add Menu Actions
 
     private func addPrimitive(_ kind: PrimitiveKind) {
-        _ = state.addShape(kind)
+        _ = state.addShape(state.fitting(kind))
     }
 
     @objc public func addCircleAction(_ sender: Any?) { addPrimitive(.circle()) }

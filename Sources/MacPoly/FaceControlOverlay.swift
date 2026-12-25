@@ -10,35 +10,75 @@ struct FaceControlOverlay: View {
         let shown = editor.shapes.shown(editor)
         GeometryReader { geo in
             if let camera = editor.currentPacket?.activeCamera {
-                let size = SIMD2(Double(geo.size.width), Double(geo.size.height)), aside = Self.aside(shown, editor, camera.viewProjMatrix, size)
+                let size = SIMD2(Double(geo.size.width), Double(geo.size.height)), seen = Self.seen(shown, editor, camera.viewProjMatrix, size)
+                let places = Self.places(seen, editor, in: geo.frame(in: .global))
                 ZStack {
-                    ForEach(shown) { item in
-                        let place = editor.shapes.place(item, editor: editor)
-                        if let point = CameraMath.project(worldPoint: place, viewProjection: camera.viewProjMatrix, viewportSize: size),
-                           point.z >= 0, point.z <= 1, point.x > -60, point.y > -60, point.x < size.x + 60, point.y < size.y + 60 {
-                            FaceSlider(editor: editor, item: item, matrix: camera.viewProjMatrix, depth: point.z, canvas: size)
-                                .position(x: point.x - aside, y: point.y)
-                        }
+                    ForEach(Array(seen.enumerated()), id: \.element.item.id) { i, slider in
+                        FaceSlider(editor: editor, item: slider.item, matrix: camera.viewProjMatrix, depth: slider.point.z, canvas: size)
+                            .position(x: places[i].x, y: places[i].y)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
+        #if DEBUG
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.shapes.sliderCanvas = $0 }
+        #endif
         .clipped()
         .accessibilityElement(children: .contain).accessibilityLabel("Face Sliders")
         .accessibilityIdentifier("macpoly.viewport.faceSliders")
     }
 
-    /// How far all sliders step to the left, so that none is hidden behind the view controls in the corner.
-    private static func aside(_ shown: [ShapeKeyTool.Shown], _ editor: DocumentEditorState, _ matrix: simd_double4x4, _ size: SIMD2<Double>) -> Double {
-        let wide = size.x >= 800 && size.y >= 560
-        let edge = size.x - (wide ? 128 : 78) - 18, bottom = wide ? 256.0 : 182
-        return shown.reduce(0) { most, item in
-            guard let p = CameraMath.project(worldPoint: editor.shapes.place(item, editor: editor), viewProjection: matrix, viewportSize: size),
-                  p.z >= 0, p.z <= 1, p.x < size.x + 60, p.y > -60, p.y - 50 < bottom else { return most }
-            let sideways = item.control.reach.x, half = max(30, 9 + 16 * (sideways.upperBound - sideways.lowerBound))
-            return max(most, p.x + half - edge)
+    typealias Seen = (item: ShapeKeyTool.Shown, point: SIMD3<Double>)
+
+    private static func seen(_ shown: [ShapeKeyTool.Shown], _ editor: DocumentEditorState, _ matrix: simd_double4x4, _ size: SIMD2<Double>) -> [Seen] {
+        shown.compactMap { item in
+            guard let point = CameraMath.project(worldPoint: editor.shapes.place(item, editor: editor), viewProjection: matrix, viewportSize: size),
+                  point.z >= 0, point.z <= 1, point.x > -60, point.y > -60, point.x < size.x + 60, point.y < size.y + 60 else { return nil }
+            return (item, point)
         }
+    }
+
+    private static func panels(_ editor: DocumentEditorState, in area: CGRect) -> [FaceSliderLayout.Box] {
+        editor.shapes.canvasPanels.values.filter { $0.intersects(area) }.map {
+            .init(center: [Double($0.midX - area.minX), Double($0.midY - area.minY)], size: [Double($0.width), Double($0.height)])
+        }
+    }
+
+    private static func boxes(_ seen: [Seen]) -> [FaceSliderLayout.Box] { seen.map { .init(center: [$0.point.x, $0.point.y], size: FaceSlider.size($0.item.control)) } }
+
+    private static func places(_ seen: [Seen], _ editor: DocumentEditorState, in area: CGRect) -> [SIMD2<Double>] {
+        FaceSliderLayout(canvas: [Double(area.width), Double(area.height)], panels: panels(editor, in: area))
+            .places(boxes(seen), arranging: editor.shapes.arrangesSliders)
+    }
+
+    #if DEBUG
+    /// What is wrong with the sliders in a canvas, for the checks: hidden behind a panel, over each other or cut off.
+    static func problems(_ editor: DocumentEditorState) -> [String] {
+        let area = editor.shapes.sliderCanvas
+        guard let camera = editor.currentPacket?.activeCamera else { return ["There is no camera."] }
+        let size = SIMD2(Double(area.width), Double(area.height)), shown = editor.shapes.shown(editor), seen = seen(shown, editor, camera.viewProjMatrix, size)
+        let panels = panels(editor, in: area), names = seen.map(\.item.control.name)
+        let placed = zip(boxes(seen), places(seen, editor, in: area)).map { FaceSliderLayout.Box(center: $1, size: $0.size) }
+        var found = seen.count == shown.count ? [] : ["\(shown.count - seen.count) sliders are out of sight."]
+        if panels.count < 3 { found.append("Only \(panels.count) panels are known.") }
+        for (i, box) in placed.enumerated() {
+            if panels.contains(where: box.meets) { found.append("\(names[i]) is under a panel.") }
+            if box.low.x < 0 || box.low.y < 0 || box.high.x > size.x || box.high.y > size.y { found.append("\(names[i]) is cut off.") }
+            for other in placed.indices where other > i && box.meets(placed[other]) { found.append("\(names[i]) touches \(names[other]).") }
+        }
+        return found
+    }
+    #endif
+}
+
+extension View {
+    /// Tells the face sliders where a panel of the canvas is, so that they stay clear of it.
+    func keepsFaceSlidersClear(_ name: String, _ editor: DocumentEditorState) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if editor.shapes.canvasPanels[name] != frame { editor.shapes.canvasPanels[name] = frame }
+        }
+        .onDisappear { editor.shapes.canvasPanels[name] = nil }
     }
 }
 
@@ -54,6 +94,13 @@ private struct FaceSlider: View {
     @State private var hovering = false
 
     private static let half = 32.0
+
+    /// The room a slider takes on the canvas, with its name and the diamond beside it.
+    static func size(_ control: FaceControl) -> SIMD2<Double> {
+        let x = control.reach.x, y = control.reach.y
+        return [max(18 + half * (x.upperBound - x.lowerBound), 26 + 6.2 * Double(control.name.count)), 18 + half * (y.upperBound - y.lowerBound) + 20]
+    }
+
     private var tool: ShapeKeyTool { editor.shapes }
 
     var body: some View {

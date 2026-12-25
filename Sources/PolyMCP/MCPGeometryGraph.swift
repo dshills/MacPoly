@@ -38,8 +38,8 @@ extension MCPToolRegistry {
                 ], required: ["object", "steps"])),
             MCPToolSchema(name: "geo_nodes_set_inputs", description: "Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs.",
                 inputSchema: S.object(properties: [
-                    "object": object, "values": .object(["type": .string("object"), "description": .string("Input ID or name to value. Null returns to the default."),
-                                                         "additionalProperties": S.nodeValue("Number, boolean, [x,y,z] or [r,g,b,a].", orNull: true)])
+                    "object": object, "values": .object(["type": .string("object"), "description": .string("Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default."),
+                                                         "additionalProperties": S.nodeValue("Number, boolean, [x,y,z], [r,g,b,a], or the name of a palette color or object.", orNull: true, orName: true)])
                 ], required: ["object", "values"])),
             MCPToolSchema(name: "geo_nodes_share", description: "Give other mesh objects the same graph as one undoable edit. Each keeps its own input values that still fit.",
                 inputSchema: S.object(properties: [
@@ -116,11 +116,18 @@ extension MCPToolRegistry {
             graph = current
             for (key, raw) in values.sorted(by: { $0.key < $1.key }) {
                 let input = try input(key, of: current)
-                if case .null = raw { graph.inputValues[input.id] = nil; continue }
+                if case .null = raw { graph.choose(nil, for: input.id); continue }
+                if input.kind == .color, let name = raw.stringValue {
+                    guard let palette = snapshot.palette, let color = palette.swatch(named: name) else {
+                        throw graphProblem("‘\(input.name)’ takes [r,g,b,a] or the name of a palette color. There is no ‘\(name)’ in the palette.")
+                    }
+                    try graph.follow(color.slot, of: palette, for: input.id)
+                    continue
+                }
                 let reference: GeometryNodeParameter.Reference? = input.kind == .object ? .object : input.kind == .collection ? .collection : nil
                 let value = try nodeValue(raw, like: input.value, reference: reference, name: input.name, in: snapshot)
                 try checkGraphRange(value, of: input, in: current)
-                graph.inputValues[input.id] = value
+                graph.choose(value, for: input.id)
             }
         default:
             guard let steps = args["steps"]?.arrayValue, (1...256).contains(steps.count) else { throw graphProblem("Pass 1 to 256 steps.") }
@@ -351,6 +358,7 @@ extension MCPToolRegistry {
             "inputs": .array(graph.inputs.map(graph.narrowed).map { input in
                 var item: [String: JSONValue] = ["id": .string(input.id), "name": .string(input.name), "kind": .string(input.kind.rawValue),
                                                  "value": graph.value(of: input).fieldJSON, "default": input.value.fieldJSON]
+                if let slot = graph.inputColors[input.id], let color = snapshot.palette?.colors.first(where: { $0.slot == slot }) { item["paletteColor"] = .string(color.name) }
                 if let low = input.minimum { item["minimum"] = .double(low) }
                 if let high = input.maximum { item["maximum"] = .double(high) }
                 if let heading = graph.heading(of: input) { item["heading"] = .string(heading) }

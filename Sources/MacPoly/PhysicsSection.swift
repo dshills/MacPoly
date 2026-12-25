@@ -118,7 +118,7 @@ private struct PhysicsSettings: View {
                     .help("The share of its speed that the object loses every second")
                 row(.percent("Spin resistance"), \.angularDamping, "angularDamping", title: "Spin Resistance", slider: 0...1)
                     .help("The share of its spin that the object loses every second")
-                toggle("Wait for a Touch", \.startsAsleep, "startsAsleep", help: "The object stays still until something hits it")
+                toggle("Wait for a Touch", \.startsAsleep, "startsAsleep", help: "The object stays still until something hits it, or a force is strong enough to move it")
                 release
                 groups
             }

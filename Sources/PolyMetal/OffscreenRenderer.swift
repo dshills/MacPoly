@@ -454,10 +454,11 @@ public final class OffscreenRenderer: @unchecked Sendable {
         width: Int,
         height: Int,
         mode: DiagnosticRenderMode = .unlitBaseColor,
-        shadingMode: ShadingMode = .sceneLit
+        shadingMode: ShadingMode = .sceneLit,
+        bakedLight: Bool = false
     ) throws -> [SIMD4<Float>] {
         try GPUResourceCache.checkingUploads(for: packet.documentID, priority: .background) {
-            try encodeDiagnosticLinear(packet: packet, width: width, height: height, mode: mode, shadingMode: shadingMode)
+            try encodeDiagnosticLinear(packet: packet, width: width, height: height, mode: mode, shadingMode: shadingMode, bakedLight: bakedLight)
         }
     }
 
@@ -466,7 +467,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
         width: Int,
         height: Int,
         mode: DiagnosticRenderMode = .unlitBaseColor,
-        shadingMode: ShadingMode = .sceneLit
+        shadingMode: ShadingMode = .sceneLit,
+        bakedLight: Bool = false
     ) throws -> [SIMD4<Float>] {
         guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
               (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
@@ -482,6 +484,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             height: height,
             shadingMode: shadingMode,
             diagnosticMode: mode,
+            bakedLight: bakedLight,
             transparentBackground: false,
             xRay: false,
             jitterPixels: .zero,
