@@ -14,6 +14,8 @@ Select the character and open **Hands** in the inspector. Choose the left hand, 
 
 **Blend Toward** mixes in a second pose.
 
+**On the Hip** moves the arm as well. The palm lies on the side of the waist, on the body or on the clothes there, the wrist bends, the elbow points out, and each finger closes until it touches. In an animation the hand stays on the hip while the body moves: choose the animation first. Switch off **Bring the Palm to It** to change only the fingers. A wide skirt or a cape gives way to the hand.
+
 The pose holds in the still figure and in every animation that moves these fingers. Scripts and agents can also set a key at one frame, to open or close a hand over time.
 
 ## Hold something

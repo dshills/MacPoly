@@ -381,6 +381,7 @@ extension Garment {
             }
         }
 
+        if isGlove { showHand(in: &points, faces: faces, skin: skin, normals: normals, least: least, body: body) }
         var result = FittedGarment(points: points, pulls: pulls, faces: faces, slots: [UInt32](repeating: 0, count: faces.count))
         for (loop, way) in zip(loops, ways) { finish(loop, way, skin: skin, normals: normals, height: u, body: body, into: &result) }
         if kind == .boots { result.paint(result.points.map { simd_dot($0, body.up) - floor - u * 0.011 }) }
@@ -397,6 +398,41 @@ extension Garment {
         result.dropLoosePoints()
         result.splitBentFaces()
         return result
+    }
+
+    /// What leather shows of the hand in it: the knuckles with the dips between them, the ball of the thumb, and folds where the wrist bends.
+    /// Drawn tight, it would be a smooth bag.
+    private func showHand(in points: inout [V], faces: [[Int]], skin: [V], normals: [V], least: Double, body: FittingBody) {
+        let out = FittingBody.normals(points, faces)
+        for (side, fingers) in body.fingers.enumerated() where fingers.count == 5 {
+            let wrist = body.arms[side][2], roots = fingers.dropFirst().map { $0[0] }, wide = roots[0] - roots[3]
+            guard let along = ((roots[1] + roots[2]) / 2 - wrist).normalized(), let thumb = (wide - along * simd_dot(wide, along)).normalized() else { continue }
+            let back = simd_cross(thumb, along) * (side == 0 ? 1 : -1), s = simd_length(wide) / 1.35
+            func inHand(_ p: V) -> V { let d = p - wrist; return V(simd_dot(d, along), simd_dot(d, back), simd_dot(d, thumb)) / s }
+            let knuckles = roots.map(inHand)
+            func bump(_ x: Double, _ z: Double, _ long: Double, _ wide: Double) -> Double { exp(-x * x / (long * long) - z * z / (wide * wide)) }
+            for i in points.indices {
+                let q = inHand(skin[i])
+                guard simd_length(q) < 3.2, q.x > -1.2, simd_distance(skin[i], wrist) <= simd_distance(skin[i], body.arms[1 - side][2]) else { continue }
+                let up = simd_dot(out[i], back), top = min(max(up * 1.6, 0), 1), under = min(max(-up * 1.6, 0), 1)
+                var move = 0.0
+                for k in knuckles { move += 0.135 * top * bump(q.x - k.x, q.z - k.z, 0.21, 0.165) }
+                for (a, b) in zip(knuckles, knuckles.dropFirst()) { move -= 0.06 * top * bump(q.x - (a.x + b.x) / 2 - 0.04, q.z - (a.z + b.z) / 2, 0.24, 0.09) }
+                move += under * (0.11 * bump(q.x - 0.88, q.z - 0.52, 0.52, 0.34) + 0.055 * bump(q.x - 0.78, q.z + 0.56, 0.62, 0.26) - 0.05 * bump(q.x - 1.24, q.z + 0.06, 0.42, 0.30))
+                // The web beside the thumb stretches most, so the leather has more room there.
+                let web = (q - (inHand(fingers[0][1]) + knuckles[0]) / 2) / 0.42
+                move += 0.075 * exp(-simd_dot(web, web))
+                // No fold goes all the way around, and none is quite straight.
+                let turn = atan2(simd_dot(out[i], back), simd_dot(out[i], thumb))
+                for (n, fold) in [(-0.34, 0.10, 0.4), (-0.10, -0.13, 2.6), (0.15, 0.09, -1.3), (0.38, -0.06, 1.2)].enumerated() {
+                    let x = q.x - fold.0 - fold.1 * sin(turn + Double(n)), share = 0.35 + 0.65 * (0.5 + 0.5 * cos(turn - fold.2))
+                    move += share * (0.060 * bump(x, 0, 0.085, 1) - 0.022 * bump(x - 0.13, 0, 0.07, 1))
+                }
+                points[i] += out[i] * (move * s)
+                let gap = simd_dot(points[i] - skin[i], normals[i])
+                if gap < least { points[i] += normals[i] * (least - gap) }
+            }
+        }
     }
 
     /// Whether an edge goes around the wrist or the arm, and not around a finger.

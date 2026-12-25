@@ -53,7 +53,8 @@ extension CharacterBody {
             for side in ["L", "R"] { for finger in HandModel.Finger.allCases {
                 let last = finger == .thumb ? "Thumb 3" : "\(finger.bone) 3"
                 guard let bone = rig.joints.firstIndex(where: { $0.name == last + "." + side }) else { continue }
-                let nail = full.nail(finger, levels), sign = side == "L" ? 1.0 : -1
+                let sign = side == "L" ? 1.0 : -1, tip = full[finger], near = figure.triangles(around: (tip.points[2] + tip.points[3]) / 2, within: tip.length(2) * 1.6, before: skin) { ($0 * [sign, 1, 1] - [shape.s.wx, shape.s.sy, 0]) / shape.s.palm }
+                let nail = full.nail(finger, levels, on: { from, way in DetailedBody.outermost(near, from, way) })
                 figure.add(.init(points: nail.points.map { [sign * (shape.s.wx + shape.s.palm * $0.x), shape.s.sy + shape.s.palm * $0.y, shape.s.palm * $0.z] }, faces: nail.faces, parts: nail.faces.map { _ in .nails }), bone: bone)
             } }
             nails = first..<figure.points.count
@@ -98,6 +99,18 @@ extension DetailedBody {
     }
 
     struct Piece { var points = [V](), faces = [[Int]](), parts = [Part]() }
+
+    /// How far it is from a place inside to the outermost surface in a direction.
+    static func outermost(_ triangles: [(V, V, V)], _ from: V, _ way: V) -> Double? {
+        var far: Double?
+        for (a, b, c) in triangles {
+            let e = b - a, f = c - a, p = simd_cross(way, f), d = simd_dot(e, p)
+            guard abs(d) > 1e-14 else { continue }
+            let q = from - a, u = simd_dot(q, p) / d, r = simd_cross(q, e), v = simd_dot(way, r) / d, t = simd_dot(f, r) / d
+            if u >= -1e-9, v >= -1e-9, u + v <= 1 + 1e-9, t > 0 { far = max(far ?? 0, t) }
+        }
+        return far
+    }
 
     /// The surface while it becomes finer. Each point carries its bones, how firmly it keeps its place, and how much hair covers it.
     struct Figure {
@@ -269,6 +282,17 @@ extension DetailedBody {
             func side(_ a: Int, _ b: Int, _ c: Int) -> Double { (p[b][u] - p[a][u]) * (p[c][v] - p[a][v]) - (p[b][v] - p[a][v]) * (p[c][u] - p[a][u]) }
             func isClear(_ a: Int, _ b: Int, _ c: Int, _ d: Int) -> Bool { let one = side(a, b, c), two = side(a, b, d); return min(abs(one), abs(two)) > least && one * two > 0 }
             return !(isClear(0, 1, 2, 3) || isClear(2, 3, 0, 1)) || !(isClear(1, 2, 3, 0) || isClear(3, 0, 1, 2))
+        }
+
+        /// The skin around a place as triangles, in a space of its own.
+        func triangles(around middle: V, within reach: Double, before end: Int, _ into: (V) -> V) -> [(V, V, V)] {
+            var result = [(V, V, V)]()
+            for face in faces where face[0] < end {
+                let ring = face.map { into(points[$0]) }
+                guard simd_distance(ring[0], middle) < reach else { continue }
+                for k in 1..<(ring.count - 1) { result.append((ring[0], ring[k], ring[k + 1])) }
+            }
+            return result
         }
 
         /// A closed part of its own that follows one bone.

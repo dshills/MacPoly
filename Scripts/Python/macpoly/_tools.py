@@ -937,12 +937,12 @@ class Tools:
         curl: On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
         frame: With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
         grip: Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
-        pose: The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.
+        pose: The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.
         side: Which hand. Default both. With grip, a hand that is not near the object only takes the pose.
         spread: -1 presses the fingers together, 1 fans them out. Default 0.
         thumb: -1 moves the thumb out to the side, 1 in over the palm. Default 0.
         toward: A second pose to blend with.
-        wrist: With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+        wrist: With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers.
         """
         return self._run('character_hands', {"character": character, "amount": amount, "clip": clip, "curl": curl, "frame": frame, "grip": grip, "pose": pose, "side": side, "spread": spread, "thumb": thumb, "toward": toward, "wrist": wrist})
 

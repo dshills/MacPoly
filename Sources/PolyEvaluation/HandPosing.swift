@@ -41,13 +41,38 @@ public enum HandPosing {
                 scene = try DocumentReducer.apply(command: .batch(commands: made, label: "Close Hand"), to: scene, selection: SelectionState(), nextRevision: scene.revision).get().snapshot
             }
         }
+        // On the hip means that the hand lies there, not only that the fingers look like it.
+        let resting = request.gripID == nil && request.movesWrist && request.pose == .hip && request.toward == nil ? try HandResting(rig, in: scene) : nil
+        if let resting {
+            for hand in hands {
+                let made = try lay(hand, resting, request, rig.id, scene, &notes)
+                guard !made.isEmpty else { continue }
+                commands += made
+                scene = try DocumentReducer.apply(command: .batch(commands: made, label: "Pose Hand"), to: scene, selection: SelectionState(), nextRevision: scene.revision).get().snapshot
+            }
+            if request.clipID == nil, targets.count > 1 { notes.append("The hand rests on the hip in the still pose. Name an animation to rest it there as well.") }
+        }
         for hand in hands {
             let rig = scene.skeletons[rig.id] ?? rig
             let side: HandRequest.Side = hand.isLeft ? .left : .right, link = BoneLink(skeletonID: rig.id, jointID: hand.hand, characterID: scene.character(of: rig.id))
-            let fitted = request.gripID == nil ? hand : hand.measured(rig, in: scene)
+            let fitted = request.gripID == nil && resting == nil ? hand : hand.measured(rig, in: scene)
             // A thing that a hand carries lies the same way in every frame, so most grips are worked out once.
             var known = [(place: simd_double4x4, pose: HandPose, touch: Int)](), felt: (obstacle: HandObstacle, place: simd_double4x4, pose: HandPose)?
+            var lain: HandPose?
             func pose(_ clip: ClipID?, _ tick: Int64) throws -> (HandPose, Int) {
+                if let resting, clip == request.clipID {
+                    let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick), bone = try shown.bone(link), rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4
+                    guard abs(simd_determinant(bone)) > 1e-18, let spot = try resting.spot(for: hand, shown) else { return (request.plain, 0) }
+                    let place = rest * bone.inverse * (rig.place(in: shown.plan.matrices) ?? matrix_identity_double4x4)
+                    let obstacle = HandObstacle(triangles: spot.surface.map { t in
+                        let a = fitted.inward(place.transformPoint(t.0)), b = fitted.inward(place.transformPoint(t.1)), c = fitted.inward(place.transformPoint(t.2))
+                        return fitted.isLeft ? (a, b, c) : (a, c, b)
+                    })
+                    guard !obstacle.isEmpty else { return (request.plain, 0) }
+                    let grip = HandGrip(fitted.model, opposes: false) { obstacle.distance($0) }, done = grip.closed(from: request.plain, last: lain)
+                    lain = done
+                    return (done, grip.touching(done))
+                }
                 guard let grip = request.gripID else { return (request.plain, 0) }
                 let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick)
                 let bone = try shown.bone(link), rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4
@@ -84,7 +109,7 @@ public enum HandPosing {
                         touching[side] = max(touching[side] ?? 0, touch)
                         keys = [(frame, now)]
                     } else {
-                        let last = request.gripID == nil ? clip.startFrame : max(clip.startFrame, clip.endFrame)
+                        let last = request.gripID == nil && resting == nil ? clip.startFrame : max(clip.startFrame, clip.endFrame)
                         // Eight or more times a second is enough: between its keys a hand turns evenly along with the thing.
                         let step = max(1, clip.fps / 10)
                         for frame in Array(stride(from: clip.startFrame, to: last, by: step)) + [last] {
@@ -149,7 +174,7 @@ public enum HandPosing {
             return [settled] + turning(hand.hand, by: turn, rig, scene)
         }
         var commands = [DocumentCommand](), away = 0.0
-        func pose(_ clip: ClipID?, _ tick: Int64, always: Bool) throws -> PoseChange? {
+        func pose(_ clip: ClipID?, _ tick: Int64, _ always: Bool) throws -> PoseChange? {
             let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick), move = try settling(shown)
             guard move != nil || always else { return nil }
             let found = try HandSeating.reach(hand.hand, rig, shown) { $0 * (move ?? matrix_identity_double4x4).inverse }
@@ -159,15 +184,49 @@ public enum HandPosing {
             if change.bones[hand.hand] == nil { change.bones[hand.hand] = PoseDrag.locals(of: rig, pose: shown.pose)[hand.hand] }
             return change
         }
+        try move(hand, request, targets, rig, scene, &commands, isNear: { id, frames in
+            guard let clip = scene.clips[id] else { return false }
+            return try frames.contains { try settling(.init(scene, clipID: id, tick: clip.tick(atFrame: $0))) != nil }
+        }, pose)
+        if away > hand.unit * 0.25 {
+            notes.append("The \(hand.isLeft ? "left" : "right") arm is too short to lay its palm on “\(scene.objects[grip]?.name ?? "the object")” everywhere: up to \(Int((away * 100).rounded(.up))) cm are missing.")
+        }
+        return commands
+    }
+
+    /// Lays one hand on the side of the figure's own waist, in the still pose or all through one clip.
+    private static func lay(_ hand: HandBones, _ resting: HandResting, _ request: HandRequest, _ rigID: SkeletonID, _ scene: DocumentSnapshot, _ notes: inout [String]) throws -> [DocumentCommand] {
+        guard let rig = scene.skeletons[rigID] else { return [] }
+        let rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4, frame = HandSeating.frame(hand)
+        var commands = [DocumentCommand](), away = 0.0
+        try move(hand, request, [request.clipID], rig, scene, &commands, isNear: { _, _ in true }) { clip, tick, _ in
+            let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick)
+            guard let spot = try resting.spot(for: hand, shown) else { throw PolyCoreError.invalidOperation("“\(rig.name)” has no side of the waist for a hand to rest on. With wrist off, only the fingers take the pose.") }
+            let far = spot.hand.columns.3
+            // The aim of an elbow gets keys, so it needs a clip.
+            let elbow = clip == nil ? nil : SIMD3(far.x, far.y, far.z) + spot.elbow * hand.unit * 60
+            let found = try HandSeating.reach(hand.hand, rig, shown, elbow: elbow) { _ in spot.hand * frame.inverse * rest }
+            away = max(away, found.left)
+            var change = found.change
+            if change.bones[hand.hand] == nil { change.bones[hand.hand] = PoseDrag.locals(of: rig, pose: shown.pose)[hand.hand] }
+            return change
+        }
+        if away > hand.unit * 0.25 { notes.append("The \(hand.isLeft ? "left" : "right") arm is too short to rest its hand on the hip: up to \(Int((away * 100).rounded(.up))) cm are missing.") }
+        return commands
+    }
+
+    /// Poses an arm in the still pose, or with keys in clips. `pose` gives the pose of one moment.
+    private static func move(_ hand: HandBones, _ request: HandRequest, _ targets: [ClipID?], _ rig: SkeletonResource, _ scene: DocumentSnapshot, _ commands: inout [DocumentCommand],
+                             isNear: (ClipID, [Int]) throws -> Bool, _ pose: (_ clip: ClipID?, _ tick: Int64, _ always: Bool) throws -> PoseChange?) throws {
+        let rigID = rig.id
         for target in targets {
             if let id = target, let clip = scene.clips[id] {
                 let frames = request.frame.map { [$0] } ?? Array(stride(from: clip.startFrame, to: max(clip.startFrame, clip.endFrame), by: max(1, clip.fps / 10))) + [max(clip.startFrame, clip.endFrame)]
-                let isNear = try frames.contains { try settling(.init(scene, clipID: id, tick: clip.tick(atFrame: $0))) != nil }
-                guard isNear else { continue }
+                guard try isNear(id, frames) else { continue }
                 var keys = [(frame: Int, change: PoseChange)]()
-                for frame in frames { if let change = try pose(id, clip.tick(atFrame: frame), always: true) { keys.append((frame, change)) } }
+                for frame in frames { if let change = try pose(id, clip.tick(atFrame: frame), true) { keys.append((frame, change)) } }
                 // Every key says the same things.
-                let bones = Set(keys.flatMap(\.change.bones.keys)), goals = Set(keys.flatMap(\.change.goals.keys))
+                let bones = Set(keys.flatMap(\.change.bones.keys)), goals = Set(keys.flatMap(\.change.goals.keys)), label = request.gripID == nil ? "Pose Hand" : "Close Hand"
                 for i in keys.indices {
                     let shown = try BoneAttachmentMotion.Shown(scene, clipID: id, tick: clip.tick(atFrame: keys[i].frame)), own = rig.place(in: shown.plan.matrices)?.inverse
                     let locals = PoseDrag.locals(of: rig, pose: shown.pose)
@@ -178,16 +237,12 @@ public enum HandPosing {
                     }
                 }
                 let loop = request.frame == nil ? clip.terminalKeyFrame.flatMap { $0 > keys[keys.count - 1].frame ? $0 : nil } : nil
-                commands.append(try scene.poseKeysCommand(PoseKeys(poses: HandSeating.thinned(keys, unit: hand.unit), isSmooth: false, loopFrame: loop), skeletonID: rigID, clip: clip, label: "Close Hand"))
-            } else if let change = try pose(nil, 0, always: false) {
+                commands.append(try scene.poseKeysCommand(PoseKeys(poses: HandSeating.thinned(keys, unit: hand.unit), isSmooth: false, loopFrame: loop), skeletonID: rigID, clip: clip, label: label))
+            } else if let change = try pose(nil, 0, false) {
                 let shown = try BoneAttachmentMotion.Shown(scene, clipID: nil, tick: 0)
-                do { commands.append(try scene.poseCommand(change, skeletonID: rigID, objects: shown.plan.matrices, label: "Close Hand")) } catch is PoseUnchanged {}
+                do { commands.append(try scene.poseCommand(change, skeletonID: rigID, objects: shown.plan.matrices, label: request.gripID == nil ? "Pose Hand" : "Close Hand")) } catch is PoseUnchanged {}
             }
         }
-        if away > hand.unit * 0.25 {
-            notes.append("The \(hand.isLeft ? "left" : "right") arm is too short to lay its palm on “\(scene.objects[grip]?.name ?? "the object")” everywhere: up to \(Int((away * 100).rounded(.up))) cm are missing.")
-        }
-        return commands
     }
 
     /// A wrist can follow a thing that lies this far from the way a palm holds it, in degrees.

@@ -180,6 +180,31 @@ final class HandTests: XCTestCase {
     }
 
     /// A hammer that was posed keeps its direction. The hand turns to it, and what moves goes on moving the same way.
+    func testAHandOnTheHipLiesOnTheBody() throws {
+        let (scene, id, clips) = try hero(), rig = try XCTUnwrap(scene.skeletons[id]), clip = clips[0]
+        for side in [HandRequest.Side.left, .right] {
+            let made = try HandPosing.command(for: .init(skeletonID: id, side: side, pose: .hip, clipID: clip), in: scene), after = try run(made.command, scene)
+            XCTAssertGreaterThanOrEqual(made.touching[side] ?? 0, 3, "\(side)")
+            XCTAssertEqual(made.notes, [], "\(side)")
+            let hand = try XCTUnwrap(try HandPosing.hands(of: rig, side).first), posed = try XCTUnwrap(after.skeletons[id]), rest = try XCTUnwrap(rig.restWorldMatrices()[hand.hand]), bones = try HumanBones(rig)
+            for frame in [0, 9, 30] {
+                let tick = try XCTUnwrap(after.clips[clip]).tick(atFrame: frame), now = try BoneAttachmentMotion.Shown(after, clipID: clip, tick: tick)
+                let spot = try XCTUnwrap(try XCTUnwrap(try HandResting(posed, in: after)).spot(for: hand, now)), place = try now.bone(BoneLink(skeletonID: id, jointID: hand.hand)) * rest.inverse
+                let palm = place.transformPoint(hand.outward([1.25, -0.4, 0])), root = place.transformPoint(hand.outward(.zero)), tip = place.transformPoint(hand.outward([1, 0, 0])), thumb = place.transformPoint(hand.outward([0, 0, 1]))
+                XCTAssertLessThan(simd_distance(palm, spot.hand.transformPoint([1.25, -0.4, 0])), hand.unit * 0.3, "\(side) \(frame)")
+                XCTAssertGreaterThan(simd_dot(simd_normalize(tip - root), bones.forward), 0.5, "the fingers point forward")
+                XCTAssertGreaterThan(simd_dot(simd_normalize(thumb - root), bones.up), 0.5, "the thumb is on top")
+                // The elbow points out to the side.
+                let elbow = try now.bone(BoneLink(skeletonID: id, jointID: side == .left ? bones.left.forearm : bones.right.forearm)).transformPoint(.zero)
+                XCTAssertGreaterThan(simd_dot(elbow - root, bones.side) * (side == .left ? 1 : -1), 0, "\(side) \(frame)")
+            }
+        }
+        // Without the wrist only the fingers move.
+        let still = try run(try HandPosing.command(for: .init(skeletonID: id, side: .left, pose: .hip, movesWrist: false, clipID: clip), in: scene).command, scene)
+        let bones = try HumanBones(rig), link = BoneLink(skeletonID: id, jointID: bones.left.hand)
+        XCTAssertLessThan(simd_distance(try BoneAttachmentMotion.Shown(still, clipID: clip, tick: 0).bone(link).transformPoint(.zero), try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: 0).bone(link).transformPoint(.zero)), 1e-9)
+    }
+
     func testTheHandTurnsAndTheThingKeepsItsDirection() throws {
         for (tilt, keeps) in [(20.0, true), (-55, true), (75, false)] {
             let (plain, id, clips) = try hero(moves: [.idle, .attack])
