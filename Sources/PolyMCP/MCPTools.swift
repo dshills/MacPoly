@@ -103,7 +103,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + meshPointSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -730,7 +730,8 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .obj file path."),
-                    "object": MCPSchemaBuilder.string("Optional single object name or UUID to export."),
+                    "object": MCPSchemaBuilder.string("Name or UUID of the object to export, with its children. Default the whole scene."),
+                    "children": MCPSchemaBuilder.boolean("false writes the named object alone. Default true."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -4612,6 +4613,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
+            case "mesh_points": return try await handleMeshPoints(arguments)
             case "mesh_inspect": return try await handleMeshInspect(arguments)
 
             // Modifiers
@@ -7265,7 +7267,10 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let approvedLosses = parseLossCodes(args["allowLoss"])
-        let options = OBJExportOptions(selectedObjectIDs: selectedIDs, approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        guard selectedIDs != nil || args["children"] == nil else { throw MCPToolError(code: "MISSING_PARAM", message: "'children' goes with 'object'. Nothing was written.") }
+        var options = OBJExportOptions(selectedObjectIDs: selectedIDs, approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        options.expandObjectSelection = args["children"]?.boolValue ?? true
+        let below = options.expandObjectSelection ? selectedIDs?.first.map { snapshot.descendantObjectIDs(of: $0).filter { snapshot.objects[$0]?.kind.meshData != nil }.count } ?? 0 : 0
         let report = try OBJExchange.exportOBJ(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
 
@@ -7273,7 +7278,7 @@ internal struct MCPToolRegistry: Sendable {
             "outputPath": .string(outURL.path),
             "bytes": .int(fileSize),
             "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
-            "notes": .array(report.informationalNotes.map { .string($0) }),
+            "notes": .array((report.informationalNotes + (below > 0 ? ["The file also holds the shown meshes among the \(below) below this object. children: false writes it alone."] : [])).map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]))
     }
