@@ -117,8 +117,13 @@ final class FilmPipelines: @unchecked Sendable {
     init(device: any MTLDevice) throws {
         let library = try device.makeLibrary(source: FilmDenoiserSource.kernels, options: nil)
         var steps = [String: any MTLComputePipelineState]()
-        for name in ["film_prepare", "film_smooth_variance", "film_clean_features", "film_regress",
-                     "film_despeckle", "film_restore", "film_finish"] {
+        for name in [
+            "film_pack_inputs", "film_combine_aovs", "film_sample_scale",
+            "film_prepare_hmax", "film_prepare",
+            "film_smooth_variance_h", "film_smooth_variance_v",
+            "film_clean_features", "film_regress_fast", "film_regress",
+            "film_despeckle", "film_restore", "film_finish"
+        ] {
             guard let function = library.makeFunction(name: name) else {
                 throw FilmDenoiserError("The denoiser has no \(name) step.")
             }
@@ -126,6 +131,14 @@ final class FilmPipelines: @unchecked Sendable {
         }
         self.steps = steps
     }
+}
+
+/// GPU-resident traced textures for one independent half of samples.
+struct FilmHalfTextures {
+    let color: any MTLTexture
+    let albedo: any MTLTexture
+    let normal: any MTLTexture
+    let depth: any MTLTexture
 }
 
 /// Removes noise from a finished path traced picture.
@@ -143,8 +156,13 @@ public final class FilmDenoiser: @unchecked Sendable {
         var padding: Float = 0
     }
 
-    /// Rows per command buffer. Short buffers keep the screen responsive.
-    private static let rows = 32
+    private struct ScaleUniforms {
+        var width, height: Int32
+        var gain, distance: Float
+    }
+
+    /// Rows per regression command buffer. Keeps each GPU submission short (~5-10 ms) while avoiding excessive sync stalls.
+    private static let regressRows = 512
     private let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pipelines: [String: any MTLComputePipelineState]
@@ -167,6 +185,86 @@ public final class FilmDenoiser: @unchecked Sendable {
         self.simulatedFailure = simulatedFailure
     }
 
+    /// Measures `FilmScale` directly from GPU-resident half textures with minimal readback (<160 KB).
+    func measureScale(first: FilmHalfTextures, second: FilmHalfTextures, width: Int, height: Int) throws -> FilmScale {
+        let total = width * height
+        let colorStep = max(1, total / 16384)
+        let depthStep = max(1, total / 4096)
+        let colorCount = (total + colorStep - 1) / colorStep
+        let depthCount = (total + depthStep - 1) / depthStep
+        let threads = max(colorCount, depthCount)
+
+        guard let lumBuf = device.makeBuffer(length: max(4, colorCount * 4), options: .storageModeShared),
+              let depBuf = device.makeBuffer(length: max(4, depthCount * 4), options: .storageModeShared),
+              let commands = queue.makeCommandBuffer(),
+              let encoder = commands.makeComputeCommandEncoder() else {
+            throw FilmDenoiserError("There is not enough memory to measure film scale.")
+        }
+        commands.label = "MacPoly.Denoise.film_sample_scale"
+        var info = SIMD4<UInt32>(UInt32(width), UInt32(height), UInt32(colorStep), UInt32(depthStep))
+        encoder.setComputePipelineState(pipelines["film_sample_scale"]!)
+        encoder.setBytes(&info, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 0)
+        encoder.setBuffer(lumBuf, offset: 0, index: 1)
+        encoder.setBuffer(depBuf, offset: 0, index: 2)
+        encoder.setTexture(first.color, index: 0)
+        encoder.setTexture(second.color, index: 1)
+        encoder.setTexture(first.depth, index: 2)
+        encoder.setTexture(second.depth, index: 3)
+        encoder.dispatchThreads(MTLSize(width: threads, height: 1, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: min(256, max(1, threads)), height: 1, depth: 1))
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        if commands.status != .completed {
+            let error = commands.error as NSError?
+            throw TraceBatchFailure(cause: error, message: "Denoising scale: " + (error?.localizedDescription ?? "The command did not complete"))
+        }
+
+        let lums = lumBuf.contents().bindMemory(to: Float.self, capacity: colorCount)
+        var sum: Float = 0, count: Float = 0
+        for i in 0..<colorCount {
+            let value = lums[i]
+            if value > 1e-6, value.isFinite { sum += log(value); count += 1 }
+        }
+        let gain: Float = count == 0 ? 1 : min(max(exp(-sum / count), 1e-4), 1e4)
+
+        let deps = depBuf.contents().bindMemory(to: Float.self, capacity: depthCount)
+        var hits: [Float] = []
+        hits.reserveCapacity(depthCount)
+        for i in 0..<depthCount {
+            let d = deps[i]
+            if d > 0, d.isFinite { hits.append(d) }
+        }
+        hits.sort()
+        let distance: Float = hits.isEmpty ? 1 : hits[hits.count / 2]
+        return FilmScale(gain: gain, distance: distance)
+    }
+
+    /// Combines the AOV textures (albedo, normal, depth) of two halves on GPU.
+    func encodeCombineAOVs(commandBuffer: any MTLCommandBuffer,
+                           first: FilmHalfTextures, second: FilmHalfTextures,
+                           outAlbedo: any MTLTexture, outNormal: any MTLTexture, outDepth: any MTLTexture,
+                           width: Int, height: Int, share: Float) throws {
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
+            throw FilmDenoiserError("The graphics chip took no more work.")
+        }
+        var s = ScaleUniforms(width: Int32(width), height: Int32(height), gain: share, distance: 1)
+        encoder.setComputePipelineState(pipelines["film_combine_aovs"]!)
+        encoder.setBytes(&s, length: MemoryLayout<ScaleUniforms>.stride, index: 0)
+        encoder.setTexture(first.albedo, index: 0)
+        encoder.setTexture(second.albedo, index: 1)
+        encoder.setTexture(first.normal, index: 2)
+        encoder.setTexture(second.normal, index: 3)
+        encoder.setTexture(first.depth, index: 4)
+        encoder.setTexture(second.depth, index: 5)
+        encoder.setTexture(outAlbedo, index: 6)
+        encoder.setTexture(outNormal, index: 7)
+        encoder.setTexture(outDepth, index: 8)
+        encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: 16, height: 8, depth: 1))
+        encoder.endEncoding()
+    }
+
     /// The halves need no samples in common, and sample counts that differ by one at most.
     /// Give a `scale` when this is only a part of a picture. See `FilmStrips` for a picture in parts.
     public func denoise(_ first: FilmHalf, _ second: FilmHalf, width: Int, height: Int,
@@ -178,57 +276,67 @@ public final class FilmDenoiser: @unchecked Sendable {
                   && $0.normal.count == count && $0.depth.count == count }) else {
             throw FilmDenoiserError("Both halves need the same size, up to 16,384 pixels a side.")
         }
-        guard (0...16).contains(settings.windowRadius), (0...4).contains(settings.patchRadius),
-              settings.colorStrength > 0, settings.featureStrength >= 0, settings.ridge > 0,
-              scale.map({ $0.gain > 0 && $0.gain.isFinite && $0.distance > 0 && $0.distance.isFinite }) ?? true else {
-            throw FilmDenoiserError("Denoiser settings are out of range.")
-        }
-        var uniforms = Uniforms(width: Int32(width), height: Int32(height),
-            windowRadius: Int32(settings.windowRadius), patchRadius: Int32(settings.patchRadius),
-            colorStrength: settings.colorStrength, featureStrength: settings.featureStrength, ridge: settings.ridge)
+        try validate(settings: settings, scale: scale)
 
-        // Work at one brightness, so a dim room and a bright beach are treated alike.
         let measured = scale ?? FilmScale(first, second)
-        let gain = measured.gain
-        let lift = SIMD4<Float>(gain, gain, gain, 1)
-        let colors = try [first, second].map { half in
-            try texture(half.color.map {
-                $0.x.isFinite && $0.y.isFinite && $0.z.isFinite ? $0 * lift : [0, 0, 0, $0.w]
-            }, width, height)
+        let firstTex = try uploadRawHalf(first, width: width, height: height)
+        let secondTex = try uploadRawHalf(second, width: width, height: height)
+        let result = try texture(nil, width, height, .rgba32Float, storage: .shared)
+
+        try denoiseGPU(first: firstTex, second: secondTex, width: width, height: height,
+                       settings: settings, scale: measured, output: result, isCancelled: isCancelled)
+
+        var output = [SIMD4<Float>](repeating: .zero, count: count)
+        output.withUnsafeMutableBytes {
+            result.getBytes($0.baseAddress!, bytesPerRow: width * 16,
+                            from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
-        let surfaces = try [first, second].map { half in
-            try (texture(Self.surface(half, measured.distance), width, height), texture(Self.direction(half), width, height))
+        return output
+    }
+
+    /// Zero-copy GPU denoise from traced half textures directly into `output` (`.rgba32Float`).
+    func denoiseGPU(first: FilmHalfTextures, second: FilmHalfTextures,
+                    width: Int, height: Int,
+                    settings: FilmDenoiserSettings = .init(),
+                    scale: FilmScale,
+                    output: any MTLTexture,
+                    isCancelled: () -> Bool = { false }) throws {
+        guard (1...16384).contains(width), (1...16384).contains(height) else {
+            throw FilmDenoiserError("Both halves need the same size, up to 16,384 pixels a side.")
         }
-        func blank() throws -> any MTLTexture { try texture(nil, width, height, .rgba16Float) }
+        try validate(settings: settings, scale: scale)
+
+        var uniforms = Uniforms(
+            width: Int32(width), height: Int32(height),
+            windowRadius: Int32(settings.windowRadius), patchRadius: Int32(settings.patchRadius),
+            colorStrength: settings.colorStrength, featureStrength: settings.featureStrength,
+            ridge: settings.ridge, padding: scale.gain
+        )
+        var scaleUniforms = ScaleUniforms(width: Int32(width), height: Int32(height),
+                                          gain: scale.gain, distance: scale.distance)
+
+        func blank(_ format: MTLPixelFormat = .rgba16Float) throws -> any MTLTexture {
+            try texture(nil, width, height, format, storage: .private)
+        }
+        let colorA = try blank(.rgba32Float), colorB = try blank(.rgba32Float)
+        let surfA = try blank(.rgba16Float), dirA = try blank(.rgba16Float)
+        let surfB = try blank(.rgba16Float), dirB = try blank(.rgba16Float)
         let a = try blank(), b = try blank(), rough = try blank(), variance = try blank()
         let f0 = try blank(), f1 = try blank(), fitA = try blank(), fitB = try blank(), removed = try blank()
-        let result = try texture(nil, width, height)
 
-        let recovery = recovery ?? TraceRecovery()
-        func run(_ name: String, _ textures: [any MTLTexture], strips: Bool = false) throws {
-            let pipeline = pipelines[name]!
-            var row = 0
-            while row < height {
-                let lines = strips ? min(Self.rows, height - row) : height
-                // No step writes to what it reads, so one that a graphics reset took can simply run again.
-                try recovery.run(cancelled: isCancelled) { try step(name, pipeline, textures, row, lines) }
-                recovery.progress()
-                row += lines
-            }
+        let tilesX = (width + 15) / 16
+        let tilesY = (height + 15) / 16
+        let tileFlagBytes = max(4, tilesX * tilesY * 4)
+        guard let tileFlags = device.makeBuffer(length: tileFlagBytes, options: .storageModePrivate) else {
+            throw FilmDenoiserError("There is not enough memory to denoise this picture.")
         }
-        func step(_ name: String, _ pipeline: any MTLComputePipelineState, _ textures: [any MTLTexture], _ row: Int, _ lines: Int) throws {
-            guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else {
-                throw FilmDenoiserError("The graphics chip took no more work.")
-            }
-            commands.label = "MacPoly.Denoise." + name
-            encoder.setComputePipelineState(pipeline)
-            encoder.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
-            var start = Int32(row)
-            encoder.setBytes(&start, length: 4, index: 1)
-            for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
-            encoder.dispatchThreads(MTLSize(width: width, height: lines, depth: 1),
-                                    threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
-            encoder.endEncoding()
+
+        let recovery = self.recovery ?? TraceRecovery()
+        let tg = MTLSize(width: 16, height: 8, depth: 1)
+        let fullGrid = MTLSize(width: width, height: height, depth: 1)
+        let fullGroups = MTLSize(width: tilesX, height: (height + 7) / 8, depth: 1)
+
+        func commitAndCheck(_ commands: any MTLCommandBuffer) throws {
             commands.commit()
             commands.waitUntilCompleted()
             let simulated = simulatedFailure?(commands)
@@ -238,46 +346,211 @@ public final class FilmDenoiser: @unchecked Sendable {
             TraceBatchFailure.report(failure)
             throw failure
         }
-        try run("film_prepare", [colors[0], colors[1], a, b, rough, removed])
-        try run("film_smooth_variance", [rough, variance])
-        try run("film_clean_features", [surfaces[0].0, surfaces[1].0, surfaces[0].1, surfaces[1].1, f0, f1])
-        try run("film_regress", [a, b, variance, f0, f1, fitA, fitB], strips: true)
-        try run("film_despeckle", [fitA, fitB, a, b])
-        try run("film_restore", [removed, f0, f1, rough])
-        try run("film_finish", [a, b, f0, f1, rough, result])
 
-        var output = [SIMD4<Float>](repeating: .zero, count: count)
-        output.withUnsafeMutableBytes {
-            result.getBytes($0.baseAddress!, bytesPerRow: width * 16,
-                            from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        // Phase 1: Pack inputs + Prepare (separable 9x9 max + tile flags) + Separable Variance Smooth + Clean Features.
+        try recovery.run(cancelled: isCancelled) {
+            guard let commands = queue.makeCommandBuffer() else {
+                throw FilmDenoiserError("The graphics chip took no more work.")
+            }
+            commands.label = "MacPoly.Denoise.film_prepare"
+
+            if let blit = commands.makeBlitCommandEncoder() {
+                blit.fill(buffer: tileFlags, range: 0..<tileFlagBytes, value: 0)
+                blit.endEncoding()
+            }
+
+            guard let enc = commands.makeComputeCommandEncoder() else {
+                throw FilmDenoiserError("The graphics chip took no more work.")
+            }
+
+            // Pack both halves on GPU
+            enc.setComputePipelineState(pipelines["film_pack_inputs"]!)
+            enc.setBytes(&scaleUniforms, length: MemoryLayout<ScaleUniforms>.stride, index: 0)
+            enc.setTexture(first.color, index: 0)
+            enc.setTexture(first.albedo, index: 1)
+            enc.setTexture(first.normal, index: 2)
+            enc.setTexture(first.depth, index: 3)
+            enc.setTexture(colorA, index: 4)
+            enc.setTexture(surfA, index: 5)
+            enc.setTexture(dirA, index: 6)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            enc.setTexture(second.color, index: 0)
+            enc.setTexture(second.albedo, index: 1)
+            enc.setTexture(second.normal, index: 2)
+            enc.setTexture(second.depth, index: 3)
+            enc.setTexture(colorB, index: 4)
+            enc.setTexture(surfB, index: 5)
+            enc.setTexture(dirB, index: 6)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            // Prepare (using fitA temporarily as hmax, fitB temporarily as smooth_h)
+            enc.setComputePipelineState(pipelines["film_prepare_hmax"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setTexture(colorA, index: 0)
+            enc.setTexture(colorB, index: 1)
+            enc.setTexture(fitA, index: 2)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            enc.setComputePipelineState(pipelines["film_prepare"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setBuffer(tileFlags, offset: 0, index: 2)
+            enc.setTexture(colorA, index: 0)
+            enc.setTexture(colorB, index: 1)
+            enc.setTexture(a, index: 2)
+            enc.setTexture(b, index: 3)
+            enc.setTexture(rough, index: 4)
+            enc.setTexture(removed, index: 5)
+            enc.setTexture(fitA, index: 6)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            // Separable 7-tap Gaussian variance smoothing
+            enc.setComputePipelineState(pipelines["film_smooth_variance_h"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setTexture(rough, index: 0)
+            enc.setTexture(fitB, index: 1)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            enc.setComputePipelineState(pipelines["film_smooth_variance_v"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setTexture(fitB, index: 0)
+            enc.setTexture(variance, index: 1)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            // Threadgroup-cached feature cleaning (MUST use dispatchThreadgroups because of threadgroup_barrier!)
+            enc.setComputePipelineState(pipelines["film_clean_features"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setTexture(surfA, index: 0)
+            enc.setTexture(surfB, index: 1)
+            enc.setTexture(dirA, index: 2)
+            enc.setTexture(dirB, index: 3)
+            enc.setTexture(f0, index: 4)
+            enc.setTexture(f1, index: 5)
+            enc.dispatchThreadgroups(fullGroups, threadsPerThreadgroup: tg)
+
+            enc.endEncoding()
+            try commitAndCheck(commands)
         }
-        let restore = SIMD4<Float>(1 / gain, 1 / gain, 1 / gain, 1)
-        for i in output.indices { output[i] *= restore }
-        return output
+        recovery.progress()
+
+        // Phase 2: Regression (fast threadgroup-cooperative separable patch path for standard R<=4, P<=2).
+        let useFastRegress = settings.windowRadius <= 4 && settings.patchRadius <= 2
+        let regressPipeline = pipelines[useFastRegress ? "film_regress_fast" : "film_regress"]!
+        let stripSize = useFastRegress ? Self.regressRows : 64
+        var row = 0
+        while row < height {
+            let lines = min(stripSize, height - row)
+            try recovery.run(cancelled: isCancelled) {
+                guard let commands = queue.makeCommandBuffer(),
+                      let enc = commands.makeComputeCommandEncoder() else {
+                    throw FilmDenoiserError("The graphics chip took no more work.")
+                }
+                commands.label = "MacPoly.Denoise.film_regress"
+                enc.setComputePipelineState(regressPipeline)
+                enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+                var start = Int32(row)
+                enc.setBytes(&start, length: 4, index: 1)
+                enc.setTexture(a, index: 0)
+                enc.setTexture(b, index: 1)
+                enc.setTexture(variance, index: 2)
+                enc.setTexture(f0, index: 3)
+                enc.setTexture(f1, index: 4)
+                enc.setTexture(fitA, index: 5)
+                enc.setTexture(fitB, index: 6)
+                if useFastRegress {
+                    // MUST use dispatchThreadgroups with 16x8 TG because film_regress_fast uses threadgroup_barrier!
+                    let groups = MTLSize(width: tilesX, height: (lines + 7) / 8, depth: 1)
+                    enc.dispatchThreadgroups(groups, threadsPerThreadgroup: tg)
+                } else {
+                    enc.dispatchThreads(MTLSize(width: width, height: lines, depth: 1),
+                                        threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
+                }
+                enc.endEncoding()
+                try commitAndCheck(commands)
+            }
+            recovery.progress()
+            row += lines
+        }
+
+        // Phase 3: Despeckle + Tile-skipped Restore + Finish (including GPU /gain).
+        try recovery.run(cancelled: isCancelled) {
+            guard let commands = queue.makeCommandBuffer(),
+                  let enc = commands.makeComputeCommandEncoder() else {
+                throw FilmDenoiserError("The graphics chip took no more work.")
+            }
+            commands.label = "MacPoly.Denoise.film_finish"
+
+            enc.setComputePipelineState(pipelines["film_despeckle"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setTexture(fitA, index: 0)
+            enc.setTexture(fitB, index: 1)
+            enc.setTexture(a, index: 2)
+            enc.setTexture(b, index: 3)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            enc.setComputePipelineState(pipelines["film_restore"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setBuffer(tileFlags, offset: 0, index: 2)
+            enc.setTexture(removed, index: 0)
+            enc.setTexture(f0, index: 1)
+            enc.setTexture(f1, index: 2)
+            enc.setTexture(rough, index: 3)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            enc.setComputePipelineState(pipelines["film_finish"]!)
+            enc.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.setTexture(a, index: 0)
+            enc.setTexture(b, index: 1)
+            enc.setTexture(f0, index: 2)
+            enc.setTexture(f1, index: 3)
+            enc.setTexture(rough, index: 4)
+            enc.setTexture(output, index: 5)
+            enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+
+            enc.endEncoding()
+            try commitAndCheck(commands)
+        }
+        recovery.progress()
     }
 
-    private static func surface(_ half: FilmHalf, _ scale: Float) -> [SIMD4<Float>] {
-        half.albedo.indices.map { i in
-            let depth = half.depth[i]
-            let color = half.albedo[i]
-            return [color.x, color.y, color.z, depth > 0 && depth.isFinite ? scale / (scale + depth) : 0]
+    private func validate(settings: FilmDenoiserSettings, scale: FilmScale?) throws {
+        guard (0...16).contains(settings.windowRadius), (0...4).contains(settings.patchRadius),
+              settings.colorStrength > 0, settings.featureStrength >= 0, settings.ridge > 0,
+              scale.map({ $0.gain > 0 && $0.gain.isFinite && $0.distance > 0 && $0.distance.isFinite }) ?? true else {
+            throw FilmDenoiserError("Denoiser settings are out of range.")
         }
     }
 
-    private static func direction(_ half: FilmHalf) -> [SIMD4<Float>] {
-        half.normal.map { n in
-            let v = SIMD3(n.x, n.y, n.z)
-            // The length tells how much of the pixel is covered.
-            return SIMD4(v * 0.5, min(1, simd_length(v)))
+    private func uploadRawHalf(_ half: FilmHalf, width: Int, height: Int) throws -> FilmHalfTextures {
+        let color = try texture(half.color, width, height, .rgba32Float, storage: .shared)
+        let albedo = try texture(half.albedo, width, height, .rgba32Float, storage: .shared)
+        let normal = try texture(half.normal, width, height, .rgba32Float, storage: .shared)
+        let depth = try floatTexture(half.depth, width, height)
+        return FilmHalfTextures(color: color, albedo: albedo, normal: normal, depth: depth)
+    }
+
+    private func floatTexture(_ values: [Float], _ width: Int, _ height: Int) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: width,
+                                                                  height: height, mipmapped: false)
+        descriptor.usage = [.shaderRead]
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            throw FilmDenoiserError("There is not enough memory to denoise this picture.")
         }
+        values.withUnsafeBytes {
+            texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                            withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+        }
+        return texture
     }
 
     private func texture(_ values: [SIMD4<Float>]?, _ width: Int, _ height: Int,
-                         _ format: MTLPixelFormat = .rgba32Float) throws -> any MTLTexture {
+                         _ format: MTLPixelFormat = .rgba32Float,
+                         storage: MTLStorageMode = .shared) throws -> any MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width,
                                                                   height: height, mipmapped: false)
-        descriptor.usage = [.shaderRead, .shaderWrite]
-        descriptor.storageMode = .shared
+        descriptor.usage = values == nil ? [.shaderRead, .shaderWrite] : [.shaderRead]
+        descriptor.storageMode = storage
         guard let texture = device.makeTexture(descriptor: descriptor) else {
             throw FilmDenoiserError("There is not enough memory to denoise this picture.")
         }

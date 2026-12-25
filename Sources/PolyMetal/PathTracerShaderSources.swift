@@ -49,6 +49,9 @@ struct PTInstanceMeta {
 inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
     return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
 }
+inline float4 ptInstanceColor(device const PTInstanceMeta& inst) {
+    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
+}
 
 // Shared SurfaceMapUniforms layout. All images share one repeating sampler here,
 // so binding.y says how an ordinary image goes on past its edges.
@@ -653,6 +656,7 @@ struct PTFrameUniforms {
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
     float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it
+    float4 rayOriginOffset; // xyz = cameraPositionWorld - prepared.anchorWorld (for anchored viewport TLAS)
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -796,19 +800,35 @@ inline float2 stratifiedSubpixelJitter(uint2 gid, uint sampleIndex, uint seed) {
 }
 
 // Per-ray sampling of the integrated 1.5 width Blackman-Harris response,
-// using the absolute film pixel and existing low-discrepancy sequence.
+// using a 65-entry sqrt-warped symmetric LUT (mean error 2.5e-5, zero trig calls).
+constant float kBHHalfLUT[65] = {
+    -0.5000000f, -0.4432275f, -0.4138283f, -0.3922818f, -0.3748020f,
+    -0.3598641f, -0.3466829f, -0.3347959f, -0.3239060f, -0.3138101f,
+    -0.3043624f, -0.2954545f, -0.2870034f, -0.2789441f, -0.2712243f,
+    -0.2638015f, -0.2566406f, -0.2497121f, -0.2429910f, -0.2364559f,
+    -0.2300884f, -0.2238721f, -0.2177931f, -0.2118387f, -0.2059977f,
+    -0.2002602f, -0.1946171f, -0.1890601f, -0.1835819f, -0.1781754f,
+    -0.1728346f, -0.1675534f, -0.1623265f, -0.1571487f, -0.1520153f,
+    -0.1469218f, -0.1418639f, -0.1368375f, -0.1318388f, -0.1268639f,
+    -0.1219093f, -0.1169715f, -0.1120469f, -0.1071323f, -0.1022243f,
+    -0.0973196f, -0.0924149f, -0.0875070f, -0.0825925f, -0.0776682f,
+    -0.0727305f, -0.0677762f, -0.0628015f, -0.0578029f, -0.0527766f,
+    -0.0477185f, -0.0426247f, -0.0374906f, -0.0323117f, -0.0270833f,
+    -0.0217999f, -0.0164562f, -0.0110460f, -0.0055630f, -0.0000000f
+};
+
+inline float ptCameraResponse1D(float u) {
+    bool flip = u > 0.5f;
+    float uu = flip ? (1.0f - u) : u;
+    float t = sqrt(max(0.0f, 2.0f * uu)) * 64.0f;
+    uint idx = min(uint(t), 63u);
+    float f = t - float(idx);
+    float x = mix(kBHHalfLUT[idx], kBHHalfLUT[idx + 1u], f);
+    return 0.5f + 3.0f * (flip ? -x : x);
+}
+
 inline float2 ptCameraResponse(float2 u) {
-    float2 lo(-0.5f), hi(0.5f);
-    for (int i = 0; i < 14; ++i) {
-        float2 x = (lo + hi) * 0.5f;
-        float2 c;
-        float2 s = sincos(2.0f * kPTPi * x, c);
-        float2 wave = s * (0.48829f + 0.14128f*c + (0.01168f/3.0f)*(3.0f - 4.0f*s*s));
-        float2 cdf = 0.5f + x + wave/(0.35875f * 2.0f * kPTPi);
-        lo = select(lo, x, cdf < u);
-        hi = select(x, hi, cdf < u);
-    }
-    return 0.5f + 1.5f * (lo + hi);
+    return float2(ptCameraResponse1D(u.x), ptCameraResponse1D(u.y));
 }
 
 // Uniformly samples a 7-blade cinema diaphragm iris (radius <= 1) for authentic cinema optical bokeh.
@@ -3279,6 +3299,22 @@ static inline float3 ptApplyProceduralSurfaceBump(
 // Only scenes with such surfaces carry this rule, because the code alone makes every ray slower. OverlappingSurfaces.swift
 // finds the triangles.
 constant bool kSettleTies [[function_constant(0)]];
+constant bool kPTPatterns [[function_constant(3)]];
+constant bool kHasPatterns = !is_function_constant_defined(kPTPatterns) || kPTPatterns;
+constant bool kPTRealSize [[function_constant(4)]];
+constant bool kHasRealSize = !is_function_constant_defined(kPTRealSize) || kPTRealSize;
+constant bool kPTDrawn [[function_constant(5)]];
+constant bool kHasDrawn = !is_function_constant_defined(kPTDrawn) || kPTDrawn;
+constant bool kPTPasses [[function_constant(6)]];
+constant bool kHasPasses = !is_function_constant_defined(kPTPasses) || kPTPasses;
+constant bool kPTAlphaShadow [[function_constant(7)]];
+constant bool kHasAlphaShadow = !is_function_constant_defined(kPTAlphaShadow) || kPTAlphaShadow;
+constant bool kPTExtendedBSDF [[function_constant(8)]];
+constant bool kHasExtendedBSDF = !is_function_constant_defined(kPTExtendedBSDF) || kPTExtendedBSDF;
+constant bool kPTEnvEffects [[function_constant(9)]];
+constant bool kHasEnvEffects = !is_function_constant_defined(kPTEnvEffects) || kPTEnvEffects;
+constant bool kPTAudit [[function_constant(10)]];
+constant bool kHasAudit = !is_function_constant_defined(kPTAudit) || kPTAudit;
 
 // The most light that a material lets through anywhere. An image can hold the metal, and then the number alone would call
 // glass solid.
@@ -3949,6 +3985,7 @@ kernel void pathtrace_rows_kernel(
     sampler hdriSampler [[sampler(0)]],
     sampler texSampler [[sampler(1)]]
 ) {
+#pragma METAL fp math_mode(relaxed)
     const uint2 gid = localPixel.xy + uint2(0, firstRow);
     if (gid.x >= params.width || gid.y >= params.height) {
         return;
@@ -3961,38 +3998,86 @@ kernel void pathtrace_rows_kernel(
     const bool units = (params.passInfo.w & 1u) != 0u;
     const bool calibrated = params.passInfo.w != 0u;
     uint minAdaptiveSamples = units ? 256u :
-        ((params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u);
+        ((kHasEnvEffects && (params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f)) ? 24u : 16u);
 #if MACPOLY_VOLUMES
     // Samples that all miss thin smoke look finished. Stopping there would leave dark specks.
     minAdaptiveSamples = 0xffffffffu;
 #endif
-    const bool verifying = visibilityMode == 2u;
-    const uint sample = params.sampleIndex + localPixel.z;
+    const bool verifying = kHasAudit && (visibilityMode == 2u);
     const uint visibilityIndex = gid.y * params.width + gid.x;
-    if (verifying) {
+    const uint batchCount = verifying ? 1u : max(1u, uint(params.film.z + 0.5f));
+    const uint batchStep = max(1u, uint(params.film.w + 0.5f));
+
+    if (kHasAudit && verifying) {
+        const uint verifySample = params.sampleIndex + localPixel.z;
         // Playback is a separate dispatch over the same absolute pixel/sample
         // addresses. Do not re-evaluate adaptive sampling from final exposure.
         if (all(localPixel == 0u))
             atomic_fetch_add_explicit(visibilityStatus, 1u, memory_order_relaxed);
-        if (sample >= visibility[visibilityIndex].x) {
-            if (sample < minAdaptiveSamples)
+        if (verifySample >= visibility[visibilityIndex].x) {
+            if (verifySample < minAdaptiveSamples)
                 atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
             return;
         }
-    } else if (params.sampleIndex >= minAdaptiveSamples) {
-        float prevSigma = aovAlbedo.read(gid).a;
-        float prevMeanLum = ptLuminance(accumBeauty.read(gid).rgb);
-        float relStdErr = prevSigma / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
+    }
+
+    float4 accBeauty = float4(0.0f);
+    float4 accAlbedo = float4(0.0f, 0.0f, 0.0f, 1.0f);
+    float4 accNormal = float4(0.0f);
+    float accDepth = 0.0f;
+    if (!verifying && params.sampleIndex > 0u) {
+        accBeauty = accumBeauty.read(gid);
+        accAlbedo = aovAlbedo.read(gid);
+        if (params.sampleIndex >= minAdaptiveSamples) {
+            float prevMeanLum = ptLuminance(accBeauty.rgb);
+            float relStdErr = accAlbedo.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
+            if (relStdErr < 0.0075f) {
+                return;
+            }
+        }
+        accNormal = aovNormal.read(gid);
+        accDepth = aovDepth.read(gid).r;
+    }
+
+    const uint2 pixel = gid + params.tileInfo.xy;
+    const uint2 film = params.tileInfo.zw;
+    const bool isOrtho = (params.camForwardAndOrthoFlag.w > 0.5f);
+    const bool transparentBg = (params.backgroundAndAlpha.w > 0.5f);
+    const bool hdriVisible = (params.hdriParams.y > 0.5f);
+    const float hdriRot = params.hdriParams.x;
+    const float ambientIntensity = params.hdriParams.z;
+    const float nearRay = calibrated ? 5e-5f : 1e-3f;
+    const bool record = kHasPasses && (params.passInfo.x >= 12u);
+    const uint groupCount = kLightGroups ? min(lightExtra[6], kPTLightGroups + 1u) : 0u;
+    const uint groupStart = params.passInfo.x - groupCount;
+    const uint maxBounces = clamp(params.maxBounces, 1u, 16u);
+    const float indirectLimit = units ? params.cameraWorld.w : 0.0f;
+
+    intersector<triangle_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle);
+    inter.force_opacity(forced_opacity::opaque);
+    inter.accept_any_intersection(false);
+
+    intersector<triangle_data, instancing> shadowInter;
+    shadowInter.assume_geometry_type(geometry_type::triangle);
+    shadowInter.force_opacity(forced_opacity::opaque);
+    shadowInter.accept_any_intersection(true);
+
+    bool wroteAny = false;
+    for (uint sIdx = 0u; sIdx < batchCount; ++sIdx) {
+    const uint curSample = params.sampleIndex + sIdx;
+    if (!verifying && sIdx > 0u && curSample >= minAdaptiveSamples) {
+        float prevMeanLum = ptLuminance(accBeauty.rgb);
+        float relStdErr = accAlbedo.a / (sqrt(float(curSample)) * max(prevMeanLum, 0.08f));
         if (relStdErr < 0.0075f) {
-            return;
+            break;
         }
     }
 
     // Random sequence and camera projection use the same absolute address,
     // independent of row batching, resident tile bounds or restart order.
-    const uint2 pixel = gid + params.tileInfo.xy;
-    const uint sequence = sample + params.passInfo.z;
-    const uint2 film = params.tileInfo.zw;
+    const uint sample = verifying ? (params.sampleIndex + localPixel.z) : curSample;
+    const uint sequence = (batchStep == 1u) ? (sample + params.passInfo.z) : (sample * batchStep + params.passInfo.z);
     uint rng = pcgHash(pixel.x + pixel.y * 4099u + sequence * 104729u + params.seed * 65537u + 17u);
 
     uint dimension = 0xb02952adu ^ (pixel.x * 0x316c6d29u) ^ (pixel.y * 0xa2ea4207u)
@@ -4009,58 +4094,56 @@ kernel void pathtrace_rows_kernel(
     float3 pNear = nearH.xyz / ((abs(nearH.w) > 1e-6f) ? nearH.w : 1.0f);
     float3 pFar  = farH.xyz  / ((abs(farH.w)  > 1e-6f) ? farH.w  : 1.0f);
 
-    float shutter = params.shutterParams.x;
-    if (shutter > 1e-4f) {
-        float tShutter = rngNextFloat(rng) * shutter;
-        float4 nearH1 = params.nextInvViewProjMatrix * float4(ndc, 0.0f, 1.0f);
-        float4 farH1  = params.nextInvViewProjMatrix * float4(ndc, 1.0f, 1.0f);
-        float3 pNear1 = nearH1.xyz / ((abs(nearH1.w) > 1e-6f) ? nearH1.w : 1.0f);
-        float3 pFar1  = farH1.xyz  / ((abs(farH1.w)  > 1e-6f) ? farH1.w  : 1.0f);
-        pNear = mix(pNear, pNear1, tShutter);
-        pFar  = mix(pFar,  pFar1,  tShutter);
-    }
-
-    bool isOrtho = (params.camForwardAndOrthoFlag.w > 0.5f);
-    float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
-    float3 rayOrigin = isOrtho ? pNear : float3(0.0f);
-
-    bool panorama = params.shutterParams.y > 0.5f;
-    float eye = params.shutterParams.z;
-    if (panorama || eye != 0.0f) {
-        float3 right = params.camRightAndLensRadius.xyz;
-        float3 forward = params.camForwardAndOrthoFlag.xyz;
-        float focus = params.shutterParams.w / max(1e-6f, dot(forward, rayDir));
-        if (panorama) {
-            float longitude = (uv.x - 0.5f) * (2.0f * kPTPi);
-            float latitude = (0.5f - uv.y) * kPTPi;
-            float3 horizontal = forward * cos(longitude) + right * sin(longitude);
-            right = right * cos(longitude) - forward * sin(longitude);
-            rayDir = horizontal * cos(latitude) + params.camUpAndFocusDistance.xyz * sin(latitude);
-            rayOrigin = float3(0);
-            focus = params.shutterParams.w;
+    if (kHasEnvEffects) {
+        float shutter = params.shutterParams.x;
+        if (shutter > 1e-4f) {
+            float tShutter = rngNextFloat(rng) * shutter;
+            float4 nearH1 = params.nextInvViewProjMatrix * float4(ndc, 0.0f, 1.0f);
+            float4 farH1  = params.nextInvViewProjMatrix * float4(ndc, 1.0f, 1.0f);
+            float3 pNear1 = nearH1.xyz / ((abs(nearH1.w) > 1e-6f) ? nearH1.w : 1.0f);
+            float3 pFar1  = farH1.xyz  / ((abs(farH1.w)  > 1e-6f) ? farH1.w  : 1.0f);
+            pNear = mix(pNear, pNear1, tShutter);
+            pFar  = mix(pFar,  pFar1,  tShutter);
         }
-        float3 shift = right * eye;
-        rayOrigin += shift;
-        rayDir = ptSafeNormalize(rayDir * focus - shift, rayDir);
     }
 
-    float lensRadius = params.camRightAndLensRadius.w;
-    if (!isOrtho && !panorama && lensRadius > 1e-6f) {
-        float3 camRight = params.camRightAndLensRadius.xyz;
-        float3 camUp = params.camUpAndFocusDistance.xyz;
-        float3 camForward = params.camForwardAndOrthoFlag.xyz;
-        float focusDist = params.camUpAndFocusDistance.w;
-        float cosView = max(dot(rayDir, camForward), 1e-4f);
-        float3 focusPoint = rayOrigin + rayDir * (focusDist / cosView);
-        float2 disk = sampleCinemaAperture7Blade(rngNextFloat(rng), rngNextFloat(rng), rngNextFloat(rng)) * lensRadius;
-        rayOrigin += camRight * disk.x + camUp * disk.y;
-        rayDir = ptSafeNormalize(focusPoint - rayOrigin, rayDir);
-    }
+    float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+    float3 rayOrigin = (isOrtho ? pNear : float3(0.0f)) + params.rayOriginOffset.xyz;
 
-    bool transparentBg = (params.backgroundAndAlpha.w > 0.5f);
-    bool hdriVisible = (params.hdriParams.y > 0.5f);
-    float hdriRot = params.hdriParams.x;
-    float ambientIntensity = params.hdriParams.z;
+    if (kHasEnvEffects) {
+        bool panorama = params.shutterParams.y > 0.5f;
+        float eye = params.shutterParams.z;
+        if (panorama || eye != 0.0f) {
+            float3 right = params.camRightAndLensRadius.xyz;
+            float3 forward = params.camForwardAndOrthoFlag.xyz;
+            float focus = params.shutterParams.w / max(1e-6f, dot(forward, rayDir));
+            if (panorama) {
+                float longitude = (uv.x - 0.5f) * (2.0f * kPTPi);
+                float latitude = (0.5f - uv.y) * kPTPi;
+                float3 horizontal = forward * cos(longitude) + right * sin(longitude);
+                right = right * cos(longitude) - forward * sin(longitude);
+                rayDir = horizontal * cos(latitude) + params.camUpAndFocusDistance.xyz * sin(latitude);
+                rayOrigin = params.rayOriginOffset.xyz;
+                focus = params.shutterParams.w;
+            }
+            float3 shift = right * eye;
+            rayOrigin += shift;
+            rayDir = ptSafeNormalize(rayDir * focus - shift, rayDir);
+        }
+
+        float lensRadius = params.camRightAndLensRadius.w;
+        if (!isOrtho && !panorama && lensRadius > 1e-6f) {
+            float3 camRight = params.camRightAndLensRadius.xyz;
+            float3 camUp = params.camUpAndFocusDistance.xyz;
+            float3 camForward = params.camForwardAndOrthoFlag.xyz;
+            float focusDist = params.camUpAndFocusDistance.w;
+            float cosView = max(dot(rayDir, camForward), 1e-4f);
+            float3 focusPoint = rayOrigin + rayDir * (focusDist / cosView);
+            float2 disk = sampleCinemaAperture7Blade(rngNextFloat(rng), rngNextFloat(rng), rngNextFloat(rng)) * lensRadius;
+            rayOrigin += camRight * disk.x + camUp * disk.y;
+            rayDir = ptSafeNormalize(focusPoint - rayOrigin, rayDir);
+        }
+    }
 
     float3 radiance = float3(0.0f);
     float3 throughput = float3(1.0f);
@@ -4071,36 +4154,17 @@ kernel void pathtrace_rows_kernel(
     float3 primaryAlbedo = float3(0.0f);
     float4 primaryNormal = float4(0.0f); // xyz = world normal, w = 1 if primary hit
     float primaryDepth = 0.0f;
-    // A millimeter-scale bias can skip a thin pane or lift a contact shadow.
-    // Use the CPU minimum on secondary rays, scaling the launch offset below
-    // to cover float position roundoff far from the camera.
-    // Small steps keep thin things, such as a thread of honey or the gap between a jar and what is in it.
-    float nearRay = calibrated ? 5e-5f : 1e-3f;
-    bool record = params.passInfo.x >= 12u;
     bool wroteShaderPasses = false;
-    const uint groupCount = kLightGroups ? min(lightExtra[6], kPTLightGroups + 1u) : 0u, groupStart = params.passInfo.x - groupCount;
     float3 parts[kPTLightGroups];
     if (kLightGroups) { for (uint i = 0u; i < kPTLightGroups; ++i) parts[i] = float3(0.0f); }
     PTContributions layers = {};
-
-    intersector<triangle_data, instancing> inter;
-    inter.assume_geometry_type(geometry_type::triangle);
-    inter.force_opacity(forced_opacity::opaque);
-    inter.accept_any_intersection(false);
-
-    intersector<triangle_data, instancing> shadowInter;
-    shadowInter.assume_geometry_type(geometry_type::triangle);
-    shadowInter.force_opacity(forced_opacity::opaque);
-    shadowInter.accept_any_intersection(true);
-
-    uint maxBounces = clamp(params.maxBounces, 1u, 16u);
+    uint primaryLobe = 0u;
 
     float rouletteEta = 1.0f;
-    float indirectLimit = units ? params.cameraWorld.w : 0.0f;
     float survival = 1.0f;
     float minAlpha = 0.0f;
     uint transmissionMask = 0u;
-    float3 starWay = rayDir;
+    float3 starWay = kHasEnvEffects ? rayDir : float3(0.0f);
     // How far the light found next has been spread by a surface: 0 = mirrored or refracted, 1 = by a matte or fully rough one.
     float matte = 0.0f;
     // Whether the last step went into, through or out of a clear object.
@@ -4120,12 +4184,12 @@ kernel void pathtrace_rows_kernel(
     float smokeDistance = 0.0f;
     float3 smokePlace = float3(0.0f), smokeWay = float3(0.0f), smokeWeight = float3(0.0f);
 #endif
-    for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u || clearStep;) {
+    for (uint bounce = 0u; bounce < maxBounces || (kHasExtendedBSDF && (transmissionMask != 0u || clearStep));) {
         bool didHit = false;
         intersector<triangle_data, instancing>::result_type hit;
-        PTInstanceMeta inst;
-        PTSubmeshMeta sm;
-        PTMaterial mat;
+        uint hitInstIdx = 0u;
+        uint hitSubmeshIdx = 0u;
+        float4 hitBaseColor = float4(1.0f);
 
         if (params.hasGeometry != 0u) {
             ray r;
@@ -4134,53 +4198,69 @@ kernel void pathtrace_rows_kernel(
             r.min_distance = (bounce == 0u) ? 1e-4f : nearRay;
             r.max_distance = 1e6f;
 
-            float tie = 0.0f; // Where surfaces lie in the same place. 0 elsewhere
-            for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
-                // The last surface let the ray through. Another one in the same place still counts.
-                bool passed = kSettleTies && tie > 0.0f;
-                if (!passed) {
-                    hit = inter.intersect(r, tlas, 0xFFu);
-                    if (hit.type != intersection_type::triangle) {
-                        break;
-                    }
+            if (!kSettleTies && !kHasAlphaShadow) {
+                hit = inter.intersect(r, tlas, 0xFFu);
+                if (hit.type == intersection_type::triangle) {
+                    hitInstIdx = hit.instance_id;
+                    device const PTInstanceMeta& instRef = instances[hitInstIdx];
+                    uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
+                    hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
+                    PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
+                    device const PTMaterial& matRef = materials[smRef.materialIndex];
+                    hitBaseColor = matRef.baseColor * ptInstanceColor(instRef)
+                        * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                    didHit = true;
                 }
-                inst = instances[hit.instance_id];
-                uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
-                sm = submeshes[inst.submeshBaseIndex + geomIdx];
-                if (kSettleTies && !passed && ptOverlaps(sm, hit.primitive_id, submeshes)) tie = hit.distance;
-                if (kSettleTies && tie > 0.0f) {
-                    if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
-                        // All surfaces here let the ray through. This was no step of its own.
-                        r.min_distance = tie + max(1e-4f, tie * 1e-4f);
-                        tie = 0.0f;
-                        --maskStep;
-                        continue;
+            } else {
+                float tie = 0.0f; // Where surfaces lie in the same place. 0 elsewhere
+                for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
+                    // The last surface let the ray through. Another one in the same place still counts.
+                    bool passed = kSettleTies && tie > 0.0f;
+                    if (!passed) {
+                        hit = inter.intersect(r, tlas, 0xFFu);
+                        if (hit.type != intersection_type::triangle) {
+                            break;
+                        }
                     }
-                    inst = instances[hit.instance_id];
-                    geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
-                    sm = submeshes[inst.submeshBaseIndex + geomIdx];
-                }
-                mat = materials[sm.materialIndex];
-                mat.baseColor *= ptInstanceColor(inst)
-                    * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                    hitInstIdx = hit.instance_id;
+                    uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
+                    hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
+                    if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
+                    if (kSettleTies && tie > 0.0f) {
+                        if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
+                            // All surfaces here let the ray through. This was no step of its own.
+                            r.min_distance = tie + max(1e-4f, tie * 1e-4f);
+                            tie = 0.0f;
+                            --maskStep;
+                            continue;
+                        }
+                        hitInstIdx = hit.instance_id;
+                        geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
+                        hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
+                    }
+                    PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
+                    device const PTMaterial& matRef = materials[smRef.materialIndex];
+                    hitBaseColor = matRef.baseColor * ptInstanceColor(instances[hitInstIdx])
+                        * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
 
-                if ((mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
-                    float2 mUV = ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
-                    float texAlpha = (mat.baseColorTexIndex >= 0)
-                        ? sampleSurfaceMap(baseColorArray, texSampler, mUV, mat.maps.base, tiles).a
-                        : 1.0f;
-                    float hitAlpha = saturate(mat.baseColor.a * texAlpha);
-                    faded = faded || (bounce == 0u && (mat.materialFlags & kPTBlend) != 0u && hitAlpha > 0.004f && hitAlpha < 0.996f);
-                    bool passes = (mat.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha : hitAlpha < mat.emissiveAndCutoff.w;
-                    if (passes && maskStep + 1u < kPTMaxSheets) {
-                        if (kSettleTies && tie > 0.0f) continue;
-                        r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
-                        continue;
+                    if (kHasAlphaShadow && (matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                        float2 mUV = ptInterpolateHitUV(matRef.maps.base, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
+                        float texAlpha = (matRef.baseColorTexIndex >= 0)
+                            ? sampleSurfaceMap(baseColorArray, texSampler, mUV, matRef.maps.base, tiles).a
+                            : 1.0f;
+                        float hitAlpha = saturate(hitBaseColor.a * texAlpha);
+                        faded = faded || (bounce == 0u && (matRef.materialFlags & kPTBlend) != 0u && hitAlpha > 0.004f && hitAlpha < 0.996f);
+                        bool passes = (matRef.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha : hitAlpha < matRef.emissiveAndCutoff.w;
+                        if (passes && maskStep + 1u < kPTMaxSheets) {
+                            if (kSettleTies && tie > 0.0f) continue;
+                            r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+                            continue;
+                        }
                     }
-                }
 
-                didHit = true;
-                break;
+                    didHit = true;
+                    break;
+                }
             }
         }
 
@@ -4209,7 +4289,7 @@ kernel void pathtrace_rows_kernel(
             }
         }
 #endif
-        if (transmissionMask != 0u) {
+        if (kHasExtendedBSDF && transmissionMask != 0u) {
             // Only score refraction here. Reflection and diffuse are already
             // estimated by the next-event sampler at the previous surface.
             float3 seen[kPTLightGroups];
@@ -4226,7 +4306,7 @@ kernel void pathtrace_rows_kernel(
                 float kept = bounce == 1u ? 1.0f : ptIndirectShare(value, indirectLimit, survival);
                 for (uint i = 0u; i < kPTLightGroups; ++i) parts[i] += throughput * seen[i] * kept;
             }
-            if (bounce == 1u) {
+            if (kHasPasses && bounce == 1u) {
                 layers.direct += value;
                 layers.directTransmission += value;
             }
@@ -4236,31 +4316,34 @@ kernel void pathtrace_rows_kernel(
 
         // Portal crossings use a separate transparent-ray budget. Replay
         // follows the same redirections before testing the visible surface.
-        bool portal = didHit && (mat.materialFlags & kPTRayPortal) != 0u;
-        if (portal && crossings < kPTMaxPortalCrossings) {
+        bool portal = kHasExtendedBSDF && didHit && (materials[submeshes[hitSubmeshIdx].materialIndex].materialFlags & kPTRayPortal) != 0u;
+        if (kHasExtendedBSDF && portal && crossings < kPTMaxPortalCrossings) {
+            device const PTMaterial& pMat = materials[submeshes[hitSubmeshIdx].materialIndex];
             ++crossings;
             float3 entry = rayOrigin + rayDir * hit.distance;
-            rayOrigin = entry * mat.pbrParams.xyz + mat.emissiveAndCutoff.xyz;
-            if (any(mat.sheenParams.xyz != float3(0))) starWay = rayDir = mat.sheenParams.xyz;
-            throughput *= mat.subsurfaceColorAndFactor.xyz;
+            rayOrigin = entry * pMat.pbrParams.xyz + pMat.emissiveAndCutoff.xyz;
+            if (any(pMat.sheenParams.xyz != float3(0))) starWay = rayDir = pMat.sheenParams.xyz;
+            throughput *= pMat.subsurfaceColorAndFactor.xyz;
             continue;
         }
 
         if (bounce == 0u && visibilityMode != 0u) {
-            // Compare the accepted surface (after cutout / stochastic alpha)
-            // for each sample, including fully transparent pixels.
-            const uint mask = 1u << (sample & 31u);
-            if (verifying) {
-                const bool expected = (visibility[visibilityIndex].y & mask) != 0u;
-                if (didHit != expected)
+            if (kHasAudit) {
+                // Compare the accepted surface (after cutout / stochastic alpha)
+                // for each sample, including fully transparent pixels.
+                const uint mask = 1u << (sample & 31u);
+                if (verifying) {
+                    const bool expected = (visibility[visibilityIndex].y & mask) != 0u;
+                    if (didHit != expected)
+                        atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
+                    return;
+                }
+                uint2 history = visibility[visibilityIndex];
+                if (sample != history.x)
                     atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
-                return;
+                if ((sample & 31u) == 0u) history.y = 0u;
+                visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
             }
-            uint2 history = visibility[visibilityIndex];
-            if (sample != history.x)
-                atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
-            if ((sample & 31u) == 0u) history.y = 0u;
-            visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
         }
 
 #if MACPOLY_VOLUMES
@@ -4310,7 +4393,7 @@ kernel void pathtrace_rows_kernel(
         }
         if (smokeIndex >= 0 && (bounce > 0u || !didHit || portal)) PT_SCATTER_IN_SMOKE
 #endif
-        if (portal) break; // crossing budget exhausted, opaque black
+        if (kHasExtendedBSDF && portal) break; // crossing budget exhausted, opaque black
         if (!didHit) {
             if (bounce == 0u) {
                 if (transparentBg) {
@@ -4318,14 +4401,14 @@ kernel void pathtrace_rows_kernel(
                     primaryAlbedo = float3(0.0f);
                 } else {
                     float3 sky = hdriVisible
-                        ? sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) + ptNightStars(rayDir, true, params)
+                        ? sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) + (kHasEnvEffects ? ptNightStars(rayDir, true, params) : float3(0.0f))
                         : params.backgroundAndAlpha.rgb;
-                    if (params.fogColorAndDensity.w > 1e-6f) {
+                    if (kHasEnvEffects && params.fogColorAndDensity.w > 1e-6f) {
                         float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
                         sky = mix(sky, params.fogColorAndDensity.rgb, skyFog);
                     }
                     radiance += throughput * sky;
-                    layers.emission += throughput * sky;
+                    if (kHasPasses) layers.emission += throughput * sky;
                     primaryAlbedo = saturate(sky);
                 }
                 primaryNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -4335,9 +4418,9 @@ kernel void pathtrace_rows_kernel(
                 float envScale = units ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
                 if (calibrated) envScale = mix(envScale, ambientIntensity, matte);
                 float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
-                if (any(starWay != float3(0.0f))) envCol += min(ptNightStars(starWay, false, params), 1.0f);
+                if (kHasEnvEffects && any(starWay != float3(0.0f))) envCol += min(ptNightStars(starWay, false, params), 1.0f);
                 envCol *= envScale;
-                if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
+                if (kHasEnvEffects && bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
                     float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
                     envCol = mix(envCol, params.fogColorAndDensity.rgb, skyFog);
                 }
@@ -4347,6 +4430,10 @@ kernel void pathtrace_rows_kernel(
         }
 
         travelled += hit.distance;
+
+        device const PTInstanceMeta& inst = instances[hitInstIdx];
+        PTSubmeshMeta sm = submeshes[hitSubmeshIdx];
+        device const PTMaterial& mat = materials[sm.materialIndex];
 
         // Fetch hit triangle vertices and interpolate attributes
         uint triBase = sm.indexOffset + hit.primitive_id * 3u;
@@ -4367,10 +4454,6 @@ kernel void pathtrace_rows_kernel(
         float3 localN   = v0.normalAndV.xyz   * w0 + v1.normalAndV.xyz   * w1 + v2.normalAndV.xyz   * w2;
         float3 worldP = (inst.modelMatrix * float4(localPos, 1.0f)).xyz;
 
-        // Geometric normal in world/camera-relative space
-        float3 p0w = (inst.modelMatrix * float4(v0.positionAndU.xyz, 1.0f)).xyz;
-        float3 p1w = (inst.modelMatrix * float4(v1.positionAndU.xyz, 1.0f)).xyz;
-        float3 p2w = (inst.modelMatrix * float4(v2.positionAndU.xyz, 1.0f)).xyz;
         // A triangle cross product is measured in square meters. The unit-vector
         // cutoff in ptSafeNormalize would turn every triangle below 0.5 mm²
         // upward. Subtract locally to retain precision, then normalize at unit scale.
@@ -4394,11 +4477,11 @@ kernel void pathtrace_rows_kernel(
         float3 Ng = frontFace ? geomN : -geomN;
         float3 N = (dot(smoothN, Ng) >= 0.0f) ? smoothN : -smoothN;
         float3 V = -rayDir;
-        if (dot(N, V) < 1e-4f && (!calibrated || mat.coatTransParams.z > 0.0f)) {
+        if (dot(N, V) < 1e-4f && (!calibrated || (kHasExtendedBSDF && mat.coatTransParams.z > 0.0f))) {
             N = Ng;
         }
 
-        const bool sized = mat.maps.closure.w > 0.0f;
+        const bool sized = kHasRealSize && mat.maps.closure.w > 0.0f;
         RealSurface real;
         RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
         bool covered = false;
@@ -4416,13 +4499,13 @@ kernel void pathtrace_rows_kernel(
             float2 e2 = float2(v2.positionAndU.w, v2.normalAndV.w) - float2(v0.positionAndU.w, v0.normalAndV.w);
             float det = e1.x * e2.y - e1.y * e2.x;
             float turn = abs(det) > 1e-12f ? 1.0f / det : 0.0f;
-            float dense = seen * sqrt(abs(det) / max(length(cross(p1w - p0w, p2w - p0w)), 1e-12f));
+            float dense = seen * sqrt(abs(det) / max(length(cross(edgeA, edgeB)), 1e-12f));
             const RealSize size = realSize(mat.maps.closure, tiles);
             real = realSurface(size, mat.maps, baseColorArray, metallicRoughnessArray, normalArray,
                                localPos * scale, transpose(axes) * sideways, transpose(axes) * away,
                                normalize(transpose(axes) * N), axes, scale, uvA, float2(dense, 0.0f), float2(0.0f, dense),
-                               ptSafeNormalize(((p1w - p0w) * e2.y - (p2w - p0w) * e1.y) * turn, axes[0]),
-                               ptSafeNormalize(((p2w - p0w) * e1.x - (p1w - p0w) * e2.x) * turn, axes[1]),
+                               ptSafeNormalize((edgeA * e2.y - edgeB * e1.y) * turn, axes[0]),
+                               ptSafeNormalize((edgeB * e1.x - edgeA * e2.x) * turn, axes[1]),
                                min(rngNextFloat(rng), 0.999999f));
             covered = (size.flags & kRealCovered) != 0u;
             if (covered) {
@@ -4443,8 +4526,8 @@ kernel void pathtrace_rows_kernel(
             float2 uv0 = mapUV(mat.maps.normal, i0, float2(v0.positionAndU.w, v0.normalAndV.w), coordinates);
             float2 uv1 = mapUV(mat.maps.normal, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
             float2 uv2 = mapUV(mat.maps.normal, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
-            float3 dp1 = p1w - p0w;
-            float3 dp2 = p2w - p0w;
+            float3 dp1 = edgeA;
+            float3 dp2 = edgeB;
             float2 duv1 = uv1 - uv0;
             float2 duv2 = uv2 - uv0;
             float det = duv1.x * duv2.y - duv1.y * duv2.x;
@@ -4474,7 +4557,7 @@ kernel void pathtrace_rows_kernel(
             ? sampleSurfaceMap(baseColorArray, texSampler,
                 ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
-        float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
+        float3 baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
         // Painted shade holds back light from the surroundings and from other surfaces, never the sun, lamps or the surface's own glow.
         float surroundings = 1.0f;
         if (!covered && (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu)) {
@@ -4501,28 +4584,30 @@ kernel void pathtrace_rows_kernel(
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
         }
-        float clearcoat = saturate(mat.coatTransParams.x);
-        float clearcoatRoughness = clamp(mat.coatTransParams.y, 0.02f, 1.0f);
-        float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b);
+        float clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
+        float clearcoatRoughness = kHasExtendedBSDF ? clamp(mat.coatTransParams.y, 0.02f, 1.0f) : 0.02f;
+        float transmission = kHasExtendedBSDF ? (saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b)) : 0.0f;
         float ior = max(mat.coatTransParams.w, 1.01f);
-        float3 sheenColor = max(mat.sheenParams.rgb, float3(0.0f));
-        float sheenRoughness = clamp(mat.sheenParams.w, calibrated ? 0.2f : 0.05f, 1.0f);
-        float iridFactor = saturate(mat.iridescenceFactor);
-        float iridThicknessNM = clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f);
-        float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission);
-        float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
+        float3 sheenColor = kHasExtendedBSDF ? max(mat.sheenParams.rgb, float3(0.0f)) : float3(0.0f);
+        float sheenRoughness = kHasExtendedBSDF ? clamp(mat.sheenParams.w, calibrated ? 0.2f : 0.05f, 1.0f) : 0.5f;
+        float iridFactor = kHasExtendedBSDF ? saturate(mat.iridescenceFactor) : 0.0f;
+        float iridThicknessNM = kHasExtendedBSDF ? clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f) : 420.0f;
+        float sssFactor = kHasExtendedBSDF ? (saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission)) : 0.0f;
+        float3 sssColor = kHasExtendedBSDF ? max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f)) : float3(0.02f);
 
-        uint ptPatternCode = (mat.materialFlags >> 8u) & 0xFFu;
-        if (ptPatternCode != 0u) {
-            float ptPatternScale = float(mat.materialFlags >> 16u) * 0.01f;
-            float3 objScale = float3(
-                length(inst.modelMatrix[0].xyz),
-                length(inst.modelMatrix[1].xyz),
-                length(inst.modelMatrix[2].xyz)
-            );
-            float3 metricPos = localPos * objScale;
-            emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
-            N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
+        if (kHasPatterns) {
+            uint ptPatternCode = (mat.materialFlags >> 8u) & 0xFFu;
+            if (ptPatternCode != 0u) {
+                float ptPatternScale = float(mat.materialFlags >> 16u) * 0.01f;
+                float3 objScale = float3(
+                    length(inst.modelMatrix[0].xyz),
+                    length(inst.modelMatrix[1].xyz),
+                    length(inst.modelMatrix[2].xyz)
+                );
+                float3 metricPos = localPos * objScale;
+                emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
+                N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
+            }
         }
 
         if (calibrated && transmission == 0.0f) N = ptAdjustedGlossNormal(N,V,Ng);
@@ -4532,7 +4617,7 @@ kernel void pathtrace_rows_kernel(
             primaryAlbedo = max(baseColor, saturate(emissive));
             primaryNormal = float4(N, 1.0f);
             primaryDepth = hit.distance;
-            if (record) {
+            if (kHasPasses && record) {
                 layers.position = worldP + params.cameraWorld.xyz;
                 layers.materialID = sm.pad0;
                 layers.objectID = inst.flags >> 1u;
@@ -4559,31 +4644,33 @@ kernel void pathtrace_rows_kernel(
 #endif
         // Beer-Lambert absorption when traveling inside a transmissive dielectric or SSS medium.
         // Behind the back of an open surface lies only air, even if the camera looks at it from there.
-        const bool traveledInside = !frontFace && (mat.materialFlags & kPTOpenSurface) == 0u;
-        const float tintDepth = as_type<float>(mat.maps.pointColor.y);
-        if (any(inside > 0.0f)) {
-            throughput *= exp(-inside * max(hit.distance, 0.0f));
-        } else if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
-            float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
-            throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
-        } else if (traveledInside && sssFactor > 1e-3f) {
-            float3 sigmaS = -log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f));
-            throughput *= exp(-sigmaS * max(hit.distance, 0.0f));
+        const bool traveledInside = kHasExtendedBSDF && !frontFace && (mat.materialFlags & kPTOpenSurface) == 0u;
+        const float tintDepth = kHasExtendedBSDF ? as_type<float>(mat.maps.pointColor.y) : 0.0f;
+        if (kHasExtendedBSDF) {
+            if (any(inside > 0.0f)) {
+                throughput *= exp(-inside * max(hit.distance, 0.0f));
+            } else if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
+                float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
+                throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
+            } else if (traveledInside && sssFactor > 1e-3f) {
+                float3 sigmaS = -log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f));
+                throughput *= exp(-sigmaS * max(hit.distance, 0.0f));
+            }
         }
 
         // V2.9 Physically-Based Analytical Exponential Height Fog & Aerial Perspective
         float limit = bounce == 0u ? 0.0f : indirectLimit;
-        if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
+        if (kHasEnvEffects && bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
             float hitFog = ptComputeHeightFogFactor(rayOrigin, rayDir, hit.distance, params.fogColorAndDensity, params.fogHeightParams);
             if (hitFog > 1e-5f) {
                 radiance += ptIndirect(throughput * params.fogColorAndDensity.rgb * hitFog, limit, survival);
-                if (bounce == 0u) layers.volume += throughput * params.fogColorAndDensity.rgb * hitFog;
+                if (kHasPasses && bounce == 0u) layers.volume += throughput * params.fogColorAndDensity.rgb * hitFog;
                 throughput *= (1.0f - hitFog);
             }
         }
 
         // Drawn as in a hand-drawn film. The path ends here, because such a surface takes no light from others.
-        if (mat.maps.drawn.x != 0u) {
+        if (kHasDrawn && mat.maps.drawn.x != 0u) {
             const AnimeLook look = animeLook(mat.maps.drawn.x, tiles);
             const int key = animeKey(lights, params.lightCount);
             float3 scale = max(float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz)), 1e-9f);
@@ -4652,26 +4739,28 @@ kernel void pathtrace_rows_kernel(
 
         float3 T, B;
         ptMakeOrthoBasis(N, T, B);
-        if (mat.maps.closure.x > 0 || mat.maps.closure.z > 0) {
-            float3 direction = sized ? real.across : p1w - p0w;
-            T = ptSafeNormalize(direction - N * dot(N, direction), T);
-            B = cross(N, T);
-        }
-        if (mat.maps.closure.y > 0) {
-            float transmittance = exp(-mat.maps.closure.y / max(0.05f, abs(dot(N, V))));
-            radiance += ptIndirect(throughput * baseColor * (1.0f - transmittance), limit, survival);
-            if (bounce == 0u) layers.volume += throughput * baseColor * (1.0f - transmittance);
-            throughput *= transmittance;
-        }
-        if (mat.maps.closure.z > 0) {
-            float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
-            radiance += ptIndirect(throughput * baseColor * fiber * 0.25f, limit, survival);
-            if (bounce == 0u) layers.emission += throughput * baseColor * fiber * 0.25f;
+        if (kHasExtendedBSDF) {
+            if (mat.maps.closure.x > 0 || mat.maps.closure.z > 0) {
+                float3 direction = sized ? real.across : edgeA;
+                T = ptSafeNormalize(direction - N * dot(N, direction), T);
+                B = cross(N, T);
+            }
+            if (mat.maps.closure.y > 0) {
+                float transmittance = exp(-mat.maps.closure.y / max(0.05f, abs(dot(N, V))));
+                radiance += ptIndirect(throughput * baseColor * (1.0f - transmittance), limit, survival);
+                if (kHasPasses && bounce == 0u) layers.volume += throughput * baseColor * (1.0f - transmittance);
+                throughput *= transmittance;
+            }
+            if (mat.maps.closure.z > 0) {
+                float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
+                radiance += ptIndirect(throughput * baseColor * fiber * 0.25f, limit, survival);
+                if (kHasPasses && bounce == 0u) layers.emission += throughput * baseColor * fiber * 0.25f;
+            }
         }
         // Emissive contribution
         if (any(emissive > float3(0.0f))) {
             radiance += ptIndirect(throughput * emissive, limit, survival);
-            if (bounce == 0u) layers.emission += throughput * emissive;
+            if (kHasPasses && bounce == 0u) layers.emission += throughput * emissive;
         }
 
         // Next Event Estimation (NEE): Direct Lighting + Hardware Shadow Rays
@@ -4699,18 +4788,82 @@ kernel void pathtrace_rows_kernel(
             PTLightChoice choice;
             if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, sm.lightMask, units, worldP, N, bounce == 0u ? 8u : 4u,
                                                      params.lightCount > lightExtra[3] ? rngNextFloat(rng) : 0.0f);
-            const uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
+            uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
+            // On indirect bounces (bounce >= 1), importance-sample a single light proportional to its
+            // unshadowed irradiance estimate (Weighted Reservoir Sampling). 100% unbiased and cuts
+            // indirect shadow rays by N×.
+            bool singleIndirect = (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u) && !kHasPasses && !kLightGroups;
+            uint chosenRound = 0u;
+            float indirectLightWeight = 1.0f;
+            if (singleIndirect) {
+                float wArr[16];
+                float totalW = 0.0f;
+                for (uint n = 0u; n < rounds; ++n) {
+                    wArr[n] = 0.0f;
+                    const uint li = kShapedLights && choice.some ? choice.light[n] : n;
+                    if (kShapedLights ? !ptReceives(lightExtra, sm.lightMask, li) : (sm.lightMask & (1u << li)) == 0u) continue;
+                    PTLightUniform l = lights[li];
+                    float pwr = l.colorAndIntensity.w;
+                    if (pwr <= 0.0f) continue;
+                    uint k = uint(l.positionAndKind.w + 0.5f);
+                    if (units) pwr = radiantIntensity(k, pwr, l.spotParams.xy);
+                    float w = ptLuminance(l.colorAndIntensity.rgb) * pwr;
+                    if (kShapedLights && choice.some) w *= choice.share[n];
+                    if (k == 0u) {
+                        float nl = dot(N, ptSafeNormalize(-l.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f)));
+                        w *= (nl > 1e-4f) ? nl : (sssFactor > 1e-3f ? 0.15f : 0.0f);
+                    } else {
+                        float3 toL = l.positionAndKind.xyz - worldP;
+                        float d2 = max(dot(toL, toL), 1e-3f);
+                        float invD = rsqrt(d2);
+                        float3 dirL = toL * invD;
+                        float nl = dot(N, dirL);
+                        float facing = (nl > 1e-4f) ? nl : (sssFactor > 1e-3f ? 0.15f : 0.0f);
+                        if (k == 3u) {
+                            float areaW = max(l.spotParams.x, 1e-3f);
+                            float areaH = max(l.spotParams.y, 1e-3f);
+                            float cosL = max(dot(-dirL, ptSafeNormalize(l.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f))), 0.05f);
+                            w *= (areaW * areaH * cosL) / max(d2, 0.25f * areaW * areaH);
+                            facing = max(facing, 0.08f);
+                        } else {
+                            w /= d2;
+                        }
+                        w *= facing;
+                    }
+                    if (w > 0.0f) {
+                        wArr[n] = w;
+                        totalW += w;
+                    }
+                }
+                if (totalW <= 0.0f) {
+                    rounds = 0u;
+                } else {
+                    float target = rngNextFloat(rng) * totalW;
+                    float acc = 0.0f;
+                    float chosenW = 0.0f;
+                    for (uint n = 0u; n < rounds; ++n) {
+                        if (wArr[n] <= 0.0f) continue;
+                        acc += wArr[n];
+                        chosenRound = n;
+                        chosenW = wArr[n];
+                        if (target <= acc) break;
+                    }
+                    indirectLightWeight = totalW / max(chosenW, 1e-30f);
+                    rounds = 1u;
+                }
+            }
             for (uint n = 0u; n < rounds; ++n) {
-                const uint li = kShapedLights && choice.some ? choice.light[n] : n;
+                const uint rn = singleIndirect ? chosenRound : n;
+                const uint li = kShapedLights && choice.some ? choice.light[rn] : rn;
                 if (kShapedLights ? !ptReceives(lightExtra, sm.lightMask, li) : (sm.lightMask & (1u << li)) == 0u) continue;
                 PTLightUniform light = lights[li];
                 uint kind = uint(light.positionAndKind.w + 0.5f);
-                float3 lightColor = light.colorAndIntensity.rgb;
+                float3 lightColor = light.colorAndIntensity.rgb * indirectLightWeight;
                 float intensity = light.colorAndIntensity.w;
                 if (units) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
                 float panelShare = 1.0f;
                 if (kShapedLights) {
-                    if (choice.some) lightColor *= choice.share[n];
+                    if (choice.some) lightColor *= choice.share[rn];
                     if (kind == 3u) panelShare = ptPanelShare(ptLightShape(lightExtra, li));
                     if (units) intensity /= panelShare;
                 }
@@ -4721,7 +4874,8 @@ kernel void pathtrace_rows_kernel(
                 // Sample narrow, isotropic specular lobes from visible normals.
                 // Combine with the uniform emitter sample by the power heuristic.
                 float areaPDF = 0.0f;
-                bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u && roughness < 0.32f &&
+                bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
+                    roughness < (bounce == 0u ? 0.32f : 0.14f) &&
                     mat.maps.closure.x == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f &&
                     all(sheenColor == float3(0.0f));
                 float3 L;
@@ -4786,8 +4940,8 @@ kernel void pathtrace_rows_kernel(
                                 if (!blocked) {
                                     radiance += ptIndirect(reflected, limit, survival);
                                     if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(reflected, limit, survival));
-                                    if (bounce == 0u) layers.direct += reflected;
-                                } else if (bounce == 0u) layers.shadow += reflected;
+                                    if (kHasPasses && bounce == 0u) layers.direct += reflected;
+                                } else if (kHasPasses && bounce == 0u) layers.shadow += reflected;
                             }
                         }
                     }
@@ -4866,7 +5020,7 @@ kernel void pathtrace_rows_kernel(
 #endif
                     radiance += ptIndirect(subsurface, limit, survival);
                     if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(subsurface, limit, survival));
-                    if (bounce == 0u) { layers.direct += subsurface; layers.diffuse += subsurface; }
+                    if (kHasPasses && bounce == 0u) { layers.direct += subsurface; layers.diffuse += subsurface; }
                     continue;
                 }
 
@@ -4878,7 +5032,7 @@ kernel void pathtrace_rows_kernel(
                     sRay.direction = L;
                     sRay.min_distance = nearRay;
                     sRay.max_distance = shadowMaxDist;
-                    if (params.hasAlphaMask == 0u) {
+                    if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
                         auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
                         occluded = (sHit.type != intersection_type::none);
                     } else {
@@ -4900,7 +5054,7 @@ kernel void pathtrace_rows_kernel(
                                     break;
                                 }
                             }
-                            PTInstanceMeta sInst = instances[sHit.instance_id];
+                            device const PTInstanceMeta& sInst = instances[sHit.instance_id];
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
                             if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
@@ -4909,15 +5063,15 @@ kernel void pathtrace_rows_kernel(
                                 occluded = true;
                                 break;
                             }
-                            PTMaterial sMat = materials[sSm.materialIndex];
-                            sMat.baseColor *= ptInstanceColor(sInst)
+                            device const PTMaterial& sMat = materials[sSm.materialIndex];
+                            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst)
                                 * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                 float texAlpha = (sMat.baseColorTexIndex >= 0)
                                     ? sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).a
                                     : 1.0f;
-                                float sAlpha = saturate(sMat.baseColor.a * texAlpha);
+                                float sAlpha = saturate(sBaseColor.a * texAlpha);
                                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                                     shadowTransmittance *= 1.0f - sAlpha;
                                     if (all(shadowTransmittance < 0.002f)) { occluded = true; break; }
@@ -4940,28 +5094,30 @@ kernel void pathtrace_rows_kernel(
                             }
                             float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMetal));
                             if (!units && sTrans > 0.05f) {
-                                float3 sCol = sMat.baseColor.rgb;
+                                float3 sCol = sBaseColor.rgb;
                                 float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);
                                 if (sMat.baseColorTexIndex >= 0) {
                                     float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                     sCol *= sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).rgb;
                                 }
-                                uint sPat = (sMat.materialFlags >> 8u) & 0xFFu;
-                                if (sPat != 0u) {
-                                    float sScale = float(sMat.materialFlags >> 16u) * 0.01f;
-                                    uint sTriBase = sSm.indexOffset + sHit.primitive_id * 3u;
-                                    PTVertex sv0 = vertices[sSm.vertexOffset + indices[sTriBase + 0u]];
-                                    PTVertex sv1 = vertices[sSm.vertexOffset + indices[sTriBase + 1u]];
-                                    PTVertex sv2 = vertices[sSm.vertexOffset + indices[sTriBase + 2u]];
-                                    float2 sb = sHit.triangle_barycentric_coord;
-                                    float sw0 = max(0.0f, 1.0f - sb.x - sb.y);
-                                    float3 sLocalP = sv0.positionAndU.xyz * sw0 + sv1.positionAndU.xyz * sb.x + sv2.positionAndU.xyz * sb.y;
-                                    float3 sObjScale = float3(
-                                        length(sInst.modelMatrix[0].xyz),
-                                        length(sInst.modelMatrix[1].xyz),
-                                        length(sInst.modelMatrix[2].xyz)
-                                    );
-                                    ptApplyProceduralSurfacePattern(sPat, sScale, sLocalP * sObjScale, sCol, sRough);
+                                if (kHasPatterns) {
+                                    uint sPat = (sMat.materialFlags >> 8u) & 0xFFu;
+                                    if (sPat != 0u) {
+                                        float sScale = float(sMat.materialFlags >> 16u) * 0.01f;
+                                        uint sTriBase = sSm.indexOffset + sHit.primitive_id * 3u;
+                                        PTVertex sv0 = vertices[sSm.vertexOffset + indices[sTriBase + 0u]];
+                                        PTVertex sv1 = vertices[sSm.vertexOffset + indices[sTriBase + 1u]];
+                                        PTVertex sv2 = vertices[sSm.vertexOffset + indices[sTriBase + 2u]];
+                                        float2 sb = sHit.triangle_barycentric_coord;
+                                        float sw0 = max(0.0f, 1.0f - sb.x - sb.y);
+                                        float3 sLocalP = sv0.positionAndU.xyz * sw0 + sv1.positionAndU.xyz * sb.x + sv2.positionAndU.xyz * sb.y;
+                                        float3 sObjScale = float3(
+                                            length(sInst.modelMatrix[0].xyz),
+                                            length(sInst.modelMatrix[1].xyz),
+                                            length(sInst.modelMatrix[2].xyz)
+                                        );
+                                        ptApplyProceduralSurfacePattern(sPat, sScale, sLocalP * sObjScale, sCol, sRough);
+                                    }
                                 }
                                 float colLuma = dot(sCol, float3(0.2126f, 0.7152f, 0.0722f));
                                 if (colLuma < 0.08f) {
@@ -5016,7 +5172,7 @@ kernel void pathtrace_rows_kernel(
                     float3 direct = throughput * brdfNdotL * lightColor * visibility * (intensity * attenuation);
                     radiance += ptIndirect(direct, limit, survival);
                     if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(direct, limit, survival));
-                    if (bounce == 0u) {
+                    if (kHasPasses && bounce == 0u) {
                         layers.direct += direct;
                         layers.diffuse += throughput * diffuseBRDF * lightColor * visibility * (intensity * attenuation);
                         layers.shadow += throughput * brdfNdotL * lightColor * (1.0f - visibility) * (intensity * attenuation);
@@ -5054,10 +5210,10 @@ kernel void pathtrace_rows_kernel(
         float3 nextOrigin = shadowOrigin;
         clearStep = false;
 
-        if (uLobe < pCoat) {
-            if (bounce == 0u) layers.lobe = 1u;
+        if (kHasExtendedBSDF && uLobe < pCoat) {
+            if (bounce == 0u) { primaryLobe = 1u; if (kHasPasses) layers.lobe = 1u; }
             // 1. Clearcoat GGX VNDF reflection lobe
-            starWay = ptStarWay(starWay, clearcoatRoughness, reflect(-V, N));
+            if (kHasEnvEffects) starWay = ptStarWay(starWay, clearcoatRoughness, reflect(-V, N));
             matte = max(matte, smoothstep(0.3f, 0.7f, clearcoatRoughness));
             float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
             float3 Hlocal = sampleGGXVNDF(Ve, alphaCC, u1, u2);
@@ -5073,13 +5229,13 @@ kernel void pathtrace_rows_kernel(
             throughput *= (FcH * gRatio * surroundings) / max(pCoat, 1e-4f);
         } else {
             // Remaining probability mass after clearcoat
-            float invBaseProb = 1.0f / max(1.0f - pCoat, 1e-4f);
-            float baseAtten = (1.0f - FcCoat) * invBaseProb;
-            float uBase = (uLobe - pCoat) * invBaseProb;
+            float invBaseProb = kHasExtendedBSDF ? (1.0f / max(1.0f - pCoat, 1e-4f)) : 1.0f;
+            float baseAtten = kHasExtendedBSDF ? ((1.0f - FcCoat) * invBaseProb) : 1.0f;
+            float uBase = kHasExtendedBSDF ? ((uLobe - pCoat) * invBaseProb) : uLobe;
 
-            if (transmission > 1e-3f && uBase < transmission) {
+            if (kHasExtendedBSDF && transmission > 1e-3f && uBase < transmission) {
                 // 2. Dielectric glass refraction / reflection + V3.1 Hero-Wavelength Spectral Dispersion ("Diamond Fire")
-                if (bounce == 0u) layers.lobe = 1u;
+                if (bounce == 0u) { primaryLobe = 1u; if (kHasPasses) layers.lobe = 1u; }
                 float dispersion = saturate(mat.dispersion);
                 float effectiveIOR = ior;
                 if (dispersion > 1e-4f && ior > 1.05f) {
@@ -5134,7 +5290,7 @@ kernel void pathtrace_rows_kernel(
                         nextDir = reflect(-V, Ng);
                     } else {
                         nextDir = ptSafeNormalize(nextDir, -Ng);
-                        if (bounce == 0u) layers.lobe = 2u;
+                        if (bounce == 0u) { primaryLobe = 2u; if (kHasPasses) layers.lobe = 2u; }
                         if (calibrated) {
                             if (dot(nextDir, Ng) >= 0.0f) break;
                             if (units && params.lightCount > 0u) transmissionMask = sm.lightMask;
@@ -5174,10 +5330,10 @@ kernel void pathtrace_rows_kernel(
                 float pSpec = (metallic > 0.99f && !fibrous) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
 
                 if (uOpaque < pSpec) {
-                    if (bounce == 0u) layers.lobe = 1u;
+                    if (bounce == 0u) { primaryLobe = 1u; if (kHasPasses) layers.lobe = 1u; }
                     if (roughness > 0.25f) clearView = false;
                     // GGX VNDF microfacet specular reflection
-                    starWay = ptStarWay(starWay, roughness, reflect(-V, N));
+                    if (kHasEnvEffects) starWay = ptStarWay(starWay, roughness, reflect(-V, N));
                     matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
                     float alpha = max(roughness * roughness, 0.0025f);
                     float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
@@ -5210,7 +5366,7 @@ kernel void pathtrace_rows_kernel(
                         float3 sssTint = frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f);
                         throughput *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     } else {
-                        if (calibrated && ambientIntensity > 0 && bounce < 2u) {
+                        if (calibrated && ambientIntensity > 0 && bounce == 0u) {
                             Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
                         }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
@@ -5252,7 +5408,7 @@ kernel void pathtrace_rows_kernel(
         // Budget an entry and exit before roulette on camera transmission.
         // Killing a pending transmitted light sample before applying the
         // nonlinear clamp would darken its expectation.
-        uint rouletteStart = calibrated ? (layers.lobe == 2u ? 4u : 2u) : 3u;
+        uint rouletteStart = (primaryLobe == 2u || clearStep) ? (calibrated ? 4u : 3u) : (calibrated ? 2u : 1u);
         if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta;
             float pSurvive = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f);
@@ -5283,41 +5439,44 @@ kernel void pathtrace_rows_kernel(
 
     // Progressive running average accumulation into RGBA32Float beauty & AOV textures
     // aovAlbedo.a tracks a running MAD-based standard deviation proxy for V3.7 Adaptive Sampling
-    if (!wroteShaderPasses && params.passInfo.x > 12u) {
+    if (kHasPasses && !wroteShaderPasses && params.passInfo.x > 12u) {
         ptShaderPasses(passes,shaderCode,params,gid,false,0u,groupStart,float3(0),float3(0),
                        0.f,0.f,float2(0),float3(0),float3(0));
     }
-    if (record) ptRecordPasses(passes, params, gid, layers, radiance, passScale);
-    if (kLightGroups && record) ptRecordGroups(passes, params, gid, groupStart, groupCount, parts, radiance, passScale);
+    if (kHasPasses && record) ptRecordPasses(passes, params, gid, layers, radiance, passScale);
+    if (kLightGroups && kHasPasses && record) ptRecordGroups(passes, params, gid, groupStart, groupCount, parts, radiance, passScale);
     float4 sampleBeauty = float4(radiance, alpha);
-    if (params.sampleIndex == 0u) {
-        accumBeauty.write(sampleBeauty, gid);
-        aovAlbedo.write(float4(primaryAlbedo, 1.0f), gid);
-        aovNormal.write(primaryNormal, gid);
-        aovDepth.write(float4(primaryDepth, 0.0f, 0.0f, 1.0f), gid);
+    if (curSample == 0u) {
+        accBeauty = sampleBeauty;
+        accAlbedo = float4(primaryAlbedo, 1.0f);
+        accNormal = primaryNormal;
+        accDepth = primaryDepth;
     } else {
-        float w = 1.0f / float(params.sampleIndex + 1u);
-        float4 prevBeauty = accumBeauty.read(gid);
-        accumBeauty.write(mix(prevBeauty, sampleBeauty, w), gid);
+        float w = 1.0f / float(curSample + 1u);
+        float4 prevBeauty = accBeauty;
+        accBeauty = mix(prevBeauty, sampleBeauty, w);
 
         float sampleLum = min(ptLuminance(radiance), 64.0f);
         float prevLum = min(ptLuminance(prevBeauty.rgb), 64.0f);
         float absDiff = abs(sampleLum - prevLum);
-        float4 prevAlbedo = aovAlbedo.read(gid);
-        float nextSigma = (params.sampleIndex == 1u)
+        float nextSigma = (curSample == 1u)
             ? (absDiff * 1.2533f)
-            : mix(prevAlbedo.a, absDiff * 1.2533f, max(w, 0.10f));
+            : mix(accAlbedo.a, absDiff * 1.2533f, max(w, 0.10f));
         // The first samples can all meet the same layer of a cloud and look finished. Such a pixel needs about 256 of them,
         // or it stands out as a dot in the plain color of one layer.
-        if (faded) nextSigma = max(nextSigma, 0.0075f * 16.0f * max(ptLuminance(mix(prevBeauty.rgb, radiance, w)), 0.08f));
-        aovAlbedo.write(float4(mix(prevAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, 128.0f)), gid);
+        if (faded) nextSigma = max(nextSigma, 0.0075f * 16.0f * max(ptLuminance(accBeauty.rgb), 0.08f));
+        accAlbedo = float4(mix(accAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, 128.0f));
+        accNormal = mix(accNormal, primaryNormal, w);
+        accDepth = mix(accDepth, primaryDepth, w);
+    }
+    wroteAny = true;
+    }
 
-        float4 prevNorm = aovNormal.read(gid);
-        float4 blendedNorm = mix(prevNorm, primaryNormal, w);
-        aovNormal.write(blendedNorm, gid);
-
-        float prevDepth = aovDepth.read(gid).r;
-        aovDepth.write(float4(mix(prevDepth, primaryDepth, w), 0.0f, 0.0f, 1.0f), gid);
+    if (wroteAny) {
+        accumBeauty.write(accBeauty, gid);
+        aovAlbedo.write(accAlbedo, gid);
+        aovNormal.write(accNormal, gid);
+        aovDepth.write(float4(accDepth, 0.0f, 0.0f, 1.0f), gid);
     }
 }
 
@@ -5335,6 +5494,7 @@ kernel void atrous_denoise_kernel(
     texture2d<float, access::read> aovDepth [[texture(3)]],
     texture2d<float, access::write> outputColor [[texture(4)]]
 ) {
+#pragma METAL fp math_mode(relaxed)
     if (gid.x >= params.width || gid.y >= params.height) {
         return;
     }
@@ -5452,6 +5612,7 @@ kernel void pathtrace_resolve_srgb_kernel(
     texture2d<float, access::read> linearHDR [[texture(0)]],
     texture2d<float, access::write> outputSRGB [[texture(1)]]
 ) {
+#pragma METAL fp math_mode(relaxed)
     uint outW = params.width & 0xFFFFu;
     if (gid.x >= outW || gid.y >= params.height) {
         return;
@@ -5675,6 +5836,2533 @@ fragment PTDepthOut pathtrace_depth_fragment(
     float ndcZ = (abs(clipPos.w) > 1e-6f) ? (clipPos.z / clipPos.w) : 1.0f;
     out.depth = saturate(ndcZ);
     return out;
+}
+
+// ============================================================================
+// Wavefront Path Tracer (Stream Compaction + 64-Bin Octahedral Ray Sorting)
+// Separates ray intersection, shading, and shadow queries into specialized low-register
+// kernels with GPU indirect dispatch to saturate Apple Silicon hardware RTUs.
+// ============================================================================
+
+struct WFChunkUniforms {
+    uint stripRowStart;
+    uint stripRowCount;
+    uint batchCount;
+    uint batchStep;
+    uint maxPaths;
+    uint maxShadowRays;
+    uint bounceIndex;
+    uint pad0;
+};
+
+struct WFRay {
+    float ox, oy, oz;
+    float dx, dy, dz;
+};
+
+struct WFHit {
+    float dist;
+    uint instIdx;       // 0xFFFFFFFFu = miss
+    uint submeshIdx;
+    uint primId;
+    float bx, by;
+};
+
+struct WFShadowRay {
+    float4 originAndTMin;
+    float4 dirAndTMax;
+    float4 contribAndPathId; // rgb = radiance contribution, w = as_type<float>(pathId)
+};
+
+struct WFControl {
+    atomic_uint activeCount;         // offset 0
+    atomic_uint nextCount;           // offset 4
+    atomic_uint shadowCount;         // offset 8
+    atomic_uint shadowUseAtomic;     // offset 12
+    uint intersectIndirect[3];       // offset 16
+    uint shadeIndirect[3];           // offset 28
+    uint shadowIndirect[3];          // offset 40
+    uint scatterIndirect[3];         // offset 52
+    uint currentActive;              // offset 64
+    uint currentShadow;              // offset 68
+    uint currentNext;                // offset 72
+    uint currentShadowAtomic;        // offset 76
+    atomic_uint binCounts[64];       // offset 80
+    uint binOffsets[64];             // offset 336
+    atomic_uint binCursors[64];      // offset 592
+    atomic_uint tieCount;            // offset 848
+    uint currentTie;                 // offset 852
+    uint tieIndirect[3];             // offset 856
+};
+
+// Flags packed into pathRng[pathId].w:
+// bits 0..5: bounce (0..63)
+// bit 6: clearStep
+// bit 7: clearView
+// bit 8: faded
+// bits 9..10: primaryLobe (0..2)
+// bits 11..12: spectralChannel + 1 (0=-1, 1=0, 2=1, 3=2)
+// bits 13..16: crossings (0..15)
+// bit 17: pathActive (generated by wf_raygen)
+constant uint kWFFlagClearStep   = 1u << 6u;
+constant uint kWFFlagClearView   = 1u << 7u;
+constant uint kWFFlagFaded       = 1u << 8u;
+constant uint kWFFlagPathActive  = 1u << 17u;
+
+inline uint wfOctBin64(float3 d) {
+    float invL1 = 1.0f / max(abs(d.x) + abs(d.y) + abs(d.z), 1e-8f);
+    float2 p = d.xy * invL1;
+    if (d.z < 0.0f) {
+        float2 s = select(float2(-1.0f), float2(1.0f), p >= 0.0f);
+        p = (1.0f - abs(p.yx)) * s;
+    }
+    float2 uv = saturate(p * 0.5f + 0.5f);
+    uint bx = min(uint(uv.x * 8.0f), 7u);
+    uint by = min(uint(uv.y * 8.0f), 7u);
+    return (by << 3u) | bx;
+}
+
+inline void wfAtomicAddFloat(device atomic_uint* addr, float val) {
+    if (val == 0.0f) return;
+    uint expected = atomic_load_explicit(addr, memory_order_relaxed);
+    while (true) {
+        uint desired = as_type<uint>(as_type<float>(expected) + val);
+        if (atomic_compare_exchange_weak_explicit(addr, &expected, desired, memory_order_relaxed, memory_order_relaxed)) {
+            break;
+        }
+    }
+}
+
+inline void wfEmitShadowRaySIMD(
+    bool emit,
+    float3 origin, float tmin,
+    float3 dir, float tmax,
+    float3 contrib, uint pathId,
+    uint maxShadowRays,
+    device WFControl* ctrl,
+    device WFShadowRay* shadowQueue,
+    uint simdLane
+) {
+    uint flag = emit ? 1u : 0u;
+    uint laneOffset = simd_prefix_exclusive_sum(flag);
+    uint groupCount = simd_sum(flag);
+    uint base = 0u;
+    if (groupCount > 0u && simdLane == 0u) {
+        base = atomic_fetch_add_explicit(&ctrl->shadowCount, groupCount, memory_order_relaxed);
+    }
+    base = simd_broadcast_first(base);
+    if (emit) {
+        uint idx = base + laneOffset;
+        if (idx < maxShadowRays) {
+            WFShadowRay sr;
+            sr.originAndTMin = float4(origin, tmin);
+            sr.dirAndTMax = float4(dir, tmax);
+            sr.contribAndPathId = float4(contrib, as_type<float>(pathId));
+            shadowQueue[idx] = sr;
+        }
+    }
+}
+
+// Reset control block before each sub-strip (1 threadgroup of 64 threads)
+kernel void wf_init_strip(
+    uint tid [[thread_position_in_threadgroup]],
+    device WFControl* ctrl [[buffer(16)]]
+) {
+    if (tid == 0u) {
+        atomic_store_explicit(&ctrl->activeCount, 0u, memory_order_relaxed);
+        atomic_store_explicit(&ctrl->nextCount, 0u, memory_order_relaxed);
+        atomic_store_explicit(&ctrl->shadowCount, 0u, memory_order_relaxed);
+        atomic_store_explicit(&ctrl->shadowUseAtomic, 0u, memory_order_relaxed);
+        atomic_store_explicit(&ctrl->tieCount, 0u, memory_order_relaxed);
+        ctrl->currentActive = 0u;
+        ctrl->currentShadow = 0u;
+        ctrl->currentNext = 0u;
+        ctrl->currentShadowAtomic = 0u;
+        ctrl->currentTie = 0u;
+    }
+    if (tid < 64u) {
+        atomic_store_explicit(&ctrl->binCounts[tid], 0u, memory_order_relaxed);
+    }
+}
+
+// Stage 1 (Fused Bounce 0): Primary raygen + coherent primary intersection + inline bounce-0 shadow rays +
+// BSDF sampling + SIMD compaction & 64-bin octahedral bucketing of surviving bounce-1 rays.
+// Eliminates ~21 GB of bounce-0 DRAM traffic and atomic shadow CAS contention!
+kernel void wf_bounce0(
+    uint3 tid3 [[thread_position_in_grid]],
+    uint simdLane [[thread_index_in_simdgroup]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    instance_acceleration_structure tlas [[buffer(1)]],
+    device const PTVertex* vertices [[buffer(2)]],
+    device const uint* indices [[buffer(3)]],
+    device const PTSubmeshMeta* submeshes [[buffer(4)]],
+    device const PTInstanceMeta* instances [[buffer(5)]],
+    device const PTMaterial* materials [[buffer(6)]],
+    device const PTLightUniform* lights [[buffer(7)]],
+    constant WFChunkUniforms& wf [[buffer(8)]],
+    device const float2* coordinates [[buffer(9)]],
+    device const uint2* tiles [[buffer(10)]],
+    device const uint* lightExtra [[buffer(15)]],
+    device WFControl* ctrl [[buffer(16)]],
+    device WFRay* raysB [[buffer(18)]],
+    device uint* queueB [[buffer(20)]],
+    device uchar* rayBins [[buffer(21)]],
+    device float4* pathRadiance [[buffer(23)]],
+    device float4* pathThroughput [[buffer(24)]],
+    device uint4* pathRng [[buffer(25)]],
+    device float4* pathAux [[buffer(26)]],
+    device float4* pathInside [[buffer(27)]],
+    device half4* pathAov [[buffer(29)]],
+    device float* pathDepth [[buffer(30)]],
+    texture2d<float, access::read> accumBeauty [[texture(0)]],
+    texture2d<float, access::read> aovAlbedo [[texture(1)]],
+    texture2d<float, access::sample> hdriTex [[texture(4)]],
+    texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
+    texture2d_array<float, access::sample> normalArray [[texture(6)]],
+    texture2d_array<float, access::sample> metallicRoughnessArray [[texture(7)]],
+    texture2d_array<float, access::sample> emissiveArray [[texture(8)]],
+    texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
+    sampler hdriSampler [[sampler(0)]],
+    sampler texSampler [[sampler(1)]]
+) {
+#pragma METAL fp math_mode(relaxed)
+    const bool inBounds = (tid3.x < params.width && tid3.y < wf.stripRowCount && tid3.z < wf.batchCount);
+    const uint2 gid = uint2(tid3.x, wf.stripRowStart + tid3.y);
+    const uint localPixelIdx = tid3.y * params.width + tid3.x;
+    const uint pathId = localPixelIdx * wf.batchCount + tid3.z;
+
+    const bool units = (params.passInfo.w & 1u) != 0u;
+    const bool calibrated = params.passInfo.w != 0u;
+    const float nearRay = calibrated ? 5e-5f : 1e-3f;
+    const uint maxBounces = clamp(params.maxBounces, 1u, 16u);
+    const uint minAdaptiveSamples = units ? 256u :
+        ((kHasEnvEffects && (params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f)) ? 24u : 16u);
+
+    bool alive = false;
+    WFRay nextRayOut;
+    uchar outBin = 0u;
+
+    if (inBounds && pathId < wf.maxPaths) do {
+        if (params.sampleIndex >= minAdaptiveSamples) {
+            float4 accB = accumBeauty.read(gid);
+            float4 accA = aovAlbedo.read(gid);
+            float prevMeanLum = ptLuminance(accB.rgb);
+            float relStdErr = accA.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
+            if (relStdErr < 0.0075f) {
+                pathRng[pathId].w = 0u;
+                break;
+            }
+        }
+
+        const uint2 pixel = gid + params.tileInfo.xy;
+        const uint2 film = params.tileInfo.zw;
+        const bool isOrtho = (params.camForwardAndOrthoFlag.w > 0.5f);
+        const bool transparentBg = (params.backgroundAndAlpha.w > 0.5f);
+        const bool hdriVisible = (params.hdriParams.y > 0.5f);
+        const float hdriRot = params.hdriParams.x;
+        const float ambientIntensity = params.hdriParams.z;
+
+        const uint curSample = params.sampleIndex + tid3.z;
+        const uint sequence = (wf.batchStep == 1u) ? (curSample + params.passInfo.z) : (curSample * wf.batchStep + params.passInfo.z);
+        uint rng = pcgHash(pixel.x + pixel.y * 4099u + sequence * 104729u + params.seed * 65537u + 17u);
+        uint dimension = 0xb02952adu ^ (pixel.x * 0x316c6d29u) ^ (pixel.y * 0xa2ea4207u)
+            ^ ((sequence >> 8u) * 0xb7592639u) ^ params.seed;
+
+        float2 jitter = stratifiedSubpixelJitter(pixel, sequence, params.seed);
+        if (units) jitter = ptCameraResponse(jitter);
+        float2 uv = (float2(as_type<int2>(pixel)) + jitter) / float2(film);
+        float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
+
+        float4 nearH = params.invViewProjMatrix * float4(ndc, 0.0f, 1.0f);
+        float4 farH  = params.invViewProjMatrix * float4(ndc, 1.0f, 1.0f);
+        float3 pNear = nearH.xyz / ((abs(nearH.w) > 1e-6f) ? nearH.w : 1.0f);
+        float3 pFar  = farH.xyz  / ((abs(farH.w)  > 1e-6f) ? farH.w  : 1.0f);
+
+        if (kHasEnvEffects) {
+            float shutter = params.shutterParams.x;
+            if (shutter > 1e-4f) {
+                float tShutter = rngNextFloat(rng) * shutter;
+                float4 nearH1 = params.nextInvViewProjMatrix * float4(ndc, 0.0f, 1.0f);
+                float4 farH1  = params.nextInvViewProjMatrix * float4(ndc, 1.0f, 1.0f);
+                float3 pNear1 = nearH1.xyz / ((abs(nearH1.w) > 1e-6f) ? nearH1.w : 1.0f);
+                float3 pFar1  = farH1.xyz  / ((abs(farH1.w)  > 1e-6f) ? farH1.w  : 1.0f);
+                pNear = mix(pNear, pNear1, tShutter);
+                pFar  = mix(pFar,  pFar1,  tShutter);
+            }
+        }
+
+        float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+        float3 rayOrigin = (isOrtho ? pNear : float3(0.0f)) + params.rayOriginOffset.xyz;
+
+        if (kHasEnvEffects) {
+            bool panorama = params.shutterParams.y > 0.5f;
+            float eye = params.shutterParams.z;
+            if (panorama || eye != 0.0f) {
+                float3 right = params.camRightAndLensRadius.xyz;
+                float3 forward = params.camForwardAndOrthoFlag.xyz;
+                float focus = params.shutterParams.w / max(1e-6f, dot(forward, rayDir));
+                if (panorama) {
+                    float longitude = (uv.x - 0.5f) * (2.0f * kPTPi);
+                    float latitude = (0.5f - uv.y) * kPTPi;
+                    float3 horizontal = forward * cos(longitude) + right * sin(longitude);
+                    right = right * cos(longitude) - forward * sin(longitude);
+                    rayDir = horizontal * cos(latitude) + params.camUpAndFocusDistance.xyz * sin(latitude);
+                    rayOrigin = params.rayOriginOffset.xyz;
+                    focus = params.shutterParams.w;
+                }
+                float3 shift = right * eye;
+                rayOrigin += shift;
+                rayDir = ptSafeNormalize(rayDir * focus - shift, rayDir);
+            }
+            float lensRadius = params.camRightAndLensRadius.w;
+            if (!isOrtho && !panorama && lensRadius > 1e-6f) {
+                float3 camRight = params.camRightAndLensRadius.xyz;
+                float3 camUp = params.camUpAndFocusDistance.xyz;
+                float3 camForward = params.camForwardAndOrthoFlag.xyz;
+                float focusDist = params.camUpAndFocusDistance.w;
+                float cosView = max(dot(rayDir, camForward), 1e-4f);
+                float3 focusPoint = rayOrigin + rayDir * (focusDist / cosView);
+                float2 disk = sampleCinemaAperture7Blade(rngNextFloat(rng), rngNextFloat(rng), rngNextFloat(rng)) * lensRadius;
+                rayOrigin += camRight * disk.x + camUp * disk.y;
+                rayDir = ptSafeNormalize(focusPoint - rayOrigin, rayDir);
+            }
+        }
+
+        intersector<triangle_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle);
+        inter.force_opacity(forced_opacity::opaque);
+        inter.accept_any_intersection(false);
+
+        intersector<triangle_data, instancing> shadowInter;
+        shadowInter.assume_geometry_type(geometry_type::triangle);
+        shadowInter.force_opacity(forced_opacity::opaque);
+        shadowInter.accept_any_intersection(true);
+
+        float3 throughput = float3(1.0f);
+        float3 radiance = float3(0.0f);
+        float alpha = 1.0f;
+        float3 starWay = kHasEnvEffects ? rayDir : float3(0.0f);
+        uint crossings = 0u;
+        bool faded = false;
+
+        bool didHit = false;
+        bool exhaustedPortal = false;
+        intersector<triangle_data, instancing>::result_type hit;
+        uint hitInstIdx = 0u, hitSubmeshIdx = 0u;
+        float4 hitBaseColor = float4(1.0f);
+
+        uint maxPortals = kHasExtendedBSDF ? kPTMaxPortalCrossings : 0u;
+        for (uint pIter = 0u; pIter <= maxPortals; ++pIter) {
+            didHit = false;
+            if (params.hasGeometry != 0u) {
+                ray r;
+                r.origin = rayOrigin;
+                r.direction = rayDir;
+                r.min_distance = 1e-4f;
+                r.max_distance = 1e6f;
+
+                if (!kSettleTies && !kHasAlphaShadow) {
+                    hit = inter.intersect(r, tlas, 0xFFu);
+                    if (hit.type == intersection_type::triangle) {
+                        hitInstIdx = hit.instance_id;
+                        device const PTInstanceMeta& instRef = instances[hitInstIdx];
+                        uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
+                        hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
+                        PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
+                        device const PTMaterial& matRef = materials[smRef.materialIndex];
+                        hitBaseColor = matRef.baseColor * ptInstanceColor(instRef)
+                            * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                        didHit = true;
+                    }
+                } else {
+                    float tie = 0.0f;
+                    for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
+                        bool passed = kSettleTies && tie > 0.0f;
+                        if (!passed) {
+                            hit = inter.intersect(r, tlas, 0xFFu);
+                            if (hit.type != intersection_type::triangle) break;
+                        }
+                        hitInstIdx = hit.instance_id;
+                        uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
+                        hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
+                        if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
+                        if (kSettleTies && tie > 0.0f) {
+                            if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
+                                r.min_distance = tie + max(1e-4f, tie * 1e-4f);
+                                tie = 0.0f;
+                                --maskStep;
+                                continue;
+                            }
+                            hitInstIdx = hit.instance_id;
+                            geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
+                            hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
+                        }
+                        PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
+                        device const PTMaterial& matRef = materials[smRef.materialIndex];
+                        hitBaseColor = matRef.baseColor * ptInstanceColor(instances[hitInstIdx])
+                            * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                        if (kHasAlphaShadow && (matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                            float2 mUV = ptInterpolateHitUV(matRef.maps.base, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
+                            float texAlpha = (matRef.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, mUV, matRef.maps.base, tiles).a : 1.0f;
+                            float hitAlpha = saturate(hitBaseColor.a * texAlpha);
+                            faded = faded || ((matRef.materialFlags & kPTBlend) != 0u && hitAlpha > 0.004f && hitAlpha < 0.996f);
+                            bool passes = (matRef.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha : hitAlpha < matRef.emissiveAndCutoff.w;
+                            if (passes && maskStep + 1u < kPTMaxSheets) {
+                                if (kSettleTies && tie > 0.0f) continue;
+                                r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+                                continue;
+                            }
+                        }
+                        didHit = true;
+                        break;
+                    }
+                }
+            }
+
+            if (kHasExtendedBSDF && didHit && (materials[submeshes[hitSubmeshIdx].materialIndex].materialFlags & kPTRayPortal) != 0u) {
+                if (crossings < kPTMaxPortalCrossings) {
+                    device const PTMaterial& pMat = materials[submeshes[hitSubmeshIdx].materialIndex];
+                    ++crossings;
+                    float3 entry = rayOrigin + rayDir * hit.distance;
+                    rayOrigin = entry * pMat.pbrParams.xyz + pMat.emissiveAndCutoff.xyz;
+                    if (any(pMat.sheenParams.xyz != float3(0.0f))) starWay = rayDir = pMat.sheenParams.xyz;
+                    throughput *= pMat.subsurfaceColorAndFactor.xyz;
+                    continue;
+                } else {
+                    exhaustedPortal = true;
+                    didHit = false;
+                    break;
+                }
+            }
+            break;
+        }
+
+        if (!didHit) {
+            if (exhaustedPortal) {
+                pathRadiance[pathId] = float4(0.0f, 0.0f, 0.0f, 1.0f);
+                pathAov[pathId * 3u + 0u] = half4(0.0h);
+                pathAov[pathId * 3u + 1u] = half4(0.0h);
+                pathDepth[pathId] = 0.0f;
+                pathRng[pathId].w = kWFFlagPathActive;
+            } else {
+                float3 primaryAlbedo = float3(0.0f);
+                if (transparentBg) {
+                    alpha = crossings == 0u ? 0.0f : 1.0f - dot(throughput, float3(1.0f / 3.0f));
+                } else {
+                    float3 sky = hdriVisible
+                        ? sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) + (kHasEnvEffects ? ptNightStars(rayDir, true, params) : float3(0.0f))
+                        : params.backgroundAndAlpha.rgb;
+                    if (kHasEnvEffects && params.fogColorAndDensity.w > 1e-6f) {
+                        float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
+                        sky = mix(sky, params.fogColorAndDensity.rgb, skyFog);
+                    }
+                    radiance += throughput * sky;
+                    primaryAlbedo = saturate(sky);
+                }
+                pathRadiance[pathId] = float4(radiance, alpha);
+                pathAov[pathId * 3u + 0u] = half4(half3(primaryAlbedo), 0.0h);
+                pathAov[pathId * 3u + 1u] = half4(0.0h);
+                pathDepth[pathId] = 0.0f;
+                pathRng[pathId].w = kWFFlagPathActive | (faded ? kWFFlagFaded : 0u);
+            }
+            break;
+        }
+
+        device const PTInstanceMeta& inst = instances[hitInstIdx];
+        PTSubmeshMeta sm = submeshes[hitSubmeshIdx];
+        device const PTMaterial& mat = materials[sm.materialIndex];
+
+        uint triBase = sm.indexOffset + hit.primitive_id * 3u;
+        uint i0 = indices[triBase + 0u];
+        uint i1 = indices[triBase + 1u];
+        uint i2 = indices[triBase + 2u];
+        PTVertex v0 = vertices[sm.vertexOffset + i0];
+        PTVertex v1 = vertices[sm.vertexOffset + i1];
+        PTVertex v2 = vertices[sm.vertexOffset + i2];
+
+        float2 bary = hit.triangle_barycentric_coord;
+        float w0 = max(0.0f, 1.0f - bary.x - bary.y);
+        float3 localPos = v0.positionAndU.xyz * w0 + v1.positionAndU.xyz * bary.x + v2.positionAndU.xyz * bary.y;
+        float3 localN   = v0.normalAndV.xyz   * w0 + v1.normalAndV.xyz   * bary.x + v2.normalAndV.xyz   * bary.y;
+        float3 worldP = (inst.modelMatrix * float4(localPos, 1.0f)).xyz;
+
+        float3 edgeA = (inst.modelMatrix * float4(v1.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 edgeB = (inst.modelMatrix * float4(v2.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 face = cross(edgeA, edgeB);
+        float major = max(max(abs(face.x), abs(face.y)), abs(face.z));
+        float3 geomN = ptSafeNormalize(face / max(major, 1e-30f), float3(0.0f, 1.0f, 0.0f));
+        if ((inst.flags & kPTInstFlagNegativeScale) != 0u) geomN = -geomN;
+
+        float3x3 normalMat = float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz, inst.normalMatrixCol2.xyz);
+        float3 smoothN = ptSafeNormalize(normalMat * localN, geomN);
+        bool frontFace = (dot(rayDir, geomN) < 0.0f);
+        float3 Ng = frontFace ? geomN : -geomN;
+        float3 N = (dot(smoothN, Ng) >= 0.0f) ? smoothN : -smoothN;
+        float3 V = -rayDir;
+        if (dot(N, V) < 1e-4f && (!calibrated || (kHasExtendedBSDF && mat.coatTransParams.z > 0.0f))) N = Ng;
+
+        if (mat.normalTexIndex >= 0) {
+            float2 uv0 = mapUV(mat.maps.normal, i0, float2(v0.positionAndU.w, v0.normalAndV.w), coordinates);
+            float2 uv1 = mapUV(mat.maps.normal, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
+            float2 uv2 = mapUV(mat.maps.normal, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
+            float2 duv1 = uv1 - uv0, duv2 = uv2 - uv0;
+            float det = duv1.x * duv2.y - duv1.y * duv2.x;
+            float3 triT, triB;
+            if (abs(det) > 1e-8f) {
+                float invDet = 1.0f / det;
+                float3 rawT = (edgeA * duv2.y - edgeB * duv1.y) * invDet;
+                float3 rawB = (edgeB * duv1.x - edgeA * duv2.x) * invDet;
+                triT = ptSafeNormalize(rawT - N * dot(rawT, N), float3(1.0f, 0.0f, 0.0f));
+                triB = cross(N, triT) * ((dot(cross(N, triT), rawB) < 0.0f) ? -1.0f : 1.0f);
+            } else {
+                ptMakeOrthoBasis(N, triT, triB);
+            }
+            float3 nSample = sampleSurfaceMap(normalArray, texSampler,
+                ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
+            float nScale = max(mat.pbrParams.w, 0.0f);
+            float3 nTS = ptSafeNormalize(float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f), float3(0.0f, 0.0f, 1.0f));
+            float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
+            if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) N = mappedN;
+        }
+
+        float4 texSample = (mat.baseColorTexIndex >= 0)
+            ? sampleSurfaceMap(baseColorArray, texSampler,
+                ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
+            : float4(1.0f);
+        float3 baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
+        float surroundings = 1.0f;
+        if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
+            float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
+            surroundings = mix(1.0f, sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r, saturate(mat.pbrParams.z));
+        }
+        float3 emissiveTex = (mat.emissiveTexIndex >= 0)
+            ? sampleSurfaceMap(emissiveArray, texSampler,
+                ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
+            : float3(1.0f);
+        float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
+        float metallic = saturate(mat.pbrParams.x);
+        float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
+        if (mat.metallicRoughnessTexIndex >= 0) {
+            float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
+                ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
+            roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
+            metallic = saturate(metallic * mrSample.b);
+        }
+        float clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
+        float clearcoatRoughness = kHasExtendedBSDF ? clamp(mat.coatTransParams.y, 0.02f, 1.0f) : 0.02f;
+        float transmission = kHasExtendedBSDF ? (saturate(mat.coatTransParams.z) * (1.0f - metallic)) : 0.0f;
+        float ior = max(mat.coatTransParams.w, 1.01f);
+        float3 sheenColor = kHasExtendedBSDF ? max(mat.sheenParams.rgb, float3(0.0f)) : float3(0.0f);
+        float sheenRoughness = kHasExtendedBSDF ? clamp(mat.sheenParams.w, calibrated ? 0.2f : 0.05f, 1.0f) : 0.5f;
+        float iridFactor = kHasExtendedBSDF ? saturate(mat.iridescenceFactor) : 0.0f;
+        float iridThicknessNM = kHasExtendedBSDF ? clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f) : 420.0f;
+        float sssFactor = kHasExtendedBSDF ? (saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission)) : 0.0f;
+        float3 sssColor = kHasExtendedBSDF ? max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f)) : float3(0.02f);
+
+        if (kHasPatterns) {
+            uint ptPatternCode = (mat.materialFlags >> 8u) & 0xFFu;
+            if (ptPatternCode != 0u) {
+                float ptPatternScale = float(mat.materialFlags >> 16u) * 0.01f;
+                float3 objScale = float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz));
+                float3 metricPos = localPos * objScale;
+                emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
+                N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
+            }
+        }
+        if (calibrated && transmission == 0.0f) N = ptAdjustedGlossNormal(N, V, Ng);
+
+        // Primary AOVs
+        pathAov[pathId * 3u + 0u] = half4(half3(max(baseColor, saturate(emissive))), 0.0h);
+        pathAov[pathId * 3u + 1u] = half4(half3(N), 1.0h);
+        pathDepth[pathId] = hit.distance;
+
+        const bool traveledInside = kHasExtendedBSDF && !frontFace && (mat.materialFlags & kPTOpenSurface) == 0u;
+        const float tintDepth = kHasExtendedBSDF ? as_type<float>(mat.maps.pointColor.y) : 0.0f;
+        if (kHasExtendedBSDF) {
+            if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
+                throughput *= exp(-(-log(max(baseColor, float3(0.02f))) * 0.45f) * max(hit.distance, 0.0f));
+            } else if (traveledInside && sssFactor > 1e-3f) {
+                throughput *= exp(-(-log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f))) * max(hit.distance, 0.0f));
+            }
+        }
+        if (kHasEnvEffects && params.fogColorAndDensity.w > 1e-6f) {
+            float hitFog = ptComputeHeightFogFactor(rayOrigin, rayDir, hit.distance, params.fogColorAndDensity, params.fogHeightParams);
+            if (hitFog > 1e-5f) {
+                radiance += throughput * params.fogColorAndDensity.rgb * hitFog;
+                throughput *= (1.0f - hitFog);
+            }
+        }
+
+        float3 T, B;
+        ptMakeOrthoBasis(N, T, B);
+        if (kHasExtendedBSDF) {
+            if (mat.maps.closure.x > 0.0f || mat.maps.closure.z > 0.0f) {
+                T = ptSafeNormalize(edgeA - N * dot(N, edgeA), T);
+                B = cross(N, T);
+            }
+            if (mat.maps.closure.y > 0.0f) {
+                float tr = exp(-mat.maps.closure.y / max(0.05f, abs(dot(N, V))));
+                radiance += throughput * baseColor * (1.0f - tr);
+                throughput *= tr;
+            }
+            if (mat.maps.closure.z > 0.0f) {
+                float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
+                radiance += throughput * baseColor * fiber * 0.25f;
+            }
+        }
+        if (any(emissive > float3(0.0f))) radiance += throughput * emissive;
+
+        float4 energy = calibrated ? ptSurfaceEnergy(dot(V, N), roughness, ior, baseColor, metallic) : float4(1.0f);
+        float3 magnitude = abs(worldP);
+        float pScale = max(max(magnitude.x, magnitude.y), max(magnitude.z, hit.distance));
+        float offset = calibrated ? max(nearRay, pScale * 1e-6f) : max(1e-3f, hit.distance * 1e-4f);
+        float insideOffset = calibrated ? offset : max(1.5e-3f, hit.distance * 1.5e-4f);
+        float3 shadowOrigin = worldP + Ng * offset;
+        const bool outside = frontFace || ((mat.materialFlags & kPTOpenSurface) != 0u && transmission == 0.0f);
+        bool allowNEE = outside && (calibrated || transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
+
+        // Inline Bounce-0 NEE with coherent hardware shadow rays (ZERO shadowQueue DRAM traffic / ZERO atomics!)
+        if (allowNEE && params.lightCount > 0u) {
+            PTLightChoice choice;
+            if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, sm.lightMask, units, worldP, N, 8u,
+                                                       params.lightCount > lightExtra[3] ? rngNextFloat(rng) : 0.0f);
+            uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
+            for (uint n = 0u; n < rounds; ++n) {
+                const uint li = kShapedLights && choice.some ? choice.light[n] : n;
+                if (kShapedLights ? !ptReceives(lightExtra, sm.lightMask, li) : (sm.lightMask & (1u << li)) == 0u) continue;
+                PTLightUniform light = lights[li];
+                uint kind = uint(light.positionAndKind.w + 0.5f);
+                float3 lightColor = light.colorAndIntensity.rgb;
+                float intensity = light.colorAndIntensity.w;
+                if (units) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
+                float panelShare = 1.0f;
+                if (kShapedLights) {
+                    if (choice.some) lightColor *= choice.share[n];
+                    if (kind == 3u) panelShare = ptPanelShare(ptLightShape(lightExtra, li));
+                    if (units) intensity /= panelShare;
+                }
+                if (intensity <= 0.0f) continue;
+
+                float areaPDF = 0.0f;
+                bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u && roughness < 0.32f &&
+                    mat.maps.closure.x == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
+                float3 L;
+                float attenuation = 1.0f;
+                float shadowMaxDist = 1e5f;
+
+                if (kind == 0u) {
+                    L = ptSafeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
+                    if (kShapedLights && ptLightShape(lightExtra, li).size > 0.0f)
+                        attenuation = ptAimInCone(L, ptLightShape(lightExtra, li).size, ptSamplePair(rng, dimension, sequence, calibrated));
+                } else if (kind == 3u) {
+                    float areaW = max(light.spotParams.x, units ? 1e-4f : 1e-3f);
+                    float areaH = max(light.spotParams.y, units ? 1e-4f : 1e-3f);
+                    float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                    float3 areaRight, areaUp;
+                    ptAreaFrame(areaDir, light.spotParams.w, areaRight, areaUp);
+                    if (glossyRay) {
+                        float nv = max(dot(V, N), 1e-4f);
+                        float a = max(roughness * roughness, 0.0025f);
+                        float2 draw = ptSamplePair(rng, dimension, sequence, calibrated);
+                        float3 localH = sampleGGXVNDF(float3(dot(V, T), dot(V, B), nv), a, draw.x, draw.y);
+                        float3 H = ptSafeNormalize(T * localH.x + B * localH.y + N * localH.z, N);
+                        float3 R = reflect(-V, H);
+                        float incidence = -dot(R, areaDir);
+                        float nl = dot(R, N);
+                        if (incidence > 1e-5f && nl > 0.0f && dot(R, Ng) > 0.0f) {
+                            float t = dot(worldP - light.positionAndKind.xyz, areaDir) / incidence;
+                            float3 rel = worldP + t * R - light.positionAndKind.xyz;
+                            if (t > 3.0f * nearRay && abs(dot(rel, areaRight)) < areaW * 0.5f && abs(dot(rel, areaUp)) < areaH * 0.5f &&
+                                (!kShapedLights || ptOnPanel(ptLightShape(lightExtra, li), float2(dot(rel, areaRight) / areaW, dot(rel, areaUp) / areaH)))) {
+                                float3 F = ptSurfaceFresnel(saturate(dot(V, H)), baseColor, metallic, ior);
+                                if (transmission > 1e-3f) F = mix(F, float3(ptInterfaceReflectance(dot(V, H), 1.0f / ior)), transmission);
+                                float weight = ptGGXG2OverG1(nv, nl, a) * ptPowerWeight(ptGlossPDF(dot(N, H), nv, a), t * t / (areaW * areaH * panelShare * incidence));
+                                if (light.directionAndRange.w > 0.0f) {
+                                    float q = t / light.directionAndRange.w;
+                                    float w = saturate(1.0f - q * q * q * q);
+                                    weight *= w * w;
+                                }
+                                float3 reflected = throughput * lightColor * intensity * F * energy.rgb * weight;
+                                if (kShapedLights)
+                                    reflected *= ptLightPattern(lightExtra, ptLightShape(lightExtra, li), 3u, -R, float2(dot(rel, areaRight) / areaW, dot(rel, areaUp) / areaH));
+                                ray testRay;
+                                testRay.origin = shadowOrigin;
+                                testRay.direction = R;
+                                testRay.min_distance = nearRay;
+                                testRay.max_distance = t - 2.0f * nearRay;
+                                bool blocked = light.spotParams.z > 0.5f && shadowInter.intersect(testRay, tlas, 0xFFu).type != intersection_type::none;
+                                if (!blocked) radiance += reflected;
+                            }
+                        }
+                    }
+                    float2 uvLight = ptSamplePair(rng, dimension, sequence, calibrated);
+                    uvLight = kShapedLights ? ptPanelPoint(ptLightShape(lightExtra, li), uvLight) : uvLight - 0.5f;
+                    float3 samplePos = light.positionAndKind.xyz + areaRight * (uvLight.x * areaW) + areaUp * (uvLight.y * areaH);
+                    float3 toLight = samplePos - worldP;
+                    float distSq = max(dot(toLight, toLight), 1e-4f);
+                    float dist = sqrt(distSq);
+                    L = toLight / dist;
+                    shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                    float cosLight = max(dot(-L, areaDir), 0.0f);
+                    if (cosLight <= 1e-4f) continue;
+                    areaPDF = distSq / (cosLight * areaW * areaH * panelShare);
+                    attenuation = (cosLight * areaW * areaH * panelShare) / (units ? distSq : max(distSq, 1e-3f));
+                    if (light.directionAndRange.w > 0.0f) {
+                        float ratio = dist / light.directionAndRange.w;
+                        float r2 = ratio * ratio;
+                        float w = saturate(1.0f - r2 * r2);
+                        attenuation *= w * w;
+                    }
+                    if (kShapedLights) lightColor *= ptLightPattern(lightExtra, ptLightShape(lightExtra, li), 3u, -L, uvLight);
+                } else {
+                    float3 toLight = light.positionAndKind.xyz - worldP;
+                    float distSq = max(dot(toLight, toLight), 1e-4f);
+                    float dist = sqrt(distSq);
+                    L = toLight / dist;
+                    shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                    attenuation = 1.0f / distSq;
+                    if (light.directionAndRange.w > 0.0f) {
+                        float ratio = dist / light.directionAndRange.w;
+                        float r2 = ratio * ratio;
+                        float w = saturate(1.0f - r2 * r2);
+                        attenuation *= w * w;
+                    }
+                    if (kind == 2u) {
+                        float3 spotDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                        float cosAngle = dot(-L, spotDir);
+                        float innerCos = light.spotParams.x, outerCos = light.spotParams.y;
+                        attenuation *= (innerCos > outerCos + 1e-5f) ? smoothstep(outerCos, innerCos, cosAngle) : ((cosAngle >= outerCos) ? 1.0f : 0.0f);
+                    }
+                    if (kShapedLights) {
+                        device const PTLightShape& shape = ptLightShape(lightExtra, li);
+                        lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
+                        if (shape.size > 0.0f) {
+                            if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                            shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                        }
+                    }
+                }
+
+                float NdotL = dot(N, L);
+                if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f)) continue;
+                if (NdotL <= 1e-4f && sssFactor > 1e-3f) {
+                    radiance += throughput * ptSkinGlow(N, V, L, NdotL, sssFactor, sssColor, baseColor) * lightColor * (intensity * attenuation);
+                    continue;
+                }
+
+                float3 shadowTransmittance = float3(1.0f);
+                bool occluded = false;
+                if (light.spotParams.z > 0.5f) {
+                    ray sRay;
+                    sRay.origin = shadowOrigin;
+                    sRay.direction = L;
+                    sRay.min_distance = nearRay;
+                    sRay.max_distance = shadowMaxDist;
+                    if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+                        occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
+                    } else {
+                        intersector<triangle_data, instancing>::result_type sHit;
+                        PTPlace place;
+                        place.count = 0u;
+                        for (uint sStep = 0u; ; ++sStep) {
+                            if (sStep >= kPTMaxSheets) { occluded = true; break; }
+                            bool another = kSettleTies && place.count > 0u;
+                            if (another) {
+                                --place.count;
+                                sHit.instance_id = place.surface[place.count].x;
+                                sHit.geometry_id = place.surface[place.count].y;
+                                sHit.primitive_id = place.surface[place.count].z;
+                                sHit.triangle_barycentric_coord = place.at[place.count];
+                            } else {
+                                sHit = inter.intersect(sRay, tlas, 0xFFu);
+                                if (sHit.type != intersection_type::triangle) break;
+                            }
+                            device const PTInstanceMeta& sInst = instances[sHit.instance_id];
+                            uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
+                            PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
+                                (ptSolid(materials[sSm.materialIndex], units) ||
+                                 !ptGather(sRay, tlas, instances, submeshes, materials, units, sHit, place))) {
+                                occluded = true;
+                                break;
+                            }
+                            device const PTMaterial& sMat = materials[sSm.materialIndex];
+                            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst)
+                                * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
+                            if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                                float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                                float texAlpha = (sMat.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).a : 1.0f;
+                                float sAlpha = saturate(sBaseColor.a * texAlpha);
+                                if ((sMat.materialFlags & kPTBlend) != 0u) {
+                                    shadowTransmittance *= 1.0f - sAlpha;
+                                    if (all(shadowTransmittance < 0.002f)) { occluded = true; break; }
+                                    if (kSettleTies && place.count > 0u) continue;
+                                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                                    continue;
+                                }
+                                if (sAlpha < sMat.emissiveAndCutoff.w) {
+                                    if (kSettleTies && place.count > 0u) continue;
+                                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                                    continue;
+                                }
+                            }
+                            float sMetal = saturate(sMat.pbrParams.x);
+                            if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {
+                                sMetal *= sampleSurfaceMap(metallicRoughnessArray, texSampler,
+                                    ptInterpolateHitUV(sMat.maps.combined, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices),
+                                    sMat.maps.combined, tiles).b;
+                            }
+                            float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMetal));
+                            if (!units && sTrans > 0.05f) {
+                                float3 sCol = sBaseColor.rgb;
+                                float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);
+                                if (sMat.baseColorTexIndex >= 0) {
+                                    float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                                    sCol *= sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).rgb;
+                                }
+                                if (kHasPatterns) {
+                                    uint sPat = (sMat.materialFlags >> 8u) & 0xFFu;
+                                    if (sPat != 0u) {
+                                        float sScale = float(sMat.materialFlags >> 16u) * 0.01f;
+                                        uint sTriBase = sSm.indexOffset + sHit.primitive_id * 3u;
+                                        PTVertex sv0 = vertices[sSm.vertexOffset + indices[sTriBase + 0u]];
+                                        PTVertex sv1 = vertices[sSm.vertexOffset + indices[sTriBase + 1u]];
+                                        PTVertex sv2 = vertices[sSm.vertexOffset + indices[sTriBase + 2u]];
+                                        float2 sb = sHit.triangle_barycentric_coord;
+                                        float sw0 = max(0.0f, 1.0f - sb.x - sb.y);
+                                        float3 sLocalP = sv0.positionAndU.xyz * sw0 + sv1.positionAndU.xyz * sb.x + sv2.positionAndU.xyz * sb.y;
+                                        float3 sObjScale = float3(length(sInst.modelMatrix[0].xyz), length(sInst.modelMatrix[1].xyz), length(sInst.modelMatrix[2].xyz));
+                                        ptApplyProceduralSurfacePattern(sPat, sScale, sLocalP * sObjScale, sCol, sRough);
+                                    }
+                                }
+                                if (dot(sCol, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f) { occluded = true; break; }
+                                float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
+                                shadowTransmittance *= sqrt(max(slabTint, float3(0.005f)));
+                                if (max(shadowTransmittance.r, max(shadowTransmittance.g, shadowTransmittance.b)) < 0.01f) { occluded = true; break; }
+                                if (kSettleTies && place.count > 0u) continue;
+                                sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                                continue;
+                            }
+                            occluded = true;
+                            break;
+                        }
+                    }
+                }
+                if (!occluded) {
+                    float3 diffuseBRDF;
+                    float3 brdfNdotL = evaluateDirectBRDF(
+                        N, V, L, baseColor, metallic, roughness, clearcoat, clearcoatRoughness,
+                        transmission, ior, sheenColor, sheenRoughness, iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
+                    );
+                    if (calibrated && sssFactor > 1e-3f) {
+                        float edge = 1.0f - saturate(NdotL);
+                        float3 glow = ptSkinGlow(N, V, L, 0.0f, sssFactor, sssColor, baseColor) * (edge * edge);
+                        brdfNdotL += glow;
+                        diffuseBRDF += glow;
+                    }
+                    if (glossyRay) {
+                        float3 H = ptSafeNormalize(V + L, N);
+                        float nv = max(dot(V, N), 1e-4f);
+                        float weight = dot(L, Ng) > 0.0f ? ptPowerWeight(areaPDF, ptGlossPDF(dot(N, H), nv, max(roughness * roughness, 0.0025f))) : 0.0f;
+                        brdfNdotL = diffuseBRDF + weight * (brdfNdotL - diffuseBRDF);
+                    }
+                    radiance += throughput * brdfNdotL * lightColor * shadowTransmittance * (intensity * attenuation);
+                }
+            }
+        }
+
+        // Write bounce-0 radiance right away (even if maxBounces == 1 and path ends here!)
+        pathRadiance[pathId] = float4(radiance, alpha);
+
+        // If maxBounces == 1 and no extended BSDF (no glass/transmission continuation), we are completely DONE!
+        if (maxBounces <= 1u && !kHasExtendedBSDF) {
+            pathRng[pathId].w = kWFFlagPathActive | (faded ? kWFFlagFaded : 0u);
+            break;
+        }
+
+        // BSDF importance sampling for bounce 1
+        float3 Ve = float3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4f));
+        float NdotV = max(dot(N, V), 1e-4f);
+        float f0Dielectric = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+        float3 F0 = mix(float3(f0Dielectric), baseColor, metallic);
+        if (iridFactor > 1e-4f) {
+            float3 iridSpec = ptEvalThinFilmIridescence(NdotV, iridThicknessNM, 1.42f);
+            F0 = mix(F0, clamp(mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic), float3(0.02f), float3(1.0f)), iridFactor);
+        }
+        float FcCoat = (outside && clearcoat > 1e-4f) ? (ptFresnelSchlickScalar(NdotV, 0.04f) * clearcoat) : 0.0f;
+        float pCoat = clamp(FcCoat, 0.0f, 0.85f);
+        float2 decision = calibrated ? ptSamplePair(rng, dimension, sequence, true) : float2(rngNextFloat(rng), 0.0f);
+        float uLobe = decision.x;
+        float2 scatter = ptSamplePair(rng, dimension, sequence, calibrated);
+        float u1 = scatter.x, u2 = scatter.y;
+
+        float3 nextDir = float3(0.0f);
+        float3 nextOrigin = shadowOrigin;
+        float rouletteEta = 1.0f;
+        float matte = 0.0f, minAlpha = 0.0f;
+        float3 inside = float3(0.0f);
+        uint transmissionMask = 0u, primaryLobe = 0u;
+        int spectralChannel = -1;
+        bool clearStep = false, clearView = true, validNext = true;
+
+        if (kHasExtendedBSDF && uLobe < pCoat) {
+            primaryLobe = 1u;
+            if (kHasEnvEffects) starWay = ptStarWay(starWay, clearcoatRoughness, reflect(-V, N));
+            matte = max(matte, smoothstep(0.3f, 0.7f, clearcoatRoughness));
+            float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
+            float3 Hlocal = sampleGGXVNDF(Ve, alphaCC, u1, u2);
+            float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+            nextDir = reflect(-V, H);
+            float NdotL = dot(N, nextDir);
+            if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
+                validNext = false;
+            } else {
+                throughput *= (ptFresnelSchlickScalar(max(dot(V, H), 0.0f), 0.04f) * clearcoat * ptGGXG2OverG1(NdotV, NdotL, alphaCC) * surroundings) / max(pCoat, 1e-4f);
+            }
+        } else {
+            float invBaseProb = kHasExtendedBSDF ? (1.0f / max(1.0f - pCoat, 1e-4f)) : 1.0f;
+            float baseAtten = kHasExtendedBSDF ? ((1.0f - FcCoat) * invBaseProb) : 1.0f;
+            float uBase = kHasExtendedBSDF ? ((uLobe - pCoat) * invBaseProb) : uLobe;
+
+            if (kHasExtendedBSDF && transmission > 1e-3f && uBase < transmission) {
+                primaryLobe = 1u;
+                float dispersion = saturate(mat.dispersion);
+                float effectiveIOR = ior;
+                if (dispersion > 1e-4f && ior > 1.05f) {
+                    spectralChannel = min(int(rngNextFloat(rng) * 3.0f), 2);
+                    throughput *= (spectralChannel == 0) ? float3(3.0f, 0.0f, 0.0f) : ((spectralChannel == 1) ? float3(0.0f, 3.0f, 0.0f) : float3(0.0f, 0.0f, 3.0f));
+                    effectiveIOR = max(1.01f, ior + ((spectralChannel == 0) ? -1.0f : ((spectralChannel == 2) ? 1.0f : 0.0f)) * dispersion * 0.14f * (ior - 1.0f));
+                }
+                float alphaG = max(roughness * roughness, 0.001f);
+                float3 H = N;
+                if (roughness >= 0.04f) {
+                    float3 Hl = sampleGGXVNDF(Ve, alphaG, u1, u2);
+                    H = ptSafeNormalize(T * Hl.x + B * Hl.y + N * Hl.z, N);
+                }
+                float f0Disp = pow((effectiveIOR - 1.0f) / (effectiveIOR + 1.0f), 2.0f);
+                float eta = frontFace ? (1.0f / effectiveIOR) : effectiveIOR;
+                float cosI = clamp(dot(V, H), 0.0f, 1.0f);
+                float sin2T = eta * eta * max(0.0f, 1.0f - cosI * cosI);
+                float Fr = calibrated ? ptInterfaceReflectance(cosI, eta) : ptFresnelSchlickScalar(cosI, f0Disp);
+                bool tir = (sin2T >= 1.0f);
+                const bool deep = tintDepth > 0.0f && (mat.materialFlags & kPTOpenSurface) == 0u;
+                float3 interfaceTint = deep ? float3(1.0f) : sqrt(max(baseColor, float3(0.0f)));
+                float tintWeight = calibrated && roughness >= 0.04f && !tir ? max(0.05f, dot(interfaceTint, float3(1.0f / 3.0f))) : 1.0f;
+                float normalization = Fr + (1.0f - Fr) * tintWeight;
+                if (tir || (calibrated ? decision.y : rngNextFloat(rng)) < Fr / normalization) {
+                    nextDir = reflect(-V, H);
+                    if (dot(Ng, nextDir) <= 0.0f) nextDir = reflect(-V, Ng);
+                    float3 reflTint = (iridFactor > 1e-4f) ? mix(float3(1.0f), ptEvalThinFilmIridescence(cosI, iridThicknessNM, 1.38f) * 1.35f, iridFactor) : float3(1.0f);
+                    throughput *= reflTint * (calibrated ? baseAtten * normalization : baseAtten / max(transmission, 1e-4f));
+                } else {
+                    nextDir = refract(-V, H, eta);
+                    if (dot(nextDir, nextDir) < 1e-6f) {
+                        nextDir = reflect(-V, Ng);
+                    } else {
+                        nextDir = ptSafeNormalize(nextDir, -Ng);
+                        primaryLobe = 2u;
+                        if (calibrated) {
+                            if (dot(nextDir, Ng) >= 0.0f) validNext = false;
+                            if (validNext && units && params.lightCount > 0u) transmissionMask = sm.lightMask;
+                            rouletteEta /= eta * eta;
+                        }
+                        if (validNext) {
+                            nextOrigin = worldP - Ng * insideOffset;
+                            float3 tint = calibrated ? interfaceTint * (eta * eta * normalization / tintWeight)
+                                                     : (frontFace && !deep ? mix(float3(1.0f), baseColor, 0.35f) : float3(1.0f));
+                            if (deep) inside = frontFace ? -log(clamp(baseColor, 1e-3f, 1.0f)) / tintDepth : float3(0.0f);
+                            throughput *= tint * (calibrated ? baseAtten : baseAtten / max(transmission, 1e-4f));
+                        }
+                    }
+                }
+                if (validNext) {
+                    if (kHasEnvEffects) starWay = ptStarWay(starWay, roughness, nextDir);
+                    if (calibrated && roughness >= 0.04f) throughput *= ptGGXG2OverG1(NdotV, abs(dot(N, nextDir)), alphaG);
+                    clearStep = calibrated && 1u < kPTMaxClearBounces && (!frontFace || dot(Ng, nextDir) < 0.0f);
+                }
+            } else {
+                float pOpaque = max(1.0f - transmission, 1e-4f);
+                float uOpaque = saturate((uBase - transmission) / pOpaque);
+                float opaqueWeight = (calibrated ? baseAtten : baseAtten / pOpaque) * surroundings;
+                float3 Fview = calibrated && iridFactor == 0.0f ? ptSurfaceFresnel(NdotV, baseColor, metallic, ior) : ptFresnelSchlick(NdotV, F0);
+                float3 diffuseView = calibrated && iridFactor == 0.0f ? float3(energy.w) : Fview;
+                float specW = max(ptLuminance(Fview), 1e-4f);
+                float diffW = (1.0f - metallic) * max(ptLuminance(baseColor * (1.0f - diffuseView)), 1e-4f);
+                float fiberPeak = calibrated ? max(sheenColor.r, max(sheenColor.g, sheenColor.b)) : 0.0f;
+                bool fibrous = fiberPeak > 1e-5f;
+                float3 fibers = fibrous ? ptSheenBalance(NdotV, sheenRoughness, fiberPeak) : float3(1.0f, 1.0f, 0.0f);
+                if (fibrous) diffW += ptLuminance(sheenColor) * fibers.z;
+                float pSpec = (metallic > 0.99f && !fibrous) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
+
+                if (uOpaque < pSpec) {
+                    primaryLobe = 1u;
+                    if (roughness > 0.25f) clearView = false;
+                    if (kHasEnvEffects) starWay = ptStarWay(starWay, roughness, reflect(-V, N));
+                    matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
+                    float alphaM = max(roughness * roughness, 0.0025f);
+                    float3 Hlocal = sampleGGXVNDF(Ve, alphaM, u1, u2);
+                    float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+                    nextDir = reflect(-V, H);
+                    float NdotL = dot(N, nextDir);
+                    if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
+                        validNext = false;
+                    } else {
+                        float VdotH = max(dot(V, H), 0.0f);
+                        float3 Fh = calibrated && iridFactor == 0.0f ? ptSurfaceFresnel(VdotH, baseColor, metallic, ior) : ptFresnelSchlick(VdotH, F0);
+                        throughput *= (energy.rgb * Fh * ptGGXG2OverG1(NdotV, NdotL, alphaM)) * (opaqueWeight / max(pSpec, 1e-4f));
+                        if (fibrous) throughput *= fibers.y;
+                    }
+                } else {
+                    starWay = float3(0.0f);
+                    matte = 1.0f;
+                    clearView = false;
+                    float3 Llocal = sampleCosineHemisphere(u1, u2);
+                    float pSSS = sssFactor * 0.46f;
+                    if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
+                        nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
+                        if (dot(Ng, nextDir) >= 0.0f) nextDir = ptSafeNormalize(nextDir - Ng * (0.05f + dot(Ng, nextDir)), -Ng);
+                        nextOrigin = worldP - Ng * insideOffset;
+                        throughput *= (frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f)) * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
+                    } else {
+                        if (calibrated && ambientIntensity > 0.0f) {
+                            Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
+                        }
+                        nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
+                        if (dot(Ng, nextDir) <= 0.0f) nextDir = ptSafeNormalize(nextDir + Ng * (0.05f - dot(Ng, nextDir)), Ng);
+                        float3 H = ptSafeNormalize(V + nextDir, N);
+                        float VdotH = max(dot(V, H), 0.0f);
+                        float3 diffuseF = calibrated && iridFactor == 0.0f ? float3(energy.w) : ptFresnelSchlick(VdotH, F0);
+                        if (calibrated) minAlpha = max(minAlpha, 0.5f * sqrt(max(0.0f, 1.0f - dot(nextDir, N) * kPTInvPi)));
+                        float3 diffColor = (1.0f - diffuseF) * (1.0f - metallic) * baseColor;
+                        float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+                        if (fibrous) {
+                            float lobe = ptDistributionCharlie(max(dot(N, H), 0.0f), sheenRoughness)
+                                * ptVisibilityAshikhmin(NdotV, max(dot(N, nextDir), 0.0f)) * kPTPi;
+                            diffColor = diffColor * fibers.y + sheenColor * (lobe * fibers.x);
+                        } else if (sheenMax > 1e-5f) {
+                            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+                            diffColor = diffColor * sheenScale + sheenColor * (0.25f + 0.5f * pow(1.0f - NdotV, 2.0f));
+                        }
+                        throughput *= diffColor * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
+                    }
+                }
+            }
+        }
+
+        if (validNext && all(isfinite(throughput)) && max(throughput.r, max(throughput.g, throughput.b)) > 1e-5f &&
+            (1u < maxBounces || (kHasExtendedBSDF && (transmissionMask != 0u || clearStep)))) {
+            pathThroughput[pathId] = float4(throughput, rouletteEta);
+            uint packedFlags = 1u
+                | (clearStep ? kWFFlagClearStep : 0u)
+                | (clearView ? kWFFlagClearView : 0u)
+                | (faded ? kWFFlagFaded : 0u)
+                | ((primaryLobe & 3u) << 9u)
+                | ((uint(spectralChannel + 1) & 3u) << 11u)
+                | ((crossings & 15u) << 13u)
+                | kWFFlagPathActive;
+            pathRng[pathId] = uint4(rng, dimension, sequence, packedFlags);
+            pathAux[pathId] = float4(1.0f, matte, minAlpha, as_type<float>(transmissionMask));
+            if (kHasExtendedBSDF) pathInside[pathId] = float4(inside, hit.distance);
+            if (kHasEnvEffects) pathAov[pathId * 3u + 2u] = half4(half3(starWay), 0.0h);
+
+            nextRayOut.ox = nextOrigin.x; nextRayOut.oy = nextOrigin.y; nextRayOut.oz = nextOrigin.z;
+            nextRayOut.dx = nextDir.x;    nextRayOut.dy = nextDir.y;    nextRayOut.dz = nextDir.z;
+            outBin = uchar(wfOctBin64(nextDir));
+            alive = true;
+        } else {
+            pathRng[pathId].w = kWFFlagPathActive | (faded ? kWFFlagFaded : 0u);
+        }
+    } while (false);
+
+    uint aliveFlag = alive ? 1u : 0u;
+    uint laneOff = simd_prefix_exclusive_sum(aliveFlag);
+    uint groupCnt = simd_sum(aliveFlag);
+    uint base = 0u;
+    if (groupCnt > 0u && simdLane == 0u) {
+        base = atomic_fetch_add_explicit(&ctrl->nextCount, groupCnt, memory_order_relaxed);
+    }
+    base = simd_broadcast_first(base);
+    if (alive) {
+        uint dst = base + laneOff;
+        raysB[dst] = nextRayOut;
+        queueB[dst] = pathId;
+        rayBins[dst] = outBin;
+        atomic_fetch_add_explicit(&ctrl->binCounts[uint(outBin)], 1u, memory_order_relaxed);
+    }
+}
+
+// Stage 2: Dedicated ultra-lean hardware RTU intersection kernel (bounces >= 1, ZERO intersection_query!).
+// Any rare hit on a coplanar overlapping triangle is queued into queueB for wf_settle_ties.
+kernel void wf_intersect(
+    uint slot [[thread_position_in_grid]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    instance_acceleration_structure tlas [[buffer(1)]],
+    device const PTVertex* vertices [[buffer(2)]],
+    device const uint* indices [[buffer(3)]],
+    device const PTSubmeshMeta* submeshes [[buffer(4)]],
+    device const PTInstanceMeta* instances [[buffer(5)]],
+    device const PTMaterial* materials [[buffer(6)]],
+    device const float2* coordinates [[buffer(9)]],
+    device const uint2* tiles [[buffer(10)]],
+    device WFControl* ctrl [[buffer(16)]],
+    device const WFRay* raysA [[buffer(17)]],
+    device const uint* queueA [[buffer(19)]],
+    device uint* queueB [[buffer(20)]],
+    device WFHit* hits [[buffer(22)]],
+    device uint4* pathRng [[buffer(25)]],
+    texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
+    sampler texSampler [[sampler(1)]]
+) {
+#pragma METAL fp math_mode(relaxed)
+    if (slot >= ctrl->currentActive) return;
+
+    WFHit outHit;
+    outHit.dist = 0.0f;
+    outHit.instIdx = 0xFFFFFFFFu;
+    outHit.submeshIdx = 0u;
+    outHit.primId = 0u;
+    outHit.bx = 0.0f;
+    outHit.by = 0.0f;
+
+    if (params.hasGeometry != 0u) {
+        const bool calibrated = params.passInfo.w != 0u;
+        const float nearRay = calibrated ? 5e-5f : 1e-3f;
+        WFRay wr = raysA[slot];
+        ray r;
+        r.origin = float3(wr.ox, wr.oy, wr.oz);
+        r.min_distance = nearRay;
+        r.direction = float3(wr.dx, wr.dy, wr.dz);
+        r.max_distance = 1e6f;
+
+        intersector<triangle_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle);
+        inter.force_opacity(forced_opacity::opaque);
+        inter.accept_any_intersection(false);
+
+        if (!kHasAlphaShadow) {
+            auto hit = inter.intersect(r, tlas, 0xFFu);
+            if (hit.type == intersection_type::triangle) {
+                uint instIdx = hit.instance_id;
+                device const PTInstanceMeta& instRef = instances[instIdx];
+                uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
+                uint submeshIdx = instRef.submeshBaseIndex + geomIdx;
+                outHit.dist = hit.distance;
+                outHit.instIdx = instIdx;
+                outHit.submeshIdx = submeshIdx;
+                outHit.primId = hit.primitive_id;
+                outHit.bx = hit.triangle_barycentric_coord.x;
+                outHit.by = hit.triangle_barycentric_coord.y;
+                if (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) {
+                    uint tIdx = atomic_fetch_add_explicit(&ctrl->tieCount, 1u, memory_order_relaxed);
+                    queueB[tIdx] = slot;
+                }
+            }
+        } else {
+            uint pathId = queueA[slot];
+            uint rng = pathRng[pathId].x;
+            bool rngChanged = false;
+            for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
+                auto hit = inter.intersect(r, tlas, 0xFFu);
+                if (hit.type != intersection_type::triangle) break;
+                uint instIdx = hit.instance_id;
+                device const PTInstanceMeta& instRef = instances[instIdx];
+                uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
+                uint submeshIdx = instRef.submeshBaseIndex + geomIdx;
+                if (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) {
+                    uint tIdx = atomic_fetch_add_explicit(&ctrl->tieCount, 1u, memory_order_relaxed);
+                    queueB[tIdx] = slot;
+                    break;
+                }
+                PTSubmeshMeta smRef = submeshes[submeshIdx];
+                device const PTMaterial& matRef = materials[smRef.materialIndex];
+                if ((matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                    float4 hitBC = matRef.baseColor * ptInstanceColor(instRef)
+                        * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                    float2 mUV = ptInterpolateHitUV(matRef.maps.base, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
+                    float texAlpha = (matRef.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, mUV, matRef.maps.base, tiles).a : 1.0f;
+                    float hitAlpha = saturate(hitBC.a * texAlpha);
+                    bool passes = false;
+                    if ((matRef.materialFlags & kPTBlend) != 0u) {
+                        passes = rngNextFloat(rng) >= hitAlpha;
+                        rngChanged = true;
+                    } else {
+                        passes = hitAlpha < matRef.emissiveAndCutoff.w;
+                    }
+                    if (passes && maskStep + 1u < kPTMaxSheets) {
+                        r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+                        continue;
+                    }
+                }
+                outHit.dist = hit.distance;
+                outHit.instIdx = instIdx;
+                outHit.submeshIdx = submeshIdx;
+                outHit.primId = hit.primitive_id;
+                outHit.bx = hit.triangle_barycentric_coord.x;
+                outHit.by = hit.triangle_barycentric_coord.y;
+                break;
+            }
+            if (rngChanged) {
+                pathRng[pathId].x = rng;
+            }
+        }
+    }
+
+    hits[slot] = outHit;
+}
+
+kernel void wf_prep_ties(
+    uint tid [[thread_position_in_threadgroup]],
+    device WFControl* ctrl [[buffer(16)]]
+) {
+    if (tid == 0u) {
+        uint tc = atomic_load_explicit(&ctrl->tieCount, memory_order_relaxed);
+        ctrl->currentTie = tc;
+        uint groups = (tc + 63u) >> 6u;
+        uint gy = groups > 0u ? 1u : 0u;
+        ctrl->tieIndirect[0] = groups;
+        ctrl->tieIndirect[1] = gy;
+        ctrl->tieIndirect[2] = gy;
+        atomic_store_explicit(&ctrl->tieCount, 0u, memory_order_relaxed);
+    }
+}
+
+// Rare indirect kernel (<0.1% of rays): settles coplanar triangle ties without polluting wf_intersect's register file.
+kernel void wf_settle_ties(
+    uint tid [[thread_position_in_grid]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    instance_acceleration_structure tlas [[buffer(1)]],
+    device const PTVertex* vertices [[buffer(2)]],
+    device const uint* indices [[buffer(3)]],
+    device const PTSubmeshMeta* submeshes [[buffer(4)]],
+    device const PTInstanceMeta* instances [[buffer(5)]],
+    device const PTMaterial* materials [[buffer(6)]],
+    device const float2* coordinates [[buffer(9)]],
+    device const uint2* tiles [[buffer(10)]],
+    device const WFControl* ctrl [[buffer(16)]],
+    device const WFRay* raysA [[buffer(17)]],
+    device const uint* queueA [[buffer(19)]],
+    device const uint* queueB [[buffer(20)]],
+    device WFHit* hits [[buffer(22)]],
+    device uint4* pathRng [[buffer(25)]],
+    texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
+    sampler texSampler [[sampler(1)]]
+) {
+#pragma METAL fp math_mode(relaxed)
+    if (tid >= ctrl->currentTie) return;
+    uint slot = queueB[tid];
+    const bool calibrated = params.passInfo.w != 0u;
+    const float nearRay = calibrated ? 5e-5f : 1e-3f;
+    WFRay wr = raysA[slot];
+    ray r;
+    r.origin = float3(wr.ox, wr.oy, wr.oz);
+    r.min_distance = nearRay;
+    r.direction = float3(wr.dx, wr.dy, wr.dz);
+    r.max_distance = 1e6f;
+
+    intersector<triangle_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle);
+    inter.force_opacity(forced_opacity::opaque);
+    inter.accept_any_intersection(false);
+
+    uint pathId = kHasAlphaShadow ? queueA[slot] : 0u;
+    uint rng = kHasAlphaShadow ? pathRng[pathId].x : 0u;
+    bool rngChanged = false;
+    float tie = 0.0f;
+    intersector<triangle_data, instancing>::result_type hit;
+
+    WFHit outHit;
+    outHit.dist = 0.0f;
+    outHit.instIdx = 0xFFFFFFFFu;
+    outHit.submeshIdx = 0u;
+    outHit.primId = 0u;
+    outHit.bx = 0.0f;
+    outHit.by = 0.0f;
+
+    for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
+        bool passed = tie > 0.0f;
+        if (!passed) {
+            hit = inter.intersect(r, tlas, 0xFFu);
+            if (hit.type != intersection_type::triangle) break;
+        }
+        uint instIdx = hit.instance_id;
+        uint geomIdx = min(hit.geometry_id, max(instances[instIdx].submeshCount, 1u) - 1u);
+        uint submeshIdx = instances[instIdx].submeshBaseIndex + geomIdx;
+        if (!passed && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
+        if (tie > 0.0f) {
+            if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
+                r.min_distance = tie + max(1e-4f, tie * 1e-4f);
+                tie = 0.0f;
+                --maskStep;
+                continue;
+            }
+            instIdx = hit.instance_id;
+            geomIdx = min(hit.geometry_id, max(instances[instIdx].submeshCount, 1u) - 1u);
+            submeshIdx = instances[instIdx].submeshBaseIndex + geomIdx;
+        }
+        if (kHasAlphaShadow) {
+            device const PTInstanceMeta& instRef = instances[instIdx];
+            PTSubmeshMeta smRef = submeshes[submeshIdx];
+            device const PTMaterial& matRef = materials[smRef.materialIndex];
+            if ((matRef.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                float4 hitBC = matRef.baseColor * ptInstanceColor(instRef)
+                    * ptPointColor(matRef.maps.pointColor, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                float2 mUV = ptInterpolateHitUV(matRef.maps.base, coordinates, smRef, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
+                float texAlpha = (matRef.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, mUV, matRef.maps.base, tiles).a : 1.0f;
+                float hitAlpha = saturate(hitBC.a * texAlpha);
+                bool passes = false;
+                if ((matRef.materialFlags & kPTBlend) != 0u) {
+                    passes = rngNextFloat(rng) >= hitAlpha;
+                    rngChanged = true;
+                } else {
+                    passes = hitAlpha < matRef.emissiveAndCutoff.w;
+                }
+                if (passes && maskStep + 1u < kPTMaxSheets) {
+                    if (tie > 0.0f) continue;
+                    r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+                    continue;
+                }
+            }
+        }
+        outHit.dist = hit.distance;
+        outHit.instIdx = instIdx;
+        outHit.submeshIdx = submeshIdx;
+        outHit.primId = hit.primitive_id;
+        outHit.bx = hit.triangle_barycentric_coord.x;
+        outHit.by = hit.triangle_barycentric_coord.y;
+        break;
+    }
+    if (kHasAlphaShadow && rngChanged) {
+        pathRng[pathId].x = rng;
+    }
+    hits[slot] = outHit;
+}
+
+// Stage 3: Wavefront shading + NEE shadow emission + BSDF sampling + octant bucketing (ZERO intersect calls!)
+kernel void wf_shade(
+    uint slot [[thread_position_in_grid]],
+    uint simdLane [[thread_index_in_simdgroup]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    device const PTVertex* vertices [[buffer(2)]],
+    device const uint* indices [[buffer(3)]],
+    device const PTSubmeshMeta* submeshes [[buffer(4)]],
+    device const PTInstanceMeta* instances [[buffer(5)]],
+    device const PTMaterial* materials [[buffer(6)]],
+    device const PTLightUniform* lights [[buffer(7)]],
+    constant WFChunkUniforms& wf [[buffer(8)]],
+    device const float2* coordinates [[buffer(9)]],
+    device const uint2* tiles [[buffer(10)]],
+    device const uint* lightExtra [[buffer(15)]],
+    device WFControl* ctrl [[buffer(16)]],
+    device const WFRay* raysA [[buffer(17)]],
+    device WFRay* raysB [[buffer(18)]],
+    device const uint* queueA [[buffer(19)]],
+    device uint* queueB [[buffer(20)]],
+    device uchar* rayBins [[buffer(21)]],
+    device const WFHit* hits [[buffer(22)]],
+    device float4* pathRadiance [[buffer(23)]],
+    device float4* pathThroughput [[buffer(24)]],
+    device uint4* pathRng [[buffer(25)]],
+    device float4* pathAux [[buffer(26)]],
+    device float4* pathInside [[buffer(27)]],
+    device WFShadowRay* shadowQueue [[buffer(28)]],
+    device half4* pathAov [[buffer(29)]],
+    device float* pathDepth [[buffer(30)]],
+    texture2d<float, access::sample> hdriTex [[texture(4)]],
+    texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
+    texture2d_array<float, access::sample> normalArray [[texture(6)]],
+    texture2d_array<float, access::sample> metallicRoughnessArray [[texture(7)]],
+    texture2d_array<float, access::sample> emissiveArray [[texture(8)]],
+    texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
+    sampler hdriSampler [[sampler(0)]],
+    sampler texSampler [[sampler(1)]]
+) {
+#pragma METAL fp math_mode(relaxed)
+    const uint totalActive = ctrl->currentActive;
+    const bool validSlot = (slot < totalActive);
+
+    // Note: we must keep SIMD-collective operations (wfEmitShadowRaySIMD and next-ray compaction)
+    // reachable by all lanes in the SIMD group! So never `return` early inside the SIMD region.
+    bool alive = false;
+    WFRay nextRayOut;
+    uint outPathId = 0u;
+    uchar outBin = 0u;
+
+    // Pending single-bounce NEE state so shadow rays can be emitted cleanly across the SIMD group
+    uint pathId = 0u;
+    float3 addedRad = float3(0.0f);
+    float4 tpEta = float4(0.0f);
+    uint4 rngPack = uint4(0u);
+    float4 auxPack = float4(0.0f);
+    float4 insideTrv = float4(0.0f);
+
+    bool doShade = false;
+    bool hasNextShadowCheck = false;
+    uint maxRounds = 0u;
+    bool singleIndirect = false;
+    uint chosenRound = 0u;
+    float indirectLightWeight = 1.0f;
+    PTLightChoice choice;
+    choice.some = false;
+    choice.count = 0u;
+
+    // Surface shading locals preserved for SIMD-synchronized shadow emission loop
+    float3 worldP = float3(0.0f), Ng = float3(0.0f), N = float3(0.0f), V = float3(0.0f);
+    float3 T = float3(0.0f), B = float3(0.0f);
+    float3 shadowOrigin = float3(0.0f);
+    float3 baseColor = float3(0.0f), sheenColor = float3(0.0f), sssColor = float3(0.0f);
+    float metallic = 0.0f, roughness = 0.5f, clearcoat = 0.0f, clearcoatRoughness = 0.02f;
+    float transmission = 0.0f, ior = 1.5f, sheenRoughness = 0.5f;
+    float iridFactor = 0.0f, iridThicknessNM = 420.0f, sssFactor = 0.0f, aniso = 0.0f;
+    float4 energy = float4(1.0f);
+    uint smLightMask = 0u;
+    float limit = 0.0f;
+    float survival = 1.0f;
+    uint bounce = 0u;
+    uint rng = 0u, dimension = 0u, sequence = 0u;
+    bool calibrated = false, units = false;
+    float nearRay = 1e-3f;
+    bool clearView = true;
+
+    const bool hdriVisible = (params.hdriParams.y > 0.5f);
+    const float hdriRot = params.hdriParams.x;
+    const float ambientIntensity = params.hdriParams.z;
+    const uint maxBounces = clamp(params.maxBounces, 1u, 16u);
+    units = (params.passInfo.w & 1u) != 0u;
+    calibrated = params.passInfo.w != 0u;
+    nearRay = calibrated ? 5e-5f : 1e-3f;
+    const float indirectLimit = units ? params.cameraWorld.w : 0.0f;
+
+    float3 rayOrigin = float3(0.0f), rayDir = float3(0.0f, 0.0f, -1.0f);
+    float3 starWay = float3(0.0f);
+    WFHit hit;
+    hit.instIdx = 0xFFFFFFFFu;
+    hit.dist = 0.0f;
+    hit.submeshIdx = 0u;
+    hit.primId = 0u;
+    hit.bx = 0.0f;
+    hit.by = 0.0f;
+    bool frontFace = true;
+    bool outside = true;
+    float surroundings = 1.0f;
+    float insideOffset = 1.5e-3f;
+    float tintDepth = 0.0f;
+    float matDispersion = 0.0f;
+    uint matFlags = 0u;
+    bool clearStep = false;
+    bool faded = false;
+    uint primaryLobe = 0u;
+    int spectralChannel = -1;
+    uint crossings = 0u;
+    float matte = 0.0f;
+    float minAlpha = 0.0f;
+    uint transmissionMask = 0u;
+
+    if (validSlot) do {
+        pathId = queueA[slot];
+        WFRay curRay = raysA[slot];
+        rayOrigin = float3(curRay.ox, curRay.oy, curRay.oz);
+        rayDir = float3(curRay.dx, curRay.dy, curRay.dz);
+        hit = hits[slot];
+
+        tpEta = pathThroughput[pathId];
+        rngPack = pathRng[pathId];
+        auxPack = pathAux[pathId];
+        if (kHasExtendedBSDF) insideTrv = pathInside[pathId];
+
+        rng = rngPack.x;
+        dimension = rngPack.y;
+        sequence = rngPack.z;
+        uint flags = rngPack.w;
+        bounce = flags & 63u;
+        clearStep = (flags & kWFFlagClearStep) != 0u;
+        clearView = (flags & kWFFlagClearView) != 0u;
+        faded = (flags & kWFFlagFaded) != 0u;
+        primaryLobe = (flags >> 9u) & 3u;
+        spectralChannel = int((flags >> 11u) & 3u) - 1;
+        crossings = (flags >> 13u) & 15u;
+
+        survival = auxPack.x;
+        matte = auxPack.y;
+        minAlpha = auxPack.z;
+        transmissionMask = as_type<uint>(auxPack.w);
+        if (kHasEnvEffects) {
+            starWay = float3(pathAov[pathId * 3u + 2u].xyz);
+        }
+
+        bool didHit = (hit.instIdx != 0xFFFFFFFFu);
+
+        if (kHasExtendedBSDF && transmissionMask != 0u) {
+            float3 seen[kPTLightGroups];
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.dist : 1e6f,
+                                                   lights, lightExtra, params.lightCount, transmissionMask, seen);
+            float3 val = tpEta.rgb * incoming;
+            addedRad += bounce == 1u ? val : ptIndirect(val, indirectLimit, survival);
+            transmissionMask = 0u;
+            if (bounce >= maxBounces && !clearStep) {
+                didHit = false;
+                break;
+            }
+        }
+
+        bool portal = kHasExtendedBSDF && didHit && (materials[submeshes[hit.submeshIdx].materialIndex].materialFlags & kPTRayPortal) != 0u;
+        if (kHasExtendedBSDF && portal && crossings < kPTMaxPortalCrossings) {
+            device const PTMaterial& pMat = materials[submeshes[hit.submeshIdx].materialIndex];
+            ++crossings;
+            float3 entry = rayOrigin + rayDir * hit.dist;
+            rayOrigin = entry * pMat.pbrParams.xyz + pMat.emissiveAndCutoff.xyz;
+            if (any(pMat.sheenParams.xyz != float3(0.0f))) starWay = rayDir = pMat.sheenParams.xyz;
+            tpEta.rgb *= pMat.subsurfaceColorAndFactor.xyz;
+            nextRayOut.ox = rayOrigin.x; nextRayOut.oy = rayOrigin.y; nextRayOut.oz = rayOrigin.z;
+            nextRayOut.dx = rayDir.x;    nextRayOut.dy = rayDir.y;    nextRayOut.dz = rayDir.z;
+            outPathId = pathId;
+            outBin = uchar(wfOctBin64(rayDir));
+            alive = true;
+            break;
+        }
+        if (kHasExtendedBSDF && portal) {
+            break;
+        }
+
+        if (!didHit) {
+            float envScale = units ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
+            if (calibrated) envScale = mix(envScale, ambientIntensity, matte);
+            float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
+            if (kHasEnvEffects && any(starWay != float3(0.0f))) envCol += min(ptNightStars(starWay, false, params), 1.0f);
+            envCol *= envScale;
+            if (kHasEnvEffects && bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
+                float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
+                envCol = mix(envCol, params.fogColorAndDensity.rgb, skyFog);
+            }
+            addedRad += ptIndirect(tpEta.rgb * envCol, indirectLimit, survival);
+            break;
+        }
+
+        if (kHasExtendedBSDF) insideTrv.w += hit.dist;
+
+        device const PTInstanceMeta& inst = instances[hit.instIdx];
+        PTSubmeshMeta sm = submeshes[hit.submeshIdx];
+        device const PTMaterial& mat = materials[sm.materialIndex];
+        smLightMask = sm.lightMask;
+        matFlags = mat.materialFlags;
+        matDispersion = saturate(mat.dispersion);
+
+        uint triBase = sm.indexOffset + hit.primId * 3u;
+        uint i0 = indices[triBase + 0u];
+        uint i1 = indices[triBase + 1u];
+        uint i2 = indices[triBase + 2u];
+        PTVertex v0 = vertices[sm.vertexOffset + i0];
+        PTVertex v1 = vertices[sm.vertexOffset + i1];
+        PTVertex v2 = vertices[sm.vertexOffset + i2];
+
+        float2 bary = float2(hit.bx, hit.by);
+        float w0 = max(0.0f, 1.0f - bary.x - bary.y);
+        float w1 = bary.x;
+        float w2 = bary.y;
+
+        float3 localPos = v0.positionAndU.xyz * w0 + v1.positionAndU.xyz * w1 + v2.positionAndU.xyz * w2;
+        float3 localN   = v0.normalAndV.xyz   * w0 + v1.normalAndV.xyz   * w1 + v2.normalAndV.xyz   * w2;
+        worldP = (inst.modelMatrix * float4(localPos, 1.0f)).xyz;
+
+        float3 edgeA = (inst.modelMatrix * float4(v1.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 edgeB = (inst.modelMatrix * float4(v2.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 face = cross(edgeA, edgeB);
+        float major = max(max(abs(face.x), abs(face.y)), abs(face.z));
+        float3 geomN = ptSafeNormalize(face / max(major, 1e-30f), float3(0.0f, 1.0f, 0.0f));
+        if ((inst.flags & kPTInstFlagNegativeScale) != 0u) geomN = -geomN;
+
+        float3x3 normalMat = float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz, inst.normalMatrixCol2.xyz);
+        float3 smoothN = ptSafeNormalize(normalMat * localN, geomN);
+        frontFace = (dot(rayDir, geomN) < 0.0f);
+        Ng = frontFace ? geomN : -geomN;
+        N = (dot(smoothN, Ng) >= 0.0f) ? smoothN : -smoothN;
+        V = -rayDir;
+        if (dot(N, V) < 1e-4f && (!calibrated || (kHasExtendedBSDF && mat.coatTransParams.z > 0.0f))) {
+            N = Ng;
+        }
+
+        if (mat.normalTexIndex >= 0) {
+            float2 uv0 = mapUV(mat.maps.normal, i0, float2(v0.positionAndU.w, v0.normalAndV.w), coordinates);
+            float2 uv1 = mapUV(mat.maps.normal, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
+            float2 uv2 = mapUV(mat.maps.normal, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
+            float2 duv1 = uv1 - uv0;
+            float2 duv2 = uv2 - uv0;
+            float det = duv1.x * duv2.y - duv1.y * duv2.x;
+            float3 triT, triB;
+            if (abs(det) > 1e-8f) {
+                float invDet = 1.0f / det;
+                float3 rawT = (edgeA * duv2.y - edgeB * duv1.y) * invDet;
+                float3 rawB = (edgeB * duv1.x - edgeA * duv2.x) * invDet;
+                triT = ptSafeNormalize(rawT - N * dot(rawT, N), float3(1.0f, 0.0f, 0.0f));
+                float handedness = (dot(cross(N, triT), rawB) < 0.0f) ? -1.0f : 1.0f;
+                triB = cross(N, triT) * handedness;
+            } else {
+                ptMakeOrthoBasis(N, triT, triB);
+            }
+            float3 nSample = sampleSurfaceMap(normalArray, texSampler,
+                ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.normal, tiles).xyz;
+            float nScale = max(mat.pbrParams.w, 0.0f);
+            float3 nTS = ptSafeNormalize(float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f), float3(0.0f, 0.0f, 1.0f));
+            float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
+            if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) N = mappedN;
+        }
+
+        float4 hitBaseColor = mat.baseColor * ptInstanceColor(inst)
+            * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primId, bary, indices);
+        float4 texSample = (mat.baseColorTexIndex >= 0)
+            ? sampleSurfaceMap(baseColorArray, texSampler,
+                ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.base, tiles)
+            : float4(1.0f);
+        baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
+
+        if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
+            float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primId, bary, vertices, indices);
+            float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
+            surroundings = mix(1.0f, ao, saturate(mat.pbrParams.z));
+        }
+        float3 emissiveTex = (mat.emissiveTexIndex >= 0)
+            ? sampleSurfaceMap(emissiveArray, texSampler,
+                ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.emission, tiles).rgb
+            : float3(1.0f);
+        float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
+        metallic = saturate(mat.pbrParams.x);
+        roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
+        if (mat.metallicRoughnessTexIndex >= 0) {
+            float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
+                ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.combined, tiles);
+            roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
+            metallic = saturate(metallic * mrSample.b);
+        }
+        clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
+        clearcoatRoughness = kHasExtendedBSDF ? clamp(mat.coatTransParams.y, 0.02f, 1.0f) : 0.02f;
+        transmission = kHasExtendedBSDF ? (saturate(mat.coatTransParams.z) * (1.0f - metallic)) : 0.0f;
+        ior = max(mat.coatTransParams.w, 1.01f);
+        sheenColor = kHasExtendedBSDF ? max(mat.sheenParams.rgb, float3(0.0f)) : float3(0.0f);
+        sheenRoughness = kHasExtendedBSDF ? clamp(mat.sheenParams.w, calibrated ? 0.2f : 0.05f, 1.0f) : 0.5f;
+        iridFactor = kHasExtendedBSDF ? saturate(mat.iridescenceFactor) : 0.0f;
+        iridThicknessNM = kHasExtendedBSDF ? clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f) : 420.0f;
+        sssFactor = kHasExtendedBSDF ? (saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission)) : 0.0f;
+        sssColor = kHasExtendedBSDF ? max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f)) : float3(0.02f);
+        aniso = kHasExtendedBSDF ? mat.maps.closure.x : 0.0f;
+
+        if (kHasPatterns) {
+            uint ptPatternCode = (mat.materialFlags >> 8u) & 0xFFu;
+            if (ptPatternCode != 0u) {
+                float ptPatternScale = float(mat.materialFlags >> 16u) * 0.01f;
+                float3 objScale = float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz));
+                float3 metricPos = localPos * objScale;
+                emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
+                N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
+            }
+        }
+
+        if (calibrated && transmission == 0.0f) N = ptAdjustedGlossNormal(N, V, Ng);
+
+        const bool traveledInside = kHasExtendedBSDF && !frontFace && (matFlags & kPTOpenSurface) == 0u;
+        tintDepth = kHasExtendedBSDF ? as_type<float>(mat.maps.pointColor.y) : 0.0f;
+        if (kHasExtendedBSDF) {
+            if (any(insideTrv.rgb > 0.0f)) {
+                tpEta.rgb *= exp(-insideTrv.rgb * max(hit.dist, 0.0f));
+            } else if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
+                float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
+                tpEta.rgb *= exp(-sigmaA * max(hit.dist, 0.0f));
+            } else if (traveledInside && sssFactor > 1e-3f) {
+                float3 sigmaS = -log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f));
+                tpEta.rgb *= exp(-sigmaS * max(hit.dist, 0.0f));
+            }
+        }
+
+        limit = indirectLimit;
+        if (kHasEnvEffects && bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
+            float hitFog = ptComputeHeightFogFactor(rayOrigin, rayDir, hit.dist, params.fogColorAndDensity, params.fogHeightParams);
+            if (hitFog > 1e-5f) {
+                addedRad += ptIndirect(tpEta.rgb * params.fogColorAndDensity.rgb * hitFog, limit, survival);
+                tpEta.rgb *= (1.0f - hitFog);
+            }
+        }
+
+        ptMakeOrthoBasis(N, T, B);
+        if (kHasExtendedBSDF) {
+            if (mat.maps.closure.x > 0.0f || mat.maps.closure.z > 0.0f) {
+                T = ptSafeNormalize(edgeA - N * dot(N, edgeA), T);
+                B = cross(N, T);
+            }
+            if (mat.maps.closure.y > 0.0f) {
+                float tr = exp(-mat.maps.closure.y / max(0.05f, abs(dot(N, V))));
+                addedRad += ptIndirect(tpEta.rgb * baseColor * (1.0f - tr), limit, survival);
+                tpEta.rgb *= tr;
+            }
+            if (mat.maps.closure.z > 0.0f) {
+                float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
+                addedRad += ptIndirect(tpEta.rgb * baseColor * fiber * 0.25f, limit, survival);
+            }
+        }
+        if (any(emissive > float3(0.0f))) {
+            addedRad += ptIndirect(tpEta.rgb * emissive, limit, survival);
+        }
+
+        if (calibrated) {
+            roughness = max(roughness, sqrt(minAlpha));
+            energy = ptSurfaceEnergy(dot(V, N), roughness, ior, baseColor, metallic);
+        }
+        if (limit > 0.0f && bounce >= 2u) {
+            float peak = max(tpEta.r, max(tpEta.g, tpEta.b));
+            survival = min(survival, sqrt(survival * peak * tpEta.w));
+        }
+
+        float3 magnitude = abs(worldP);
+        float pScale = max(max(magnitude.x, magnitude.y), max(magnitude.z, hit.dist));
+        float offset = calibrated ? max(nearRay, pScale * 1e-6f) : max(1e-3f, hit.dist * 1e-4f);
+        insideOffset = calibrated ? offset : max(1.5e-3f, hit.dist * 1.5e-4f);
+        shadowOrigin = worldP + Ng * offset;
+        outside = frontFace || ((matFlags & kPTOpenSurface) != 0u && transmission == 0.0f);
+        bool allowNEE = outside && (calibrated || transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
+
+        doShade = true;
+        if (allowNEE && params.lightCount > 0u) {
+            if (kShapedLights) {
+                choice = ptChooseLights(lightExtra, lights, params.lightCount, smLightMask, units, worldP, N,
+                                        bounce == 0u ? 8u : 4u, params.lightCount > lightExtra[3] ? rngNextFloat(rng) : 0.0f);
+            }
+            uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
+            singleIndirect = (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u);
+            if (singleIndirect) {
+                float wArr[16];
+                float totalW = 0.0f;
+                for (uint n = 0u; n < rounds; ++n) {
+                    wArr[n] = 0.0f;
+                    const uint li = kShapedLights && choice.some ? choice.light[n] : n;
+                    if (kShapedLights ? !ptReceives(lightExtra, smLightMask, li) : (smLightMask & (1u << li)) == 0u) continue;
+                    PTLightUniform l = lights[li];
+                    float pwr = l.colorAndIntensity.w;
+                    if (pwr <= 0.0f) continue;
+                    uint k = uint(l.positionAndKind.w + 0.5f);
+                    if (units) pwr = radiantIntensity(k, pwr, l.spotParams.xy);
+                    float w = ptLuminance(l.colorAndIntensity.rgb) * pwr;
+                    if (kShapedLights && choice.some) w *= choice.share[n];
+                    if (k == 0u) {
+                        float nl = dot(N, ptSafeNormalize(-l.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f)));
+                        w *= (nl > 1e-4f) ? nl : (sssFactor > 1e-3f ? 0.15f : 0.0f);
+                    } else {
+                        float3 toL = l.positionAndKind.xyz - worldP;
+                        float d2 = max(dot(toL, toL), 1e-3f);
+                        float3 dirL = toL * rsqrt(d2);
+                        float nl = dot(N, dirL);
+                        float facing = (nl > 1e-4f) ? nl : (sssFactor > 1e-3f ? 0.15f : 0.0f);
+                        if (k == 3u) {
+                            float areaW = max(l.spotParams.x, 1e-3f);
+                            float areaH = max(l.spotParams.y, 1e-3f);
+                            float cosL = max(dot(-dirL, ptSafeNormalize(l.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f))), 0.05f);
+                            w *= (areaW * areaH * cosL) / max(d2, 0.25f * areaW * areaH);
+                            facing = max(facing, 0.08f);
+                        } else {
+                            w /= d2;
+                        }
+                        w *= facing;
+                    }
+                    if (w > 0.0f) { wArr[n] = w; totalW += w; }
+                }
+                if (totalW <= 0.0f) {
+                    rounds = 0u;
+                } else {
+                    float target = rngNextFloat(rng) * totalW;
+                    float acc = 0.0f, chosenW = 0.0f;
+                    for (uint n = 0u; n < rounds; ++n) {
+                        if (wArr[n] <= 0.0f) continue;
+                        acc += wArr[n];
+                        chosenRound = n;
+                        chosenW = wArr[n];
+                        if (target <= acc) break;
+                    }
+                    indirectLightWeight = totalW / max(chosenW, 1e-30f);
+                    rounds = 1u;
+                }
+            }
+            maxRounds = rounds;
+            hasNextShadowCheck = (rounds > 0u);
+        }
+    } while (false);
+
+    // SIMD-synchronized NEE shadow ray emission loop:
+    // Emits light `n` contiguously across the SIMD group for high shadow-ray coherence and zero CAS contention!
+    uint simdMaxRounds = simd_max(maxRounds);
+    uint shadowsEmittedByLane = 0u;
+    for (uint n = 0u; n < simdMaxRounds; ++n) {
+        bool emitMain = false;
+        float3 mainDir = float3(0.0f), mainContrib = float3(0.0f);
+        float mainMaxDist = 0.0f;
+
+        bool emitGlossy = false;
+        float3 glossyDir = float3(0.0f), glossyContrib = float3(0.0f);
+        float glossyMaxDist = 0.0f;
+
+        if (doShade && hasNextShadowCheck && n < maxRounds) {
+            const uint rn = singleIndirect ? chosenRound : n;
+            const uint li = kShapedLights && choice.some ? choice.light[rn] : rn;
+            bool receives = kShapedLights ? ptReceives(lightExtra, smLightMask, li) : ((smLightMask & (1u << li)) != 0u);
+            if (receives) {
+                PTLightUniform light = lights[li];
+                uint kind = uint(light.positionAndKind.w + 0.5f);
+                float3 lightColor = light.colorAndIntensity.rgb * indirectLightWeight;
+                float intensity = light.colorAndIntensity.w;
+                if (units) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
+                float panelShare = 1.0f;
+                if (kShapedLights) {
+                    if (choice.some) lightColor *= choice.share[rn];
+                    if (kind == 3u) panelShare = ptPanelShare(ptLightShape(lightExtra, li));
+                    if (units) intensity /= panelShare;
+                }
+                if (intensity > 0.0f) {
+                    float areaPDF = 0.0f;
+                    bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
+                        roughness < (bounce == 0u ? 0.32f : 0.14f) &&
+                        aniso == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
+                    float3 L = float3(0.0f, 1.0f, 0.0f);
+                    float attenuation = 1.0f;
+                    float shadowMaxDist = 1e5f;
+                    bool validLightSample = true;
+
+                    if (kind == 0u) {
+                        L = ptSafeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
+                        if (kShapedLights && ptLightShape(lightExtra, li).size > 0.0f)
+                            attenuation = ptAimInCone(L, ptLightShape(lightExtra, li).size, ptSamplePair(rng, dimension, sequence, calibrated));
+                    } else if (kind == 3u) {
+                        float areaW = max(light.spotParams.x, units ? 1e-4f : 1e-3f);
+                        float areaH = max(light.spotParams.y, units ? 1e-4f : 1e-3f);
+                        float rollRad = light.spotParams.w;
+                        float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                        float3 areaRight, areaUp;
+                        ptAreaFrame(areaDir, rollRad, areaRight, areaUp);
+                        if (glossyRay) {
+                            float nv = max(dot(V, N), 1e-4f);
+                            float a = max(roughness * roughness, 0.0025f);
+                            float3 view = float3(dot(V, T), dot(V, B), nv);
+                            float2 draw = ptSamplePair(rng, dimension, sequence, calibrated);
+                            float3 localH = sampleGGXVNDF(view, a, draw.x, draw.y);
+                            float3 H = ptSafeNormalize(T * localH.x + B * localH.y + N * localH.z, N);
+                            float3 R = reflect(-V, H);
+                            float incidence = -dot(R, areaDir);
+                            float nl = dot(R, N);
+                            if (incidence > 1e-5f && nl > 0.0f && dot(R, Ng) > 0.0f) {
+                                float t = dot(worldP - light.positionAndKind.xyz, areaDir) / incidence;
+                                float3 rel = worldP + t * R - light.positionAndKind.xyz;
+                                if (t > 3.0f * nearRay && abs(dot(rel, areaRight)) < areaW * 0.5f &&
+                                    abs(dot(rel, areaUp)) < areaH * 0.5f &&
+                                    (!kShapedLights || ptOnPanel(ptLightShape(lightExtra, li), float2(dot(rel, areaRight) / areaW, dot(rel, areaUp) / areaH)))) {
+                                    float3 F = ptSurfaceFresnel(saturate(dot(V, H)), baseColor, metallic, ior);
+                                    if (transmission > 1e-3f) {
+                                        float glassF = ptInterfaceReflectance(dot(V, H), 1.0f / ior);
+                                        F = mix(F, float3(glassF), transmission);
+                                    }
+                                    float weight = ptGGXG2OverG1(nv, nl, a);
+                                    float pdf = ptGlossPDF(dot(N, H), nv, a);
+                                    weight *= ptPowerWeight(pdf, t * t / (areaW * areaH * panelShare * incidence));
+                                    if (light.directionAndRange.w > 0.0f) {
+                                        float q = t / light.directionAndRange.w;
+                                        float w = saturate(1.0f - q * q * q * q);
+                                        weight *= w * w;
+                                    }
+                                    float3 reflected = tpEta.rgb * lightColor * intensity * F * energy.rgb * weight;
+                                    if (kShapedLights)
+                                        reflected *= ptLightPattern(lightExtra, ptLightShape(lightExtra, li), 3u, -R, float2(dot(rel, areaRight) / areaW, dot(rel, areaUp) / areaH));
+                                    float3 contrib = ptIndirect(reflected, limit, survival);
+                                    if (light.spotParams.z > 0.5f) {
+                                        emitGlossy = true;
+                                        glossyDir = R;
+                                        glossyMaxDist = t - 2.0f * nearRay;
+                                        glossyContrib = contrib;
+                                    } else {
+                                        addedRad += contrib;
+                                    }
+                                }
+                            }
+                        }
+                        float2 uvLight = ptSamplePair(rng, dimension, sequence, calibrated);
+                        uvLight = kShapedLights ? ptPanelPoint(ptLightShape(lightExtra, li), uvLight) : uvLight - 0.5f;
+                        float3 samplePos = light.positionAndKind.xyz + areaRight * (uvLight.x * areaW) + areaUp * (uvLight.y * areaH);
+                        float3 toLight = samplePos - worldP;
+                        float distSq = max(dot(toLight, toLight), 1e-4f);
+                        float dist = sqrt(distSq);
+                        L = toLight / dist;
+                        shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                        float cosLight = max(dot(-L, areaDir), 0.0f);
+                        if (cosLight <= 1e-4f) {
+                            validLightSample = false;
+                        } else {
+                            areaPDF = distSq / (cosLight * areaW * areaH * panelShare);
+                            attenuation = (cosLight * areaW * areaH * panelShare) / (units ? distSq : max(distSq, 1e-3f));
+                            float range = light.directionAndRange.w;
+                            if (range > 0.0f) {
+                                float ratio = dist / range;
+                                float r2 = ratio * ratio;
+                                float w = saturate(1.0f - r2 * r2);
+                                attenuation *= w * w;
+                            }
+                            if (kShapedLights) lightColor *= ptLightPattern(lightExtra, ptLightShape(lightExtra, li), 3u, -L, uvLight);
+                        }
+                    } else {
+                        float3 toLight = light.positionAndKind.xyz - worldP;
+                        float distSq = max(dot(toLight, toLight), 1e-4f);
+                        float dist = sqrt(distSq);
+                        L = toLight / dist;
+                        shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                        attenuation = 1.0f / distSq;
+                        float range = light.directionAndRange.w;
+                        if (range > 0.0f) {
+                            float ratio = dist / range;
+                            float r2 = ratio * ratio;
+                            float w = saturate(1.0f - r2 * r2);
+                            attenuation *= w * w;
+                        }
+                        if (kind == 2u) {
+                            float3 spotDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                            float cosAngle = dot(-L, spotDir);
+                            float innerCos = light.spotParams.x;
+                            float outerCos = light.spotParams.y;
+                            float cone = (innerCos > outerCos + 1e-5f) ? smoothstep(outerCos, innerCos, cosAngle) : ((cosAngle >= outerCos) ? 1.0f : 0.0f);
+                            attenuation *= cone;
+                        }
+                        if (kShapedLights) {
+                            device const PTLightShape& shape = ptLightShape(lightExtra, li);
+                            lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
+                            if (shape.size > 0.0f) {
+                                if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
+                                attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                                shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                            }
+                        }
+                    }
+
+                    if (validLightSample) {
+                        float NdotL = dot(N, L);
+                        if (attenuation > 1e-6f && (NdotL > 1e-4f || sssFactor > 1e-3f)) {
+                            if (NdotL <= 1e-4f && sssFactor > 1e-3f) {
+                                float3 sssContrib = ptSkinGlow(N, V, L, NdotL, sssFactor, sssColor, baseColor);
+                                addedRad += ptIndirect(tpEta.rgb * sssContrib * lightColor * (intensity * attenuation), limit, survival);
+                            } else {
+                                float3 diffuseBRDF;
+                                float3 brdfNdotL = evaluateDirectBRDF(
+                                    N, V, L,
+                                    baseColor, metallic, roughness,
+                                    clearcoat, clearcoatRoughness,
+                                    transmission, ior,
+                                    sheenColor, sheenRoughness,
+                                    iridFactor, iridThicknessNM, T, aniso, calibrated, energy, diffuseBRDF
+                                );
+                                if (calibrated && sssFactor > 1e-3f) {
+                                    float edge = 1.0f - saturate(NdotL);
+                                    float3 glow = ptSkinGlow(N, V, L, 0.0f, sssFactor, sssColor, baseColor) * (edge * edge);
+                                    brdfNdotL += glow;
+                                    diffuseBRDF += glow;
+                                }
+                                if (glossyRay) {
+                                    float3 H = ptSafeNormalize(V + L, N);
+                                    float nv = max(dot(V, N), 1e-4f);
+                                    float pdf = ptGlossPDF(dot(N, H), nv, max(roughness * roughness, 0.0025f));
+                                    float weight = dot(L, Ng) > 0.0f ? ptPowerWeight(areaPDF, pdf) : 0.0f;
+                                    brdfNdotL = diffuseBRDF + weight * (brdfNdotL - diffuseBRDF);
+                                }
+                                float3 direct = tpEta.rgb * brdfNdotL * lightColor * (intensity * attenuation);
+                                if (any(direct > 0.0f)) {
+                                    if (light.spotParams.z > 0.5f) {
+                                        emitMain = true;
+                                        mainDir = L;
+                                        mainMaxDist = shadowMaxDist;
+                                        mainContrib = ptIndirect(direct, limit, survival);
+                                    } else {
+                                        addedRad += ptIndirect(direct, limit, survival);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (simd_any(emitGlossy)) {
+            wfEmitShadowRaySIMD(emitGlossy, shadowOrigin, nearRay, glossyDir, glossyMaxDist, glossyContrib, pathId, wf.maxShadowRays, ctrl, shadowQueue, simdLane);
+            if (emitGlossy) shadowsEmittedByLane += 1u;
+        }
+        if (simd_any(emitMain)) {
+            wfEmitShadowRaySIMD(emitMain, shadowOrigin, nearRay, mainDir, mainMaxDist, mainContrib, pathId, wf.maxShadowRays, ctrl, shadowQueue, simdLane);
+            if (emitMain) shadowsEmittedByLane += 1u;
+        }
+    }
+    if (simd_any(shadowsEmittedByLane > 1u) && simdLane == 0u) {
+        atomic_store_explicit(&ctrl->shadowUseAtomic, 1u, memory_order_relaxed);
+    }
+
+    // BSDF Importance Sampling + Russian Roulette for next bounce
+    if (doShade) {
+        float3 Ve = float3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4f));
+        float NdotV = max(dot(N, V), 1e-4f);
+        float f0Dielectric = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+        float3 F0 = mix(float3(f0Dielectric), baseColor, metallic);
+        if (iridFactor > 1e-4f) {
+            float3 iridSpec = ptEvalThinFilmIridescence(NdotV, iridThicknessNM, 1.42f);
+            float3 iridF0 = mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic);
+            F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
+        }
+        float FcCoat = (outside && clearcoat > 1e-4f) ? (ptFresnelSchlickScalar(NdotV, 0.04f) * clearcoat) : 0.0f;
+        float pCoat = clamp(FcCoat, 0.0f, 0.85f);
+
+        float2 decision = calibrated ? ptSamplePair(rng, dimension, sequence, true) : float2(rngNextFloat(rng), 0.0f);
+        float uLobe = decision.x;
+        float2 scatter = ptSamplePair(rng, dimension, sequence, calibrated);
+        float u1 = scatter.x, u2 = scatter.y;
+
+        float3 nextDir = float3(0.0f);
+        float3 nextOrigin = shadowOrigin;
+        clearStep = false;
+        bool validNext = true;
+
+        if (kHasExtendedBSDF && uLobe < pCoat) {
+            if (bounce == 0u) primaryLobe = 1u;
+            if (kHasEnvEffects) starWay = ptStarWay(starWay, clearcoatRoughness, reflect(-V, N));
+            matte = max(matte, smoothstep(0.3f, 0.7f, clearcoatRoughness));
+            float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
+            float3 Hlocal = sampleGGXVNDF(Ve, alphaCC, u1, u2);
+            float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+            nextDir = reflect(-V, H);
+            float NdotL = dot(N, nextDir);
+            if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
+                validNext = false;
+            } else {
+                float VdotH = max(dot(V, H), 0.0f);
+                float FcH = ptFresnelSchlickScalar(VdotH, 0.04f) * clearcoat;
+                float gRatio = ptGGXG2OverG1(NdotV, NdotL, alphaCC);
+                tpEta.rgb *= (FcH * gRatio * surroundings) / max(pCoat, 1e-4f);
+            }
+        } else {
+            float invBaseProb = kHasExtendedBSDF ? (1.0f / max(1.0f - pCoat, 1e-4f)) : 1.0f;
+            float baseAtten = kHasExtendedBSDF ? ((1.0f - FcCoat) * invBaseProb) : 1.0f;
+            float uBase = kHasExtendedBSDF ? ((uLobe - pCoat) * invBaseProb) : uLobe;
+
+            if (kHasExtendedBSDF && transmission > 1e-3f && uBase < transmission) {
+                if (bounce == 0u) primaryLobe = 1u;
+                float effectiveIOR = ior;
+                if (matDispersion > 1e-4f && ior > 1.05f) {
+                    if (spectralChannel < 0) {
+                        spectralChannel = min(int(rngNextFloat(rng) * 3.0f), 2);
+                        float3 heroWeight = (spectralChannel == 0) ? float3(3.0f, 0.0f, 0.0f)
+                            : ((spectralChannel == 1) ? float3(0.0f, 3.0f, 0.0f) : float3(0.0f, 0.0f, 3.0f));
+                        tpEta.rgb *= heroWeight;
+                    }
+                    float iorShift = (spectralChannel == 0) ? -1.0f : ((spectralChannel == 2) ? 1.0f : 0.0f);
+                    effectiveIOR = max(1.01f, ior + iorShift * matDispersion * 0.14f * (ior - 1.0f));
+                }
+                float alphaG = max(roughness * roughness, 0.001f);
+                float3 H = N;
+                if (roughness >= 0.04f) {
+                    float3 Hl = sampleGGXVNDF(Ve, alphaG, u1, u2);
+                    H = ptSafeNormalize(T * Hl.x + B * Hl.y + N * Hl.z, N);
+                }
+                float f0Disp = pow((effectiveIOR - 1.0f) / (effectiveIOR + 1.0f), 2.0f);
+                float eta = frontFace ? (1.0f / effectiveIOR) : effectiveIOR;
+                float cosI = clamp(dot(V, H), 0.0f, 1.0f);
+                float sin2T = eta * eta * max(0.0f, 1.0f - cosI * cosI);
+                float Fr = calibrated ? ptInterfaceReflectance(cosI, eta) : ptFresnelSchlickScalar(cosI, f0Disp);
+                bool tir = (sin2T >= 1.0f);
+                const bool deep = tintDepth > 0.0f && (matFlags & kPTOpenSurface) == 0u;
+                float3 interfaceTint = deep ? float3(1.0f) : sqrt(max(baseColor, float3(0.0f)));
+                float tintWeight = calibrated && roughness >= 0.04f && !tir ? max(0.05f, dot(interfaceTint, float3(1.0f / 3.0f))) : 1.0f;
+                float normalization = Fr + (1.0f - Fr) * tintWeight;
+                if (tir || (calibrated ? decision.y : rngNextFloat(rng)) < Fr / normalization) {
+                    nextDir = reflect(-V, H);
+                    if (dot(Ng, nextDir) <= 0.0f) nextDir = reflect(-V, Ng);
+                    float3 reflTint = (iridFactor > 1e-4f) ? mix(float3(1.0f), ptEvalThinFilmIridescence(cosI, iridThicknessNM, 1.38f) * 1.35f, iridFactor) : float3(1.0f);
+                    tpEta.rgb *= reflTint * (calibrated ? baseAtten * normalization : baseAtten / max(transmission, 1e-4f));
+                } else {
+                    nextDir = refract(-V, H, eta);
+                    if (dot(nextDir, nextDir) < 1e-6f) {
+                        nextDir = reflect(-V, Ng);
+                    } else {
+                        nextDir = ptSafeNormalize(nextDir, -Ng);
+                        if (bounce == 0u) primaryLobe = 2u;
+                        if (calibrated) {
+                            if (dot(nextDir, Ng) >= 0.0f) validNext = false;
+                            if (validNext && units && params.lightCount > 0u) transmissionMask = smLightMask;
+                            tpEta.w /= eta * eta;
+                        }
+                        if (validNext) {
+                            nextOrigin = worldP - Ng * insideOffset;
+                            float3 tint = calibrated ? interfaceTint * (eta * eta * normalization / tintWeight)
+                                                     : (frontFace && !deep ? mix(float3(1.0f), baseColor, 0.35f) : float3(1.0f));
+                            if (deep) insideTrv.rgb = frontFace ? -log(clamp(baseColor, 1e-3f, 1.0f)) / tintDepth : float3(0.0f);
+                            tpEta.rgb *= tint * (calibrated ? baseAtten : baseAtten / max(transmission, 1e-4f));
+                        }
+                    }
+                }
+                if (validNext) {
+                    if (kHasEnvEffects) starWay = ptStarWay(starWay, roughness, nextDir);
+                    if (calibrated && roughness >= 0.04f) tpEta.rgb *= ptGGXG2OverG1(NdotV, abs(dot(N, nextDir)), alphaG);
+                    clearStep = calibrated && bounce + 1u < kPTMaxClearBounces && (!frontFace || dot(Ng, nextDir) < 0.0f);
+                }
+            } else {
+                float pOpaque = max(1.0f - transmission, 1e-4f);
+                float uOpaque = saturate((uBase - transmission) / pOpaque);
+                float opaqueWeight = (calibrated ? baseAtten : baseAtten / pOpaque) * surroundings;
+                float3 Fview = calibrated && iridFactor == 0.0f ? ptSurfaceFresnel(NdotV, baseColor, metallic, ior) : ptFresnelSchlick(NdotV, F0);
+                float3 diffuseView = calibrated && iridFactor == 0.0f ? float3(energy.w) : Fview;
+                float specW = max(ptLuminance(Fview), 1e-4f);
+                float diffW = (1.0f - metallic) * max(ptLuminance(baseColor * (1.0f - diffuseView)), 1e-4f);
+                float fiberPeak = calibrated ? max(sheenColor.r, max(sheenColor.g, sheenColor.b)) : 0.0f;
+                bool fibrous = fiberPeak > 1e-5f;
+                float3 fibers = fibrous ? ptSheenBalance(NdotV, sheenRoughness, fiberPeak) : float3(1.0f, 1.0f, 0.0f);
+                if (fibrous) diffW += ptLuminance(sheenColor) * fibers.z;
+                float pSpec = (metallic > 0.99f && !fibrous) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
+
+                if (uOpaque < pSpec) {
+                    if (bounce == 0u) primaryLobe = 1u;
+                    if (roughness > 0.25f) clearView = false;
+                    if (kHasEnvEffects) starWay = ptStarWay(starWay, roughness, reflect(-V, N));
+                    matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
+                    float alpha = max(roughness * roughness, 0.0025f);
+                    float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
+                    float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+                    nextDir = reflect(-V, H);
+                    float NdotL = dot(N, nextDir);
+                    if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
+                        validNext = false;
+                    } else {
+                        float VdotH = max(dot(V, H), 0.0f);
+                        float3 Fh = calibrated && iridFactor == 0.0f ? ptSurfaceFresnel(VdotH, baseColor, metallic, ior) : ptFresnelSchlick(VdotH, F0);
+                        float gRatio = ptGGXG2OverG1(NdotV, NdotL, alpha);
+                        tpEta.rgb *= (energy.rgb * Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
+                        if (fibrous) tpEta.rgb *= fibers.y;
+                    }
+                } else {
+                    starWay = float3(0.0f);
+                    matte = 1.0f;
+                    clearView = false;
+                    float3 Llocal = sampleCosineHemisphere(u1, u2);
+                    float pSSS = sssFactor * 0.46f;
+                    if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
+                        nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
+                        if (dot(Ng, nextDir) >= 0.0f) nextDir = ptSafeNormalize(nextDir - Ng * (0.05f + dot(Ng, nextDir)), -Ng);
+                        nextOrigin = worldP - Ng * insideOffset;
+                        float3 sssTint = frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f);
+                        tpEta.rgb *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
+                    } else {
+                        if (calibrated && ambientIntensity > 0.0f && bounce == 0u) {
+                            float3 tpTmp = tpEta.rgb;
+                            Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, tpTmp);
+                            tpEta.rgb = tpTmp;
+                        }
+                        nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
+                        if (dot(Ng, nextDir) <= 0.0f) nextDir = ptSafeNormalize(nextDir + Ng * (0.05f - dot(Ng, nextDir)), Ng);
+                        float3 H = ptSafeNormalize(V + nextDir, N);
+                        float VdotH = max(dot(V, H), 0.0f);
+                        float3 diffuseF = calibrated && iridFactor == 0.0f ? float3(energy.w) : ptFresnelSchlick(VdotH, F0);
+                        if (calibrated) minAlpha = max(minAlpha, 0.5f * sqrt(max(0.0f, 1.0f - dot(nextDir, N) * kPTInvPi)));
+                        float3 kD = (1.0f - diffuseF) * (1.0f - metallic);
+                        float3 diffColor = kD * baseColor;
+                        float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+                        if (fibrous) {
+                            float lobe = ptDistributionCharlie(max(dot(N, H), 0.0f), sheenRoughness)
+                                * ptVisibilityAshikhmin(NdotV, max(dot(N, nextDir), 0.0f)) * kPTPi;
+                            diffColor = diffColor * fibers.y + sheenColor * (lobe * fibers.x);
+                        } else if (sheenMax > 1e-5f) {
+                            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+                            diffColor = diffColor * sheenScale + sheenColor * (0.25f + 0.5f * pow(1.0f - NdotV, 2.0f));
+                        }
+                        tpEta.rgb *= diffColor * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
+                    }
+                }
+            }
+        }
+
+        if (validNext && all(isfinite(tpEta.rgb)) && max(tpEta.r, max(tpEta.g, tpEta.b)) > 1e-5f) {
+            uint rouletteStart = (primaryLobe == 2u || clearStep) ? (calibrated ? 4u : 3u) : (calibrated ? 2u : 1u);
+            if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
+                float peak = max(tpEta.r, max(tpEta.g, tpEta.b)) * tpEta.w;
+                float pSurvive = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f);
+                if (rngNextFloat(rng) > pSurvive) {
+                    validNext = false;
+                } else {
+                    tpEta.rgb /= pSurvive;
+                    if (indirectLimit > 0.0f) survival = min(1.0f, survival / pSurvive);
+                }
+            }
+        } else {
+            validNext = false;
+        }
+
+        if (validNext) {
+            uint nextBounce = bounce + 1u;
+            if (nextBounce < maxBounces || (kHasExtendedBSDF && (transmissionMask != 0u || clearStep))) {
+                bounce = nextBounce;
+                nextRayOut.ox = nextOrigin.x; nextRayOut.oy = nextOrigin.y; nextRayOut.oz = nextOrigin.z;
+                nextRayOut.dx = nextDir.x;    nextRayOut.dy = nextDir.y;    nextRayOut.dz = nextDir.z;
+                outPathId = pathId;
+                outBin = uchar(wfOctBin64(nextDir));
+                alive = true;
+            }
+        }
+    }
+
+    // Write updated path state back to global memory (skip radiance/state writes when unused!)
+    if (validSlot) {
+        if (any(addedRad != float3(0.0f))) {
+            pathRadiance[pathId].rgb += addedRad;
+        }
+        if (alive) {
+            pathThroughput[pathId] = tpEta;
+            uint packedFlags = (bounce & 63u)
+                | (clearStep ? kWFFlagClearStep : 0u)
+                | (clearView ? kWFFlagClearView : 0u)
+                | (faded ? kWFFlagFaded : 0u)
+                | ((primaryLobe & 3u) << 9u)
+                | ((uint(spectralChannel + 1) & 3u) << 11u)
+                | ((crossings & 15u) << 13u)
+                | kWFFlagPathActive;
+            pathRng[pathId] = uint4(rng, dimension, sequence, packedFlags);
+            pathAux[pathId] = float4(survival, matte, minAlpha, as_type<float>(transmissionMask));
+            if (kHasExtendedBSDF) pathInside[pathId] = insideTrv;
+            if (kHasEnvEffects) pathAov[pathId * 3u + 2u] = half4(half3(starWay), 0.0h);
+        }
+    }
+
+    // Compact surviving next rays into raysB/queueB + increment 64-bin octahedral histogram
+    uint aliveFlag = alive ? 1u : 0u;
+    uint laneOff = simd_prefix_exclusive_sum(aliveFlag);
+    uint groupCnt = simd_sum(aliveFlag);
+    uint base = 0u;
+    if (groupCnt > 0u && simdLane == 0u) {
+        base = atomic_fetch_add_explicit(&ctrl->nextCount, groupCnt, memory_order_relaxed);
+    }
+    base = simd_broadcast_first(base);
+    if (alive) {
+        uint dst = base + laneOff;
+        raysB[dst] = nextRayOut;
+        queueB[dst] = outPathId;
+        rayBins[dst] = outBin;
+        atomic_fetch_add_explicit(&ctrl->binCounts[uint(outBin)], 1u, memory_order_relaxed);
+    }
+}
+
+// Prepare indirect args for wf_shadow + prefix sum for 64-bin octahedral ray sort (1 TG of 64 threads)
+kernel void wf_prep_next(
+    uint tid [[thread_position_in_threadgroup]],
+    uint simdLane [[thread_index_in_simdgroup]],
+    uint simdGroup [[simdgroup_index_in_threadgroup]],
+    device WFControl* ctrl [[buffer(16)]]
+) {
+    threadgroup uint sWarpSum[2];
+    uint c = atomic_load_explicit(&ctrl->binCounts[tid], memory_order_relaxed);
+    uint lanePrefix = simd_prefix_exclusive_sum(c);
+    if (simdLane == 31u) sWarpSum[simdGroup] = lanePrefix + c;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint offset = lanePrefix + (simdGroup == 1u ? sWarpSum[0] : 0u);
+    ctrl->binOffsets[tid] = offset;
+    atomic_store_explicit(&ctrl->binCursors[tid], offset, memory_order_relaxed);
+    atomic_store_explicit(&ctrl->binCounts[tid], 0u, memory_order_relaxed);
+
+    if (tid == 0u) {
+        uint sc = atomic_load_explicit(&ctrl->shadowCount, memory_order_relaxed);
+        uint nc = atomic_load_explicit(&ctrl->nextCount, memory_order_relaxed);
+        uint sa = atomic_load_explicit(&ctrl->shadowUseAtomic, memory_order_relaxed);
+        ctrl->currentShadow = sc;
+        ctrl->currentShadowAtomic = sa;
+        ctrl->currentNext = nc;
+        ctrl->currentActive = nc;
+
+        uint sGroups = (sc + 127u) >> 7u;
+        uint sY = sGroups > 0u ? 1u : 0u;
+        ctrl->shadowIndirect[0] = sGroups;
+        ctrl->shadowIndirect[1] = sY;
+        ctrl->shadowIndirect[2] = sY;
+
+        uint nGroups = (nc + 127u) >> 7u;
+        uint nY = nGroups > 0u ? 1u : 0u;
+        ctrl->scatterIndirect[0] = nGroups;
+        ctrl->scatterIndirect[1] = nY;
+        ctrl->scatterIndirect[2] = nY;
+        ctrl->intersectIndirect[0] = nGroups;
+        ctrl->intersectIndirect[1] = nY;
+        ctrl->intersectIndirect[2] = nY;
+        ctrl->shadeIndirect[0] = nGroups;
+        ctrl->shadeIndirect[1] = nY;
+        ctrl->shadeIndirect[2] = nY;
+
+        atomic_store_explicit(&ctrl->nextCount, 0u, memory_order_relaxed);
+        atomic_store_explicit(&ctrl->shadowCount, 0u, memory_order_relaxed);
+        atomic_store_explicit(&ctrl->shadowUseAtomic, 0u, memory_order_relaxed);
+    }
+}
+
+// Stage 4: Dedicated minimal shadow-ray RTU kernel
+kernel void wf_shadow(
+    uint sIdx [[thread_position_in_grid]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    instance_acceleration_structure tlas [[buffer(1)]],
+    device const PTVertex* vertices [[buffer(2)]],
+    device const uint* indices [[buffer(3)]],
+    device const PTSubmeshMeta* submeshes [[buffer(4)]],
+    device const PTInstanceMeta* instances [[buffer(5)]],
+    device const PTMaterial* materials [[buffer(6)]],
+    device const float2* coordinates [[buffer(9)]],
+    device const uint2* tiles [[buffer(10)]],
+    device const WFControl* ctrl [[buffer(16)]],
+    device float4* pathRadiance [[buffer(23)]],
+    device atomic_uint* pathRadianceAtomic [[buffer(24)]],
+    device const WFShadowRay* shadowQueue [[buffer(28)]],
+    texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
+    texture2d_array<float, access::sample> metallicRoughnessArray [[texture(7)]],
+    sampler texSampler [[sampler(1)]]
+) {
+#pragma METAL fp math_mode(relaxed)
+    if (sIdx >= ctrl->currentShadow) return;
+
+    WFShadowRay sr = shadowQueue[sIdx];
+    ray sRay;
+    sRay.origin = sr.originAndTMin.xyz;
+    sRay.min_distance = sr.originAndTMin.w;
+    sRay.direction = sr.dirAndTMax.xyz;
+    sRay.max_distance = sr.dirAndTMax.w;
+
+    const bool units = (params.passInfo.w & 1u) != 0u;
+    float3 transmittance = float3(1.0f);
+    bool occluded = false;
+
+    if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+        intersector<triangle_data, instancing> shadowInter;
+        shadowInter.assume_geometry_type(geometry_type::triangle);
+        shadowInter.force_opacity(forced_opacity::opaque);
+        shadowInter.accept_any_intersection(true);
+        occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
+    } else {
+        intersector<triangle_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle);
+        inter.force_opacity(forced_opacity::opaque);
+        inter.accept_any_intersection(false);
+        intersector<triangle_data, instancing>::result_type sHit;
+        PTPlace place;
+        place.count = 0u;
+        for (uint sStep = 0u; ; ++sStep) {
+            if (sStep >= kPTMaxSheets) { occluded = true; break; }
+            bool another = kSettleTies && place.count > 0u;
+            if (another) {
+                --place.count;
+                sHit.instance_id = place.surface[place.count].x;
+                sHit.geometry_id = place.surface[place.count].y;
+                sHit.primitive_id = place.surface[place.count].z;
+                sHit.triangle_barycentric_coord = place.at[place.count];
+            } else {
+                sHit = inter.intersect(sRay, tlas, 0xFFu);
+                if (sHit.type != intersection_type::triangle) break;
+            }
+            device const PTInstanceMeta& sInst = instances[sHit.instance_id];
+            uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
+            PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
+                (ptSolid(materials[sSm.materialIndex], units) ||
+                 !ptGather(sRay, tlas, instances, submeshes, materials, units, sHit, place))) {
+                occluded = true;
+                break;
+            }
+            device const PTMaterial& sMat = materials[sSm.materialIndex];
+            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst)
+                * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
+            if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                float texAlpha = (sMat.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).a : 1.0f;
+                float sAlpha = saturate(sBaseColor.a * texAlpha);
+                if ((sMat.materialFlags & kPTBlend) != 0u) {
+                    transmittance *= 1.0f - sAlpha;
+                    if (all(transmittance < 0.002f)) { occluded = true; break; }
+                    if (kSettleTies && place.count > 0u) continue;
+                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                    continue;
+                }
+                if (sAlpha < sMat.emissiveAndCutoff.w) {
+                    if (kSettleTies && place.count > 0u) continue;
+                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                    continue;
+                }
+            }
+            float sMetal = saturate(sMat.pbrParams.x);
+            if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {
+                sMetal *= sampleSurfaceMap(metallicRoughnessArray, texSampler,
+                    ptInterpolateHitUV(sMat.maps.combined, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices),
+                    sMat.maps.combined, tiles).b;
+            }
+            float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMetal));
+            if (!units && sTrans > 0.05f) {
+                float3 sCol = sBaseColor.rgb;
+                float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);
+                if (sMat.baseColorTexIndex >= 0) {
+                    float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                    sCol *= sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).rgb;
+                }
+                if (kHasPatterns) {
+                    uint sPat = (sMat.materialFlags >> 8u) & 0xFFu;
+                    if (sPat != 0u) {
+                        float sScale = float(sMat.materialFlags >> 16u) * 0.01f;
+                        uint sTriBase = sSm.indexOffset + sHit.primitive_id * 3u;
+                        PTVertex sv0 = vertices[sSm.vertexOffset + indices[sTriBase + 0u]];
+                        PTVertex sv1 = vertices[sSm.vertexOffset + indices[sTriBase + 1u]];
+                        PTVertex sv2 = vertices[sSm.vertexOffset + indices[sTriBase + 2u]];
+                        float2 sb = sHit.triangle_barycentric_coord;
+                        float sw0 = max(0.0f, 1.0f - sb.x - sb.y);
+                        float3 sLocalP = sv0.positionAndU.xyz * sw0 + sv1.positionAndU.xyz * sb.x + sv2.positionAndU.xyz * sb.y;
+                        float3 sObjScale = float3(length(sInst.modelMatrix[0].xyz), length(sInst.modelMatrix[1].xyz), length(sInst.modelMatrix[2].xyz));
+                        ptApplyProceduralSurfacePattern(sPat, sScale, sLocalP * sObjScale, sCol, sRough);
+                    }
+                }
+                if (dot(sCol, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f) { occluded = true; break; }
+                float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
+                transmittance *= sqrt(max(slabTint, float3(0.005f)));
+                if (max(transmittance.r, max(transmittance.g, transmittance.b)) < 0.01f) { occluded = true; break; }
+                if (kSettleTies && place.count > 0u) continue;
+                sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                continue;
+            }
+            occluded = true;
+            break;
+        }
+    }
+
+    if (!occluded) {
+        uint pathId = as_type<uint>(sr.contribAndPathId.w);
+        float3 contrib = sr.contribAndPathId.rgb * transmittance;
+        if (ctrl->currentShadowAtomic == 0u) {
+            pathRadiance[pathId].rgb += contrib;
+        } else {
+            wfAtomicAddFloat(&pathRadianceAtomic[pathId * 4u + 0u], contrib.r);
+            wfAtomicAddFloat(&pathRadianceAtomic[pathId * 4u + 1u], contrib.g);
+            wfAtomicAddFloat(&pathRadianceAtomic[pathId * 4u + 2u], contrib.b);
+        }
+    }
+}
+
+// Stage 5: 64-bin octahedral directional ray sorting (TG-coalesced counting sort)
+kernel void wf_scatter(
+    uint gid [[thread_position_in_grid]],
+    uint lid [[thread_position_in_threadgroup]],
+    device WFControl* ctrl [[buffer(16)]],
+    device WFRay* raysA [[buffer(17)]],
+    device const WFRay* raysB [[buffer(18)]],
+    device uint* queueA [[buffer(19)]],
+    device const uint* queueB [[buffer(20)]],
+    device const uchar* rayBins [[buffer(21)]]
+) {
+    threadgroup atomic_uint tgCount[64];
+    threadgroup uint tgBase[64];
+    if (lid < 64u) {
+        atomic_store_explicit(&tgCount[lid], 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    uint total = ctrl->currentNext;
+    bool valid = (gid < total);
+    uint bin = 0u;
+    uint localRank = 0u;
+    if (valid) {
+        bin = uint(rayBins[gid]) & 63u;
+        localRank = atomic_fetch_add_explicit(&tgCount[bin], 1u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (lid < 64u) {
+        uint cnt = atomic_load_explicit(&tgCount[lid], memory_order_relaxed);
+        tgBase[lid] = (cnt > 0u) ? atomic_fetch_add_explicit(&ctrl->binCursors[lid], cnt, memory_order_relaxed) : 0u;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (valid) {
+        uint dst = tgBase[bin] + localRank;
+        raysA[dst] = raysB[gid];
+        queueA[dst] = queueB[gid];
+    }
+}
+
+// Stage 6: Per-pixel sample reduction and running-average film accumulation
+kernel void wf_accumulate(
+    uint2 tid [[thread_position_in_grid]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    constant WFChunkUniforms& wf [[buffer(8)]],
+    device const float4* pathRadiance [[buffer(23)]],
+    device const uint4* pathRng [[buffer(25)]],
+    device const half4* pathAov [[buffer(29)]],
+    device const float* pathDepth [[buffer(30)]],
+    texture2d<float, access::read_write> accumBeauty [[texture(0)]],
+    texture2d<float, access::read_write> aovAlbedo [[texture(1)]],
+    texture2d<float, access::read_write> aovNormal [[texture(2)]],
+    texture2d<float, access::read_write> aovDepth [[texture(3)]]
+) {
+#pragma METAL fp math_mode(relaxed)
+    if (tid.x >= params.width || tid.y >= wf.stripRowCount) return;
+
+    const uint2 gid = uint2(tid.x, wf.stripRowStart + tid.y);
+    const uint localPixelIdx = tid.y * params.width + tid.x;
+    const uint basePathId = localPixelIdx * wf.batchCount;
+    if ((pathRng[basePathId].w & kWFFlagPathActive) == 0u) return;
+
+    const bool units = (params.passInfo.w & 1u) != 0u;
+    float4 accBeauty = float4(0.0f);
+    float4 accAlbedo = float4(0.0f, 0.0f, 0.0f, 1.0f);
+    float4 accNormal = float4(0.0f);
+    float accDepth = 0.0f;
+    if (params.sampleIndex > 0u) {
+        accBeauty = accumBeauty.read(gid);
+        accAlbedo = aovAlbedo.read(gid);
+        accNormal = aovNormal.read(gid);
+        accDepth = aovDepth.read(gid).r;
+    }
+
+    for (uint sIdx = 0u; sIdx < wf.batchCount; ++sIdx) {
+        uint pathId = basePathId + sIdx;
+        uint flags = pathRng[pathId].w;
+        if ((flags & kWFFlagPathActive) == 0u) break;
+
+        float4 radAlpha = pathRadiance[pathId];
+        float3 radiance = radAlpha.rgb;
+        float alpha = radAlpha.a;
+        if (!all(isfinite(radiance))) {
+            radiance = float3(0.0f);
+        } else {
+            radiance = max(radiance, float3(0.0f));
+            float maxC = max(radiance.r, max(radiance.g, radiance.b));
+            if (!units && maxC > kPTFireflyMax) {
+                radiance *= (kPTFireflyMax / maxC);
+            }
+        }
+        float3 primaryAlbedo = float3(pathAov[pathId * 3u + 0u].rgb);
+        float4 primaryNormal = float4(pathAov[pathId * 3u + 1u]);
+        float primaryDepth = pathDepth[pathId];
+        bool faded = (flags & kWFFlagFaded) != 0u;
+
+        uint curSample = params.sampleIndex + sIdx;
+        float4 sampleBeauty = float4(radiance, alpha);
+        if (curSample == 0u) {
+            accBeauty = sampleBeauty;
+            accAlbedo = float4(primaryAlbedo, 1.0f);
+            accNormal = primaryNormal;
+            accDepth = primaryDepth;
+        } else {
+            float w = 1.0f / float(curSample + 1u);
+            float4 prevBeauty = accBeauty;
+            accBeauty = mix(prevBeauty, sampleBeauty, w);
+
+            float sampleLum = min(ptLuminance(radiance), 64.0f);
+            float prevLum = min(ptLuminance(prevBeauty.rgb), 64.0f);
+            float absDiff = abs(sampleLum - prevLum);
+            float nextSigma = (curSample == 1u)
+                ? (absDiff * 1.2533f)
+                : mix(accAlbedo.a, absDiff * 1.2533f, max(w, 0.10f));
+            if (faded) nextSigma = max(nextSigma, 0.0075f * 16.0f * max(ptLuminance(accBeauty.rgb), 0.08f));
+            accAlbedo = float4(mix(accAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, 128.0f));
+            accNormal = mix(accNormal, primaryNormal, w);
+            accDepth = mix(accDepth, primaryDepth, w);
+        }
+    }
+
+    accumBeauty.write(accBeauty, gid);
+    aovAlbedo.write(accAlbedo, gid);
+    aovNormal.write(accNormal, gid);
+    aovDepth.write(float4(accDepth, 0.0f, 0.0f, 1.0f), gid);
 }
 
 """#

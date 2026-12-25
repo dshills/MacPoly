@@ -420,6 +420,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var drawnShadow: ShadowScene?
     private var closeShadow: CloseShadow?
     private var drawnCloseShadow: ShadowScene?
+    private var cachedShadowSigKey: (UUID, Bool)?
+    private var cachedShadowSigValue: UInt64 = 0
     private(set) var shadowPassCount = 0
 
     /// Draws fewer pixels while the camera moves, if that is needed to keep up, and all of them when it stops.
@@ -949,7 +951,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             // 1. Directional Shadow Map
             // The first picture covers the whole scene from the light's side, so moving only the camera cannot change it.
             // The sharper ones are drawn again when the view has left them.
-            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey,
+            let shadowScene = ShadowScene(scene: shadowCasterSignature(packet: packet, forRender: isShotPreview),
+                                          forRender: isShotPreview, light: stageFrame?.light.toKey,
                                           windows: setup.frame.shadowWindows)
             if setup.hasShadowLight, let shadowTex = ensureShadowMap(setup.frame),
                drawnShadow != shadowScene || drawing?.paintMaps != nil {
@@ -1689,7 +1692,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     private struct ShadowScene: Equatable {
-        let scene: UUID
+        let scene: UInt64
         let forRender: Bool
         /// The stage's key light, or nil for the project's own.
         let light: SIMD3<Float>?
@@ -1702,9 +1705,83 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// Cached per `(sceneIdentity, forRender)` so camera-only turns pay O(1) instead of scanning instances,
+    /// while opaque material / light-intensity edits hash to the same signature and skip redrawing the 2K shadow map.
+    private func shadowCasterSignature(packet: RenderPacket, forRender: Bool) -> UInt64 {
+        if let key = cachedShadowSigKey, key.0 == packet.sceneIdentity, key.1 == forRender {
+            return cachedShadowSigValue
+        }
+        let sig = Self.computeShadowCasterSignature(packet: packet, forRender: forRender)
+        cachedShadowSigKey = (packet.sceneIdentity, forRender)
+        cachedShadowSigValue = sig
+        return sig
+    }
+
+    private static func computeShadowCasterSignature(packet: RenderPacket, forRender: Bool) -> UInt64 {
+        var h = Hasher()
+        h.combine(forRender)
+        h.combine(packet.instances.count)
+        for inst in packet.instances {
+            let vis = forRender ? inst.renderVisible : inst.viewportVisible
+            guard vis else { continue }
+            h.combine(inst.contentKey)
+            let m = inst.worldMatrix
+            h.combine(m.columns.0.x.bitPattern); h.combine(m.columns.0.y.bitPattern); h.combine(m.columns.0.z.bitPattern)
+            h.combine(m.columns.1.x.bitPattern); h.combine(m.columns.1.y.bitPattern); h.combine(m.columns.1.z.bitPattern)
+            h.combine(m.columns.2.x.bitPattern); h.combine(m.columns.2.y.bitPattern); h.combine(m.columns.2.z.bitPattern)
+            h.combine(m.columns.3.x.bitPattern); h.combine(m.columns.3.y.bitPattern); h.combine(m.columns.3.z.bitPattern)
+            for slot in inst.materialSlots {
+                if let matID = slot, let mat = packet.materials[matID] {
+                    if case .opaque = mat.alphaMode, mat.transmissionFactor <= 0.05 {
+                        h.combine(UInt8(0))
+                    } else {
+                        h.combine(UInt8(1))
+                        h.combine(mat.alphaMode)
+                        h.combine(mat.transmissionFactor.bitPattern)
+                        h.combine(mat.baseColorFactor.w.bitPattern)
+                        h.combine(mat.baseColorTexture)
+                    }
+                }
+            }
+        }
+        h.combine(packet.instanceBatches.count)
+        for batch in packet.instanceBatches {
+            let vis = forRender ? batch.prototype.renderVisible : batch.prototype.viewportVisible
+            guard vis else { continue }
+            h.combine(batch.prototype.contentKey)
+            h.combine(batch.placements.count)
+            h.combine(batch.generation)
+            for slot in batch.prototype.materialSlots {
+                if let matID = slot, let mat = packet.materials[matID] {
+                    if case .opaque = mat.alphaMode, mat.transmissionFactor <= 0.05 {
+                        h.combine(UInt8(0))
+                    } else {
+                        h.combine(UInt8(1))
+                        h.combine(mat.alphaMode)
+                        h.combine(mat.transmissionFactor.bitPattern)
+                        h.combine(mat.baseColorFactor.w.bitPattern)
+                        h.combine(mat.baseColorTexture)
+                    }
+                }
+            }
+        }
+        for light in packet.lights {
+            let vis = forRender ? light.renderVisible : light.viewportVisible
+            if vis, case .directional = light.kind, light.castsShadows {
+                h.combine(light.worldDirection.x.bitPattern)
+                h.combine(light.worldDirection.y.bitPattern)
+                h.combine(light.worldDirection.z.bitPattern)
+                break
+            }
+        }
+        h.combine(packet.volumes.count)
+        return UInt64(bitPattern: Int64(h.finalize()))
+    }
+
     /// The sharper shadow pictures that already show this scene in this light.
     private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?) -> [SIMD4<Float>] {
-        guard let drawnShadow, drawnShadow.scene == packet.sceneIdentity, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return [] }
+        let sig = shadowCasterSignature(packet: packet, forRender: isShotPreview)
+        guard let drawnShadow, drawnShadow.scene == sig, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return [] }
         return drawnShadow.windows
     }
 

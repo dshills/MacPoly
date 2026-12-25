@@ -4871,12 +4871,17 @@ kernel void post_ssao_kernel(
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
     const uint kSamples = (pp.flags & kPostFlagFewer) != 0u ? 6u : 12u;
-    const float kGoldenAngle = 2.39996323f;
+    const float kCosGA = -0.73736888f; // cos(2.39996323f)
+    const float kSinGA =  0.67549029f; // sin(2.39996323f)
+    float sSin = sin(rotAngle), sCos = cos(rotAngle);
+    float2 rotDir = float2(sCos, sSin);
+    float invSamples = 1.0f / float(kSamples);
+    float invRange = 1.0f / (radiusMeters * 1.8f);
 
     for (uint s = 0u; s < kSamples; ++s) {
-        float rFrac = sqrt((float(s) + 0.5f) / float(kSamples));
-        float theta = float(s) * kGoldenAngle + rotAngle;
-        float2 offsetPx = float2(cos(theta), sin(theta)) * (rFrac * pixelRadius);
+        float rFrac = sqrt((float(s) + 0.5f) * invSamples);
+        float2 offsetPx = rotDir * (rFrac * pixelRadius);
+        rotDir = float2(rotDir.x * kCosGA - rotDir.y * kSinGA, rotDir.x * kSinGA + rotDir.y * kCosGA);
         int2 sampleCoord = int2(round(float2(gid) + offsetPx));
         if (sampleCoord.x < 0 || sampleCoord.y < 0 || sampleCoord.x >= int(pp.width) || sampleCoord.y >= int(pp.height)) {
             continue;
@@ -4891,10 +4896,11 @@ kernel void post_ssao_kernel(
         if (distSq < 1e-6f) {
             continue;
         }
-        float dist = sqrt(distSq);
-        float3 dir = diff / dist;
-        float horizon = max(dot(viewN, dir) - 0.12f - 2.0f * depthStep / dist, 0.0f);
-        float rangeFalloff = saturate(1.0f - (dist / (radiusMeters * 1.8f)));
+        float invDist = rsqrt(distSq);
+        float dist = distSq * invDist;
+        float3 dir = diff * invDist;
+        float horizon = max(dot(viewN, dir) - 0.12f - 2.0f * depthStep * invDist, 0.0f);
+        float rangeFalloff = saturate(1.0f - dist * invRange);
         occluded += horizon * rangeFalloff * rangeFalloff;
     }
 
