@@ -38,15 +38,21 @@ extension BlendRecord {
         try descend(self,"bonebase",nil,matrix_identity_double4x4,0)
         try BlendLimits.check(!rig.joints.isEmpty)
         rig.recomputeInverseBindMatrices()
-        var groups = [BoneCollection]()
+        var groups = [BoneCollection](), shown = Set<JointID>()
         for (_,item) in try list("collections",expected:"BoneCollection") {
             var joints = [JointID](), known = Set<JointID>()
             for (_,entry) in try item.list("bones",expected:"BoneCollectionMember",limit:4096) {
                 if let id = try members[entry.pointer("bone")], known.insert(id).inserted { joints.append(id) }
             }
             let name = try item.string("name")
-            if !name.isEmpty { groups.append(.init(name:name,joints:joints)) }
+            // Shown itself, and so is everything above it.
+            let shows = try archive.value(item.field("flags",size:1),UInt8.self) & 9 == 9
+            if shows { shown.formUnion(joints) }
+            if !name.isEmpty { groups.append(.init(name:name,joints:joints,isHidden:!shows)) }
         }
+        // Blender shows a bone when any of its collections is shown, here one hidden group is enough to hide it.
+        // So a group stays hidden only when Blender hid all of its bones.
+        for i in groups.indices where groups[i].isHidden { groups[i].isHidden = shown.isDisjoint(with:groups[i].joints) }
         if !groups.isEmpty || !connected.isEmpty {
             var authoring = RigAuthoring(collections:groups)
             authoring.connectedJoints = connected.isEmpty ? nil : connected

@@ -71,6 +71,19 @@ final class BlendCharacterTests: XCTestCase {
         XCTAssertNoThrow(try write(copy))
     }
 
+    /// Blender shows a bone when any of its collections shows. A group is hidden here only when Blender showed none of its bones.
+    func testHiddenGroupsReturn() throws {
+        var (doc,rig,_) = try rigged()
+        let ids = rig.joints.map(\.id)
+        rig.rigAuthoring?.collections = [.init(name:"Upper",joints:[ids[0]]),.init(name:"Both",joints:[ids[0],ids[1]],isHidden:true),
+                                         .init(name:"Tip",joints:[ids[2]],color:.teal,isHidden:true)]
+        doc.skeletons[rig.id] = rig
+        let groups = try XCTUnwrap(try read(write(doc).1).skeletons.values.first?.rigAuthoring?.collections)
+        XCTAssertEqual(groups.map(\.name),["Upper","Both","Tip"])
+        XCTAssertEqual(groups.map(\.isHidden),[false,false,true],"Both holds a bone that Blender shows.")
+        XCTAssertEqual(groups.map(\.joints.count),[1,2,1])
+    }
+
     func testVerificationCatchesEveryLostPart() throws {
         let (doc,_,id) = try rigged()
         let (plan,bytes) = try write(doc)

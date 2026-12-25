@@ -261,7 +261,7 @@ class Commands:
         return self.command('object.detachFromBone', **{"ids": ids, "clipID": clip_id, "frame": frame})
 
     def rig_get(self, *, skeleton_id: str) -> dict:
-        """Lists the bones, saved poses, IK chains and driven shapes of an armature."""
+        """Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature."""
         return self.command('rig.get', **{"skeletonID": skeleton_id})
 
     def rig_remove(self, *, skeleton_id: str) -> dict:
@@ -287,6 +287,10 @@ class Commands:
     def rig_mirror_bone(self, *, skeleton_id: str, bone_id: str) -> dict:
         """Copies a bone and those below it to the other side."""
         return self.command('rig.mirrorBone', **{"skeletonID": skeleton_id, "boneID": bone_id})
+
+    def rig_group(self, *, skeleton_id: str, operation: Literal["add", "update", "remove", "ready", "colors", "showAll"] | None = None, group_id: str | None = None, name: str | None = None, bones: Sequence[str] | None = None, group_color: Literal["blue", "teal", "violet", "yellow", "red", "gray", "none"] | None = None, visible: bool | None = None) -> dict:
+        """Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working."""
+        return self.command('rig.group', **{"skeletonID": skeleton_id, "operation": operation, "groupID": group_id, "name": name, "bones": bones, "groupColor": group_color, "visible": visible})
 
     def rig_remove_pose(self, *, skeleton_id: str, pose_id: str) -> dict:
         """Deletes a saved pose."""

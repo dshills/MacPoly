@@ -736,6 +736,7 @@ mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields) {
     if (!reply) return result;
     result.name = mp_text(mp_get(reply, "name"));
     result.bones = mp_get(reply, "bones");
+    result.groups = mp_get(reply, "groups");
     result.poses = mp_get(reply, "poses");
     result.ik = mp_get(reply, "ik");
     result.shapes = mp_get(reply, "shapes");
@@ -806,6 +807,23 @@ mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_
     const mp_json *reply = mp_command(scene, "rig.mirrorBone", mp_end(&w));
     if (!reply) return result;
     result.bones = mp_get(reply, "bones");
+    return result;
+}
+
+mp_rig_group_result mp_cmd_rig_group(mp_scene *scene, mp_rig_group_fields fields) {
+    mp_rig_group_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "operation", fields.operation, false);
+    mp_put_text(&w, "groupID", fields.group_id, false);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_texts(&w, "bones", fields.bones, false);
+    mp_put_text(&w, "groupColor", fields.group_color, false);
+    if (fields.visible.set) mp_put_bool(&w, "visible", fields.visible.value);
+    const mp_json *reply = mp_command(scene, "rig.group", mp_end(&w));
+    if (!reply) return result;
+    result.groups = mp_get(reply, "groups");
     return result;
 }
 

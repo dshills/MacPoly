@@ -77,6 +77,35 @@ final class AutomationRiggingTests: XCTestCase {
         XCTAssertEqual(freed.skeletons[rig.id]?.rigAuthoring?.lockedJoints, [])
     }
 
+    func testBoneGroupsCanBeMadeColoredHiddenAndRemoved() throws {
+        let (scene, rig, _) = try rigged(), id = rig.id.uuidString, leg = knee.id.uuidString
+        func groups(_ reply: [String: Any]) throws -> [[String: Any]] { try XCTUnwrap(reply["groups"] as? [[String: Any]]) }
+        let (first, added) = try run([["op": "rig.group", "skeletonID": id, "operation": "add", "name": "Mine", "bones": [leg], "groupColor": "teal"]], on: scene)
+        let made = try XCTUnwrap(try groups(first[0]).last), group = try XCTUnwrap(made["id"] as? String)
+        XCTAssertEqual(made["color"] as? String, "teal")
+        XCTAssertEqual(made["bones"] as? [String], [leg])
+        XCTAssertEqual(made["visible"] as? Bool, true)
+
+        let (second, hidden) = try run([["op": "rig.group", "skeletonID": id, "groupID": group, "visible": false, "groupColor": "none"], ["op": "rig.get", "skeletonID": id]], on: added)
+        XCTAssertEqual(hidden.skeletons[rig.id]?.hiddenBones, [knee.id])
+        let read = try XCTUnwrap(try groups(second[1]).last)
+        XCTAssertEqual(read["name"] as? String, "Mine", "What is not given stays.")
+        XCTAssertEqual(read["color"] as? String, "none")
+        XCTAssertEqual(read["bones"] as? [String], [leg])
+
+        let (_, shown) = try run([["op": "rig.group", "skeletonID": id, "operation": "showAll"], ["op": "rig.group", "skeletonID": id, "operation": "colors"]], on: hidden)
+        XCTAssertEqual(shown.skeletons[rig.id]?.hiddenBones, [])
+        XCTAssertFalse(try XCTUnwrap(shown.skeletons[rig.id]).boneColors.isEmpty)
+        let (_, ready) = try run([["op": "rig.group", "skeletonID": id, "operation": "ready"], ["op": "rig.group", "skeletonID": id, "operation": "remove", "groupID": group]], on: hidden)
+        XCTAssertFalse(try XCTUnwrap(ready.skeletons[rig.id]?.rigAuthoring).collections.contains { $0.id.uuidString == group })
+        XCTAssertFalse(try XCTUnwrap(ready.skeletons[rig.id]?.rigAuthoring).collections.isEmpty)
+
+        for (wrong, word) in [(["operation": "add"], "bones"), (["operation": "add", "bones": [UUID().uuidString]], "bones"), (["groupID": UUID().uuidString], "groupID"),
+                              (["groupID": group, "groupColor": "pink"], "groupColor"), (["operation": "paint"], "operation")] as [([String: Any], String)] {
+            XCTAssertThrowsError(try run([wrong.merging(["op": "rig.group", "skeletonID": id]) { a, _ in a }], on: hidden)) { XCTAssertTrue("\($0)".contains(word), "\($0)") }
+        }
+    }
+
     func testABoneKeepsItsPlaceUnderANewParentAndTheArmatureCanGo() throws {
         let (scene, rig, _) = try rigged(), id = rig.id.uuidString
         let place = try XCTUnwrap(rig.restWorldMatrices()[knee.id])

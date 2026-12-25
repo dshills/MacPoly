@@ -1246,11 +1246,12 @@ typedef struct {
 typedef struct {
     const char *name;
     const mp_json *bones;
+    const mp_json *groups;
     const mp_json *poses;
     const mp_json *ik;
     const mp_json *shapes;
 } mp_rig_get_result;
-/* Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+/* Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature. */
 mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields);
 
 typedef struct {
@@ -1310,6 +1311,21 @@ typedef struct {
 } mp_rig_mirror_bone_result;
 /* Copies a bone and those below it to the other side. */
 mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *operation; /* add, update, remove, ready, colors, showAll, optional */
+    const char *group_id; /* optional */
+    const char *name; /* optional */
+    mp_texts bones; /* optional */
+    const char *group_color; /* blue, teal, violet, yellow, red, gray, none, optional */
+    mp_flag visible; /* optional */
+} mp_rig_group_fields;
+typedef struct {
+    const mp_json *groups;
+} mp_rig_group_result;
+/* Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working. */
+mp_rig_group_result mp_cmd_rig_group(mp_scene *scene, mp_rig_group_fields fields);
 
 typedef struct {
     const char *skeleton_id;

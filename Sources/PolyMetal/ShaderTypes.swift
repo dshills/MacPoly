@@ -376,6 +376,12 @@ public struct ViewportOverlayContext: Sendable {
     public var showsSkeletons = true
     /// Armatures that only hint at their bones, so that the figure around them is seen.
     public var quietSkeletons = Set<SkeletonID>()
+    /// Colors of bone groups. Bones without one keep the usual look.
+    public var boneColors = [JointID: BoneGroupColor]()
+    /// Bones of hidden groups are not drawn.
+    public var hiddenBones = Set<JointID>()
+    /// Selected bones show their orange in place of a group color.
+    public var selectedBones = Set<JointID>()
     public var highContrast: Bool
 
     public init(

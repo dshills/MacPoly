@@ -647,6 +647,7 @@ export interface RigGetFields {
 export interface RigGetResult {
   name: string;
   bones: Json[];
+  groups: Json[];
   poses: Json[];
   ik: Json[];
   shapes: Json[];
@@ -708,6 +709,22 @@ export interface RigMirrorBoneFields {
 /** What rig.mirrorBone returns. */
 export interface RigMirrorBoneResult {
   bones: Json[];
+}
+
+/** The fields of rig.group. */
+export interface RigGroupFields {
+  skeletonID: string;
+  operation?: "add" | "update" | "remove" | "ready" | "colors" | "showAll";
+  groupID?: string;
+  name?: string;
+  bones?: readonly string[];
+  groupColor?: "blue" | "teal" | "violet" | "yellow" | "red" | "gray" | "none";
+  visible?: boolean;
+}
+
+/** What rig.group returns. */
+export interface RigGroupResult {
+  groups: Json[];
 }
 
 /** The fields of rig.removePose. */
@@ -2074,7 +2091,7 @@ export class Commands extends Session {
     return (await this.command("object.detachFromBone", fields)) as unknown as ObjectDetachFromBoneResult;
   }
 
-  /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+  /** Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature. */
   async rigGet(fields: RigGetFields): Promise<RigGetResult> {
     return (await this.command("rig.get", fields)) as unknown as RigGetResult;
   }
@@ -2112,6 +2129,11 @@ export class Commands extends Session {
   /** Copies a bone and those below it to the other side. */
   async rigMirrorBone(fields: RigMirrorBoneFields): Promise<RigMirrorBoneResult> {
     return (await this.command("rig.mirrorBone", fields)) as unknown as RigMirrorBoneResult;
+  }
+
+  /** Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working. */
+  async rigGroup(fields: RigGroupFields): Promise<RigGroupResult> {
+    return (await this.command("rig.group", fields)) as unknown as RigGroupResult;
   }
 
   /** Deletes a saved pose. */
