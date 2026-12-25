@@ -9,6 +9,8 @@ struct FittingBody {
     /// How far each face reaches from its first corner.
     private let sizes: [Double]
     let ids: [UInt64]
+    /// A file splits a point where faces meet at a hard edge or a seam. For clothes those are one, and these are the others, by the one in `ids`.
+    private let twins: [UInt64: [UInt64]]
     /// Outward, at each point.
     let normals: [V]
     /// How much of each point follows an arm, a leg or the head.
@@ -42,19 +44,25 @@ struct FittingBody {
         arms = [bones.left, bones.right].map { [place($0.upperArm), place($0.forearm), place($0.hand)] }
         legs = [bones.left, bones.right].map { [place($0.thigh), place($0.shin), place($0.foot)] }
 
-        let vertices = mesh.vertices
-        ids = vertices.map(\.id)
-        points = vertices.map { SIMD3(pgVec3d: $0.position) }
+        let vertices = mesh.vertices, places = vertices.map { V(pgVec3d: $0.position) }
         let known = try vertices.map { vertex in
             guard let pull = binding.vertexWeights[vertex.id] else { throw PolyCoreError.invalidOperation("Some points of the character follow no bone. Bind it again first.") }
             return pull
         }
-        pulls = known
-        let index = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) }), corners = mesh.corners
-        faces = mesh.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } }
+        let index = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) }), corners = mesh.corners
+        let split = mesh.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } }
+        let (first, into) = Self.joined(places, known, split)
+        ids = first.map { vertices[$0].id }
+        var others = [UInt64: [UInt64]]()
+        for (i, vertex) in vertices.enumerated() where first[into[i]] != i { others[vertices[first[into[i]]].id, default: []].append(vertex.id) }
+        twins = others
+        points = first.map { places[$0] }
+        let pulls = first.map { known[$0] }
+        self.pulls = pulls
+        faces = split.map { $0.map { into[$0] } }
         normals = Self.normals(points, faces)
         sizes = faces.map { [points] face in face.reduce(0) { max($0, simd_distance(points[$1], points[face[0]])) } }
-        func share(_ set: Set<Int>) -> [Double] { known.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
+        func share(_ set: Set<Int>) -> [Double] { pulls.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
         armBones = below([bones.left.upperArm, bones.right.upperArm])
         legBones = below([bones.left.thigh, bones.right.thigh])
         arm = share(armBones)
@@ -72,6 +80,38 @@ struct FittingBody {
         trunk = simd_dot(neck, up) - crotch
         guard trunk > height * 0.05 else { throw PolyCoreError.invalidOperation("The character has no trunk to dress.") }
         guard height > 1e-9 else { throw PolyCoreError.invalidOperation("The character has no height.") }
+    }
+
+    /// These points with all others of the mesh that are one with them.
+    func whole(_ some: Set<UInt64>) -> Set<UInt64> { twins.isEmpty ? some : some.union(some.flatMap { twins[$0] ?? [] }) }
+
+    /// Closes the seams of a mesh whose points were split: two open edges in the same place, in opposite directions and with the same bones, become one.
+    /// Points that only touch, such as closed lips or a hand on a hip, stay apart. Gives the point that stands for each place, and the place of each point.
+    private static func joined(_ points: [V], _ pulls: [VertexSkinInfluence], _ faces: [[Int]]) -> (first: [Int], into: [Int]) {
+        var edges = Set<SIMD2<Int>>(), spots = [V: Int]()
+        let spot = points.indices.map { i in
+            if let known = spots[points[i]] { return known }
+            spots[points[i]] = i
+            return i
+        }
+        for face in faces { for k in face.indices { edges.insert([face[k], face[(k + 1) % face.count]]) } }
+        var open = [SIMD2<Int>: [SIMD2<Int>]]()
+        for edge in edges where !edges.contains([edge.y, edge.x]) { open[[spot[edge.x], spot[edge.y]], default: []].append(edge) }
+        func areAlike(_ a: Int, _ b: Int) -> Bool {
+            func share(_ pull: VertexSkinInfluence, _ bone: UInt32) -> Float { (0..<4).reduce(0) { UInt32(pull.jointIndices[$1]) == bone ? $0 + pull.weights[$1] : $0 } }
+            return [pulls[a], pulls[b]].allSatisfy { pull in (0..<4).allSatisfy { let bone = UInt32(pull.jointIndices[$0]); return abs(share(pulls[a], bone) - share(pulls[b], bone)) < 0.01 } }
+        }
+        var leader = Array(points.indices)
+        func top(_ i: Int) -> Int { var i = i; while leader[i] != i { leader[i] = leader[leader[i]]; i = leader[i] }; return i }
+        func join(_ a: Int, _ b: Int) { let a = top(a), b = top(b); leader[max(a, b)] = min(a, b) }
+        for (place, some) in open where place.x < place.y {
+            // More than two sheets in one place are no seam.
+            guard some.count == 1, let other = open[[place.y, place.x]], other.count == 1, areAlike(some[0].x, other[0].y), areAlike(some[0].y, other[0].x) else { continue }
+            join(some[0].x, other[0].y)
+            join(some[0].y, other[0].x)
+        }
+        let first = points.indices.filter { leader[$0] == $0 }, number = Dictionary(uniqueKeysWithValues: first.enumerated().map { ($1, $0) })
+        return (first, points.indices.map { number[top($0)]! })
     }
 
     /// How much a point of a garment follows an arm, and a leg.

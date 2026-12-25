@@ -106,7 +106,7 @@ public extension DocumentSnapshot {
             commands += [.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)), .setGarment(objectID: id, piece)]
             result.append((piece.kind, id, fit.triangleCount))
         }
-        commands += hiding(under.points, on: wearer, data)
+        commands += hiding(form.whole(under.points), on: wearer, data)
         // Hair inside a hat is left out as well.
         let line = hasHat ? form.skull.map(HatLine.init) : nil
         var heads: (before: HairHead, after: HairHead)?
