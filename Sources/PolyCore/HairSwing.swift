@@ -27,6 +27,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
     /// The bones along one braid or lock.
     public struct Chain: Sendable, Hashable {
         /// From the root to the tip, each the child of the one before. The first hangs on the head.
+        /// After them come the loose ends of a braid, one bone each, all children of the last bone of the braid.
         public var bones: [JointNode]
         /// Where each bone begins at rest in the space of the armature, and where the last one ends.
         public var points: [SIMD3<Double>]
@@ -37,10 +38,23 @@ public struct HairSwing: Sendable, Hashable, Codable {
         public var isFlipped: Bool
         /// Half the thickness of the hair around its middle, in the space of the armature.
         public var room = 0.0
+        /// The way in which each loose end leaves the others in the wind, in the space of its own bone.
+        public var fans: [SIMD3<Double>] = []
+        /// How many bones run along the braid or lock itself.
+        public var line: Int { points.count - 1 }
 
         /// Who moves a place along the guide: bones by their number in `bones`, and nil for the head.
-        public func pulls(at share: Double) -> [(bone: Int?, weight: Double)] {
-            let last = bones.count - 1
+        /// `end` is the number of the loose end that the place belongs to.
+        public func pulls(at share: Double, end: Int? = nil) -> [(bone: Int?, weight: Double)] {
+            let own = along(share)
+            guard let end, fans.indices.contains(end), let far = marks.last, far > 1 else { return own }
+            // Below the ribbon the end takes over from the braid, all of it after a third of the way.
+            let t = min(1, max(0, (share - 1) / ((far - 1) * 0.35))), more = t * t * (3 - 2 * t)
+            return (more < 1 ? own.map { ($0.bone, $0.weight * (1 - more)) } : []) + (more > 0 ? [(line + end, more)] : [])
+        }
+
+        private func along(_ share: Double) -> [(bone: Int?, weight: Double)] {
+            let last = line - 1
             guard last >= 0 else { return [(nil, 1)] }
             // Halfway along a bone it pulls alone. Toward its ends the neighbor takes over, and at the root the head.
             var bone = 0
@@ -58,9 +72,9 @@ public struct HairSwing: Sendable, Hashable, Codable {
         }
 
         /// The same as skin weights. `indices` are the places of the bones in the armature, and `head` that of the head.
-        public func influence(at share: Double, indices: [JointID: Int], head: Int) -> VertexSkinInfluence {
+        public func influence(at share: Double, end: Int? = nil, indices: [JointID: Int], head: Int) -> VertexSkinInfluence {
             var joints = SIMD4<UInt16>(repeating: UInt16(head)), weights = SIMD4<Float>.zero
-            for (k, pull) in pulls(at: share).enumerated() {
+            for (k, pull) in pulls(at: share, end: end).enumerated() {
                 joints[k] = UInt16(pull.bone.flatMap { indices[bones[$0].id] } ?? head)
                 weights[k] = Float(pull.weight)
             }
@@ -70,7 +84,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
         /// The share of the guide next to a place at rest, for a vertex that does not know its own.
         public func share(near point: SIMD3<Double>) -> Double {
             var best = (Double.infinity, marks[0])
-            for i in bones.indices {
+            for i in 0..<line {
                 let a = points[i], b = points[i + 1], way = b - a, t = min(1, max(0, simd_dot(point - a, way) / max(simd_length_squared(way), 1e-18))), far = simd_distance(point, a + way * t)
                 if far < best.0 { best = (far, marks[i] + (marks[i + 1] - marks[i]) * t) }
             }
@@ -113,8 +127,19 @@ public struct HairSwing: Sendable, Hashable, Codable {
                         bones.append(JointNode(id: id, name: name, parentJointID: parent, restLocalTransform: rest, inverseBindMatrix: above.inverse, boneLength: simd_distance(points[i], points[i + 1]) / max(size, 1e-9)))
                         (parent, turn) = (id, own)
                     }
-                    out.append(Chain(bones: bones, points: points, marks: marks, layer: layer.id, guide: number, isFlipped: flip < 0,
-                                     room: (isBraid ? layer.width * 0.5 : layer.thickness * 0.5) * simd_length(place.transformDirection([0, 1, 0]))))
+                    var chain = Chain(bones: bones, points: points, marks: marks, layer: layer.id, guide: number, isFlipped: flip < 0,
+                                      room: (isBraid ? layer.width * 0.5 : layer.thickness * 0.5) * simd_length(place.transformDirection([0, 1, 0])))
+                    if isBraid, layer.tuft > 0.05 {
+                        let from = place.transformPoint(at(1)), way = simd_normalize(points[count] - from), long = simd_distance(points[count], from)
+                        for (i, off) in HairLayerMesh.loose(at: curve.at(1), way: curve.way(1)).enumerated() {
+                            let name = "\(title) End \(i + 1)\(side)", id = known[name] ?? JointID()
+                            let own = (arc(turn.act([0, 1, 0]), way) * turn).normalized, rest = Transform(translation: above.inverse.transformPoint(from), rotation: Quatd((turn.inverse * own).normalized), scale: [1, 1, 1])
+                            let world = above * rest.matrix, scale = simd_length(world.transformDirection([0, 1, 0]))
+                            chain.bones.append(JointNode(id: id, name: name, parentJointID: parent, restLocalTransform: rest, inverseBindMatrix: world.inverse, boneLength: long / max(scale, 1e-9)))
+                            chain.fans.append(own.inverse.act(simd_normalize(place.transformDirection(off))))
+                        }
+                    }
+                    out.append(chain)
                 }
             }
         }
@@ -175,7 +200,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
     public struct Motion: Sendable, Equatable {
         /// Frame by frame, and in it bone by bone: the rotation of the bone against its parent, as clips store it.
         public var turns: [[Quatd]]
-        /// Where the points of the chain are in the space of the frames.
+        /// Where the points of the chain are in the space of the frames, without its loose ends.
         public var points: [[SIMD3<Double>]]
     }
 
@@ -184,7 +209,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
     /// `frames` holds the worlds of the bones, of the head at least, at every frame of the clip. When the clip loops, one more frame at its end is the start of the next round:
     /// the same pose as the first, or that pose further along when the figure travels. The result has as many frames, and its last one equals its first.
     public func motion(of chain: Chain, head: JointID, frames: [[JointID: simd_double4x4]], fps: Double, loops: Bool, rest: [JointID: simd_double4x4], obstacles: [Obstacle] = []) -> Motion {
-        let count = chain.bones.count
+        let count = chain.line
         guard count > 0, let first = frames.first?[head], let base = rest[head], fps > 0 else { return Motion(turns: [], points: []) }
         let undo = base.inverse, own = chain.points.map(undo.transformPoint), size = simd_length(chain.points[count] - chain.points[0])
         let unit = zip(chain.points, chain.points.dropFirst()).map { simd_distance($0, $1) }
@@ -301,10 +326,10 @@ public struct HairSwing: Sendable, Hashable, Codable {
         }
 
         // From places to rotations: each bone takes the shortest turn from where its parent carries it.
-        var turns: [[Quatd]] = []
+        var turns: [[Quatd]] = [], lasts: [simd_quatd] = []
         for (frame, place) in places.enumerated() {
             var above = Self.turning(frames[frame][head] ?? base), row: [Quatd] = []
-            for (i, bone) in chain.bones.enumerated() {
+            for (i, bone) in chain.bones.prefix(count).enumerated() {
                 let local = simd_quatd(bone.restLocalTransform.rotation), carried = (above * local).normalized
                 let turn = (Self.arc(carried.act([0, 1, 0]), simd_normalize(place[i + 1] - place[i])) * carried).normalized
                 let value = Quatd((above.inverse * turn).normalized)
@@ -312,6 +337,93 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 above = turn
             }
             turns.append(row)
+            lasts.append(above)
+        }
+        guard !chain.fans.isEmpty, chain.bones.count == count + chain.fans.count else { return Motion(turns: turns, points: places) }
+
+        // The loose ends hang on the last bone. Each has a pace of its own, and fast air drives them apart.
+        let pace = [1.0, 0.8, 1.25]
+        for (k, bone) in chain.bones.dropFirst(count).enumerated() {
+            let local = simd_quatd(bone.restLocalTransform.rotation), rise = chain.bones[count - 1].boneLength > 0 ? bone.restLocalTransform.translation.y / chain.bones[count - 1].boneLength : 0
+            // How the bone stands at rest, which tells how far it has turned since.
+            let still = chain.bones.prefix(count).reduce(Self.turning(base)) { ($0 * simd_quatd($1.restLocalTransform.rotation)).normalized } * local
+            let long = max(unit[count - 1] * (1 - rise), 1e-9), free = speed * 1.2 * pace[k % 3], weight = fall * (long / max(size, 1e-9))
+            let form = still.act([0, 1, 0]), root = chain.points[count - 1] + (chain.points[count] - chain.points[count - 1]) * rise
+            let room = obstacles.map { min($0.radius + chain.room, Self.gap(root, root + form * long, $0.a, $0.b).far * 0.999) }
+            func carried(_ frame: Int, _ t: Double) -> (at: SIMD3<Double>, turn: simd_quatd) {
+                func one(_ f: Int) -> (SIMD3<Double>, simd_quatd) { (places[f][count - 1] + (places[f][count] - places[f][count - 1]) * rise, (lasts[f] * local).normalized) }
+                let a = one(frame)
+                guard t > 0, frame < last else { return a }
+                let b = one(frame + 1)
+                return (a.0 + (b.0 - a.0) * t, simd_slerp(a.1, b.1, t))
+            }
+            /// Keeps the way of an end near its form and outside the body.
+            func held(_ way: SIMD3<Double>, _ goal: SIMD3<Double>, at: SIMD3<Double>, _ ends: [(SIMD3<Double>, SIMD3<Double>)]) -> SIMD3<Double> {
+                var way = simd_length(way) > 1e-9 ? simd_normalize(way) : goal
+                let along = simd_dot(way, goal)
+                if along < 0.8 {
+                    let aside = way - goal * along, off = simd_length(aside) > 1e-9 ? simd_normalize(aside) : simd_normalize(simd_cross(goal, abs(goal.x) < 0.8 ? [1, 0, 0] : [0, 0, 1]))
+                    way = goal * 0.8 + off * 0.6
+                }
+                for _ in 0..<6 {
+                    var isFree = true
+                    for (i, end) in ends.enumerated() {
+                        let meet = Self.gap(at, at + way * long, end.0, end.1), short = room[i] - meet.far
+                        guard short > 1e-9 * size, meet.share > 1e-3 else { continue }
+                        isFree = false
+                        way = simd_normalize(way * long + meet.out * (short * 1.02 / max(meet.share, 0.25)))
+                    }
+                    if isFree { break }
+                }
+                return way
+            }
+            let steps = max(3, parts / 2), dt = 1 / (fps * Double(steps))
+            var here = carried(0, 0), goal = here.turn.act([0, 1, 0]), way = held(goal, goal, at: here.at, pose(0, 0, travel: .zero).ends), tip = here.at + way * long, v = SIMD3<Double>.zero, open = 0.0, spread = goal
+            func advance(_ frame: Int, _ t: Double, _ travel: SIMD3<Double>) {
+                var next = carried(frame, t)
+                next.at += travel
+                let old = tip, moved = (next.at - here.at) / dt, fast = min(1, simd_length(moved) / (max(size, 1e-9) * 7))
+                open += (fast * fast * (3 - 2 * fast) - open) * min(1, dt * 14)
+                goal = next.turn.act([0, 1, 0])
+                spread = simd_normalize(goal + next.turn.act(chain.fans[k]) * (0.5 * open))
+                let aim = next.at + spread * long
+                v += ((aim - tip) * free * free - (v - moved * 0.8) * (free * 0.8) + weight - (next.turn * still.inverse).act(weight)) * dt
+                tip += v * dt
+                way = held(tip - next.at, spread, at: next.at, pose(frame, t, travel: travel).ends)
+                tip = next.at + way * long
+                v = (tip - old) / dt
+                here = next
+            }
+            func shown(_ frame: Int) -> SIMD3<Double> { held(goal + (way - goal) * swing, simd_normalize(goal + (spread - goal) * swing), at: here.at, pose(frame, 0, travel: here.at - carried(frame, 0).at).ends) }
+            var ways: [SIMD3<Double>] = []
+            if isRound {
+                // A few rounds are enough for ends this short. What is left is led back like that of the braid.
+                for round in 0..<4 {
+                    let travel = step * Double(round)
+                    ways = [shown(0)]
+                    for frame in 0..<last {
+                        for part in 1...steps { advance(frame, Double(part) / Double(steps), travel) }
+                        ways.append(shown(frame + 1))
+                    }
+                }
+                let left = ways[0] - ways[last]
+                for frame in (last - last / 3)..<last {
+                    let t = Double(frame - (last - last / 3)) / Double(max(1, last / 3))
+                    ways[frame] = simd_normalize(ways[frame] + left * (t * t * (3 - 2 * t)))
+                }
+                ways[last] = ways[0]
+            } else {
+                for _ in 0..<Int(2 / dt) { advance(0, 0, .zero) }
+                ways = [shown(0)]
+                for frame in 0..<last {
+                    for part in 1...steps { advance(frame, Double(part) / Double(steps), .zero) }
+                    ways.append(shown(frame + 1))
+                }
+            }
+            for frame in ways.indices {
+                let rest = (lasts[frame] * local).normalized, turn = (Self.arc(rest.act([0, 1, 0]), ways[frame]) * rest).normalized, value = Quatd((lasts[frame].inverse * turn).normalized)
+                turns[frame].append(frame > 0 ? value.ensuredSignContinuity(relativeTo: turns[frame - 1][count + k]) : value)
+            }
         }
         return Motion(turns: turns, points: places)
     }

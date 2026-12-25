@@ -2331,6 +2331,7 @@ pub struct CharacterHairTool<'a> {
     pub mess: Option<f64>,
     /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
     pub part: Option<f64>,
+    pub picture: Option<&'a Json>,
     /// For drawn styles: the color of the ribbons, such as #8c0f1e.
     pub ribbon_color: Option<&'a str>,
     /// Another number lays the locks a little differently.
@@ -2355,6 +2356,7 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("length", &self.length);
         out.optional("mess", &self.mess);
         out.optional("part", &self.part);
+        out.optional("picture", &self.picture);
         out.optional("ribbonColor", &self.ribbon_color);
         out.optional("seed", &self.seed);
         out.optional("stiffness", &self.stiffness);

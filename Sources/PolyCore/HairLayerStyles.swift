@@ -114,17 +114,21 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         case .layered:
             // Short locks lie over each other from the crown down and flick out at the ends.
             func row(_ name: String, _ turns: [Double], _ top: Double, _ end: Double, _ lift: Double, _ seed: UInt64) -> HairLayer {
-                var layer = HairLayer(name, guides: turns.map { turn in [parting(1, 0.6), over(turn, 70, 0.12), over(turn, (top + end) / 2 + 12, 0.13 + lift), over(turn, end + 16, 0.12 + lift), over(turn - 4, end, 0.17 + lift)] })
+                var layer = HairLayer(name, guides: turns.enumerated().map { i, turn in
+                    // Neighbors end at different heights, so that no straight edge runs around the head.
+                    let end = end - [0.0, 13, 5, 18][i % 4]
+                    return [parting(1, 0.6), over(turn, 70, 0.12), over(turn, (top + end) / 2 + 12, 0.13 + lift), over(turn, end + 18, 0.10 + lift), over(turn - 5, end, 0.13 + lift)]
+                })
                 (layer.isMirrored, layer.locks, layer.width, layer.thickness, layer.taper, layer.bend, layer.split, layer.shine, layer.mess, layer.seed) = (true, 1, 0.135, 0.058, 0.55, 0.2, 2, 0.9, 0.2, seed)
                 return layer
             }
             (sides.guides, sides.split) = (sides.guides.map { Array($0.prefix(4)) + [$0[4] + [0.03, 0, 0.03]] }, 2)
-            return plain([wisps, nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -34, -0.02, 6), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 2, 0.045, 7), sides, cover, swept, below, fringe, small, loose])
+            return plain([wisps, nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -36, -0.03, 6), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 8, 0.045, 7), sides, cover, swept, below, fringe, small, loose])
         case .highPonytail:
             // All hair runs up into one place high at the back, and falls from there.
             let knot = over(180, 46, 0.09), away = simd_normalize(knot)
             var pulled = HairLayer("Pulled Back", guides: [44.0, 66, 88, 110, 132, 154, 173].map { turn in
-                let low = turn < 60 ? 30.0 : turn < 80 ? 10 : turn < 120 ? -14 : -36
+                let low = turn < 60 ? 30.0 : turn < 80 ? 4 : turn < 100 ? -32 : turn < 120 ? -46 : -56
                 return [over(turn, low, 0.01), over(turn + (180 - turn) * 0.10, low + (48 - low) * 0.35, 0.07), over(turn + (180 - turn) * 0.42, low + (54 - low) * 0.75, 0.085), knot]
             })
             (pulled.isMirrored, pulled.locks, pulled.width, pulled.thickness, pulled.spread, pulled.bunch, pulled.taper, pulled.bend, pulled.shine, pulled.mess) = (true, 1, 0.125, 0.045, 0.02, 0.8, 0.15, 0.05, 0.9, 0.15)

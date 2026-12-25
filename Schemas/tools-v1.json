@@ -4994,6 +4994,23 @@
                   "description" : "How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.",
                   "type" : "number"
                 },
+                "traced" : {
+                  "description" : "Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.",
+                  "items" : {
+                    "description" : "The points of one line.",
+                    "items" : {
+                      "description" : "[x, y] in pixels. A third number is the height over the skin, where 1 is the height of the head and 0.1 is usual. A fourth replaces it with the depth toward the viewer from the middle of the head, for hair that hangs free.",
+                      "items" : {
+                        "type" : "number"
+                      },
+                      "maxItems" : 4,
+                      "minItems" : 2,
+                      "type" : "array"
+                    },
+                    "type" : "array"
+                  },
+                  "type" : "array"
+                },
                 "tuft" : {
                   "description" : "How long the loose end of a braid is. 1 is the height of the head. 0 to 2.",
                   "type" : "number"
@@ -5025,6 +5042,40 @@
           "part" : {
             "description" : "Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.",
             "type" : "number"
+          },
+          "picture" : {
+            "properties" : {
+              "center" : {
+                "description" : "[x, y]: the middle of the head in the picture, in pixels from its upper left corner.",
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 2,
+                "minItems" : 2,
+                "type" : "array"
+              },
+              "lean" : {
+                "description" : "Degrees that it tips toward the right of the picture. Default 0.",
+                "type" : "number"
+              },
+              "nod" : {
+                "description" : "Degrees that it looks down. Default 0.",
+                "type" : "number"
+              },
+              "size" : {
+                "description" : "The height of the head from chin to crown, without its hair, in pixels.",
+                "type" : "number"
+              },
+              "turn" : {
+                "description" : "Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0.",
+                "type" : "number"
+              }
+            },
+            "required" : [
+              "center",
+              "size"
+            ],
+            "type" : "object"
           },
           "ribbonColor" : {
             "description" : "For drawn styles: the color of the ribbons, such as #8c0f1e.",

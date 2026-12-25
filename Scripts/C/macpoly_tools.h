@@ -1690,6 +1690,7 @@ typedef struct {
     mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
     mp_number mess; /* 0 tidy to 1 wild. */
     mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+    const char *picture; /* JSON. */
     const char *ribbon_color; /* For drawn styles: the color of the ribbons, such as #8c0f1e. */
     mp_integer seed; /* Another number lays the locks a little differently. */
     mp_number stiffness; /* For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
@@ -1709,6 +1710,7 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "mess", settings.mess);
     mp_set_number(&w, "part", settings.part);
+    mp_set_json(&w, "picture", settings.picture);
     mp_set_text(&w, "ribbonColor", settings.ribbon_color);
     mp_set_integer(&w, "seed", settings.seed);
     mp_set_number(&w, "stiffness", settings.stiffness);

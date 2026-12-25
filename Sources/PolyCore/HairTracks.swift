@@ -23,9 +23,12 @@ public extension DocumentSnapshot {
             let known = Dictionary(rig.joints.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), worlds = rig.restWorldMatrices()
             let chains = HairSwing.chains(for: layers, place: place, head: body.head, in: rig).compactMap { chain -> HairSwing.Chain? in
                 var chain = chain
-                let bones = chain.bones.compactMap { known[$0.id] }
-                guard bones.count == chain.bones.count, let last = bones.last, let end = worlds[last.id] else { return nil }
-                chain.bones = bones
+                // Hair from before its ends had bones swings without them.
+                let line = chain.line, ends = chain.bones.dropFirst(line).compactMap { known[$0.id] }
+                if ends.count < chain.fans.count { (chain.bones, chain.fans) = (Array(chain.bones.prefix(line)), []) }
+                let bones = chain.bones.prefix(line).compactMap { known[$0.id] }
+                guard bones.count == line, let last = bones.last, let end = worlds[last.id] else { return nil }
+                chain.bones = bones + (chain.fans.isEmpty ? [] : ends)
                 chain.points = bones.compactMap { worlds[$0.id]?.transformPoint(.zero) } + [end.transformPoint([0, last.boneLength, 0])]
                 return chain
             }
