@@ -14,11 +14,13 @@ extension DocumentSnapshot {
         return frames.lowerBound...frames.upperBound - 1
     }
 
-    /// What plays without a clip: two seconds from frame 0, and all smoke and fire before and after them, baked or not.
+    /// What plays without a clip: two seconds from frame 0, all smoke and fire before and after them, baked or not, and particles to their
+    /// last birth. Particles that begin early only fill the first frame, so their beginning does not count.
     public var framesWithoutClip: Range<Int> {
         let planned = objects.values.compactMap { $0.volume?.simulation }.filter { $0.frameCount > 0 }.map { $0.startFrame..<$0.endFrame + 1 }
         let baked = volumeBakes.values.map { $0.startFrame..<$0.startFrame + $0.frameCount }
-        return (planned + baked).reduce(0..<48) { min($0.lowerBound, $1.lowerBound)..<max($0.upperBound, $1.upperBound) }
+        let births = objects.values.compactMap { $0.particles?.endFrame }.filter { $0 >= 0 }.map { 0..<$0 + 1 }
+        return (planned + baked + births).reduce(0..<48) { min($0.lowerBound, $1.lowerBound)..<max($0.upperBound, $1.upperBound) }
     }
 
     /// The frame to show without a clip, after `count` frames of playback from `start`. It loops.
@@ -57,6 +59,14 @@ extension DocumentSnapshot {
         fitted.simulation?.startFrame = shown.lowerBound
         fitted.simulation?.endFrame = min(shown.upperBound, shown.lowerBound + gas.frameCount - 1)
         return VolumeTiming(volume: fitted, commands: [], frames: shown, message: "The \(title) ends with your animation, at frame \(fitted.simulation?.endFrame ?? 0).")
+    }
+}
+
+extension DocumentSnapshot {
+    /// Says so when particles are born after the last frame that plays. That happens only when someone names their frames.
+    public func timelineNote(particles id: ObjectID) -> String? {
+        guard let particles = objects[id]?.particles, particles.endFrame > shownFrames.upperBound else { return nil }
+        return "The animation still runs from frame \(shownFrames.lowerBound) to \(shownFrames.upperBound), so particles born later do not play."
     }
 }
 

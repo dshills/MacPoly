@@ -60,6 +60,46 @@ final class SceneFramesTests: XCTestCase {
         }
     }
 
+    func testParticlesFollowTheSameRule() throws {
+        let emitter = ObjectID(), box = MeshHandle.cube()
+        func with(_ scene: DocumentSnapshot, _ settings: [String: Any] = [:]) throws -> (output: String, scene: DocumentSnapshot, particles: ParticleEmitter) {
+            let start = TransactionHistory(initialSnapshot: scene)
+            let object = SceneObject(id: emitter, name: "Sparkler", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: box.meshID)))
+            XCTAssertTrue(start.commit(command: .addObject(object: object, mesh: box, meshName: "Sparkler")).isCommitted)
+            let before = start.currentSnapshot
+            let request: [String: Any] = ["version": 1, "commands": [["op": "particles.set", "id": emitter.uuidString, "starter": "sparks", "settings": settings]]]
+            let plan = try AutomationRegistry.prepare(JSONSerialization.data(withJSONObject: request), snapshot: before)
+            XCTAssertTrue(start.commit(command: try XCTUnwrap(plan.command)).isCommitted)
+            let after = start.currentSnapshot
+            _ = try start.undo().get()
+            XCTAssertEqual(start.currentSnapshot.shownFrames, before.shownFrames)
+            return (String(decoding: plan.reply, as: UTF8.self), after, try XCTUnwrap(after.objects[emitter]?.particles))
+        }
+        let fresh = try with(.makeDefault())
+        XCTAssertLessThan(fresh.particles.startFrame, 0, "Sparks are in the air in the first frame.")
+        XCTAssertEqual(fresh.particles.endFrame, 119)
+        XCTAssertEqual(fresh.scene.shownFrames, 0...119, "Playback reaches the last birth and does not show the early ones.")
+        XCTAssertEqual([fresh.scene.newClip().startFrame, fresh.scene.newClip().endFrame], [0, 119])
+        XCTAssertTrue(fresh.output.contains("0 to 119"), fresh.output)
+        XCTAssertFalse(fresh.output.contains("do not play"), fresh.output)
+
+        let animated = try with(scene(keyed(0...47)))
+        XCTAssertEqual(animated.particles.endFrame, 47)
+        XCTAssertEqual(animated.scene.shownFrames, 0...47)
+        let chosen = try with(scene(keyed(0...47)), ["endFrame": 90])
+        XCTAssertEqual(chosen.particles.endFrame, 90, "Frames that someone names stay.")
+        XCTAssertTrue(chosen.output.contains("do not play"), chosen.output)
+
+        let burning = try with(adding(to: .makeDefault()).history.currentSnapshot)
+        XCTAssertEqual(burning.particles.endFrame, burning.scene.shownFrames.upperBound, "Beside a fire they last as long as the fire.")
+    }
+
+    func testAClipThatIsNotChosenYetCountsAsWell() {
+        var start = scene(keyed(0...30))
+        start.renderSettings.activeClipID = nil
+        XCTAssertEqual(start.effectFrames.range, 0...30, "The timeline shows the first clip, so particles follow it.")
+    }
+
     func testAFirstKeyAfterTheFireDoesNotCutItOff() {
         let clip = adding(to: .makeDefault()).history.currentSnapshot.newClip()
         XCTAssertEqual([clip.startFrame, clip.endFrame, clip.terminalKeyFrame], [0, 119, 120])

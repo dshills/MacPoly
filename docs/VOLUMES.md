@@ -23,6 +23,7 @@ A bake keeps a SHA-256 digest of its inputs. Objects count by their place in the
 - Without a clip, a scene plays two seconds from frame 0, and all of its smoke and fire before and after them, baked or not.
 - A new volume makes an untouched clip as long as its bake, in the same undo step. Untouched means two seconds, without keys, strips or markers.
 - Any other clip stays as it is. The bake then begins and ends with it, and is never longer than usual. Someone who names frames in a tool or script gets those, and the answer says which part does not play.
+- Particles are made as long as the timeline, or as long as a physics run when there is no clip, and playback then reaches their last birth. Named frames stay here too, with a note.
 - A physics run writes a clip that covers the whole run, so it always fits.
 
 ## Solver
