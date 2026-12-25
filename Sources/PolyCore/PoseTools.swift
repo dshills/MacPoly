@@ -232,8 +232,8 @@ public extension DocumentSnapshot {
             let old = current[id] ?? rig.poseOverrides[id] ?? bone.restLocalTransform
             let turned = value.rotation.angularDistanceRadians(to: old.rotation) > 1e-9
             let moved = simd_distance(value.translation, old.translation) > 1e-12, sized = simd_distance(value.scale, old.scale) > 1e-12
-            func wantsKey(_ target: TrackTarget) -> Bool { keysUnchanged && keys != nil && animated.contains(target) }
-            if turned || keysUnchanged && keys != nil { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
+            func wantsKey(_ target: TrackTarget) -> Bool { keysUnchanged && keys?.records(target) == true && animated.contains(target) }
+            if turned || keysUnchanged && keys?.records(.jointRotation(rig.id, id)) == true { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
             if moved || !rig.isConnected(id) && wantsKey(.jointTranslation(rig.id, id)) { try refuseKeyed(.jointTranslation(rig.id, id), bone.name); key(.jointTranslation(rig.id, id), .vec3(value.translation)) }
             if sized || wantsKey(.jointScale(rig.id, id)) { try refuseKeyed(.jointScale(rig.id, id), bone.name); key(.jointScale(rig.id, id), .vec3(value.scale)) }
             func stores(_ target: TrackTarget) -> Bool { keys?.records(target) != true }
@@ -253,7 +253,7 @@ public extension DocumentSnapshot {
                 throw PolyCoreError.invalidOperation("The IK goal is missing.")
             }
             let goal = next.ikConstraints[index]
-            let holds = keysUnchanged && keys != nil && goal.targetObjectID != nil
+            let holds = keysUnchanged && goal.targetObjectID.map { keys?.records(.objectTranslation($0)) == true } ?? false
             if let old = before[id], simd_distance(old, point) <= 1e-9, !holds { continue }
             if goal.targetObjectID == nil, let keys, keys.only?.newGoals ?? true {
                 // A plain point cannot be keyed. Give the goal an object, as an animator would.
