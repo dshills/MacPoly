@@ -5176,5 +5176,6 @@ fragment PTDepthOut pathtrace_depth_fragment(
     out.depth = saturate(ndcZ);
     return out;
 }
+
 """#
 }

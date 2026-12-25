@@ -320,7 +320,7 @@ public enum USDExporter {
         snapshot: DocumentSnapshot,
         options: USDExportOptions = USDExportOptions()
     ) throws -> (usdaString: String, textures: [String: Data], report: ExchangeConversionReport) {
-        let (report, prepared) = prepare(snapshot: snapshot, options: options, writing: true)
+        var (report, prepared) = prepare(snapshot: snapshot, options: options, writing: true)
         try Task.checkCancellation()
         guard !report.isBlocked, let plan = prepared else {
             throw ExchangeError.blocked(report)
@@ -457,10 +457,11 @@ public enum USDExporter {
             lines.append("    def Scope \"Materials\"")
             lines.append("    {")
             // MacPoly's green points down a relief picture and USD's points up. Some programs ignore a scale that says so, thus the pictures are turned.
-            var relief: [ImageID: ImageResource] = [:]
+            var relief: [ImageID: ImageResource] = [:], turner = ReliefExport()
             for id in Set(snapshot.materials.values.compactMap(\.normalTexture?.imageID)) {
-                if let image = snapshot.images[id], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty { relief[id] = try image.turningRelief() }
+                if let image = snapshot.images[id], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty { relief[id] = turner.turned(image) ?? image }
             }
+            report.warnings += turner.warnings
             for matID in snapshot.materials.keys.sorted() {
                 guard let mat = snapshot.materials[matID],
                       let primName = materialPrimNames[matID] else { continue }

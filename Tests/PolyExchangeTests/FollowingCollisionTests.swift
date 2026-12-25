@@ -108,11 +108,57 @@ final class FollowingCollisionTests: XCTestCase {
         }
     }
 
+    /// Other programs may use one mesh for both what is seen and what collides.
+    func testAMeshThatIsAlsoSeenStays() throws {
+        let (doc, _) = GameAssetFixtures.prop(), options = GLBExportOptions(gameAssets: .gltf)
+        let report = GLBExporter.preflightGLBExport(snapshot: doc, options: options)
+        let data = try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes, gameAssets: .gltf)).data
+        var file = try GLBParts(data)
+        let nodes = try XCTUnwrap(file.json["nodes"] as? [[String: Any]])
+        let seen = try XCTUnwrap(nodes.lazy.compactMap { $0["mesh"] as? Int }.first)
+        var extensions = try XCTUnwrap(file.json["extensions"] as? [String: Any])
+        let shapes = try XCTUnwrap((extensions[OMIPhysics.shapeExtension] as? [String: Any])?["shapes"] as? [[String: Any]])
+        XCTAssertTrue(shapes.contains { $0["convex"] != nil || $0["trimesh"] != nil }, "The file has shapes made of meshes.")
+        extensions[OMIPhysics.shapeExtension] = ["shapes": shapes.map { _ in ["type": "trimesh", "trimesh": ["mesh": seen]] as [String: Any] }]
+        file.json["extensions"] = extensions
+
+        let back = try GLBImporter.importGLB(data: file.data(), name: "Crate").snapshot
+        XCTAssertTrue(back.objects.values.contains { $0.kind.meshData != nil })
+        for object in back.objects.values {
+            guard let mesh = object.kind.meshData?.meshID else { continue }
+            XCTAssertNotNil(back.meshes[mesh], "\(object.name) keeps its mesh")
+        }
+
+        // Shapes that point nowhere are no reason to refuse the file.
+        extensions[OMIPhysics.shapeExtension] = ["shapes": [["type": "trimesh", "trimesh": ["mesh": 999]] as [String: Any]]]
+        file.json["extensions"] = extensions
+        XCTAssertNoThrow(try GLBImporter.importGLB(data: file.data(), name: "Crate"))
+    }
+
     func testNamesAloneDoNotEmptyAFile() throws {
         var doc = GameAssetFixtures.empty("Colliders")
         GameAssetFixtures.add(.cube(), name: "Wall-colonly", to: &doc)
         let back = try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: doc).data, name: "Colliders")
         XCTAssertEqual(back.snapshot.objects.values.filter { $0.kind.meshData != nil }.count, 1, "The only mesh stays.")
         XCTAssertFalse(back.report.warnings.contains { $0.code == "GLB_STAND_INS_SKIPPED" })
+    }
+}
+
+/// The JSON part of a GLB, open for changes.
+private struct GLBParts {
+    var json: [String: Any]
+    private let rest: Data
+
+    init(_ data: Data) throws {
+        let length = (0..<4).reduce(0) { $0 | Int(data[data.startIndex + 12 + $1]) << (8 * $1) }
+        json = try XCTUnwrap(JSONSerialization.jsonObject(with: data.dropFirst(20).prefix(length)) as? [String: Any])
+        rest = Data(data.dropFirst(20 + length))
+    }
+
+    func data() throws -> Data {
+        var text = try JSONSerialization.data(withJSONObject: json)
+        while !text.count.isMultiple(of: 4) { text.append(0x20) }
+        func word(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
+        return Data("glTF".utf8) + word(2) + word(20 + text.count + rest.count) + word(text.count) + Data("JSON".utf8) + text + rest
     }
 }
