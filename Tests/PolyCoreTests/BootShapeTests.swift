@@ -57,4 +57,41 @@ final class BootShapeTests: XCTestCase {
         request.bootShape = .soft
         XCTAssertNil(try request.wardrobe(from: worn).first { $0.kind == .boots }?.boot)
     }
+
+    /// The heel brings its own sole, and laces leave the toe cap free, whichever goes on first.
+    func testLacedBootsOverABlockHeel() throws {
+        let empty = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let bare = try run(empty.characterCommand(CharacterBody(.hero, detail: .medium), name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+        func forms(_ scene: DocumentSnapshot) -> [Strap] { scene.straps(on: id).compactMap { scene.objects[$0]?.strap } }
+        let soft = try run(bare.dressCommand([Garment(.boots)], on: id).command, bare), laced = try run(soft.strapSetCommand(.boots, on: id).command, soft)
+        XCTAssertEqual(forms(laced).filter { $0.form == .sole }.count, 2)
+        let changed = try run(laced.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, laced)
+        let heeled = try run(bare.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, bare), after = try run(heeled.strapSetCommand(.boots, on: id).command, heeled)
+        for scene in [changed, after] {
+            XCTAssertEqual(forms(scene).filter { $0.form == .sole }.count, 0)
+            XCTAssertEqual(forms(scene).filter { $0.form == .strap }.count, 4)
+            XCTAssertEqual(forms(scene).filter { $0.form == .lacing }.map(\.route.height), [-0.14, -0.14])
+        }
+    }
+
+    /// A set measures the body once for all its pieces. They come out as if each had measured it anew.
+    func testASetLiesLikeItsPieces() throws {
+        let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+        var one = try run(empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+        one = try run(one.dressCommand([Garment(.shirt), Garment(.boots)], on: id).command, one)
+        one = try run(one.ruffleCommand(Ruffle(.waist), on: id).command, one)
+        var each = one
+        func shapes(_ scene: DocumentSnapshot) throws -> [String: [SIMD3<Double>]] {
+            try Dictionary(uniqueKeysWithValues: scene.straps(on: id).map { strap in
+                let object = try XCTUnwrap(scene.objects[strap]), mesh = try XCTUnwrap(scene.meshes[XCTUnwrap(object.kind.meshData).meshID])
+                return (object.name, mesh.vertices.map { SIMD3(pgVec3d: $0.position) })
+            })
+        }
+        for set in [StrapSet.corset, .belt, .boots] {
+            one = try run(one.strapSetCommand(set, on: id).command, one)
+            let surface = try each.strapSurface(of: id), size = min(8, max(0.1, surface.body.height / surface.meter / 1.75))
+            for piece in set.pieces(over: each.wardrobe(on: id)) { each = try run(each.strapCommand(piece.strap.scaled(by: size), on: id, name: "Hero \(piece.name)").command, each) }
+            XCTAssertEqual(try shapes(one), try shapes(each), "\(set)")
+        }
+    }
 }

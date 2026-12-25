@@ -71,9 +71,10 @@ struct HeeledBoot {
             guard hull.count > 2 else { continue }
             let low = hull.map(\.x).min()!, long = hull.map(\.x).max()! - low
             func share(_ p: SIMD2<Double>) -> Double { (p.x - low) / long }
+            // The leather ends inside the sole, high enough that even a long face stays clear of the arch.
             for i in own {
                 let s = (simd_dot(fit.points[i], foot.ahead) - low) / long
-                fit.points[i] += up * max(0, free(s) + u * 0.004 - tall(fit.points[i]))
+                fit.points[i] += up * max(0, top(s) * 0.78 - tall(fit.points[i]))
             }
             // Even steps, and one at each place where the heel and the arch begin or end.
             var ways = [0.0]

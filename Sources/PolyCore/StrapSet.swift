@@ -27,6 +27,27 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
         }
     }
 
+    /// The same for a figure in these clothes. Boots with a block heel have a sole of their own, and laces end above their toe cap.
+    func pieces(over worn: [Garment]) -> [(name: String, strap: Strap)] {
+        guard self == .boots, worn.contains(where: \.isHeeled) else { return pieces }
+        return pieces.compactMap { piece in
+            guard piece.strap.form != .sole else { return nil }
+            return (piece.name, Self.shortened(piece.strap))
+        }
+    }
+
+    /// Laces that begin at the tip of the toe, as the ready set has them, begin above the toe cap instead.
+    static func shortened(_ strap: Strap) -> Strap {
+        guard strap.form == .lacing, strap.route.height == bootLaces.from else { return strap }
+        var strap = strap
+        strap.route.height = -0.14
+        strap.route.span = bootLaces.from + bootLaces.span + 0.14
+        strap.eyelets = max(2, strap.eyelets - 2)
+        return strap
+    }
+
+    private static let bootLaces = (from: -0.24, span: 0.84)
+
     private var plainPieces: [(name: String, strap: Strap)] {
         func pair(_ name: String, _ make: (Bool) -> Strap) -> [(String, Strap)] { [("Left \(name)", make(true)), ("Right \(name)", make(false))] }
         switch self {
@@ -66,7 +87,7 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
         case .boots:
             // The lacing comes before the straps, because they go over it.
             return pair("Boot Sole") { left in Strap.usual(.sole, .init(around: left ? .leftFoot : .rightFoot)) } + pair("Boot Lacing") { left in
-                Strap(.lacing, route: .init(up: left ? .leftShin : .rightShin, from: -0.24, span: 0.84), width: 0.042, thickness: 0.0045, eyelets: 12, thread: [0.16, 0.075, 0.035])
+                Strap(.lacing, route: .init(up: left ? .leftShin : .rightShin, from: Self.bootLaces.from, span: Self.bootLaces.span), width: 0.042, thickness: 0.0045, eyelets: 12, thread: [0.16, 0.075, 0.035])
             } + pair("Boot Strap") { left in
                 Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.66, turn: left ? 28 : -28), width: 0.030, thickness: 0.004, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.09)])
             } + pair("Ankle Strap") { left in
@@ -100,10 +121,10 @@ public extension Strap {
 public extension DocumentSnapshot {
     /// Puts a ready set on a figure, in sizes that suit it, in one undo step.
     func strapSetCommand(_ set: StrapSet, on wearer: ObjectID) throws -> (command: DocumentCommand, objects: [ObjectID], triangles: Int) {
-        let surface = try strapSurface(of: wearer), size = min(8, max(0.1, surface.body.height / surface.meter / 1.75)), title = objects[wearer]?.name ?? ""
+        let ground = StrapGround(), surface = try strapSurface(of: wearer, ground: ground), size = min(8, max(0.1, surface.body.height / surface.meter / 1.75)), title = objects[wearer]?.name ?? ""
         var scene = self, commands = [DocumentCommand](), made = [ObjectID](), triangles = 0
-        for piece in set.pieces {
-            let one = try scene.strapCommand(piece.strap.scaled(by: size), on: wearer, name: "\(title) \(piece.name)")
+        for piece in set.pieces(over: wardrobe(on: wearer)) {
+            let one = try scene.strapCommand(piece.strap.scaled(by: size), on: wearer, name: "\(title) \(piece.name)", ground: ground)
             scene = try DocumentReducer.apply(command: one.command, to: scene, selection: .init()).get().snapshot
             commands.append(one.command)
             made.append(one.objectID)

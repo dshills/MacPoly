@@ -63,7 +63,7 @@ public struct Garment: Sendable, Hashable, Codable {
 
     /// The colors of its materials: cloth, trim, and the worn toe of a boot with a heel.
     var tints: [(name: String?, color: SIMD3<Double>)] {
-        [(nil, color), ("Trim", trim)] + (isHeeled ? [("Toe", simd_min(color * 1.75 + 0.012, SIMD3(repeating: 1)))] : [])
+        [(nil, color), ("Trim", trim)] + (isHeeled ? [("Toe", simd_min(color * 1.4 + 0.006, SIMD3(repeating: 1)))] : [])
     }
 
     /// What has to change before the piece can be made, in words.
