@@ -55,7 +55,9 @@ extension BlendRecord {
         return rig
     }
 
-    func skin(mesh:MeshHandle,rig:SkeletonResource,dual:Bool) throws -> MeshSkinBinding? {
+    /// The bones that each point of this mesh follows and their shares, strongest first. Nil without any weights.
+    /// Without a rig, every vertex group counts as a bone.
+    func boneShares(_ rig:SkeletonResource?,points:Int) throws -> [[(UInt16,Float)]]? {
         let source = try nested("vdata")
         guard try source.int("totlayer") > 0 else { return nil }
         let layers = try source.target("layers")
@@ -66,15 +68,16 @@ extension BlendRecord {
             if try layer.int("type") == 2 { vertices = try layer.target("data") }
         }
         guard let vertices else { return nil }
-        try BlendLimits.check(vertices.count == mesh.vertexCount && archive.layouts[vertices.schema].name == "MDeformVert")
+        try BlendLimits.check(vertices.count == points && archive.layouts[vertices.schema].name == "MDeformVert")
         var byName = [String:UInt16]()
-        for (i,joint) in rig.joints.enumerated() { byName[joint.name] = UInt16(i) }
-        let ids = try list("vertex_group_names",expected:"bDeformGroup").map { try byName[$0.1.string("name")] }
-        var weights = [UInt64:VertexSkinInfluence]()
-        for index in 0..<vertices.count {
+        for (i,joint) in (rig?.joints ?? []).enumerated() { byName[joint.name] = UInt16(i) }
+        let ids = try list("vertex_group_names",expected:"bDeformGroup").enumerated().map { (i,group) in
+            rig == nil ? UInt16(clamping:i) : try byName[group.1.string("name")]
+        }
+        return try (0..<vertices.count).map { index in
             let vertex = try archive.record(vertices,index)
             let n = try vertex.int("totweight")
-            if n == 0 { continue }
+            if n == 0 { return [] }
             let influences = try vertex.target("dw")
             try BlendLimits.check(n == influences.count && (1...256).contains(n) &&
                                   archive.layouts[influences.schema].name == "MDeformWeight")
@@ -86,8 +89,14 @@ extension BlendRecord {
                 try BlendLimits.check(amount <= 1)
                 ranked.append((bone,amount))
             }
-            if ranked.isEmpty { continue }
-            ranked.sort { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
+            return ranked.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
+        }
+    }
+
+    func skin(mesh:MeshHandle,rig:SkeletonResource,dual:Bool) throws -> MeshSkinBinding? {
+        guard let shares = try boneShares(rig,points:mesh.vertexCount) else { return nil }
+        var weights = [UInt64:VertexSkinInfluence]()
+        for (index,ranked) in shares.enumerated() where !ranked.isEmpty {
             var joints = SIMD4<UInt16>(), values = SIMD4<Float>()
             for (i,influence) in ranked.prefix(4).enumerated() {
                 joints[i] = influence.0
@@ -100,6 +109,29 @@ extension BlendRecord {
         }
         guard !weights.isEmpty else { return nil }
         return MeshSkinBinding(skeletonID:rig.id,vertexWeights:weights,useDualQuaternion:dual)
+    }
+}
+
+extension BlendArchive {
+    /// One sentence for each object whose points follow more bones than MacPoly keeps. A mesh that cannot be read
+    /// says nothing here, because the conversion refuses it.
+    func boneLosses() throws -> Set<String> {
+        var losses = Set<String>()
+        for block in blocks where layouts[block.schema].name == "ArmatureModifierData" && blocks.indices.contains(block.scope) {
+            let modifier = try record(block), owner = blocks[block.scope]
+            guard owner.code == "OB", try modifier.short("deformflag") & 1 != 0, try modifier.nested("modifier").int("mode") & 3 != 0,
+                  let host = try? target(modifier.pointer("object"),scope:-1) else { continue }
+            let object = try record(owner)
+            // The bones of a linked rig are in another file.
+            let rig = host.code == "OB" ? try? record(target(record(host).pointer("data"),scope:-1)).rig() : nil
+            guard rig != nil || host.code == "ID", let mesh = try? record(target(object.pointer("data"),scope:-1)),
+                  let shares = try? mesh.boneShares(rig,points:mesh.int("totvert")) else { continue }
+            let count = shares.count { $0.count > 4 }
+            if count > 0 {
+                losses.insert("\(count) vertices of ‘\(try object.nested("id").string("name").dropFirst(2))’ \(rig == nil ? "may " : "")follow more than four bones. The four strongest are kept.")
+            }
+        }
+        return losses
     }
 }
 
