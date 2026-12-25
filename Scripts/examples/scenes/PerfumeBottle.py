@@ -1,6 +1,7 @@
 from math import asin
 from scenes.parts_perfumebottle import *
 
+CRYSTAL = True                    # clear glass that both views look through, or facets that fade by alpha
 TURN = 24.0                       # how far the bottle turns to its left
 SUN = unit((.52, -.66, .74))      # where sunlight goes: from behind on the left to the front on the right
 WATER = -.035
@@ -133,26 +134,27 @@ def build(s):
     s.tool("image_add", name="Perfume Glow", path=png(temp / "Perfume Glow.png", 256, 256, rows))
 
     # Materials
-    s.material("Glass Face", (.80, .90, .87, .20), .02, transmission=1.0, ior=1.5, emissive=[1, 1, 1])
-    s.material("Glass Facet", (.55, .68, .64, .42), .03, transmission=1.0, ior=1.5, dispersion=.15, clearcoat=1, clearcoatRoughness=.05)
-    s.material("Glass Edge", (.52, .66, .61, .74), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06, emissive=[.045, .058, .052])
-    s.material("Glass Foot", (.66, .82, .76, .86), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06, emissive=[.12, .15, .135])
+    veil = lambda alpha: 1 if CRYSTAL else alpha
+    s.material("Glass Face", (.80, .90, .87, veil(.20)), .02, transmission=1.0, ior=1.5, emissive=[1, 1, 1])
+    s.material("Glass Facet", (.55, .68, .64, veil(.42)), .03, transmission=1.0, ior=1.5, dispersion=.15, clearcoat=1, clearcoatRoughness=.05)
+    s.material("Glass Edge", (.52, .66, .61, veil(.74)), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06, emissive=[.045, .058, .052])
+    s.material("Glass Foot", (.66, .82, .76, veil(.86)), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06, emissive=[.12, .15, .135])
     s.material("Inner Wall", (1, 1, 1), .02, transmission=1.0, ior=1.5)
-    s.material("Amber Perfume", (1, .974, .925, .62), .02, transmission=1.0, ior=1.10, emissive=[1, 1, 1])
+    s.material("Amber Perfume", (1, .974, .925, veil(.62)), .02, transmission=1.0, ior=1.10, emissive=[1, 1, 1])
     s.material("Perfume Surface", (1, .74, .36), .02, transmission=1.0, ior=1.36, emissive=[.05, .023, .006])
-    s.material("Crystal", (1, .95, .92, .40), .02, transmission=1.0, ior=1.5, emissive=[.018, .013, .011])
-    s.material("Crystal Dark", (.10, .13, .12, .62), .02, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.05)
-    s.material("Crystal Bright", (1, .97, .94, .60), .02, transmission=1.0, ior=1.5, emissive=[.62, .59, .54])
+    s.material("Crystal", (1, .95, .92, veil(.40)), .02, transmission=1.0, ior=1.5, emissive=[.018, .013, .011])
+    s.material("Crystal Dark", (.10, .13, .12, veil(.62)), .02, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.05)
+    s.material("Crystal Bright", (1, .97, .94, veil(.60)), .02, transmission=1.0, ior=1.5, emissive=[.62, .59, .54])
     s.material("Crystal Edge", (.98, .96, .95), .02, transmission=1.0, ior=1.5, emissive=[.30, .28, .25])
-    s.material("Water Drop", (.96, 1, 1), .02, transmission=1.0, ior=1.33, clearcoat=1.0, clearcoatRoughness=.03)
+    s.material("Water Drop", (.96, 1, 1, .98 if CRYSTAL else 1), .02, transmission=1.0, ior=1.33, clearcoat=1.0, clearcoatRoughness=.03)
     s.material("Champagne Gold", (.93, .66, .40), .16, 1.0)
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
     s.material("Ornament Gold", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
-    s.material("Dip Tube", (.86, .84, .78), .15, transmission=.3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
+    s.material("Dip Tube", (.86, .84, .78), .15, transmission=0 if CRYSTAL else .3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
     s.material("Wet Stone", (1, 1, 1), 1.0, emissive=[1, 1, 1])
     s.material("Dark Rock", (.62, .66, .64), .74)
     s.material("Pond Bed", (.030, .060, .048), .9)
-    s.material("Water", (.13, .30, .235, .90), .03, transmission=1.0, ior=1.33)
+    s.material("Water", (.13, .30, .235, veil(.90)), .03, transmission=1.0, ior=1.33)
     s.material("Rose Petal", (1, 1, 1), .55)
     s.material("Rose Leaf", (.030, .085, .030), .42, doubleSided=True, clearcoat=.3, clearcoatRoughness=.3)
     s.material("Rose Stem", (.045, .095, .035), .5)
@@ -164,14 +166,23 @@ def build(s):
     # The bottle
     turn = (0, TURN, 0)
     s.mesh("Bottle Glass", glass_body(), ["Glass Face", "Glass Facet", "Glass Edge", "Glass Foot"], rot=turn)
-    for slot in range(4): look(s, "Bottle Glass", slot, alphaMode="blend")
+    if not CRYSTAL:
+        for slot in range(4): look(s, "Bottle Glass", slot, alphaMode="blend")
     look(s, "Bottle Glass", 0, emissive=[2.5, 2.45, 2.35])
     picture(s, "Softbox Reflection", "Glass Face", "emissive")
     inner, line = cavity()
-    s.mesh("Perfume and Inner Wall", inner, ["Inner Wall", "Amber Perfume"], rot=turn)
-    picture(s, "Perfume Glow", "Amber Perfume", "emissive")
-    look(s, "Perfume and Inner Wall", 1, alphaMode="blend")
-    s.mesh("Perfume Surface", liquid_top(line), "Perfume Surface", rot=turn)
+    if CRYSTAL:
+        # The live view sees at most three clear things in a row, sorted by their middles: water, perfume, glass.
+        # So the perfume is one object with its surface, and its middle lies lower than the bottle's.
+        wet = part(inner, 1).join(liquid_top(line), slot=0)
+        s.mesh("Perfume", wet, ["Perfume Surface", "Amber Perfume"], rot=turn)
+        s.mesh("Inner Wall", part(inner, 0), ["Inner Wall"] * 2, rot=turn)
+        picture(s, "Perfume Glow", "Amber Perfume", "emissive")
+    else:
+        s.mesh("Perfume and Inner Wall", inner, ["Inner Wall", "Amber Perfume"], rot=turn)
+        picture(s, "Perfume Glow", "Amber Perfume", "emissive")
+        look(s, "Perfume and Inner Wall", 1, alphaMode="blend")
+        s.mesh("Perfume Surface", liquid_top(line), "Perfume Surface", rot=turn)
     tube_path = spline([(0, 3.26, 0), (.0, 2.4, .0), (.03, 1.5, .02), (.13, .78, .06), (.22, .59, .10)], 10)
     s.mesh("Dip Tube", tube(tube_path, .045, 20), "Dip Tube", rot=turn)
     collar = lathe(turned([(0, 0), (.455, 0)], [(.455, 0), (.475, .02), (.455, .05)], [(.455, .05), (.43, .06)], [(.43, .06), (.43, .10)]), 72, 1, crease=30)
@@ -179,7 +190,8 @@ def build(s):
     collar.join(lathe(turned([(.43, 0), (.43, .012)], [(.43, .012), (.468, .03), (.43, .05)], [(.43, .05), (.34, .075), (.29, .13), (.285, .17), (.30, .19), (.27, .215)], [(.27, .215), (0, .215)], steps=3), 72, 1, crease=30), (0, .38, 0))
     s.mesh("Gold Collar", collar, ["Champagne Gold", "Polished Gold"], (0, 3.10, 0), turn)
     s.mesh("Crystal Stopper", stopper(), ["Crystal", "Crystal Edge", "Crystal Dark", "Crystal Bright"], (0, 3.675, 0), turn)
-    for slot in (0, 2, 3): look(s, "Crystal Stopper", slot, alphaMode="blend")
+    if not CRYSTAL:
+        for slot in (0, 2, 3): look(s, "Crystal Stopper", slot, alphaMode="blend")
     # A thin crescent with a star in its arms
     r, bite, cut_r = .17, .075, .150
     start = acos((r * r + bite * bite - cut_r * cut_r) / (2 * r * bite))
@@ -193,6 +205,7 @@ def build(s):
     at = rotate((.05, y, .56 + y * sin(lean) / cos(lean) + .004), turn)
     s.mesh("Gold Moon and Star", title, "Ornament Gold", at, (0, 0, 0))
     s.calls[-1][1]["rotationDegrees"] = [92.4, TURN, 0]
+    if CRYSTAL: look(s, "Gold Moon and Star", alphaMode="blend")  # drawn last, or the glass behind it shows it twice
 
     # Water drops on the shoulders and a few that ran down
     planes, facets, count = cut(body_planes(), .022)
@@ -214,6 +227,7 @@ def build(s):
             placed.append((p, size))
             bead(drops, p, n, size, rng.randrange(10 ** 6))
     s.mesh("Water Drops", drops, "Water Drop", rot=turn)
+    if CRYSTAL: look(s, "Water Drops", alphaMode="blend")
 
     # Stone and water
     def spread(n, power=1.5):
@@ -246,7 +260,7 @@ def build(s):
     sea.points = [(x, WATER + ripple(x, z) * (.35 + .65 * smoothstep(1.0, 2.6, hypot(x, z))), z) for x, _, z in sea.points]
     s.mesh("Rippling Water", sea, "Water")
     s.modifier("Rippling Water", "subdivide", levels=1, viewportLevels=1)
-    look(s, "Rippling Water", alphaMode="blend")
+    if not CRYSTAL: look(s, "Rippling Water", alphaMode="blend")
 
     # Rose, stem and petals
     head, tilt = rose(), (63, -24, 0)

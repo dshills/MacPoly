@@ -197,6 +197,17 @@ def inside_normal(p):
     return unit(add(n, (.05 * noise(x * 3, p[1] * 2.3, z * 3, 1), .04 * noise(x * 3, p[1] * 2.3, z * 3, 2), .05 * noise(x * 3, p[1] * 2.3, z * 3, 3))))
 
 
+def part(mesh, slot):
+    """The faces of one slot as a mesh of their own, in slot 1."""
+    m, ids = Mapped(mesh.function), {}
+    for f, k, soft in zip(mesh.faces, mesh.slots, mesh.smooth):
+        if k != slot: continue
+        for i in f:
+            if i not in ids: ids[i] = m.point(mesh.points[i])
+        m.face(tuple(ids[i] for i in f), 1, soft)
+    return m
+
+
 def liquid_top(line):
     """The surface of the perfume, which climbs a little where it meets the wall."""
     line = resample(line, 64, closed=True)
