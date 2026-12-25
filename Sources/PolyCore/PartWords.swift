@@ -93,6 +93,8 @@ public struct PartWords {
     private struct Found {
         var domain: ComponentDomain
         var ids: Set<UInt64>
+        /// Only "edges" was said, not which.
+        var isBare = false
         var isEmpty: Bool { ids.isEmpty }
     }
 
@@ -109,7 +111,8 @@ public struct PartWords {
             return all
         }
         var all = try sum(&r)
-        while r.take("except", "without", "minus", "not") {
+        while r.take("except", "without", "minus", "not", "but") {
+            if r.take("not", "for") {}
             let less = try sum(&r)
             guard less.domain == all.domain else { throw mixed(all.domain, less.domain) }
             all.ids.subtract(less.ids)
@@ -129,7 +132,11 @@ public struct PartWords {
                 // A place narrows by position, and any other part by what belongs to it.
                 r.skipArticles()
                 if let keep = try place(&r) { found.ids = found.ids.filter { keep(shape.fraction($0, found.domain), shape.middle($0, found.domain)) }; continue }
-                let within = try base(&r, wanted: nil, asRegion: true)
+                let from = r.at, within = try base(&r, wanted: nil, asRegion: true)
+                if found.isBare, within.domain == .face {
+                    found = try turned(within, into: .edge, called: r.words[from..<r.at].map(\.text).joined(separator: " "), all: false)
+                    continue
+                }
                 found.ids.formIntersection(shape.touching(within.ids, from: within.domain, to: found.domain))
             } else if ["above", "below"].contains(r.next), let keep = try place(&r) {
                 found.ids = found.ids.filter { keep(shape.fraction($0, found.domain), shape.middle($0, found.domain)) }
@@ -215,7 +222,7 @@ public struct PartWords {
             default:
                 guard let kind = Self.nouns[word] else {
                     r.at = before
-                    if ["and", "or", "plus", "except", "without", "minus", "not", "on", "in", "of", "at", "from", "above", "below", "near"].contains(word) { break reading }
+                    if ["and", "or", "plus", "except", "without", "minus", "not", "but", "on", "in", "of", "at", "from", "above", "below", "near"].contains(word) { break reading }
                     throw unknown(r.rest, wanted)
                 }
                 noun = kind
@@ -237,7 +244,7 @@ public struct PartWords {
         if let region {
             guard !region.isEmpty else {
                 let hint = Self.sides.contains(called) && called != "sides" ? "No flat part lies at the \(called) of this mesh." : "No faces are '\(called)' here."
-                throw Unclear(message: hint, candidates: usual(wanted))
+                throw Unclear(message: hint, candidates: (Self.sides.contains(called) && called != "sides" ? ["\"\(called) half\""] : []) + usual(wanted))
             }
             exact = Found(domain: .face, ids: region)
         }
@@ -260,7 +267,7 @@ public struct PartWords {
         } else {
             guard all || noun != nil || narrow != nil else { throw Unclear(message: "Say which part.", candidates: usual(wanted)) }
             let domain = noun ?? wanted ?? .face
-            found = Found(domain: domain, ids: shape.everything(domain))
+            found = Found(domain: domain, ids: shape.everything(domain), isBare: domain == .edge && !all && narrow == nil)
         }
         if let loops, !rim { throw Unclear(message: "'\(loops)' goes with a rim.", candidates: ["\"\(loops) rim of top\""]) }
         if let target = noun ?? (asRegion ? nil : wanted), target != found.domain { found = try turned(found, into: target, called: called, all: all) }
@@ -332,7 +339,7 @@ public struct PartWords {
         return (match.kind, match.name)
     }
 
-    private static let language: Set<String> = ["the", "its", "a", "and", "or", "plus", "except", "without", "minus", "not", "on", "in", "of", "at", "from", "above", "below", "near", "between",
+    private static let language: Set<String> = ["the", "its", "a", "and", "or", "plus", "except", "without", "minus", "not", "but", "on", "in", "of", "at", "from", "above", "below", "near", "between",
         "all", "every", "whole", "everything", "result", "rim", "rims", "outline", "border", "outer", "inner", "vertical", "upright", "horizontal", "level", "sharp", "smooth", "open",
         "seam", "seams", "facing", "looking", "pointing", "sides", "side", "upper", "lower", "around"]
 

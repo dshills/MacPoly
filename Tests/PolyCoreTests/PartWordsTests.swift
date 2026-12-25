@@ -34,7 +34,8 @@ final class PartWordsTests: XCTestCase {
         for (text, amount) in [("top", 1), ("the top", 1), ("sides", 4), ("top and bottom", 2), ("top, front and left", 3), ("all except top", 5), ("faces facing up", 1),
                                ("top rim", 4), ("rim of top", 4), ("vertical edges", 4), ("vertical edges on the left", 2), ("vertical edges on the left and top rim", 6),
                                ("horizontal edges", 8), ("sharp edges", 12), ("edges between top and sides", 4), ("edges between top and front", 1), ("edges", 12),
-                               ("points of top", 4), ("points above 80%", 4), ("points above 1.5", 4), ("points in the upper half", 4), ("upper half points", 4), ("everything", 6)] {
+                               ("points of top", 4), ("points above 80%", 4), ("points above 1.5", 4), ("points in the upper half", 4), ("upper half points", 4), ("everything", 6),
+                               ("all but the top", 5), ("everything but not top", 5), ("edges of top", 4), ("sharp edges of the top", 4)] {
             XCTAssertEqual(try count(text, box), amount, text)
         }
         let (doc, object) = scene(box), top = try PartWords(object, mesh: box, in: doc).find("top")
@@ -68,13 +69,15 @@ final class PartWordsTests: XCTestCase {
         let edges = try XCTUnwrap(refusal("top edges", cup))
         XCTAssertEqual(edges.candidates, ["\"top rim\" (48 edges)", "\"all top edges\" (72 edges)"])
         XCTAssertEqual(try count("all top edges", cup), 72)
+        XCTAssertEqual(try XCTUnwrap(refusal("edges of top", cup)).candidates, edges.candidates)
+        XCTAssertEqual(try count("all edges of top", cup), 72)
         let round = try XCTUnwrap(refusal("vertical edges", MeshHandle.cylinder(radius: 1, height: 2, segments: 24)))
         XCTAssertEqual(round.candidates.first, "\"all vertical edges\" (24 edges)")
         XCTAssertTrue(try XCTUnwrap(refusal("rim", box)).candidates.contains("\"top rim\" (4 edges)"))
         XCTAssertTrue(try XCTUnwrap(refusal("verticle edges", box)).candidates.contains("\"vertical\""))
         XCTAssertTrue(try XCTUnwrap(refusal("lid", box)).candidates.contains("\"top\" (1 face)"))
         XCTAssertTrue(try XCTUnwrap(refusal("vertical edges", box, as: .face)).candidates.contains("\"sides\" (4 faces)"))
-        XCTAssertTrue(try XCTUnwrap(refusal("top", MeshHandle.cone(radiusBottom: 1, radiusTop: 0, height: 4, segments: 16))).message.contains("No flat part lies at the top"))
+        XCTAssertTrue(try XCTUnwrap(refusal("top", MeshHandle.cone(radiusBottom: 1, radiusTop: 0, height: 4, segments: 16))).candidates.contains("\"top half\""))
         for text in ["", "top bottom", "between top", "above", "facing", "near", "top on", "result", "outer top", "top and", "and"] { _ = refusal(text, box) }
     }
 
