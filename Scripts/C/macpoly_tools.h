@@ -1404,7 +1404,7 @@ typedef struct {
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
@@ -1512,6 +1512,36 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_text(&w, "style", settings.style);
     mp_set_number(&w, "volume", settings.volume);
     return mp_tool(scene, "character_hair", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of the character, its armature or a piece of its clothing. */
+    const char *color; /* Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
+    mp_number length; /* 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+    mp_number looseness; /* 0 close to the body to 1 wide. */
+    const char *outfit; /* Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter. */
+    mp_texts pieces; /* Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
+    mp_flag replace; /* True takes off everything that is not named here. Default false. */
+    mp_number sleeves; /* For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+    mp_texts take_off; /* Pieces to take off. */
+    mp_integer triangles; /* A limit for all clothes together. If it is too small, the reply names the smallest that works. */
+    const char *trim; /* The color of collars, cuffs, soles and hat bands. */
+} mp_tool_character_dress_settings;
+/* Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
+static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_character_dress_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "looseness", settings.looseness);
+    mp_set_text(&w, "outfit", settings.outfit);
+    mp_set_texts(&w, "pieces", settings.pieces);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_number(&w, "sleeves", settings.sleeves);
+    mp_set_texts(&w, "takeOff", settings.take_off);
+    mp_set_integer(&w, "triangles", settings.triangles);
+    mp_set_text(&w, "trim", settings.trim);
+    return mp_tool(scene, "character_dress", mp_end(&w));
 }
 
 typedef struct {
@@ -1799,7 +1829,7 @@ typedef struct {
     mp_flag self_collision; /* Keep the surface from passing through itself. */
     const char *shape; /* Collision shape. automatic uses a hull for moving bodies and the exact surface for obstacles. mesh is for obstacles only. gameAsset uses the collision shapes of the object's Game Asset settings. One of: automatic, box, sphere, capsule, cylinder, hull, mesh, gameAsset. */
     mp_number shear; /* Resistance to skewing, 0 to 1. */
-    mp_flag starts_asleep; /* Stay still until something touches it. */
+    mp_flag starts_asleep; /* Stay still until something touches it or a force is strong enough to move it. */
     mp_number stretch; /* Resistance to stretching, 0 to 1. */
     mp_number thickness; /* Gap in meters kept between the surface and anything it touches. */
     mp_vector velocity; /* Starting speed in world space, meters per second. */
@@ -2040,7 +2070,7 @@ typedef struct {
     const char *action; /* Required. Operation One of: run, strength, mass, restore, select, inspect. */
     mp_vector focus; /* World position that gets the smallest pieces. By default they are all about the same size. */
     mp_number focus_strength; /* 0 is even, 1 puts most pieces at the focus. Default 0.7. */
-    mp_flag hold; /* Pieces stay together until something hits them. Default true. */
+    mp_flag hold; /* Pieces stay together until something hits them or a strong force breaks them apart. Default true. */
     const char *inside_material; /* Material name or UUID for the broken faces. By default a new one. */
     mp_number mass; /* Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along. */
     const char *object; /* Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original. */
@@ -2219,20 +2249,22 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
 }
 
 typedef struct {
-    const char *action; /* Required. move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove. */
+    const char *action; /* Required. move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, limit, copy, clear, remove. */
     const char *object; /* Required. Mesh object name or UUID. */
     const char *shape_key; /* Required. Shape key name or UUID. */
     mp_number amount; /* Share to blend. Default 1. */
-    mp_vector center; /* For move_points without points: middle of the area, in the object's space. */
+    mp_vector center; /* For move_points without points, or limit without group: middle of the area, in the object's space. */
+    const char *group; /* For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge. */
+    mp_flag inverted; /* For limit: true to work everywhere but in the area. Default false. */
     mp_number maximum; /* Highest weight for range, up to 10. Default: as it is. */
     mp_number minimum; /* Lowest weight for range, from -10. Default: as it is. */
     const char *name; /* New name for rename. */
     mp_vector offset; /* How far the middle of the area moves. */
-    mp_flag on; /* For mute and solo. Default true. */
+    mp_flag on; /* For mute, solo and limit. Default true. With limit, false lets the key work everywhere again. */
     const char *other; /* Other shape key for build_on and blend. Leave out for the base shape. */
     mp_integer place; /* Position in the list for reorder, from 0. */
     const char *points; /* JSON. For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
-    mp_number radius; /* Size of that area. The move fades out toward its edge. */
+    mp_number radius; /* Size of that area. It fades out toward its edge. limit makes a vertex group from it. */
     mp_texts targets; /* Objects that get the key with copy. They need the same points. */
 } mp_tool_shape_key_edit_settings;
 /* Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
@@ -2243,6 +2275,8 @@ static inline mp_tool_reply mp_tool_shape_key_edit(mp_scene *scene, mp_tool_shap
     mp_set_text(&w, "shapeKey", settings.shape_key);
     mp_set_number(&w, "amount", settings.amount);
     mp_set_vector(&w, "center", settings.center);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_flag(&w, "inverted", settings.inverted);
     mp_set_number(&w, "maximum", settings.maximum);
     mp_set_number(&w, "minimum", settings.minimum);
     mp_set_text(&w, "name", settings.name);
@@ -2861,7 +2895,7 @@ static inline mp_tool_reply mp_tool_modifier_copy(mp_scene *scene, mp_tool_modif
 }
 
 typedef struct {
-    const char *action; /* Required. assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove. */
+    const char *action; /* Required. assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. One of: list, assign, fill, soften, rename, remove. */
     const char *object; /* Required. Mesh object name or UUID. */
     const char *area; /* fill: what to measure. One of: height, near, picture. */
     const char *axis; /* height: the object axis that points up (default y). One of: x, y, z. */
@@ -2876,8 +2910,9 @@ typedef struct {
     mp_integer uv_layer; /* picture: UV map ID. Omit for the main map. */
     mp_integers vertex_i_ds; /* assign: the vertices. Without IDs the current selection is used. */
     mp_number weight; /* assign: from 0 to 1 (default 1). 0 takes vertices out. */
+    mp_number width; /* soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it. */
 } mp_tool_group_edit_settings;
-/* List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+/* List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
 static inline mp_tool_reply mp_tool_group_edit(mp_scene *scene, mp_tool_group_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2895,6 +2930,7 @@ static inline mp_tool_reply mp_tool_group_edit(mp_scene *scene, mp_tool_group_ed
     mp_set_integer(&w, "uvLayer", settings.uv_layer);
     mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
     mp_set_number(&w, "weight", settings.weight);
+    mp_set_number(&w, "width", settings.width);
     return mp_tool(scene, "group_edit", mp_end(&w));
 }
 

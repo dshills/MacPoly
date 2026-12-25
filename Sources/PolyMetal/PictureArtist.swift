@@ -16,6 +16,8 @@ public enum PictureSubject: Sendable {
     /// Two balls, one matte and one like a mirror, that show what light a world gives.
     case world(EnvironmentSettings, images: [ImageID: ImageResource])
     case scene(@Sendable () throws -> DocumentSnapshot)
+    /// A scene that fills a tile of this shape, width by height, such as a standing person on a tall one.
+    case filling(@Sendable () throws -> DocumentSnapshot, aspect: Double)
     /// A scene with one ball, seen as closely as a material.
     case ball(@Sendable () throws -> DocumentSnapshot)
 }
@@ -73,6 +75,10 @@ public actor PictureArtist {
             lens = 70
             margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.
         case .scene(let make): scene = try make()
+        case .filling(let make, let shape):
+            scene = try make()
+            eye = SIMD3(0.30, 0.16, 1)
+            size = shape < 1 ? (Int(Double(side) * shape), side) : (side, Int(Double(side) / shape))
         case .ball(let make):
             scene = try make()
             lens = 70
@@ -110,7 +116,10 @@ public actor PictureArtist {
             target = bounds.center
             let half = CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2
             var reach = max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half)
-            if case .shape = subject {
+            var isFilled = false
+            if case .shape = subject { isFilled = true }
+            if case .filling = subject { isFilled = true }
+            if isFilled {
                 // Seen from the front, a face can fill the picture.
                 reach = max(bounds.extents.y, bounds.extents.x / aspect, 0.01) / 2 * 1.12 / tan(half) + bounds.extents.z / 2
             }

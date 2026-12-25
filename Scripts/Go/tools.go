@@ -1630,7 +1630,7 @@ type CharacterAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_add", settings)
 }
@@ -1725,6 +1725,37 @@ type CharacterHairTool struct {
 // CharacterHair: Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 func (t Tools) CharacterHair(settings CharacterHairTool) (*ToolReply, error) {
 	return t.scene.Tool("character_hair", settings)
+}
+
+// CharacterDressTool holds the settings of Tools.CharacterDress.
+type CharacterDressTool struct {
+	// Name or UUID of the character, its armature or a piece of its clothing.
+	Character string `json:"character"`
+	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+	Color *string `json:"color,omitempty"`
+	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+	Length *float64 `json:"length,omitempty"`
+	// 0 close to the body to 1 wide.
+	Looseness *float64 `json:"looseness,omitempty"`
+	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+	Outfit *string `json:"outfit,omitempty"`
+	// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+	Pieces []string `json:"pieces,omitempty"`
+	// True takes off everything that is not named here. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+	Sleeves *float64 `json:"sleeves,omitempty"`
+	// Pieces to take off.
+	TakeOff []string `json:"takeOff,omitempty"`
+	// A limit for all clothes together. If it is too small, the reply names the smallest that works.
+	Triangles *int `json:"triangles,omitempty"`
+	// The color of collars, cuffs, soles and hat bands.
+	Trim *string `json:"trim,omitempty"`
+}
+
+// CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
+	return t.scene.Tool("character_dress", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
@@ -2101,7 +2132,7 @@ type ObjectPhysicsTool struct {
 	Shape *string `json:"shape,omitempty"`
 	// Resistance to skewing, 0 to 1.
 	Shear *float64 `json:"shear,omitempty"`
-	// Stay still until something touches it.
+	// Stay still until something touches it or a force is strong enough to move it.
 	StartsAsleep *bool `json:"startsAsleep,omitempty"`
 	// Resistance to stretching, 0 to 1.
 	Stretch *float64 `json:"stretch,omitempty"`
@@ -2329,7 +2360,7 @@ type ObjectShatterTool struct {
 	Focus *Vector `json:"focus,omitempty"`
 	// 0 is even, 1 puts most pieces at the focus. Default 0.7.
 	FocusStrength *float64 `json:"focusStrength,omitempty"`
-	// Pieces stay together until something hits them. Default true.
+	// Pieces stay together until something hits them or a strong force breaks them apart. Default true.
 	Hold *bool `json:"hold,omitempty"`
 	// Material name or UUID for the broken faces. By default a new one.
 	InsideMaterial *string `json:"insideMaterial,omitempty"`
@@ -2510,7 +2541,7 @@ func (t Tools) CameraEdit(settings CameraEditTool) (*ToolReply, error) {
 
 // ShapeKeyEditTool holds the settings of Tools.ShapeKeyEdit.
 type ShapeKeyEditTool struct {
-	// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+	// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, limit, copy, clear, remove.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -2518,8 +2549,12 @@ type ShapeKeyEditTool struct {
 	ShapeKey string `json:"shapeKey"`
 	// Share to blend. Default 1.
 	Amount *float64 `json:"amount,omitempty"`
-	// For move_points without points: middle of the area, in the object's space.
+	// For move_points without points, or limit without group: middle of the area, in the object's space.
 	Center *Vector `json:"center,omitempty"`
+	// For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+	Group *string `json:"group,omitempty"`
+	// For limit: true to work everywhere but in the area. Default false.
+	Inverted *bool `json:"inverted,omitempty"`
 	// Highest weight for range, up to 10. Default: as it is.
 	Maximum *float64 `json:"maximum,omitempty"`
 	// Lowest weight for range, from -10. Default: as it is.
@@ -2528,7 +2563,7 @@ type ShapeKeyEditTool struct {
 	Name *string `json:"name,omitempty"`
 	// How far the middle of the area moves.
 	Offset *Vector `json:"offset,omitempty"`
-	// For mute and solo. Default true.
+	// For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
 	On *bool `json:"on,omitempty"`
 	// Other shape key for build_on and blend. Leave out for the base shape.
 	Other *string `json:"other,omitempty"`
@@ -2536,7 +2571,7 @@ type ShapeKeyEditTool struct {
 	Place *int `json:"place,omitempty"`
 	// For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
 	Points map[string]any `json:"points,omitempty"`
-	// Size of that area. The move fades out toward its edge.
+	// Size of that area. It fades out toward its edge. limit makes a vertex group from it.
 	Radius *float64 `json:"radius,omitempty"`
 	// Objects that get the key with copy. They need the same points.
 	Targets []string `json:"targets,omitempty"`
@@ -3277,7 +3312,7 @@ func (t Tools) ModifierCopy(settings ModifierCopyTool) (*ToolReply, error) {
 
 // GroupEditTool holds the settings of Tools.GroupEdit.
 type GroupEditTool struct {
-	// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+	// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. One of: list, assign, fill, soften, rename, remove.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -3307,9 +3342,11 @@ type GroupEditTool struct {
 	VertexIDs []int `json:"vertexIDs,omitempty"`
 	// assign: from 0 to 1 (default 1). 0 takes vertices out.
 	Weight *float64 `json:"weight,omitempty"`
+	// soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
+	Width *float64 `json:"width,omitempty"`
 }
 
-// GroupEdit: List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+// GroupEdit: List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
 func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
 }

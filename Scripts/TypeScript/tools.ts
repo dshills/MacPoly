@@ -1197,6 +1197,31 @@ export interface CharacterHairTool {
   readonly volume?: number;
 }
 
+export interface CharacterDressTool {
+  /** Name or UUID of the character, its armature or a piece of its clothing. */
+  readonly character: string;
+  /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
+  readonly color?: string;
+  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+  readonly length?: number;
+  /** 0 close to the body to 1 wide. */
+  readonly looseness?: number;
+  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. */
+  readonly outfit?: "everyday" | "explorer" | "rider" | "winter";
+  /** Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
+  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  /** True takes off everything that is not named here. Default false. */
+  readonly replace?: boolean;
+  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+  readonly sleeves?: number;
+  /** Pieces to take off. */
+  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  /** A limit for all clothes together. If it is too small, the reply names the smallest that works. */
+  readonly triangles?: number;
+  /** The color of collars, cuffs, soles and hat bands. */
+  readonly trim?: string;
+}
+
 export interface MoveTransferTool {
   /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
   readonly to: string;
@@ -1464,7 +1489,7 @@ export interface ObjectPhysicsTool {
   readonly shape?: "automatic" | "box" | "sphere" | "capsule" | "cylinder" | "hull" | "mesh" | "gameAsset";
   /** Resistance to skewing, 0 to 1. */
   readonly shear?: number;
-  /** Stay still until something touches it. */
+  /** Stay still until something touches it or a force is strong enough to move it. */
   readonly startsAsleep?: boolean;
   /** Resistance to stretching, 0 to 1. */
   readonly stretch?: number;
@@ -1656,7 +1681,7 @@ export interface ObjectShatterTool {
   readonly focus?: Vector;
   /** 0 is even, 1 puts most pieces at the focus. Default 0.7. */
   readonly focusStrength?: number;
-  /** Pieces stay together until something hits them. Default true. */
+  /** Pieces stay together until something hits them or a strong force breaks them apart. Default true. */
   readonly hold?: boolean;
   /** Material name or UUID for the broken faces. By default a new one. */
   readonly insideMaterial?: string;
@@ -1807,16 +1832,20 @@ export interface CameraEditTool {
 }
 
 export interface ShapeKeyEditTool {
-  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. */
-  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "copy" | "clear" | "remove";
+  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. */
+  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "limit" | "copy" | "clear" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Shape key name or UUID. */
   readonly shapeKey: string;
   /** Share to blend. Default 1. */
   readonly amount?: number;
-  /** For move_points without points: middle of the area, in the object's space. */
+  /** For move_points without points, or limit without group: middle of the area, in the object's space. */
   readonly center?: Vector;
+  /** For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge. */
+  readonly group?: string;
+  /** For limit: true to work everywhere but in the area. Default false. */
+  readonly inverted?: boolean;
   /** Highest weight for range, up to 10. Default: as it is. */
   readonly maximum?: number;
   /** Lowest weight for range, from -10. Default: as it is. */
@@ -1825,7 +1854,7 @@ export interface ShapeKeyEditTool {
   readonly name?: string;
   /** How far the middle of the area moves. */
   readonly offset?: Vector;
-  /** For mute and solo. Default true. */
+  /** For mute, solo and limit. Default true. With limit, false lets the key work everywhere again. */
   readonly on?: boolean;
   /** Other shape key for build_on and blend. Leave out for the base shape. */
   readonly other?: string;
@@ -1833,7 +1862,7 @@ export interface ShapeKeyEditTool {
   readonly place?: number;
   /** For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
   readonly points?: Json;
-  /** Size of that area. The move fades out toward its edge. */
+  /** Size of that area. It fades out toward its edge. limit makes a vertex group from it. */
   readonly radius?: number;
   /** Objects that get the key with copy. They need the same points. */
   readonly targets?: readonly string[];
@@ -2334,8 +2363,8 @@ export interface ModifierCopyTool {
 }
 
 export interface GroupEditTool {
-  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. */
-  readonly action: "list" | "assign" | "fill" | "rename" | "remove";
+  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. */
+  readonly action: "list" | "assign" | "fill" | "soften" | "rename" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** fill: what to measure. */
@@ -2364,6 +2393,8 @@ export interface GroupEditTool {
   readonly vertexIDs?: readonly number[];
   /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
   readonly weight?: number;
+  /** soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it. */
+  readonly width?: number;
 }
 
 export interface MeshBudgetTool {
@@ -7538,7 +7569,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -7561,6 +7592,11 @@ export class Tools {
   /** Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
   characterHair(settings: CharacterHairTool): Promise<ToolReply> {
     return this.session.tool("character_hair", settings);
+  }
+
+  /** Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
+  characterDress(settings: CharacterDressTool): Promise<ToolReply> {
+    return this.session.tool("character_dress", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
@@ -7773,7 +7809,7 @@ export class Tools {
     return this.session.tool("modifier_copy", settings);
   }
 
-  /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+  /** List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
   groupEdit(settings: GroupEditTool): Promise<ToolReply> {
     return this.session.tool("group_edit", settings);
   }

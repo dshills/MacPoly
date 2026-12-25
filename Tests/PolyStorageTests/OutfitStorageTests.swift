@@ -1,0 +1,29 @@
+import PolyCore
+@testable import PolyStorage
+import XCTest
+
+final class OutfitStorageTests: XCTestCase {
+    func testAnOutfitSurvivesSavingAndDeclaresItsFeature() throws {
+        func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+        let bare = try run(empty.characterCommand(CharacterBody(.tall), name: "Hero", objectID: hero, moves: .init(moves: [])).command, empty)
+        XCTAssertFalse(try PackageFeature.requirements(for: bare, limits: .default).features.contains("outfits.v1"))
+        let scene = try run(bare.dressCommand(Outfit.rider.pieces, on: hero, triangles: 900).command, bare)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+        XCTAssertTrue(manifest.requiredFeatures.contains("outfits.v1"))
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        let reopened = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(reopened.wardrobe(on: hero), scene.wardrobe(on: hero))
+        XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
+        XCTAssertFalse(reopened.isReadOnly)
+        // It is still adjustable, and still comes off.
+        var pieces = reopened.wardrobe(on: hero)
+        pieces[0].looseness = 0.9
+        XCTAssertNoThrow(try run(reopened.dressCommand(pieces, on: hero).command, reopened))
+        let off = try run(reopened.dressCommand([], on: hero).command, reopened)
+        XCTAssertEqual(off.objects[hero]?.kind.meshData?.modifiers.count, 0)
+        XCTAssertEqual(off.garments(on: hero), [])
+    }
+}
