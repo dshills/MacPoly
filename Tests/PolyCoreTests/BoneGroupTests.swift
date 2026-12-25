@@ -42,7 +42,7 @@ final class BoneGroupTests: XCTestCase {
             let hidden = rig.joints.filter { rig.hiddenBones.contains($0.id) }
             XCTAssertEqual(Set(hidden.map(\.name)), twists)
             for bone in hidden {
-                XCTAssertTrue(rig.rigAuthoring?.relations?.contains { $0.jointID == bone.id && $0.kind.source != nil } == true, "\(bone.name) moves by itself.")
+                XCTAssertTrue(rig.rigAuthoring?.relations?.contains { $0.jointID == bone.id && $0.kind.sourceJoint != nil } == true, "\(bone.name) moves by itself.")
             }
         } }
     }
