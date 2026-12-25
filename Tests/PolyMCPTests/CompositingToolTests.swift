@@ -37,19 +37,26 @@ final class CompositingToolTests: XCTestCase {
         let canvas = CompositeCanvas(width: 960, height: 540)
         for operation in CompositeOperation.menu(canvas: canvas) { XCTAssertTrue("\(list)".contains(operation.typeName), operation.typeName) }
         let name = await host.readSnapshot().objects.values.first { if case .mesh = $0.kind { true } else { false } }!.name
+        await good(registry, "look", ["look": .string("noir"), "on": .bool(false)])
+        let off = await host.readSnapshot().compositeGraph?.isActive
+        XCTAssertEqual(off, false)
+        await good(registry, "clear")
         for look in CompositeLook.allCases {
-            await good(registry, "look", ["look": .string(look.rawValue), "distance": .double(4), "objects": .array([.string(name)])])
+            // Whoever chooses a look wants to see it: one call sets it, uses it and shows it.
+            let result = await call(registry, "look", ["look": .string(look.rawValue), "distance": .double(4), "objects": .array([.string(name)])])
+            XCTAssertFalse(result.isError, "\(look): \(result)")
+            XCTAssertEqual(result.content.filter { if case .image = $0 { true } else { false } }.count, 1, look.rawValue)
             let graph = await host.readSnapshot().compositeGraph
             XCTAssertNoThrow(try XCTUnwrap(graph).validateStructure())
-            XCTAssertNil(graph?.isActive, "A look changes no renders before it is switched on.")
+            XCTAssertEqual(graph?.isActive, true)
         }
-        await good(registry, "activate")
-        await good(registry, "look", ["look": .string("noir")])
-        var active = await host.readSnapshot().compositeGraph?.isActive
-        XCTAssertEqual(active, true)
         await good(registry, "activate", ["on": .bool(false)])
-        active = await host.readSnapshot().compositeGraph?.isActive
-        XCTAssertEqual(active, false)
+        let quiet = await call(registry, "look", ["look": .string("noir"), "includeImage": .bool(false)])
+        XCTAssertFalse(quiet.content.contains { if case .image = $0 { true } else { false } })
+        let active = await host.readSnapshot().compositeGraph?.isActive
+        XCTAssertEqual(active, false, "Somebody switched the compositing off.")
+        let shown = await call(registry, "render", ["width": .int(64), "height": .int(36)])
+        XCTAssertTrue(shown.content.contains { if case .image = $0 { true } else { false } }, "\(shown)")
         await good(registry, "clear")
         let gone = await host.readSnapshot().compositeGraph
         XCTAssertNil(gone)
@@ -272,7 +279,7 @@ final class CompositingToolTests: XCTestCase {
         let traced: [String: JSONValue] = ["engine": .string("pathtracer"), "spp": .int(4), "bounces": .int(6)]
         let plain = try await frame("plain.png", [:]), plainTraced = try await frame("plainTraced.png", traced)
         let name = await host.readSnapshot().objects.values.first { if case .mesh = $0.kind { true } else { false } }!.name
-        await good(registry, "look", ["look": .string("objectInColor"), "objects": .array([.string(name)])])
+        await good(registry, "look", ["look": .string("objectInColor"), "objects": .array([.string(name)]), "on": .bool(false)])
         let off = try await frame("off.png", [:])
         XCTAssertEqual(off, plain, "A graph that is not used in renders changes nothing.")
         await good(registry, "activate")

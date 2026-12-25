@@ -393,7 +393,6 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyCoreTests
-      - path: Sources/MacPoly/ExampleDescriptions.swift
       - path: Sources/MacPoly/HelpManual.swift
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift

@@ -94,6 +94,8 @@ enum MCPToolGuide {
 
     /// What people call these tools when neither the name nor the description says it that way.
     private static let nicknames: [String: Set<String>] = [
+        "composite_graph": ["look", "looks", "cinema", "cinematic", "noir", "dreamy", "crisp", "glow", "grade", "grading", "finish", "filter", "style", "mood", "vignette", "shot", "film"],
+        "scene_open": ["example", "examples", "sample", "demo", "library", "project", "file", "load"],
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "scene_inspect_material_usage": ["materials", "material", "list", "ids", "id", "colors", "used"],
@@ -138,14 +140,20 @@ enum MCPToolGuide {
         "modifier_add": "mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray"
     ]
 
+    private static let small: Set<String> = ["a", "an", "the", "to", "of", "with", "and", "for", "in", "on", "my", "make", "add", "create", "some"]
+
     static func search(_ query: String) -> [MCPToolSchema] {
-        let small: Set<String> = ["a", "an", "the", "to", "of", "with", "and", "for", "in", "on", "my", "make", "add", "create", "some"]
-        let terms = split(query).filter { !small.contains($0) }
+        return rank(split(query).filter { !small.contains($0) }).map(\.schema)
+    }
+
+    /// The tools that share words with a search, best first, and what each word was worth.
+    private static func rank(_ terms: [String]) -> [(schema: MCPToolSchema, worth: [Int])] {
         guard !terms.isEmpty else { return [] }
-        let ranked: [(MCPToolSchema, Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
+        let ranked: [(schema: MCPToolSchema, worth: [Int], score: Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
             let name = split(schema.name), text = Set(split(schema.description + " " + (searchWords[schema.name] ?? ""))), nicknames = nicknames[schema.name] ?? []
-            var score = 0
+            var worth = [Int]()
             for term in terms {
+                var score = 0; defer { worth.append(score) }
                 // One letter less finds "games" and "clips" by the name of one.
                 let single = term.count > 3 && term.hasSuffix("s") ? String(term.dropLast()) : term
                 if name.contains(term) || name.contains(single) { score += 12 }
@@ -156,17 +164,47 @@ enum MCPToolGuide {
                     if name.contains(where: family.contains) { score += 6 } else if !text.isDisjoint(with: family) { score += 2 }
                 }
             }
-            return score == 0 ? nil : (schema, score * 10 + (everyday.contains(schema.name) ? 5 : 0))
+            let score = worth.reduce(0, +)
+            return score == 0 ? nil : (schema, worth, score * 10 + (everyday.contains(schema.name) ? 5 : 0))
         }
-        return ranked.sorted { ($1.1, $0.0.name) < ($0.1, $1.0.name) }.map(\.0)
+        return ranked.sorted { ($1.score, $0.schema.name) < ($0.score, $1.schema.name) }.map { ($0.schema, $0.worth) }
+    }
+
+    /// Words that say nothing about the tool, on top of those the search leaves out.
+    private static let chatter: Set<String> = ["show", "me", "different", "few", "it", "its", "this", "that", "them", "their", "please", "want", "can", "you", "i", "like", "how", "do", "is",
+                                               "at", "from", "into", "by", "or", "so", "would", "give", "need", "let", "us", "we"]
+
+    /// When no tool fits a search as a whole: the tools that fit single words of it well, with those words. Nil when the best tool does fit.
+    static func looseMatches(_ query: String) -> [(tool: String, words: [String])]? {
+        let terms = split(query).filter { $0.count > 1 && !small.contains($0) && !chatter.contains($0) }
+        let ranked = rank(terms)
+        guard let best = ranked.first else { return [] }
+        let met = best.worth.filter { $0 >= 4 }.count
+        // One word in a description may be there by chance. Half of the words, or one in a name, is not.
+        guard met * 2 < terms.count || met < terms.count && best.worth.max()! <= 4 else { return nil }
+        return ranked.filter { $0.worth.max()! >= 8 }.prefix(5).map { found in
+            (found.schema.name, zip(terms, found.worth).filter { $1 >= 8 }.map(\.0))
+        }
     }
 
     static func find(_ settings: [String: JSONValue]) throws -> MCPToolCallResult {
         let query = settings["query"]?.stringValue ?? ""
         let found = search(query)
-        guard !found.isEmpty else {
+        // Somebody who names an example wants to see it.
+        let examples = ExampleDescriptions.names(for: query.lowercased().split(separator: " ").filter { !["open", "load", "show", "me", "start"].contains($0) }.joined(separator: " "))
+            .map { ExampleDescriptions.entry(for: $0).title }.prefix(3)
+        let hint: [String: JSONValue] = examples.isEmpty ? [:] : ["examples": .array(examples.map { .string($0) }), "openExample": .string("These finished scenes come with MacPoly. scene_open opens one by this name, given as path.")]
+        guard !found.isEmpty || !hint.isEmpty else {
             throw MCPToolError(code: "NO_TOOL_FOUND", message: "No tool matches '\(query)'.",
                                suggestedAction: "Try one plain word for the thing or the action, such as 'stairs' or 'smooth'. Simple shapes come from object_add_primitive.")
+        }
+        if let loose = looseMatches(query) {
+            return .json(.object([
+                "tools": .array([]),
+                "note": .string((hint.isEmpty ? "No tool clearly does '\(query)'. " : "This sounds like an example. ") + (loose.isEmpty ? "" : "onlyForWords lists tools that fit a single word of it, which may mean something else. ")
+                                + "Search again for one thing at a time in plain words, such as 'stairs' or 'smooth', or tell the person that MacPoly has no tool for this."),
+                "onlyForWords": .array(loose.map { .object(["tool": .string($0.tool), "words": .array($0.words.map { .string($0) })]) })
+            ].merging(hint) { a, _ in a }))
         }
         let full = min(10, max(1, settings["limit"]?.intValue ?? 4))
         var reply: [String: JSONValue] = [
@@ -174,6 +212,7 @@ enum MCPToolGuide {
             "howToCall": .string("Call tools_run with {\"tool\": name, \"settings\": {...}}. If your client lets you call the tool by its own name, that works too.")
         ]
         let rest = found.dropFirst(full).prefix(12)
+        reply.merge(hint) { a, _ in a }
         if !rest.isEmpty { reply["alsoFound"] = .array(rest.map { .string($0.name) }) }
         return .json(.object(reply))
     }
