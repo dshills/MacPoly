@@ -77,7 +77,7 @@ def materials(s):
     s.material("Anther", (.80, .42, .05), .7)
     s.material("Pollen", (1.0, .66, .08), .75)
     s.material("Stigma", (.72, .80, .34), .35, subsurface=.5, subsurfaceColor=[.9, .95, .4])
-    s.material("Leaves", white, .52, 0, subsurface=.5, subsurfaceColor=[.55, .85, .10], doubleSided=True)
+    s.material("Leaves", white, .78, 0, ior=1.28, subsurface=.35, subsurfaceColor=[.42, .80, .08], doubleSided=True)  # soft: at a flat angle the sun turned them white
     s.material("Vine", (.115, .16, .040), .55, subsurface=.3, subsurfaceColor=[.7, .8, .2])
     s.material("Tendril", (.24, .36, .070), .4, subsurface=.6, subsurfaceColor=[.8, .95, .25])
     s.material("Garden", (0, 0, 0), .04, ior=1.0, emissive=[1.0, 1.0, 1.0], doubleSided=True)
