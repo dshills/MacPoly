@@ -38,6 +38,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var facing: Double
     /// How much of the way around the short part reaches.
     public var spread: Double
+    /// How far down a narrow opening begins, as a share of the length.
+    public var slit: Double
     /// How much of the length the smooth top layer covers.
     public var top: Double
     /// How far up it starts, from its usual place at 0. 1 is one more length up an arm, or at the ribs for a skirt.
@@ -54,7 +56,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     /// The most triangles it may have. Nil takes as many as suit the body.
     public var triangles: Int?
 
-    public init(_ place: Place, layers: Int? = nil, length: Double = 1, fullness: Double = 2.2, depth: Double? = nil, evenness: Double = 0.6, flare: Double? = nil, rise: Double? = nil, opening: Double = 0, points: Double = 0, facing: Double = 0, spread: Double = 0.72, top: Double = 0.4, start: Double = 0, lift: Double = 0, swirl: Double = 0,
+    public init(_ place: Place, layers: Int? = nil, length: Double = 1, fullness: Double = 2.2, depth: Double? = nil, evenness: Double = 0.6, flare: Double? = nil, rise: Double? = nil, opening: Double = 0, points: Double = 0, facing: Double = 0, spread: Double = 0.72, slit: Double = 0.45, top: Double = 0.4, start: Double = 0, lift: Double = 0, swirl: Double = 0,
                 print: ClothPrint = .none, edge: Edge? = nil, isStitched: Bool? = nil, color: SIMD3<Double> = [0.80, 0.74, 0.64], trim: SIMD3<Double> = [0.90, 0.83, 0.71], seed: UInt64 = 1, triangles: Int? = nil) {
         self.place = place
         self.layers = layers ?? (place == .waist ? 4 : place == .wrists ? 2 : 1)
@@ -67,7 +69,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         self.rise = rise ?? (place == .neck ? 0.2 : 0)
         self.opening = opening
         self.points = points
-        (self.facing, self.spread, self.top, self.start) = (facing, spread, top, start)
+        (self.facing, self.spread, self.slit, self.top, self.start) = (facing, spread, slit, top, start)
         (self.lift, self.swirl, self.print) = (lift, swirl, print)
         self.edge = edge ?? (place == .sleeves ? .plain : .lace)
         self.isStitched = isStitched ?? (place != .sleeves)
@@ -88,6 +90,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("opening", "Open in Front", \.opening, 0...0.7, "How much of the way around stays open in front, for an overskirt."),
         ("points", "Points", \.points, 0...1, "How far the cloth runs out into points at its open ends and behind."),
         ("facing", "Short Side Faces", \.facing, -180...180, "Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer."),
+        ("slit", "Slit Starts", \.slit, 0...0.9, "Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top."),
         ("spread", "Width of Short Side", \.spread, 0.15...1, "How much of the way around the short part reaches. Small values make a slit."),
         ("top", "Smooth Top", \.top, 0.15...0.8, "How much of the length the smooth top layer covers, when there are several layers."),
         ("start", "Starts Higher", \.start, -0.5...3, "How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place."),
@@ -206,11 +209,14 @@ extension Ruffle {
         }
         // The first layer is the longest and hangs smoothly. The others look out under it.
         let first = layers == 1 ? drop : drop * top, step = layers == 1 ? drop : (drop - first) / Double(layers - 1)
+        let isSplit = isOpen, (all0, from0) = (reach, from)
         for layer in 0..<layers {
-            let end = first + Double(layer) * step, start = layer == 0 ? 0 : max(0, end - step * 1.55), long = end - start, ruffled = isPuff ? long : min(long, layer == 0 && layers > 1 ? max(step * 1.4, long * 0.5) : step * 1.3)
+            let end = first + Double(layer) * step, start = layer == 0 ? 0 : max(0, end - step * 1.55), long = end - start, ruffled = isPuff ? long : min(long, layer == 0 && layers > 1 ? max(step * 1.4, long * 0.6) : step * 1.5)
             let isOverskirt = place == .waist && layers == 1
+            // Layers that end above a slit are closed.
+            let isOpen = isSplit && (opening >= 0.3 || end > drop * (slit + 0.02) || layers == 1), reach = isOpen ? all0 : 2 * .pi, from = isOpen ? from0 : facing
             // The folds get as deep as asked for, and as many as it takes to use up the cloth.
-            let half = min(ruffled, drop * (isPuff ? 0.34 : isOverskirt ? 0.17 : place == .waist ? 0.24 : 1)) * (0.13 + 0.34 * depth), steep = Self.steepness(for: fullness)
+            let half = min(ruffled, drop * (isPuff ? 0.18 : isOverskirt ? 0.17 : place == .waist ? 0.24 : 1)) * (0.13 + 0.34 * depth), steep = Self.steepness(for: fullness)
             // The faces look away from the axis, whichever way the cloth goes.
             let isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
             var around = 0.0
@@ -222,7 +228,7 @@ extension Ruffle {
             func each(_ size: Double, _ middle: Double = 0) -> [Double] { (0..<folds).map { _ in middle + next() * size } }
             // Folds differ in width, in depth, in how far up they reach, in which way they lean and in how low they hang.
             let widths = each(0.62 * loose, 1), all = widths.reduce(0, +), sizes = widths.map { $0 * (1 + next() * 0.25 * loose) }
-            let ups = each(isOverskirt ? 0.08 * loose : 0.24 * loose, isOverskirt ? 0.06 : 0.22), leans = each(0.22 * loose), lows = each(loose)
+            let ups = each(isOverskirt || layer > 0 ? 0.08 * loose : 0.24 * loose, isOverskirt || layer > 0 ? 0.06 : 0.22), leans = each(0.22 * loose), lows = each(loose)
             var starts = [0.0]
             for width in widths { starts.append(starts.last! + width / all) }
             let turn = isOpen ? 0 : next() * .pi
@@ -235,13 +241,14 @@ extension Ruffle {
                 let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = min(t, 1)
                 let plain = from + (starts[i] + (starts[i + 1] - starts[i]) * (x - Double(i))) * reach + turn, at = isOpen ? min(x, Double(folds) - 1e-9) : x
                 // A narrow opening is closed at the top and widens on its way down, so that the hips stay covered.
-                let middle = facing + .pi, depth0 = (layer == 0 ? long * t0 : end - step * 0.5) / drop, apart = max(ease((depth0 - 0.30) / 0.55), min(1, (opening - 0.15) / 0.15))
+                let middle = facing + .pi, depth0 = (layer == 0 ? long * t0 : end - step * 0.5) / drop, apart = max(ease((depth0 - slit) / 0.35), min(1, (opening - 0.15) / 0.15))
                 let base = isOpen ? middle + (plain - middle) * (1 - opening * apart) / (1 - opening) : plain
-                // They run out toward the seam.
-                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? 0.12 + 0.88 * pow(sin(.pi * min(1, max(0, t0))), 0.7) : pow(ease((t0 - up) / (1 - up)), 0.85) * 0.94 + 0.06 * t0, size = half * between(sizes, at) * grown
+                // They run out toward the seam. On the first layer soft folds go all the way up.
+                let soft = layer == 0 && place == .waist ? 0.16 : 0.06
+                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? pow(max(0, sin(.pi * t0)), 0.5) * (1 - 0.62 * pow(sin(.pi * t0), 3)) : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0, size = half * between(sizes, at) * grown
                 // The corners at an opening are round.
                 let end = isOpen ? max(0, 1 - min(x, Double(folds) - x) / 1.1) : 0
-                let far = scale(base), down = (start + long * t * (1 - (isOverskirt ? 0 : layer == 0 ? 0.2 : 0.3) * end * end) + between(lows, at) * ruffled * 0.09 * t0 - size * 0.46 * cos(wave)) * far + more
+                let far = scale(base), down = (start + long * t - (isOverskirt ? 0 : step * 0.55 * end * end * (layer == 0 ? t : 1)) + between(lows, at) * ruffled * 0.09 * t0 - size * 0.40 * cos(wave)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
                 let flat = ring.radius(base, max(0, down)) + height * 0.003 + size * (1 - cos(wave)) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise
                 // Open ends curl outward and back.
@@ -257,11 +264,13 @@ extension Ruffle {
                 return (ring.center + ring.way * low + ring.direction(base + aside / max(out, 1e-9) + swirl * 0.9 * pow(far1, 1.4)) * flown, base, down)
             }
             struct Row { var t: Double, lift = 0.0, more = 0.0, slot: UInt32 = 0, isDashed = false }
-            let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.017, ruffled * 0.22), hem = 1 - min(0.10, height * 0.008 / long)
+            let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.015, ruffled * 0.2), hem = 1 - min(0.10, height * 0.008 / long)
             var rows = [Row(t: 0)]
             if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
             rows += (isPuff ? (isFine ? [0.10, 0.25, 0.42, 0.60, 0.78, 0.92] : [0.25, 0.6, 0.85]) : isOverskirt && isFine ? [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88] : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
             if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
+            // The trim begins at a line of its own, below the figures.
+            if print.hasFigures { rows.append(Row(t: ClothPrint.zone)); rows.sort { $0.t < $1.t } }
             rows.append(Row(t: 1))
             if edge != .plain, isFine { rows.append(Row(t: 1.0, lift: -thick, more: -height * 0.0015)) }
             if edge == .lace { rows.append(Row(t: 1.0, lift: -thick * 0.5, more: lace, slot: 2)) } else if edge == .folded, isFine { rows.append(Row(t: hem, lift: -thick * 1.5)) }
@@ -276,12 +285,28 @@ extension Ruffle {
                 let whole = max(1, (along[spans] / wide).rounded())
                 return along.map { $0 / along[spans] * whole }
             }
-            let printed = print == .none ? pieces(long) : pieces(long * ClothPrint.shape, at: ClothPrint.figures), scallops = pieces(max(lace, height * 0.004) * LacePicture.shape)
+            let printed = print == .none ? pieces(long) : pieces(long * ClothPrint.shape, at: ClothPrint.zone)
+            // Figures stand upright on the front of a fold. A group of folds shares one.
+            let cell = ClothPrint.cell(isTop: layer == 0) * long, group = print.hasFigures ? max(1, Int((Double(folds) * cell / max(1e-9, printed[spans] * long * ClothPrint.shape) * (layer == 0 ? 1.7 : 2.4)).rounded(.up))) : 1
+            func figure(_ point: Int, _ k: Int) -> SIMD2<Float> {
+                let fold = min(k - (k > 0 && k % sides == 0 ? 1 : 0), spans - 1) / sides, first = fold / group * group, chosen = min(first + (group / 2 + layer) % group, folds - 1), crest = chosen * sides + sides / 2, blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: layer == 0))]
+                // The lowest layers stay plain.
+                guard fold == chosen, layer == 0 || layer <= layers / 2 else { return blank }
+                let (p, angle, _) = spot(crest, ClothPrint.figures), way = made.points[point] - p, n = first / group % ClothPrint.kinds(isTop: layer == 0), wide = ClothPrint.cell(isTop: layer == 0)
+                let x = max(-wide / 2, min(wide / 2, simd_dot(way, ring.direction(angle + .pi / 2)) / long)), y = max(0.02, min(ClothPrint.zone - 0.02, ClothPrint.figures + simd_dot(way, ring.way) / long))
+                return [Float((wide * (Double(n) + 0.5) + x) / ClothPrint.shape), Float(ClothPrint.down(y, isTop: layer == 0))]
+            }
+            let scallops = pieces(max(lace, height * 0.004) * LacePicture.shape)
             /// The layer above keeps the light away: 0 is dark, 1 is free.
             func light(_ t: Double) -> Float { layer == 0 ? 1 : Float(ease((start + long * t - (end - step)) / (step * 0.55))) }
+            func figures(_ part: [Int], _ corners: [(Int, Int, Double)], _ turned: [Int], _ face: [Int]) -> [SIMD2<Float>] {
+                // All corners of a face take the fold that the face is on.
+                let k = corners.map(\.1).min()!
+                return part.map { figure($0, k + (k % sides == 0 ? 1 : 0)) }
+            }
             /// Hollows between the folds lie in their own shadow, the more the deeper they are.
             func hollow(_ k: Int, _ t: Double) -> Float {
-                let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? sin(.pi * t) * 0.6 : ease((t - 1 + ruffled / long) / (ruffled / long))
+                let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? 1 - 0.75 * sin(.pi * t) : ease((t - 1 + ruffled / long) / (ruffled / long))
                 return Float(1 - 0.85 * pow((1 + cos(wave)) / 2, 1.6) * deep * min(1, 0.5 + depth))
             }
             for (r, row) in rows.enumerated() {
@@ -305,7 +330,7 @@ extension Ruffle {
                                 let c = corners[turned[face.firstIndex(of: point)!]], t = row.slot == 2 ? 1 : min(1, c.2)
                                 return light(t) * hollow(c.1, t)
                             })
-                            marks.append(part.map { point in let c = corners[turned[face.firstIndex(of: point)!]]; return [Float(along[c.1]), Float(print == .none || row.slot == 2 ? c.2 : ClothPrint.down(c.2, isTop: layer == 0))] })
+                            marks.append(print.hasFigures && row.slot != 2 && low <= ClothPrint.zone + 1e-9 ? figures(part, corners, turned, face) : part.map { point in let c = corners[turned[face.firstIndex(of: point)!]]; return [Float(along[c.1]), Float(print == .none || row.slot == 2 ? c.2 : ClothPrint.down(c.2, isTop: layer == 0))] })
                         }
                     }
                 }
@@ -326,7 +351,7 @@ extension Ruffle {
         return simd_distance(p[0], p[2]) <= simd_distance(p[1], p[3]) ? [[face[0], face[1], face[2]], [face[0], face[2], face[3]]] : [[face[0], face[1], face[3]], [face[1], face[2], face[3]]]
     }
 
-    private static let bulge = 0.52
+    private static let bulge = 0.36
 
     /// How steep a wave has to be for its line to be this much longer than it reaches.
     private static func steepness(for fullness: Double) -> Double {
@@ -410,7 +435,8 @@ extension Ruffle {
                 for k in 0...steps {
                     let t = Double(k) / Double(steps), under = isPuff ? cut(drop * t) ?? levels.last ?? first : first
                     let wide = isPuff ? u * 0.062 * flare * pow(sin(.pi * t), 0.6) : drop * t * (0.15 + 0.9 * flare)
-                    levels.append(under.map { $0 + u * 0.002 + wide })
+                    // A puff grows out of the cloth below, without an edge.
+                    levels.append(under.map { (isPuff && (k == 0 || k == steps) ? $0 * 0.97 : $0 + u * 0.002) + wide })
                 }
                 let part = gathered(RuffleRing(center: center, way: way, front: front, side: side, levels: levels, step: isPuff ? drop / Double(steps) : drop / 3.6), drop, body, detail, UInt64(n + 1)), base = made.garment.points.count
                 made.garment.points += part.garment.points
