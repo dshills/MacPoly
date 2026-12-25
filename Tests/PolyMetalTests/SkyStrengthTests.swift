@@ -6,13 +6,14 @@ import XCTest
 
 /// How strongly a visible sky lights matte ground, in the live view and in final pictures.
 final class SkyStrengthTests: XCTestCase {
-    private func ground(_ preset: EnvironmentPreset, strength: Double, realistic: Bool) -> RenderPacket {
+    private func ground(_ preset: EnvironmentPreset, strength: Double, realistic: Bool,
+                        metallic: Double = 0, roughness: Double = 1) -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty(name: "Ground")
         scene.realisticSurfaces = realistic
         scene.environment.preset = preset
         scene.environment.hdriVisibleInBackground = true
         scene.environment.ambientIntensity = strength
-        let paint = MaterialResource(name: "Matte", baseColorFactor: SIMD4(0.5, 0.5, 0.5, 1), metallicFactor: 0, roughnessFactor: 1)
+        let paint = MaterialResource(name: "Matte", baseColorFactor: SIMD4(0.5, 0.5, 0.5, 1), metallicFactor: metallic, roughnessFactor: roughness)
         scene.materials[paint.id] = paint
         let mesh = MeshHandle.plane(id: MeshID(), width: 40, depth: 40)
         scene.meshes[mesh.meshID] = mesh
@@ -42,11 +43,21 @@ final class SkyStrengthTests: XCTestCase {
             let full = try traced(ground(preset, strength: 1, realistic: true), device)
             let faint = try traced(ground(preset, strength: 0.12, realistic: true), device)
             XCTAssertGreaterThan(full, 0.005)
-            XCTAssertEqual(faint / full, 0.12, accuracy: 0.03, "\(preset)")
+            XCTAssertEqual(faint / full, 0.12, accuracy: 0.01, "\(preset)")
             // Projects from before keep their brightness.
             let before = try traced(ground(preset, strength: 0.12, realistic: false), device)
             let beforeFull = try traced(ground(preset, strength: 1, realistic: false), device)
             XCTAssertEqual(before / beforeFull, 1, accuracy: 0.1, "\(preset)")
+        }
+    }
+
+    func testRoughMetalFollowsTheSkyAndMirrorsShowIt() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing") }
+        for (roughness, share) in [(1.0, 0.12), (0.1, 1.0)] {
+            let full = try traced(ground(.sunset, strength: 1, realistic: true, metallic: 1, roughness: roughness), device)
+            let faint = try traced(ground(.sunset, strength: 0.12, realistic: true, metallic: 1, roughness: roughness), device)
+            XCTAssertGreaterThan(full, 0.005)
+            XCTAssertEqual(faint / full, share, accuracy: 0.01, "roughness \(roughness)")
         }
     }
 

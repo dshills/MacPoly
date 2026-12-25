@@ -3773,8 +3773,8 @@ kernel void pathtrace_rows_kernel(
     float minAlpha = 0.0f;
     uint transmissionMask = 0u;
     float3 starWay = rayDir;
-    // Whether the light found next has gone through a matte bounce.
-    bool matte = false;
+    // How far the light found next has been spread by a surface: 0 = mirrored or refracted, 1 = by a matte or fully rough one.
+    float matte = 0.0f;
     // Whether the last step went into, through or out of a clear object.
     bool clearStep = false;
     // Whether chance decided if the camera sees a faded surface or what lies behind it.
@@ -4003,7 +4003,8 @@ kernel void pathtrace_rows_kernel(
                 primaryDepth = 0.0f;
             } else {
                 // On matte surfaces the sky is as strong as the scene says, as in the live view. Mirrors and glass show the sky that is seen.
-                float envScale = units || (calibrated && matte) ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
+                float envScale = units ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
+                if (calibrated) envScale = mix(envScale, ambientIntensity, matte);
                 float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
                 if (any(starWay != float3(0.0f))) envCol += min(ptNightStars(starWay, params), 1.0f);
                 envCol *= envScale;
@@ -4651,6 +4652,7 @@ kernel void pathtrace_rows_kernel(
             if (bounce == 0u) layers.lobe = 1u;
             // 1. Clearcoat GGX VNDF reflection lobe
             starWay = ptStarWay(starWay, clearcoatRoughness, reflect(-V, N));
+            matte = max(matte, smoothstep(0.3f, 0.7f, clearcoatRoughness));
             float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
             float3 Hlocal = sampleGGXVNDF(Ve, alphaCC, u1, u2);
             float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
@@ -4769,6 +4771,7 @@ kernel void pathtrace_rows_kernel(
                     if (bounce == 0u) layers.lobe = 1u;
                     // GGX VNDF microfacet specular reflection
                     starWay = ptStarWay(starWay, roughness, reflect(-V, N));
+                    matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
                     float alpha = max(roughness * roughness, 0.0025f);
                     float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
                     float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
@@ -4785,7 +4788,7 @@ kernel void pathtrace_rows_kernel(
                     if (fibrous) throughput *= fibers.y;
                 } else {
                     starWay = float3(0.0f);
-                    matte = true;
+                    matte = 1.0f;
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
                     float pSSS = sssFactor * 0.46f;
