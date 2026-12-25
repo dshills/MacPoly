@@ -70,7 +70,7 @@ def pictures(s):
     here = folder(head, light, folds)
     jobs += [("Brain Coral Colors", here, lambda p: paint(p, 1024, 320, brain_color, quality=80)), ("Brain Coral Relief", here, lambda p: paint(p, 1024, 320, bumps(brain_height, 1.9, .64), plain=True, quality=80))]
     here = folder(head, light[:light.index("# ---- Sunlight")], source[c:])
-    jobs += [(name, here, lambda p, name=name: paint(p, PANES[name][4], PANES[name][5], pane_color(name), quality=90)) for name in PANES]
+    jobs += [(name, here, lambda p, name=name: paint(p, PANES[name][4], PANES[name][5], pane_color(name), quality=86)) for name in PANES]
     jobs += [("Sunbeam", here, lambda p: paint(p, 256, 384, beam_alpha, 4)), ("Surface Opening", here, lambda p: paint(p, 512, 128, opening, 4))]
     for name, where, make in jobs:
         path = where / (name.replace(" ", "") + (".png" if name in ("Sunbeam", "Surface Opening") else ".jpg"))
@@ -134,7 +134,8 @@ def blade_spot(plan, k, side):
 
 SIDES = ((1, "Right"), (-1, "Left"))
 def swim(s):
-    """Slow strokes of the front flippers: the shoulder leads, the tip follows a little later."""
+    """Slow strokes of the front flippers: the shoulder leads, the tip follows a little later. The stroke lifts the body
+    and its nose, in the glide it sinks again, and the head eases against that a little later. Frame 0 is the resting pose."""
     def spot(p, side=1): return add(TURTLE, pose((p[0], p[1], p[2] * side)))
     bones = [("Body", None, spot((0, 0, 0))), ("Neck", "Body", spot((.44, -.03, 0))), ("Head", "Neck", spot(head_place((-.09, -.01, 0)))), ("Snout", "Head", spot(head_place((.12, -.01, 0))))]
     for side, label in SIDES:
@@ -147,11 +148,11 @@ def swim(s):
     for name in ["Head"] + [f"{label} {part} Flipper" for _, label in SIDES for part in ("Front", "Hind")]: s.tool("rig_shape_weights", object=name, skeleton="Turtle Bones")
     forward, up = pose((1, 0, 0)), pose((0, 1, 0))
     keys = []
-    for f in range(0, FRAMES, 12):
-        a = tau * f / 96; b = tau * f / FRAMES
+    for f in range(0, FRAMES, 4):
+        a = tau * f / 96; b = tau * f / FRAMES              # the flippers press down fastest at a = 0, two strokes in the clip
         def late(x, delay): return sin(x - delay) + sin(delay)
-        moves = [{"bone": "Body", "offset": [.020 * sin(b), .030 * late(a, 1.0) - .012 * sin(b), .015 * sin(b)]}, {"bone": "Body", "axis": list(forward), "degrees": 3.2 * sin(b)},
-                 {"bone": "Body", "axis": list(pose((0, 0, 1))), "degrees": 1.8 * late(a, .5)}, {"bone": "Neck", "axis": list(up), "degrees": 3.0 * sin(b)}, {"bone": "Head", "axis": list(pose((0, 0, 1))), "degrees": -1.6 * late(a, .5)}]
+        moves = [{"bone": "Body", "offset": [.020 * sin(b), .046 * late(a, .6) - .006 * sin(b), .015 * sin(b)]}, {"bone": "Body", "axis": list(forward), "degrees": 3.2 * sin(b)},
+                 {"bone": "Body", "axis": list(pose((0, 0, 1))), "degrees": 2.5 * late(a, -.52)}, {"bone": "Neck", "axis": list(up), "degrees": 3.0 * sin(b)}, {"bone": "Head", "axis": list(pose((0, 0, 1))), "degrees": -1.3 * late(a, .08)}]
         for side, label in SIDES:
             span = unit(sub(at[f"{label} Tip"], at[f"{label} Shoulder"]))
             moves += [{"bone": f"{label} Shoulder", "axis": list(forward), "degrees": side * 15 * sin(a)}, {"bone": f"{label} Shoulder", "axis": list(up), "degrees": -side * 7 * late(a, .8)},

@@ -1100,8 +1100,9 @@ _r = random.Random(3)
 _SWELL = [(_r.uniform(-.9, .9) + (pi if _r.random() < .3 else 0) + .9, tau / w, .115 * w ** .12, _r.uniform(0, tau)) for w in (3.4, 2.5, 1.9, 1.45, 1.1, .85, .66, .5, .39, .3, .23, .18)]
 
 
-def water_color(d):
-    """What one sees in direction d: open water, or the rippled surface from below. Linear rgb before the haze is taken out."""
+def water_color(d, spread=None):
+    """What one sees in direction d: open water, or the rippled surface from below. Linear rgb before the haze is taken out.
+    `spread` holds directions inside the same dot of the picture; the edges of the bright patches are their average, so they have no steps."""
     x, y, z = d
     side = unit((SUN[0], 0, SUN[2])); flat = hypot(x, z)
     toward = (x * side[0] + z * side[2]) / max(flat, 1e-6)
@@ -1116,11 +1117,14 @@ def water_color(d):
         gx, gz = ripple(px, pz)
         near = exp(-t * .060)
         # Light from the sky enters inside a window overhead; the ripples tear its edge into pieces.
-        lean = y + (gx * x + gz * z) * .95
         sun = dot(d, unit((SUN[0] * .95, .60, SUN[2] * 1.5)))
         glow = exp(-(1 - sun) * 9)
         edge = .63 - .27 * glow
-        window = smoothstep(edge - .050, edge + .085, lean)
+        window = 0.0
+        for a, b, c1 in spread or (d,):
+            k = CEILING / b; g, h = ripple(a * k, c1 * k)
+            window += smoothstep(edge - .085, edge + .120, b + (g * a + h * c1) * .95)
+        window /= len(spread or (d,))
         sky = mix((.16, .56, .66), (1.5, 2.2, 2.1), glow)
         sky = add(sky, mul((2.2, 2.3, 2.0), exp(-(1 - sun) * 60)))
         below = mix((.005, .080, .160), (.016, .170, .265), clamp(.5 + 1.5 * gx))
@@ -1143,13 +1147,15 @@ def clear_haze(c, solid=1.0):
     return tuple(clamp((x - f * h) / (1 - f) / GLOW, 0, 1) for x, h in zip(c, FOG))
 
 
-PANES = {"Open Water": (-62, 62, -40, 37, 1536, 1024), "Water Behind": (62, 298, -40, 37, 640, 384), "Sunlit Surface": (-180, 180, 37, 90, 1024, 384)}
+PANES = {"Open Water": (-62, 62, -40, 37, 2304, 1440), "Water Behind": (62, 298, -40, 37, 640, 384), "Sunlit Surface": (-180, 180, 37, 90, 1024, 384)}
 def pane_way(name, u, v):
     a0, a1, e0, e1, _, _ = PANES[name]
     a, e = lerp(a0, a1, u) * pi / 180, lerp(e1, e0, v) * pi / 180
     return (cos(e) * sin(a), sin(e), -cos(e) * cos(a))
 def pane_color(name):
-    return lambda u, v: clear_haze(water_color(pane_way(name, u, v)))
+    w, h = PANES[name][4:]
+    dots = [(x / w, y / h) for x, y in ((-.42, -.14), (-.14, .42), (.14, -.42), (.42, .14), (-.28, .14), (.28, -.14))]
+    return lambda u, v: clear_haze(water_color(pane_way(name, u, v), [pane_way(name, u + x, v + y) for x, y in dots] if v < .55 or PANES[name][2] > 0 else None))
 def opening(u, v):
     """The surface is open along the sun's path to the reef, high above the picture. A see-through surface would still
     throw a full shadow in the live view, while the realistic view lets part of the sun pass."""
