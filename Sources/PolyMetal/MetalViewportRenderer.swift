@@ -998,6 +998,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 volumeRest: restsVolumes ? volumeRest : nil,
                 closeShadow: closeShadow
             )
+            // 2.4 Sunbeams in the haze, under corners and glow like the haze itself
+            if diagnosticMode == .none, effectiveRasterMode == .sceneLit, stageFrame == nil, !xRay, setup.hasShadowLight {
+                encoder.encodeSunShafts(commandBuffer: cmdBuf, packet: packet, frame: setup.frame, lights: setup.lights, shadowMap: shadowMapTexture,
+                                        color: sceneColor, depth: sceneDepth)
+            }
             var drawnParts: (any MTLTexture)?
             if diagnosticMode == .none, effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
                 do { drawnParts = try prepareInk() } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }

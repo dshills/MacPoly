@@ -5099,6 +5099,8 @@ type EnvironmentSetTool struct {
 	Preset *string `json:"preset,omitempty"`
 	// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
 	SoftAurora *bool `json:"softAurora,omitempty"`
+	// Sunbeams and shadows in haze and fog, 0 to 1. New scenes start with 1, older projects with 0. Needs fog and a sun that casts shadows.
+	SunShafts *float64 `json:"sunShafts,omitempty"`
 	// Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.
 	WaterLight *float64 `json:"waterLight,omitempty"`
 }

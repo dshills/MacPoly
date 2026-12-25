@@ -93,6 +93,9 @@ public enum ShaderLibraryLoader {
             "post_bloom_blur_kernel",
             "post_bloom_composite_kernel",
             "post_fxaa_kernel",
+            "shaft_gather_kernel",
+            "shaft_soft_kernel",
+            "shaft_fragment",
             "ink_guide_vertex",
             "ink_lines_kernel"
         ]
@@ -107,6 +110,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     public let library: any MTLLibrary
     let ink: InkPipelines
     let softShade: SoftShade
+    let lightShafts: LightShafts
     public let libraryOrigin: ShaderLibraryOrigin
 
     // Depth / shadow pass
@@ -190,6 +194,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         clearShadows = ClearShadows(library: loaded.library)
         ink = InkPipelines(library: loaded.library)
         softShade = SoftShade(library: loaded.library)
+        lightShafts = LightShafts(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLFunction {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple

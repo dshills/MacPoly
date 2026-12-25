@@ -77,6 +77,20 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
     }
 
+    func testOnlyNewScenesHaveSunbeams() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let old = try write(scene)
+        XCTAssertFalse(old.json.contains("sunShafts"))
+        XCTAssertFalse(old.manifest.requiredFeatures.contains("sun-shafts.v1"))
+        XCTAssertEqual(old.scene.environment.sunShafts, 0)
+        XCTAssertEqual(scene.asNewScene().environment.sunShafts, 1)
+        scene.environment.sunShafts = 0.5
+        let new = try write(scene)
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("sun-shafts.v1"))
+        XCTAssertEqual(new.scene.environment, scene.environment)
+        XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
+    }
+
     /// Northern lights chosen before the gentle ones existed keep their brightness, and earlier versions may still open them.
     func testOnlyNewlyChosenNorthernLightsAreGentle() throws {
         var scene = DocumentSnapshot.makeDefault()

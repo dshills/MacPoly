@@ -149,6 +149,8 @@ A calculated sky set to a time at night shows stars and a moon, and the project 
 
 Ripples draw lines of sunlight under water in new scenes. A project that uses them has the required feature `water-light.v1`, and earlier versions of MacPoly refuse to open it. Projects from before keep their look until you turn on **Sunlight Patterns Under Water**. A Mac that draws Realistic on its processor leaves the lines out.
 
+In new scenes the sun draws beams in haze and fog. A project that has them switched on has the required feature `sun-shafts.v1`, and earlier versions of MacPoly refuse to open it. Projects from before keep their look until you turn up **Sunbeams** next to the fog. A Mac that draws Realistic on its processor leaves the beams out.
+
 Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.

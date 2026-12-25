@@ -316,6 +316,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     volumes: smoke, closeShadow: closeShadow
                 )
                 try drawVolumes(sampleSetup.frame, sampleSetup.lights)
+                if shadingMode == .sceneLit {
+                    sceneEncoder.encodeSunShafts(commandBuffer: cmdBuf, packet: packet, frame: sampleSetup.frame, lights: sampleSetup.lights, shadowMap: shadowMap,
+                                                 color: hdrTex, depth: depthTex)
+                }
                 sceneEncoder.encodeAccumulatePass(
                     commandBuffer: cmdBuf,
                     sampleHDR: hdrTex,
@@ -346,6 +350,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 volumes: smoke, closeShadow: closeShadow
             )
             try drawVolumes(baseSetup.frame, baseSetup.lights)
+            if shadingMode == .sceneLit {
+                sceneEncoder.encodeSunShafts(commandBuffer: cmdBuf, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, shadowMap: shadowMap,
+                                             color: hdrTex, depth: depthTex)
+            }
             resolveSource = hdrTex
         }
 

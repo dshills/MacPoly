@@ -12589,6 +12589,10 @@
             "description" : "Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.",
             "type" : "boolean"
           },
+          "sunShafts" : {
+            "description" : "Sunbeams and shadows in haze and fog, 0 to 1. New scenes start with 1, older projects with 0. Needs fog and a sun that casts shadows.",
+            "type" : "number"
+          },
           "waterLight" : {
             "description" : "Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.",
             "type" : "number"
