@@ -36,15 +36,17 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         var swept = HairLayer("Crown", guides: [[over(10, 62, 0.085 / close), over(4, 78, 0.120), over(180, 82, 0.135), over(180, 60, 0.150), over(180, 34, 0.145), over(180, 10, 0.125)]])
         (swept.locks, swept.width, swept.thickness, swept.taper, swept.bend, swept.split, swept.shine, swept.depth, swept.mess, swept.seed) = (1, 0.17, 0.034, 0.45, 0.12, 2, 0.9, 0, 0.1, 21)
 
-        // A few large locks sweep to both sides, to the eyes in the middle and to the cheeks at the temples.
-        var fringe = HairLayer("Fringe", guides: [sweep(0.04, -1, 0.03, -0.035, -0.105, -0.07), sweep(0.16, -1, 0.045, -0.275, -0.17, 0.02), sweep(0.34, -1, 0.05, -0.335, -0.42, 0.04),
-                                                  sweep(0.08, 1, 0.035, 0.270, -0.10, 0.02), sweep(0.30, 1, 0.05, 0.335, -0.37, 0.04)])
-        (fringe.locks, fringe.width, fringe.thickness, fringe.spread, fringe.bunch, fringe.taper, fringe.mess) = (1, 0.135, 0.052, 0, 0, 0.55, 0.1)
-        (fringe.bend, fringe.split, fringe.strays, fringe.shine, fringe.depth) = (0.30, 3, 1, 0.9, 0)
+        // Slim locks leave one point of the parting and fan out: down to the brows in the middle, to the cheeks at the temples.
+        var fringe = HairLayer("Fringe", guides: [
+            sweep(0.02, -1, 0.030, -0.030, -0.125, -0.05), sweep(0.07, -1, 0.040, -0.120, -0.085, 0.01), sweep(0.13, -1, 0.045, -0.205, -0.165, 0.02), sweep(0.21, -1, 0.050, -0.285, -0.235, 0.03), sweep(0.32, -1, 0.055, -0.340, -0.430, 0.04),
+            sweep(0.05, 1, 0.035, 0.085, -0.090, 0.03), sweep(0.11, 1, 0.040, 0.180, -0.155, 0.02), sweep(0.20, 1, 0.050, 0.270, -0.185, 0.02), sweep(0.31, 1, 0.055, 0.340, -0.380, 0.04)])
+        (fringe.locks, fringe.width, fringe.thickness, fringe.spread, fringe.bunch, fringe.taper, fringe.mess) = (1, 0.092, 0.046, 0, 0, 0.55, 0.1)
+        (fringe.bend, fringe.split, fringe.strays, fringe.shine, fringe.depth) = (0.32, 2, 0, 0.9, 0)
 
-        var small = HairLayer("Small Fringe", guides: [sweep(0.10, -1, 0.02, -0.175, -0.10, 0.04), sweep(0.05, 1, 0.025, 0.105, -0.075, 0.05), sweep(0.22, 1, 0.03, 0.215, -0.17, 0.03), sweep(0.02, -1, 0.02, -0.095, -0.06, -0.03)])
-        (small.locks, small.width, small.thickness, small.spread, small.bunch, small.taper, small.mess) = (1, 0.034, 0.026, 0, 0.4, 0.6, 0.3)
-        (small.bend, small.shine, small.seed) = (0.35, 0, 4)
+        // Single hairs come loose from it and cross the face.
+        var small = HairLayer("Small Fringe", guides: [sweep(0.10, -1, 0.060, -0.165, -0.250, 0.09), sweep(0.05, 1, 0.055, 0.035, -0.175, -0.09), sweep(0.18, 1, 0.070, 0.225, -0.290, 0.08), sweep(0.24, -1, 0.075, -0.300, -0.330, 0.10)])
+        (small.locks, small.width, small.thickness, small.spread, small.bunch, small.taper, small.mess) = (1, 0.015, 0.015, 0, 0.4, 0.6, 0.3)
+        (small.bend, small.shine, small.seed) = (0.55, 0, 4)
 
         var sides = HairLayer("Side Locks", guides: [
             [parting(0.3, 1), over(30, 68, 0.12), over(47, 38, 0.105), over(55, 8, 0.055), [0.345, -0.18, 0.27], [0.33, -0.36, 0.29]],
