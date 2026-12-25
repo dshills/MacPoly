@@ -201,7 +201,7 @@ Place a human rig by dragging dots into the joints, turn bones on the canvas and
 
 - **Relax or Push:** While posing, open **Relax or Push**. Left settles the pose toward the keys around it, right makes it stronger, and the middle leaves it as it is.
 - **Carry Forward:** Gives later keys the pose of this frame: the next key, all later keys, or keys up to a frame. It says beforehand how many keys change.
-- **Key sets:** Choose what K records: **Whole Pose**, **Only What Has Keys**, or a set of your own that is saved with the project.
+- **Key sets:** Choose what K, **Record** and **Auto Key** store: **Whole Pose**, **Only What Has Keys**, or a set of your own that is saved with the project. Your own set needs no selection.
 - **Turn into Keys:** Turns motion that comes from rules, physics or blinking into ordinary keys that you can edit. Hair and skirts go on swinging.
 
 ### Give a character hair

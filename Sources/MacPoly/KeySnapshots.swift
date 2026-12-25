@@ -195,7 +195,15 @@ extension InterfacePicture {
                 }) { CurveModifierPanel(editor: $0) }
             ]
         } + [InterfacePicture("keys-check", size: NSSize(width: 1280, height: 800), stage: .animate, prepare: check),
-             InterfacePicture("keys-small", size: NSSize(width: 1024, height: 728), stage: .animate) { _ = try animated($0) }]
+             InterfacePicture("keys-small", size: NSSize(width: 1024, height: 728), stage: .animate) { _ = try animated($0) },
+             InterfacePicture("key-set-light", size: NSSize(width: 1024, height: 728), appearance: .light, stage: .animate) { controller in
+                 // An own set is picked, and Record follows it.
+                 let state = try animated(controller), scene = state.committedSnapshot
+                 let set = try scene.keySet(named: "Hand and Lamp", from: .position, selection: KeySelection(objects: Array(scene.objectOrder.prefix(2))), clipID: scene.playingClip?.id)
+                 guard state.commit(try scene.keySetCommand(saving: set)) else { return }
+                 state.keyChoice = .own(set.id)
+                 state.autoKeyEnabled = true
+             }]
     }
 }
 #endif

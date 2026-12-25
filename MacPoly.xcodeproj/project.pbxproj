@@ -1270,6 +1270,7 @@
 		91A94300A4B456080201B2FF /* PhysicsEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CE57EAACD7F8A91B0477B1A /* PhysicsEditingTests.swift */; };
 		91BFC40FA8987A1E6516ADE2 /* KnifeOverlayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C074CA9FA9A3EA90FE182D1 /* KnifeOverlayTests.swift */; };
 		91D2A564E62E4B28DA1EB100 /* SubjectBoundsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E9793707D749E482F26EEDA /* SubjectBoundsTests.swift */; };
+		91DFFBC3FA7A80343F54DEA0 /* RecordedChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FEBB4AC64D448DDFAFE8012 /* RecordedChoice.swift */; };
 		91F629BEB862AE312B08641E /* ProjectSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956D2546FE474CBA140EEE10 /* ProjectSettings.swift */; };
 		923690A569333DEDA81E283B /* PathTraceTileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAB1CEB0041128DDEB7866C4 /* PathTraceTileTests.swift */; };
 		926FFA1B7B02E3DE2B3AF4F5 /* PythonConsolePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01909383B0687D7A88338AD /* PythonConsolePane.swift */; };
@@ -2986,6 +2987,7 @@
 		0F7767EA4AD07C858C096C04 /* UVTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVTool.swift; sourceTree = "<group>"; };
 		0F91B339E6E5E1D019136130 /* BoneGroupPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoneGroupPanel.swift; sourceTree = "<group>"; };
 		0FDF2DD9F9752445837E30A6 /* CurveCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveCanvas.swift; sourceTree = "<group>"; };
+		0FEBB4AC64D448DDFAFE8012 /* RecordedChoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedChoice.swift; sourceTree = "<group>"; };
 		0FF582EEBB09E31574A7DE49 /* SceneImportPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneImportPlan.swift; sourceTree = "<group>"; };
 		103152DB8FCCD68E3032D65C /* TessellationNoteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TessellationNoteTests.swift; sourceTree = "<group>"; };
 		106596E6BC96705BB2B7BDEB /* SearchWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchWordsTests.swift; sourceTree = "<group>"; };
@@ -6636,6 +6638,7 @@
 				E4E507E948441DCA9D794CF0 /* PolyEvaluationBootstrap.swift */,
 				D0DDB26930A1344DA3CECB2A /* PoseDrag.swift */,
 				1AEE7442236D5E0EBB52A9E7 /* PropertyDriverEvaluator.swift */,
+				0FEBB4AC64D448DDFAFE8012 /* RecordedChoice.swift */,
 				BD3BAB12362B7BBDBA24808F /* RenderPacket.swift */,
 				1415B040663CA4F3AFF40710 /* RigEvaluation.swift */,
 				6EECE298DFF7320B6B71AB6F /* RigSettling.swift */,
@@ -10567,6 +10570,7 @@
 				157F707E971152AA2EDFC2DB /* PolyEvaluationBootstrap.swift in Sources */,
 				CA0FFC9A3B2A2E241FA33480 /* PoseDrag.swift in Sources */,
 				5B34300923A43F4896084F56 /* PropertyDriverEvaluator.swift in Sources */,
+				91DFFBC3FA7A80343F54DEA0 /* RecordedChoice.swift in Sources */,
 				E63E1AFCE393BC1F06B4600A /* RenderPacket.swift in Sources */,
 				54933143B0175D865A688098 /* RigEvaluation.swift in Sources */,
 				4F9A5571946097CE37269EF4 /* RigSettling.swift in Sources */,

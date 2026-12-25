@@ -20,29 +20,39 @@ extension DocumentEditorState {
         return KeySelection(objects: selection.selectedObjectIDs.sorted())
     }
 
+    /// The strip in hand gets the keys, if there is one.
+    private func keyPlace(in clip: AnimationClip) throws -> (clipID: ClipID, tick: Int64, slot: ActionSlot?) {
+        let tick = clip.tick(atFrame: currentFrame)
+        guard clip.action?.tweakStripID != nil else { return (clip.id, tick, nil) }
+        guard let strip = clip.actionSamples(at: tick).first else { throw PolyCoreError.invalidOperation("Move the playhead inside the strip before editing its source.") }
+        return (strip.clipID, strip.tick, strip.slot)
+    }
+
+    /// A move while recording, with keys for the picked set.
+    func recordedMove(_ transforms: [ObjectID: Transform], label: String) throws -> DocumentCommand {
+        let scene = history.committedSnapshot, clip = scene.playingClip ?? firstClip, choice = keyChoice
+        let (clipID, tick, slot) = try keyPlace(in: clip), moved = KeySelection(objects: transforms.keys.sorted())
+        guard let only = scene.recordedKeys(for: choice, selection: moved, clipID: clipID, slot: slot) else {
+            return try scene.recordedMove(transforms, label: label, frame: currentFrame, newClip: clip)
+        }
+        let move = try scene.recordedMove(transforms, from: sceneToMove, label: label, frame: currentFrame, only: only, newClip: clip)
+        return scene.completing(move, for: choice, selection: moved, clipID: clipID, tick: tick, pose: currentPacket?.evaluatedPose ?? EvaluatedPose(), slot: slot)
+    }
+
     /// Keys a set at the playhead. The strip in hand gets the keys, if there is one.
     func insertKeys(_ choice: KeyChoice) {
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
         let scene = snapshot
         do {
-            var commands = [DocumentCommand]()
-            let clip: AnimationClip
-            if let playing = scene.playingClip { clip = playing } else {
-                clip = firstClip
-                commands.append(.createClip(clip: clip))
-            }
-            var clipID = clip.id, tick = clip.tick(atFrame: currentFrame), slot: ActionSlot?
-            if clip.action?.tweakStripID != nil {
-                guard let strip = clip.actionSamples(at: tick).first else { throw PolyCoreError.invalidOperation("Move the playhead inside the strip before editing its source.") }
-                (clipID, tick, slot) = (strip.clipID, strip.tick, strip.slot)
-            }
+            let clip = scene.playingClip ?? firstClip, commands: [DocumentCommand] = scene.playingClip == nil ? [.createClip(clip: clip)] : []
+            let (clipID, tick, slot) = try keyPlace(in: clip)
             var pose = currentPacket?.evaluatedPose ?? EvaluatedPose()
             // A move that has no keys yet is what the artist wants to keep, not the pose that the old keys give.
             let moved = scene.objects.values.filter { isUnkeyedMove($0.id) }
             for object in moved { pose.objectTransforms[object.id] = object.transform }
             let keyed = try scene.keyCommand(for: choice, selection: keySelection, clipID: clipID, tick: tick, pose: pose, slot: slot)
             guard commit(.batch(commands: commands + [keyed.command], label: keyed.command.undoLabel)) else { return }
-            let count = keyed.targets.count
+            let count = keyed.count
             statusBannerMessage = "\(scene.name(of: choice)): added \(count.formatted()) \(count == 1 ? "key" : "keys") at frame \(currentFrame)."
             // The question about a move goes only when all of the move is in the keys.
             let written = Set(keyed.targets)

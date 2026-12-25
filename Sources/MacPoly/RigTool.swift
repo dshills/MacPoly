@@ -428,7 +428,7 @@ final class RigTool {
         return finishPreview(editor)
     }
 
-    func cancelDrag() { pose = nil; startWorlds = nil; shown = nil }
+    func cancelDrag() { pose = nil; startWorlds = nil; shown = nil; settling?.cancel() }
 
     /// The pose on the canvas while bones move. Hair settles in it once the bones are let go.
     @ObservationIgnored private var shown: DocumentCommand?
@@ -442,17 +442,36 @@ final class RigTool {
     func show(_ next: DocumentCommand, _ editor: DocumentEditorState) throws {
         if case .failure(let error) = editor.history.updatePreview(command: next) { throw error }
         shown = next
+        settleInPause(next, editor)
     }
+
+    /// Holding still for a moment already shows how hair and cloth hang in the new pose. Any further movement drops the work.
+    private func settleInPause(_ next: DocumentCommand, _ editor: DocumentEditorState) {
+        settling?.cancel()
+        let scene = editor.committedSnapshot
+        guard scene.objects.values.contains(where: { ($0.hair?.moving ?? $0.ruffle?.moving) != nil }) else { return }
+        settling = Task { [weak self, weak editor] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            let settled = await Task.detached(priority: .userInitiated) { HairMotion.settling(next, in: scene) }.value
+            guard !Task.isCancelled, let self, let editor, self.shown != nil else { return }
+            _ = editor.history.updatePreview(command: settled)
+            editor.reevaluateScene()
+        }
+    }
+    @ObservationIgnored private var settling: Task<Void, Never>?
 
     /// Coming back to where the drag began must leave nothing behind, not the step before.
     func backToStart(_ label: String, _ editor: DocumentEditorState) {
         shown = nil
+        settling?.cancel()
         editor.history.cancelPreview()
         _ = editor.history.beginPreview(label: label)
     }
 
     private func finishPreview(_ editor: DocumentEditorState) -> Bool {
         let before = editor.history.currentSelection
+        settling?.cancel()
         if let shown { _ = editor.history.updatePreview(command: HairMotion.settling(shown, in: editor.committedSnapshot)) }
         shown = nil
         let result = editor.history.commitPreview(policy: .warn)
@@ -492,10 +511,16 @@ final class RigTool {
 
     private func command(_ change: PoseChange, start: [JointID: Transform], label: String, id: SkeletonID,
                          keyed: Bool = false, _ editor: DocumentEditorState) throws -> DocumentCommand {
-        let place = try keyPlace(editor, always: keyed)
-        let posed = try editor.committedSnapshot.poseCommand(change, skeletonID: id, current: start,
-                                                            objects: startWorlds ?? editor.currentPacket?.worldMatrices ?? [:], keys: place?.target,
-                                                            activeClip: editor.activeClip?.id, label: label)
+        var place = try keyPlace(editor, always: keyed)
+        // Auto Key follows the picked set. A pose that is keyed on request gets all its keys.
+        let scene = editor.committedSnapshot, choice = keyed ? .standard : editor.keyChoice
+        let ends = scene.skeletons[id]?.ikConstraints.filter { change.goals[$0.id] != nil }.map(\.endEffectorJointID) ?? []
+        let moved = KeySelection(rig: id, bones: Set(change.bones.keys).union(ends))
+        if let clipID = place?.target.clipID { place?.target.only = scene.recordedKeys(for: choice, selection: moved, clipID: clipID) }
+        var posed = try scene.poseCommand(change, skeletonID: id, current: start,
+                                          objects: startWorlds ?? editor.currentPacket?.worldMatrices ?? [:], keys: place?.target,
+                                          activeClip: editor.activeClip?.id, label: label)
+        if let target = place?.target { posed = scene.completing(posed, for: choice, selection: moved, clipID: target.clipID, tick: target.tick, pose: evaluated(editor)) }
         var commands = (place?.create).map { [$0] } ?? []
         commands.append(posed)
         if place != nil, !change.goals.isEmpty {
@@ -662,6 +687,7 @@ final class RigTool {
     }
 
     func cancelLive(editor: DocumentEditorState) {
+        settling?.cancel()
         shown = nil
         live = nil
         liveStart = nil
