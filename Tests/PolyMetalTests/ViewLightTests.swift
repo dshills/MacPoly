@@ -1,4 +1,6 @@
 import PolyCore
+import PolyEvaluation
+import simd
 import XCTest
 @testable import PolyMetal
 
@@ -34,5 +36,37 @@ final class ViewLightTests: XCTestCase {
             XCTAssertFalse(ViewLight.suits(scene))
             XCTAssertEqual(ViewLight.lit(scene, named: "goldenHour")?.objects.count, scene.objects.count)
         }
+    }
+
+    /// A calculated sky and the sun that follows it come into the pictures untouched, whether the sky can be seen or only lights the scene.
+    func testTheCalculatedSunAndSkyComeAlong() throws {
+        let sky = SunSky(placement: .angles(elevation: 12, azimuth: 250), haze: 0.6)
+        for isVisible in [true, false] {
+            let start = DocumentSnapshot.makeDefault()
+            var scene = try DocumentReducer.apply(command: start.commandToUse(sky), to: start, selection: SelectionState()).get().snapshot
+            scene.environment.hdriVisibleInBackground = isVisible
+            scene.renderSettings.viewLight = true
+            let sun = try XCTUnwrap(scene.environment.sunSky?.sunLightID)
+            XCTAssertFalse(ViewLight.suits(scene))
+            for name in ViewLight.names {
+                let shown = try XCTUnwrap(ViewLight.lit(scene, named: name))
+                XCTAssertEqual(shown, scene, name)
+                let packet = SceneEvaluator().evaluate(snapshot: shown, aspectRatio: 1)
+                XCTAssertEqual(packet.environment.sunSky, scene.environment.sunSky)
+                let light = try XCTUnwrap(packet.lights.first { $0.objectID == sun })
+                XCTAssertLessThan(simd_distance(light.worldDirection, -sky.directionToSun), 1e-9, "The sun shines from where it stands in the sky")
+                XCTAssertGreaterThan(light.linearColor.x, light.linearColor.z, "A low sun is warm")
+            }
+        }
+    }
+
+    func testAKeyLightWithSettingsOfItsOwnStays() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil }?.id)
+        guard var light = scene.objects[id]?.kind.lightData else { return XCTFail("No light") }
+        light.shaping.temperatureKelvin = 3200
+        scene.objects[id]?.kind = .light(light)
+        XCTAssertFalse(ViewLight.suits(scene))
+        XCTAssertEqual(ViewLight.lit(scene, named: "goldenHour"), scene)
     }
 }

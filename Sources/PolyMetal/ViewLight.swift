@@ -18,13 +18,14 @@ public enum ViewLight {
     private static let skyID = ImageID(UUID(uuidString: "5B1F0C52-7E0B-4C8E-9A5D-2D0E7C1A61A1")!)
     private static let lampID = ObjectID(UUID(uuidString: "5B1F0C52-7E0B-4C8E-9A5D-2D0E7C1A61A2")!)
 
-    /// Light the artist made stays in charge: a sky, a picture of one, fog, or any lamp besides a new project's "Key Light".
+    /// Light the artist made stays in charge: a sky, a picture of one, a calculated sun and sky, fog, a lamp with settings of its own, or any
+    /// lamp besides a new project's "Key Light". A calculated sky counts even while it is hidden, because it lights the scene all the same.
     public static func suits(_ scene: DocumentSnapshot) -> Bool {
         let environment = scene.environment
-        guard environment.hdriImageID == nil, !environment.hdriVisibleInBackground, environment.atmosphere.fogDensity <= 0,
+        guard environment.sunSky == nil, environment.hdriImageID == nil, !environment.hdriVisibleInBackground, environment.atmosphere.fogDensity <= 0,
               environment.preset == .studio || environment.preset == .transparent else { return false }
         let lamps = lamps(in: scene)
-        return lamps.count <= 1 && lamps.allSatisfy { if case .directional? = $0.kind.lightData?.kind { true } else { false } }
+        return lamps.count <= 1 && lamps.allSatisfy { $0.kind.lightData.map { $0.kind == .directional && $0.shaping == .standard } ?? false }
     }
 
     private static func lamps(in scene: DocumentSnapshot) -> [SceneObject] {
