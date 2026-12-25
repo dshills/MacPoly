@@ -79,7 +79,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         switch self {
         case .twinBraids:
             var braid = HairLayer("Braids", kind: .braid, guides: [[over(128, -14, 0.03), [0.315, -0.36, -0.14], [0.345, -0.58, 0.10], [0.355, -0.84, 0.38], [0.335, -1.16, 0.50], [0.33, -1.55, 0.50]]])
-            (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.086, 0.068, 5.4, 0.55)
+            (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.112, 0.088, 4.3, 0.58)
             return [nape, crown, sides, cover, below, fringe, small, loose, braid]
         case .flowing:
             // Long locks fall behind the shoulders and spread toward their tips.

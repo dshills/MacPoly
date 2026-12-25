@@ -90,8 +90,8 @@ public struct HairSwing: Sendable, Hashable, Codable {
                     var start = 1.0
                     for i in stride(from: 60, through: 0, by: -1) { if curve.at(Double(i) / 60).y < (isBraid ? 0.05 : -0.08) { start = Double(i) / 60 } else { break } }
                     let end = 1 + (isBraid ? layer.tuft * 0.85 / curve.length : 0), long = (end - start) * curve.length
-                    guard long >= (isBraid ? 0.3 : 0.35) else { continue }
-                    let count = isBraid ? min(5, max(3, Int((long / 0.35).rounded()))) : long < 0.8 ? 2 : 3
+                    guard long >= (isBraid ? 0.3 : 0.45) else { continue }
+                    let count = isBraid ? min(4, max(3, Int((long / 0.45).rounded()))) : long < 1.2 ? 2 : 3
                     func at(_ share: Double) -> SIMD3<Double> { share <= 1 ? curve.at(share) : curve.at(1) + curve.way(1) * ((share - 1) * curve.length) }
                     let marks = (0...count).map { start + (end - start) * Double($0) / Double(count) }, points = marks.map { place.transformPoint(at($0)) }
                     guard zip(points, points.dropFirst()).allSatisfy({ simd_distance($0, $1) > 1e-6 }) else { continue }
