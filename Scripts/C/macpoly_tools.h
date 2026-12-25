@@ -2724,6 +2724,16 @@ static inline mp_tool_reply mp_tool_cad_link_finish(mp_scene *scene, mp_tool_cad
 }
 
 typedef struct {
+    const char *view; /* Composition. Defaults to hero. One of: hero, square, profile. */
+} mp_tool_cad_link_studio_settings;
+/* Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
+static inline mp_tool_reply mp_tool_cad_link_studio(mp_scene *scene, mp_tool_cad_link_studio_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "view", settings.view);
+    return mp_tool(scene, "cad_link_studio", mp_end(&w));
+}
+
+typedef struct {
     const char *id; /* Required. MacCad part UUID from cad_link_status. */
     mp_number amount_mm; /* Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
     mp_doubles controls_mm; /* Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */

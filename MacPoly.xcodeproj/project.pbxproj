@@ -137,6 +137,7 @@
 		119DF5AED14C0FA61027375C /* GeometryNodeAuthoring.swift in Sources */ = {isa = PBXBuildFile; fileRef = A60A810DDC9D100804FC5AE7 /* GeometryNodeAuthoring.swift */; };
 		11B1F0DB25BF84D779D8E8E0 /* libPolyMCP.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 03288FDC683E473FA003B89B /* libPolyMCP.a */; };
 		11BBD4D488D7357EFA378DF6 /* SurfaceWearToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8A274B8FFFA2A939ADBCC5 /* SurfaceWearToolTests.swift */; };
+		11BD7E22D21C34798B61C942 /* CADProductStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D56F16FF28972094E2DCFB /* CADProductStudio.swift */; };
 		11CFEA82675F7E1526A405E5 /* ScriptingModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B29F92701762CC440314DFC /* ScriptingModel.swift */; };
 		121E64D3788C3C19FA3C9A41 /* WeightGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = F571D62A4718C146475D57E5 /* WeightGraph.swift */; };
 		124AACEC27D84F4E98CC2920 /* ColorPaintPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2398C5EE23B2240342061DA /* ColorPaintPanel.swift */; };
@@ -2713,6 +2714,7 @@
 		2774D0E1912D8FA6D7624B53 /* MeshCachePlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshCachePlaybackTests.swift; sourceTree = "<group>"; };
 		278C3A34EE8783E26A892C97 /* VolumeBakeRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeBakeRunner.swift; sourceTree = "<group>"; };
 		27BBD5B340D5562D99DDE8CF /* GaussianSplats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GaussianSplats.swift; sourceTree = "<group>"; };
+		27D56F16FF28972094E2DCFB /* CADProductStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CADProductStudio.swift; sourceTree = "<group>"; };
 		280CF48CD05CAD0FA09B4906 /* SVGCurveImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGCurveImport.swift; sourceTree = "<group>"; };
 		28AC0471075603E7B8D22838 /* PhysicsRunSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsRunSetup.swift; sourceTree = "<group>"; };
 		28D47FD78E9FB08C15AB8D4C /* GameAsset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAsset.swift; sourceTree = "<group>"; };
@@ -5722,6 +5724,7 @@
 				479FAE9F9CE15776D520CAA2 /* BotanicalConservatoryGenerators.swift */,
 				931F50477AEA7A3DB27E4855 /* CADLink.swift */,
 				DD7F2AB33A75414C8D419116 /* CADLinkMotion.swift */,
+				27D56F16FF28972094E2DCFB /* CADProductStudio.swift */,
 				F65C01B8BD0FBCECF8B34173 /* CameraCommands.swift */,
 				71F2EE2A6507F590FED64EB7 /* CameraMarkers.swift */,
 				09715EE15C11AC9737BF3C28 /* CameraOptics.swift */,
@@ -7462,6 +7465,7 @@
 				A98090CEE5DFEC8B80FCD23F /* BotanicalConservatoryGenerators.swift in Sources */,
 				B5C73F9BEC4B34C5AED0E225 /* CADLink.swift in Sources */,
 				0DB5D6D707CC26C7A4B3C00C /* CADLinkMotion.swift in Sources */,
+				11BD7E22D21C34798B61C942 /* CADProductStudio.swift in Sources */,
 				E314E898B6CDB79AEBAB247B /* CameraCommands.swift in Sources */,
 				348E184BA191C7F140299C8E /* CameraMarkers.swift in Sources */,
 				F0D023CE0252B65039C9D557 /* CameraOptics.swift in Sources */,

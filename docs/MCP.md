@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**401 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**402 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -224,6 +224,7 @@ Use absolute local paths. Each document holds one assembly.
 | --- | --- | --- |
 | `cad_link_load` | `path` to a .cadlink | Import parts and an active motion clip when poses are available. |
 | `cad_link_status` | None | Inspect the revision, part UUIDs, finishes, offsets and limits. |
+| `cad_link_studio` | Optional `view` of `hero`, `square` or `profile` | Set up calibrated product lighting, surface detail, backdrop and camera in one undoable step. |
 | `cad_link_finish` | `id` and any of `color`, `metallic`, `roughness`, `opacity` | Set only the supplied values, each in 0–1. Color is an sRGB triple. |
 | `cad_link_sculpt` | `id`, `amountMM` or `controlsMM` | Set the signed offset in the authorized region. Zero restores the base. |
 | `cad_link_return` | New .cadreturn `path` | Write the current edits for review. Existing files are protected. |
@@ -248,3 +249,19 @@ offset. With `--accepted /path/to/approved.cadlink` it also checks that acceptin
 that exact review leaves no edits behind. For a four-corner grip, add
 `--controls-mm -1.25 0.75 1.5 -0.5`. To reproduce a review of a specific
 fixed part, add `--finish-part "Magnesium deck"`.
+
+Use `--studio hero` in the probe to compare reviews before and after studio setup.
+To create a photograph from a fresh session call `scene_new` with the empty
+template, `cad_link_load`, then `cad_link_studio`. Existing lights stay active, so combining
+this preset with `studio_stage_scene` or other lights can overexpose the render. For the large landscape shot
+pass these arguments to `render_frame` and choose a local output path.
+
+```json
+{"engine":"pathtracer","width":3000,"height":2000,"spp":80,"bounces":5,"denoise":true,
+ "frame":0,"shadingMode":"pathTraced","outputPath":"/absolute/path/Hero.png","includeBase64Image":false}
+```
+
+For square and profile shots use 1800 × 1800 and 48 samples. Save the staged
+scene with `scene_save` to retain the lighting. Begin each composition from the
+original link or undo the previous setup first. Staging older flat-shaded
+projects also upgrades their CAD normals without changing review geometry.

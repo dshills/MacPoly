@@ -3132,6 +3132,17 @@ func (t Tools) CadLinkFinish(settings CadLinkFinishTool) (*ToolReply, error) {
 	return t.scene.Tool("cad_link_finish", settings)
 }
 
+// CadLinkStudioTool holds the settings of Tools.CadLinkStudio.
+type CadLinkStudioTool struct {
+	// Composition. Defaults to hero. One of: hero, square, profile.
+	View *string `json:"view,omitempty"`
+}
+
+// CadLinkStudio: Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+func (t Tools) CadLinkStudio(settings CadLinkStudioTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_studio", settings)
+}
+
 // CadLinkSculptTool holds the settings of Tools.CadLinkSculpt.
 type CadLinkSculptTool struct {
 	// MacCad part UUID from cad_link_status.

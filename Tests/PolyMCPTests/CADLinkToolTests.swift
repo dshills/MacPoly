@@ -119,6 +119,30 @@ final class CADLinkToolTests: XCTestCase {
         XCTAssertEqual(status["revision"], loaded["revision"])
     }
 
+    func testStudioSetsCameraAndLeavesReviewIntact() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".cadlink")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try source(at: path, revision: UUID().uuidString)
+        try await call("cad_link_studio", fails: true)
+        try await call("cad_link_load", ["path": .string(path.path)])
+        try await call("cad_link_sculpt", ["id": .string(knob), "amountMM": .double(0.25)])
+        try await call("cad_link_finish", ["id": .string(fixed), "metallic": .double(0.72)])
+        let before = await host.readSnapshot()
+        try await call("cad_link_studio", ["view": .string("unknown")], fails: true)
+        try await call("cad_link_studio", ["view": .string("profile")])
+        let studio = await host.readSnapshot()
+        XCTAssertTrue(studio.hasCADStudio && studio.calibratedLighting)
+        XCTAssertNotNil(studio.renderSettings.activeCameraID)
+        XCTAssertEqual(studio.renderSettings.width, studio.renderSettings.height)
+        XCTAssertEqual(studio.images.count, 2)
+        XCTAssertEqual(try studio.cadReturnData(), try before.cadReturnData())
+        try await call("cad_link_studio", fails: true)
+        _ = try await host.undo()
+        let original = await host.readSnapshot()
+        XCTAssertFalse(original.hasCADStudio)
+        XCTAssertEqual(original.semanticHash(), before.semanticHash())
+    }
+
     func testDiscoveryAndScriptConfinement() throws {
         let scripts = MCPScriptTools(folder: nil, isConfined: true)
         for tool in ["cad_link_load", "cad_link_refresh", "cad_link_return"] {
@@ -129,7 +153,7 @@ final class CADLinkToolTests: XCTestCase {
         }
         XCTAssertEqual(MCPToolGuide.annotations(for: "cad_link_status")["readOnlyHint"]?.boolValue, true)
         XCTAssertEqual(MCPToolGuide.annotations(for: "cad_link_return")["readOnlyHint"]?.boolValue, false)
-        for tool in ["cad_link_status", "cad_link_finish", "cad_link_sculpt"] {
+        for tool in ["cad_link_status", "cad_link_finish", "cad_link_sculpt", "cad_link_studio"] {
             XCTAssertNotNil(MCPToolGuide.byName[tool])
             XCTAssertTrue(ConfinedTools.allowed.contains(tool))
         }

@@ -20,6 +20,10 @@ extension MCPToolRegistry {
                     "metallic": S.number("Metallic factor from 0 to 1."), "roughness": S.number("Roughness from 0 to 1."),
                     "opacity": S.number("Opacity from 0 to 1.")
                   ], required: ["id"])),
+            .init(name: "cad_link_studio", description: "Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.",
+                  inputSchema: S.object(properties: [
+                    "view": S.string("Composition. Defaults to hero.", enumValues: ["hero", "square", "profile"])
+                  ])),
             .init(name: "cad_link_sculpt", description: "Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.",
                   inputSchema: S.object(properties: [
                     "id": part, "amountMM": S.number("Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape."),
@@ -78,6 +82,10 @@ extension MCPToolRegistry {
                 roughness: args["roughness"] == nil ? current.roughness : requireDouble("roughness", in: args),
                 opacity: args["opacity"] == nil ? current.opacity : requireDouble("opacity", in: args))
             command = try snapshot.cadFinishCommand(id: id, finish: finish)
+        case "cad_link_studio":
+            let name = args["view"] == nil ? "hero" : try requireString("view", in: args)
+            guard let view = CADStudioView(rawValue: name) else { throw invalid("Choose hero, square or profile.") }
+            command = try snapshot.cadStudioCommand(view: view)
         case "cad_link_sculpt":
             let id = try partID(requireString("id", in: args))
             if let controls = args["controlsMM"] {

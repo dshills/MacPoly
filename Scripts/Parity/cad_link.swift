@@ -107,6 +107,19 @@ struct CADLinkProbe {
         editor.performUndo()
         await desk.checkSource()
         precondition(editor.snapshot.cadLink?.revision == first && !desk.busy)
-        print("Verified File menu, motion playback, finish and four-corner previews, local watch, scoped refresh, undo, part protection and reviewed return data.")
+        desk.watching = false
+        var opened = false
+        desk.openPreview = { opened = true }
+        let review = try editor.snapshot.cadReturnData()
+        precondition(!desk.hasExistingLights)
+        desk.studio(.hero)
+        try await settle(desk)
+        precondition(opened && !desk.failed && editor.snapshot.hasCADStudio, desk.message)
+        precondition(desk.hasExistingLights)
+        let staged = try editor.snapshot.cadReturnData()
+        precondition(staged == review)
+        editor.performUndo()
+        precondition(!editor.snapshot.hasCADStudio && !desk.hasExistingLights)
+        print("Verified File menu, studio setup and preview request, motion playback, finish and four-corner previews, local watch, scoped refresh, undo, part protection and reviewed return data.")
     }
 }

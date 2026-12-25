@@ -3757,6 +3757,18 @@ impl Fields for CadLinkFinishTool<'_> {
     }
 }
 
+/// The settings of `Tools::cad_link_studio`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkStudioTool<'a> {
+    /// Composition. Defaults to hero. One of: hero, square, profile.
+    pub view: Option<&'a str>,
+}
+impl Fields for CadLinkStudioTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("view", &self.view);
+    }
+}
+
 /// The settings of `Tools::cad_link_sculpt`.
 #[derive(Clone, Copy, Default)]
 pub struct CadLinkSculptTool<'a> {
@@ -12798,6 +12810,11 @@ impl Tools<'_> {
     /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
     pub fn cad_link_finish(&self, settings: CadLinkFinishTool) -> Result<ToolReply> {
         self.0.tool("cad_link_finish", &settings)
+    }
+
+    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+    pub fn cad_link_studio(&self, settings: CadLinkStudioTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_studio", &settings)
     }
 
     /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.

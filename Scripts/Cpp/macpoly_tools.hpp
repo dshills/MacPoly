@@ -223,6 +223,8 @@ public:
     mp_tool_reply cad_link_status() const { auto reply = mp_tool_cad_link_status(raw); check(raw); return reply; }
     /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
     mp_tool_reply cad_link_finish(mp_tool_cad_link_finish_settings settings) const { auto reply = mp_tool_cad_link_finish(raw, settings); check(raw); return reply; }
+    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+    mp_tool_reply cad_link_studio(mp_tool_cad_link_studio_settings settings = {}) const { auto reply = mp_tool_cad_link_studio(raw, settings); check(raw); return reply; }
     /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
     mp_tool_reply cad_link_sculpt(mp_tool_cad_link_sculpt_settings settings) const { auto reply = mp_tool_cad_link_sculpt(raw, settings); check(raw); return reply; }
     /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.

@@ -8,7 +8,7 @@ import subprocess
 import time
 
 
-def run(server, source, output, accepted, controls, finish_part):
+def run(server, source, output, accepted, controls, finish_part, studio):
     sequence = 0
 
     def request(method, **params):
@@ -64,6 +64,11 @@ def run(server, source, output, accepted, controls, finish_part):
                 for i, v in enumerate(original["positions"])]
     actual = edits[pad["id"]]["positions"]
     assert len(expected) == len(actual) and all(abs(a-b) < 1e-8 for a, b in zip(expected, actual))
+    if studio:
+        call("cad_link_studio", view=studio)
+        staged = output / "Staged.cadreturn"
+        call("cad_link_return", path=str(staged))
+        assert review.read_bytes() == staged.read_bytes()
     project = output / "Argento.macpoly"
     call("scene_save", path=str(project))
     call("scene_open", path=str(project))
@@ -84,6 +89,8 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, help="New directory")
     parser.add_argument("--accepted", type=Path)
+    parser.add_argument("--studio", choices=("hero", "square", "profile"),
+                        help="Stage the product and check that the review is byte-identical")
     parser.add_argument("--finish-part", help="Name of a fixed part for the finish test")
     parser.add_argument("--controls-mm", type=float, nargs=4, metavar=("LL", "LR", "UL", "UR"))
     parser.add_argument("--cli", type=Path, default=Path(".build/DD/Build/Products/Debug/macpoly"))
@@ -97,4 +104,4 @@ if __name__ == "__main__":
         shutil.copyfile(args.accepted, accepted)
     with subprocess.Popen([args.cli.resolve(), "mcp", "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
-        run(server, source, root, accepted, args.controls_mm, args.finish_part)
+        run(server, source, root, accepted, args.controls_mm, args.finish_part, args.studio)

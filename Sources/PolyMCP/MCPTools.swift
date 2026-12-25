@@ -4708,7 +4708,7 @@ internal struct MCPToolRegistry: Sendable {
             case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
-            case "cad_link_load", "cad_link_refresh", "cad_link_status", "cad_link_finish", "cad_link_sculpt", "cad_link_return":
+            case "cad_link_load", "cad_link_refresh", "cad_link_status", "cad_link_finish", "cad_link_sculpt", "cad_link_studio", "cad_link_return":
                 return try await handleCADLink(name, arguments)
             case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
             case "import_scene": return try await handleImportScene(arguments)

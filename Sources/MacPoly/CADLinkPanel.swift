@@ -40,6 +40,7 @@ final class CADLinkWindow: NSWindowController, NSWindowDelegate {
     init(owner: StudioWindowController) {
         self.documentOwner = owner
         desk = CADLinkDesk(editor: owner.state)
+        desk.openPreview = { [weak owner] in owner?.quickRenderPreview(nil) }
         let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .resizable, .utilityWindow],
                             backing: .buffered, defer: false)
         super.init(window: panel)
@@ -78,6 +79,33 @@ final class CADLinkDesk {
     var failed = false
     var selected: UUID?
     private var loading: Task<Void, Never>?
+    var openPreview: (() -> Void)?
+
+    func studio(_ view: CADStudioView) {
+        guard ready, !previewing else { return }
+        let base = editor.committedSnapshot
+        let token = editor.history.request
+        busy = true
+        report("Setting up the studio…")
+        loading = Task {
+            defer { busy = false; loading = nil }
+            do {
+                let command = try await Task.detached(priority: .userInitiated) {
+                    try base.cadStudioCommand(view: view)
+                }.value
+                guard !Task.isCancelled, editor.history.accepts(token), !editor.hasActivePreview, !editor.isPlaying else {
+                    report("The scene changed. Set up the studio again.")
+                    return
+                }
+                guard editor.commit(command) else {
+                    report("Studio setup failed. Check the document for details.", failure: true)
+                    return
+                }
+                report("Studio ready. Undo removes the setup.")
+                openPreview?()
+            } catch { report(error.localizedDescription, failure: true) }
+        }
+    }
 
     // Check file identity as well as time to detect atomic replacements. The
     // URL comes only from an open panel and is never followed from a document.
@@ -101,6 +129,13 @@ final class CADLinkDesk {
 
     private let previewLabel = "MacCad Live Link"
     var previewing: Bool { editor.history.previewSession?.label == previewLabel }
+    var hasExistingLights: Bool {
+        let scene = editor.snapshot
+        return scene.objects.contains { id, object in
+            (object.kind.lightData?.intensity ?? 0) > 0 && scene.effectiveRenderVisible(objectID: id)
+        }
+    }
+
     var ready: Bool {
         !busy && (!editor.hasActivePreview || previewing) && !editor.isPlaying && editor.selection.mode == .object &&
             !editor.snapshot.isReadOnly && editor.agent?.personMayEdit != false
@@ -375,6 +410,28 @@ private struct CADLinkPanel: View {
                 Toggle("Watch for new revisions", isOn: $desk.watching)
                     .toggleStyle(.switch).controlSize(.small)
                     .help("Refresh this local file automatically while the panel is open. Undo restores the prior revision.")
+            }
+            if !editor.snapshot.hasCADStudio {
+                if desk.hasExistingLights {
+                    Label("Studio Preview adds lights and may overexpose this scene. Start with a fresh link to use the preset alone.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Preview Existing Lighting", systemImage: "camera.aperture") { desk.openPreview?() }
+                        .disabled(desk.busy)
+                        .accessibilityIdentifier("macpoly.cadlink.previewExisting")
+                }
+                Menu {
+                    Button("Landscape") { desk.studio(.hero) }
+                    Button("Square") { desk.studio(.square) }
+                    Button("Side View") { desk.studio(.profile) }
+                } label: { Label("Studio Preview", systemImage: "camera.aperture") }
+                .disabled(!desk.ready || dirty)
+                .help("Add area lights, a camera and tabletop in one undoable step, then preview the render.")
+                .accessibilityIdentifier("macpoly.cadlink.studio")
+            } else {
+                Button("Render Preview", systemImage: "camera.aperture") { desk.openPreview?() }
+                    .disabled(desk.busy)
             }
             if !link.frames.isEmpty {
                 Button(editor.isPlaying ? "Pause Motion" : "Play Motion",

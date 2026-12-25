@@ -1575,6 +1575,13 @@ class Tools:
         """
         return self._run('cad_link_finish', {"id": id, "color": color, "metallic": metallic, "opacity": opacity, "roughness": roughness})
 
+    def cad_link_studio(self, *, view: Literal["hero", "square", "profile"] | None = None) -> Any:
+        """Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+
+        view: Composition. Defaults to hero.
+        """
+        return self._run('cad_link_studio', {"view": view})
+
     def cad_link_sculpt(self, *, id: str, amount_mm: float | None = None, controls_mm: Sequence[float] | None = None) -> Any:
         """Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
 

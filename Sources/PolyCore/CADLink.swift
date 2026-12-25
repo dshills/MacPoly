@@ -511,6 +511,15 @@ public extension DocumentSnapshot {
         }
     }
 
+    /// Upgrade older links only when the artist explicitly stages the model.
+    mutating func smoothLinkedSurfaces() throws {
+        guard let binding = cadBinding, binding.smoothNormals != true else { return }
+        for part in binding.link.parts {
+            meshes[part.meshID] = try part.mesh(binding.offset(part.id), smooth: true)
+        }
+        cadBinding?.smoothNormals = true
+    }
+
     func validateCADBinding() throws {
         guard let binding = cadBinding else { return }
         try binding.validate()

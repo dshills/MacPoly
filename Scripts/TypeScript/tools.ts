@@ -2201,6 +2201,11 @@ export interface CadLinkFinishTool {
   readonly roughness?: number;
 }
 
+export interface CadLinkStudioTool {
+  /** Composition. Defaults to hero. */
+  readonly view?: "hero" | "square" | "profile";
+}
+
 export interface CadLinkSculptTool {
   /** MacCad part UUID from cad_link_status. */
   readonly id: string;
@@ -7596,6 +7601,11 @@ export class Tools {
   /** Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
   cadLinkFinish(settings: CadLinkFinishTool): Promise<ToolReply> {
     return this.session.tool("cad_link_finish", settings);
+  }
+
+  /** Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
+  cadLinkStudio(settings: CadLinkStudioTool = {}): Promise<ToolReply> {
+    return this.session.tool("cad_link_studio", settings);
   }
 
   /** Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */

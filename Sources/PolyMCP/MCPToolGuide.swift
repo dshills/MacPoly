@@ -208,6 +208,7 @@ enum MCPToolGuide {
         case "cad_link_refresh": return "Updating the MacCad assembly"
         case "cad_link_status": return "Checking the MacCad link"
         case "cad_link_finish": return "Adjusting a linked finish"
+        case "cad_link_studio": return "Lighting the assembly for a product photograph"
         case "cad_link_sculpt": return "Shaping a linked part"
         case "cad_link_return": return "Saving changes for review in MacCad"
         case "detail_bake": return "Drawing fine detail onto light models"
