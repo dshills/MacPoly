@@ -20,9 +20,10 @@ struct USDCharacters {
         let maps: [SIMD2<Float>]
         /// First triangle, number of triangles and the material of each part.
         let parts: [(first: Int, count: Int, material: MaterialID?)]
-        /// Four per point.
+        /// `influences` per point.
         let joints: [Int]
         let weights: [Float]
+        let influences: Int
         let bind: simd_double4x4
         let isDual: Bool
         let isDoubleSided: Bool
@@ -46,6 +47,9 @@ struct USDCharacters {
         let paths: [String]
         let joints: [JointNode]
         let bind: [simd_double4x4]
+        /// One still joint that only carries the shape keys of a mesh without an armature. USD moves shape keys no other way.
+        /// It stands inside its object, whose own motion stays as it is.
+        var isStandIn = false
         /// For each frame, one per joint.
         var poses = [[Transform]]()
     }
@@ -76,10 +80,21 @@ struct USDCharacters {
         }
     }
 
+    /// Meshes with shape keys, without an armature, and with nothing that would work on the finished shape afterwards.
+    static func faces(of scene: DocumentSnapshot, in ids: Set<ObjectID>) -> Set<ObjectID> {
+        let bound = members(of: scene, in: ids)
+        return ids.filter { id in
+            guard !bound.contains(id), let data = scene.objects[id]?.kind.meshData else { return false }
+            return data.shapeKeys.contains { !$0.vertexDeltas.isEmpty } && data.geometryGraph == nil && !data.modifiers.contains(where: \.enabled)
+        }
+    }
+
     init() {}
 
-    init(_ source: DocumentSnapshot, ids: Set<ObjectID>, clip: AnimationClip?, evaluator: SceneEvaluator) throws {
-        guard !ids.isEmpty else { return }
+    /// `faces` move by shape keys alone. Those whose keys stand still in the clip are not taken in, so they are written as before.
+    init(_ source: DocumentSnapshot, ids figureIDs: Set<ObjectID>, faces: Set<ObjectID> = [], clip: AnimationClip?, evaluator: SceneEvaluator) throws {
+        guard !figureIDs.isEmpty || !faces.isEmpty else { return }
+        let faces = faces.subtracting(figureIDs), ids = figureIDs.union(faces)
         let scene = source.deliveringShapeKeys().bakingRiggedSculpts()
         // The undeformed meshes. Modifiers work on them, as in glTF.
         var still = scene
@@ -104,12 +119,15 @@ struct USDCharacters {
             return (result.pose, try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: result.pose))
         }
         let start = try pose(frames[0])
-        try addRigs(scene, ids: ids, worlds: start.worlds)
+        try addRigs(scene, ids: figureIDs, worlds: start.worlds)
         let instances = Dictionary(packet.instances.map { ($0.objectID, $0) }, uniquingKeysWith: { a, _ in a })
         var tokens = [SkeletonID: Set<String>](), reworked = [String]()
         for id in scene.objectOrder where ids.contains(id) && refused[id] == nil {
             try Task.checkCancellation()
-            guard let object = scene.objects[id], let data = object.kind.meshData, let binding = data.skinBinding, let rig = rigs[binding.skeletonID] else { continue }
+            guard let object = scene.objects[id], let data = object.kind.meshData else { continue }
+            let isFace = faces.contains(id), rigID = isFace ? SkeletonID(rawValue: id.rawValue) : data.skinBinding?.skeletonID
+            if isFace, let rigID { rigs[rigID] = Rig(id: rigID, name: object.name, paths: ["Root"], joints: [], bind: [matrix_identity_double4x4], isStandIn: true) }
+            guard let rig = rigID.flatMap({ rigs[$0] }) else { continue }
             guard let instance = instances[id], let mesh = packet.meshes[instance.contentKey], mesh.displayMesh.indexCount > 0 else {
                 refused[id] = "it has no triangles of its own. Apply its nodes and modifiers, or export a single pose."
                 continue
@@ -123,13 +141,19 @@ struct USDCharacters {
                 if data.modifiers.contains(where: \.enabled) { reworked.append(object.name) }
             } catch let error as Refusal { refused[id] = error.reason }
         }
+        // A face that does not fit stays as it was, and the export names it as still.
+        for id in faces { refused[id] = nil }
         rigs = rigs.filter { rig in figures.values.contains { $0.rig == rig.key } }
         try sample(scene, start: start.worlds, pose: pose)
+        for id in faces where figures[id]?.shapes.allSatisfy({ shape in shape.values.allSatisfy { $0 == shape.values.first } }) == true { figures[id] = nil }
+        rigs = rigs.filter { rig in figures.values.contains { $0.rig == rig.key } }
         if !reworked.isEmpty {
             losses.append(.init(code: .animation, message: "Modifiers on characters are worked out on the undeformed mesh, as in glTF, and then follow the bones. Bends may differ a little.",
                                 affectedEntities: reworked.sorted()))
         }
-        if !figures.isEmpty {
+        let talking = faces.filter { figures[$0] != nil }
+        if !talking.isEmpty { notes.append("Moving shape keys are written for \(talking.compactMap { scene.objects[$0]?.name }.sorted().joined(separator: ", ")).") }
+        if figures.count > talking.count {
             notes.append("Characters are written with their skeleton, skin weights, motion and shape keys, once per frame. Feet that are held in place arrive as motion of the bones.")
         }
     }
@@ -169,11 +193,15 @@ struct USDCharacters {
     private func figure(_ object: SceneObject, _ whole: MeshObjectData, rig: Rig, mesh: EvaluatedRenderMesh, instance: RenderInstance, base: MeshHandle?, world: simd_double4x4,
                         scene: DocumentSnapshot, tokens: inout Set<String>) throws -> Figure {
         let handle = mesh.meshHandle, display = mesh.displayMesh, data = whole.leavingOutHiddenPoints(of: base, shown: handle)
-        guard let binding = data.skinBinding, let skeleton = scene.skeletons[binding.skeletonID] else { throw Refusal(reason: "its armature is missing. Choose one, or export a single pose.") }
-        guard binding.weightReport(mesh: handle, skeleton: skeleton).isValid else {
-            throw Refusal(reason: data.modifiers.contains(where: \.enabled) || data.geometryGraph != nil
-                ? "a modifier or its nodes make points that follow no bone. Apply them before binding the mesh, or export a single pose."
-                : "its skin weights are damaged. Normalize them, or export a single pose.")
+        var skin: (binding: MeshSkinBinding, skeleton: SkeletonResource)?
+        if !rig.isStandIn {
+            guard let binding = data.skinBinding, let skeleton = scene.skeletons[binding.skeletonID] else { throw Refusal(reason: "its armature is missing. Choose one, or export a single pose.") }
+            guard binding.weightReport(mesh: handle, skeleton: skeleton).isValid else {
+                throw Refusal(reason: data.modifiers.contains(where: \.enabled) || data.geometryGraph != nil
+                    ? "a modifier or its nodes make points that follow no bone. Apply them before binding the mesh, or export a single pose."
+                    : "its skin weights are damaged. Normalize them, or export a single pose.")
+            }
+            skin = (binding, skeleton)
         }
         var place = [UInt64: Int](), points = [SIMD3<Double>](), ids = [UInt64]()
         for vertex in display.vertices where place[vertex.vertexID] == nil {
@@ -202,13 +230,16 @@ struct USDCharacters {
         var joints = [Int](), weights = [Float]()
         joints.reserveCapacity(points.count * 4)
         weights.reserveCapacity(points.count * 4)
-        for id in ids {
-            guard let influence = binding.vertexWeights[id] else { throw Refusal(reason: "some of its points follow no bone. Paint weights for them, or export a single pose.") }
+        if let skin { for id in ids {
+            guard let influence = skin.binding.vertexWeights[id] else { throw Refusal(reason: "some of its points follow no bone. Paint weights for them, or export a single pose.") }
             for k in 0..<4 {
                 let weight = influence.weights[k], joint = Int(influence.jointIndices[k])
-                joints.append(weight > 0 && skeleton.joints.indices.contains(joint) ? slots[skeleton.joints[joint].id] ?? 0 : 0)
+                joints.append(weight > 0 && skin.skeleton.joints.indices.contains(joint) ? slots[skin.skeleton.joints[joint].id] ?? 0 : 0)
                 weights.append(max(0, weight))
             }
+        } } else {
+            joints = .init(repeating: 0, count: points.count)
+            weights = .init(repeating: 1, count: points.count)
         }
 
         var shapes = [Shape]()
@@ -222,7 +253,7 @@ struct USDCharacters {
             shapes.append(Shape(key: key.id, token: USDExporter.uniqueUSDIdentifier(name, used: &tokens, fallback: "Shape"), points: moved.map(\.0), offsets: moved.map(\.1)))
         }
         return Figure(object: object.id, rig: rig.id, points: points, triangles: triangles, normals: normals, maps: maps, parts: parts, joints: joints, weights: weights,
-                      bind: world, isDual: binding.useDualQuaternion,
+                      influences: skin == nil ? 1 : 4, bind: rig.isStandIn ? matrix_identity_double4x4 : world, isDual: skin?.binding.useDualQuaternion ?? false,
                       isDoubleSided: instance.materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0]?.doubleSided } ?? false, shapes: shapes)
     }
 
@@ -276,7 +307,7 @@ struct USDCharacters {
     /// Which objects at the top of the scene go into a group. `parent` leads up inside the file.
     func groups(top: [ObjectID], parent: (ObjectID) -> ObjectID?) -> [Group] {
         var users = [ObjectID: Set<SkeletonID>]()
-        for (id, figure) in figures {
+        for (id, figure) in figures where rigs[figure.rig]?.isStandIn == false {
             var root = id, seen: Set = [id]
             while let next = parent(root), seen.insert(next).inserted { root = next }
             users[root, default: []].insert(figure.rig)
@@ -328,10 +359,21 @@ struct USDCharacters {
         lines.append("\(indent){")
         lines.append("\(inner)uniform token[] joints = \(names)")
         lines.append("\(inner)uniform matrix4d[] bindTransforms = [\(rig.bind.map(Self.matrix).joined(separator: ", "))]")
-        lines.append("\(inner)uniform matrix4d[] restTransforms = [\(rig.joints.map { Self.matrix($0.restLocalTransform.matrix) }.joined(separator: ", "))]")
+        lines.append("\(inner)uniform matrix4d[] restTransforms = [\((rig.isStandIn ? rig.bind : rig.joints.map(\.restLocalTransform.matrix)).map(Self.matrix).joined(separator: ", "))]")
         lines.append("\(inner)rel skel:animationSource = <\(path)/Animation>")
         lines.append("\(inner)def SkelAnimation \"Animation\"")
         lines.append("\(inner){")
+        if !rig.isStandIn { writeMotion(of: rig, names: names, indent: deep, into: &lines) }
+        let shapes = figures.values.filter { $0.rig == id }.flatMap(\.shapes).sorted { $0.token < $1.token }
+        if !shapes.isEmpty {
+            lines.append("\(deep)uniform token[] blendShapes = \(Self.tokens(shapes.map(\.token)))")
+            attribute("float[] blendShapeWeights", frames.indices.map { frame in "[" + shapes.map { Self.number($0.values[frame]) }.joined(separator: ", ") + "]" }, indent: deep, into: &lines)
+        }
+        lines.append("\(inner)}")
+        lines.append("\(indent)}")
+    }
+
+    private func writeMotion(of rig: Rig, names: String, indent deep: String, into lines: inout [String]) {
         lines.append("\(deep)uniform token[] joints = \(names)")
         // The three belong together: without one of them, no joint moves.
         var turns = [[Quatd]]()
@@ -346,13 +388,6 @@ struct USDCharacters {
         attribute("quatf[] rotations", turns.map { "[" + $0.map { "(\(Self.number($0.w)), \(Self.number($0.x)), \(Self.number($0.y)), \(Self.number($0.z)))" }.joined(separator: ", ") + "]" },
                   indent: deep, into: &lines)
         attribute("half3[] scales", rig.poses.map { "[" + $0.map { Self.triple($0.scale) }.joined(separator: ", ") + "]" }, indent: deep, into: &lines)
-        let shapes = figures.values.filter { $0.rig == id }.flatMap(\.shapes).sorted { $0.token < $1.token }
-        if !shapes.isEmpty {
-            lines.append("\(deep)uniform token[] blendShapes = \(Self.tokens(shapes.map(\.token)))")
-            attribute("float[] blendShapeWeights", frames.indices.map { frame in "[" + shapes.map { Self.number($0.values[frame]) }.joined(separator: ", ") + "]" }, indent: deep, into: &lines)
-        }
-        lines.append("\(inner)}")
-        lines.append("\(indent)}")
     }
 
     /// The first value for programs that show no motion, and every frame where it changes.
@@ -384,11 +419,11 @@ struct USDCharacters {
         lines.append("\(inner))")
         lines.append("\(inner)matrix4d primvars:skel:geomBindTransform = \(Self.matrix(figure.bind))")
         lines.append("\(inner)int[] primvars:skel:jointIndices = [\(USDText.list(count: figure.joints.count) { i, text in text.integer(figure.joints[i]) })] (")
-        lines.append("\(inner)    elementSize = 4")
+        lines.append("\(inner)    elementSize = \(figure.influences)")
         lines.append("\(inner)    interpolation = \"vertex\"")
         lines.append("\(inner))")
         lines.append("\(inner)float[] primvars:skel:jointWeights = [\(figure.weights.map { Self.number(Double($0)) }.joined(separator: ", "))] (")
-        lines.append("\(inner)    elementSize = 4")
+        lines.append("\(inner)    elementSize = \(figure.influences)")
         lines.append("\(inner)    interpolation = \"vertex\"")
         lines.append("\(inner))")
         if figure.isDual { lines.append("\(inner)uniform token primvars:skel:skinningMethod = \"dualQuaternion\"") }

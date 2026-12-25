@@ -82,12 +82,14 @@ public enum USDExporter {
         var characters = USDCharacters()
         if frame == nil {
             // Solved cloth and soft bodies go out as moving points, with their bones already in them.
-            let figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id))
+            let cloth = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
+            let figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(cloth)
+            let faces = activeClip == nil ? [] : USDCharacters.faces(of: snapshot, in: payloadIDs.subtracting(cloth))
             errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures)))
             let obstacles = ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true)
             var missing = Dictionary(uniqueKeysWithValues: obstacles.map { ($0.id, "\($0.reason) cannot be written as motion. Apply that first, or export a single pose.") })
             do {
-                characters = try USDCharacters(snapshot, ids: figures.subtracting(missing.keys), clip: activeClip, evaluator: evaluator)
+                characters = try USDCharacters(snapshot, ids: figures.subtracting(missing.keys), faces: faces, clip: activeClip, evaluator: evaluator)
             } catch is CancellationError { return (ExchangeConversionReport(errors: errors), nil) } catch {
                 errors.append(DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "Unable to write the motion of the characters. \(error.localizedDescription)"))
             }
@@ -527,17 +529,18 @@ public enum USDExporter {
                 rigPaths[rig] = "\(path)/\(prim)"
                 plan.characters.write(rig, prim: prim, path: "\(path)/\(prim)", indent: inner, into: &outLines)
             }
-            for id in group.members { emitObject(id, used: &usedNames, path: path, indent: inner, into: &outLines) }
+            for id in group.members { emitObject(id, used: &usedNames, path: path, isInRoot: true, indent: inner, into: &outLines) }
             outLines.append("\(indent)}")
         }
-        func emitObject(_ oid: ObjectID, used usedNames: inout Set<String>, path: String, indent: String, into outLines: inout [String]) {
+        func emitObject(_ oid: ObjectID, used usedNames: inout Set<String>, path: String, isInRoot: Bool, indent: String, into outLines: inout [String]) {
             guard var obj = snapshot.objects[oid] else { return }
             if !plan.payloadIDs.contains(oid) { obj.kind = .empty }
             let primName = uniqueUSDIdentifier(obj.name, used: &usedNames, fallback: "Object"), own = "\(path)/\(primName)"
-            let figure = plan.characters.figures[oid]
+            let figure = plan.characters.figures[oid], isStandIn = figure.flatMap { plan.characters.rigs[$0.rig]?.isStandIn } ?? false
             emitObjectPrim(
                 obj: obj,
                 primName: primName,
+                primType: isStandIn && !isInRoot ? "SkelRoot" : "Xform",
                 indent: indent,
                 snapshot: snapshot,
                 restPacket: restPacket,
@@ -548,17 +551,22 @@ public enum USDExporter {
                 samples: plan.motion[oid] ?? [],
                 shape: plan.shapes[oid],
                 emitChildren: { childIndent, childOut in
+                    if let figure, isStandIn {
+                        rigPaths[figure.rig] = "\(own)/Skeleton"
+                        plan.characters.write(figure.rig, prim: "Skeleton", path: "\(own)/Skeleton", indent: childIndent, into: &childOut)
+                    }
                     if let figure, let skeleton = rigPaths[figure.rig] {
                         plan.characters.write(oid, path: "\(own)/Mesh", skeleton: skeleton, materials: materialPrimNames, indent: childIndent, into: &childOut)
                     }
-                    emitSubtree(parentID: oid, path: own, indent: childIndent, into: &childOut)
+                    emitSubtree(parentID: oid, path: own, isInRoot: isInRoot || isStandIn, indent: childIndent, into: &childOut)
                 },
                 into: &outLines
             )
         }
-        func emitSubtree(parentID: ObjectID?, path: String, indent: String, into outLines: inout [String]) {
+        func emitSubtree(parentID: ObjectID?, path: String, isInRoot: Bool, indent: String, into outLines: inout [String]) {
             let children = childrenByParent[parentID] ?? []
             var usedNames: Set<String> = parentID == nil ? Set(["Materials"] + instancerNames) : ["Mesh", "Camera", "Light"]
+            if let parentID, let rig = plan.characters.figures[parentID]?.rig, plan.characters.rigs[rig]?.isStandIn == true { usedNames.insert("Skeleton") }
             if let parentID, let batches = groups[parentID] {
                 for group in batches {
                     for p in group.placements {
@@ -573,7 +581,7 @@ public enum USDExporter {
             }
             for oid in children {
                 guard parentID == nil, let index = grouped[oid] else {
-                    emitObject(oid, used: &usedNames, path: path, indent: indent, into: &outLines)
+                    emitObject(oid, used: &usedNames, path: path, isInRoot: isInRoot, indent: indent, into: &outLines)
                     continue
                 }
                 // The first member of a group brings the others along.
@@ -582,7 +590,7 @@ public enum USDExporter {
             }
         }
 
-        emitSubtree(parentID: nil, path: "/Scene", indent: "    ", into: &lines)
+        emitSubtree(parentID: nil, path: "/Scene", isInRoot: false, indent: "    ", into: &lines)
         // Beside the objects, because particles move in the world.
         for (index, track) in plan.particles.enumerated() {
             ParticleExport.write(track, prim: instancerNames[index], prototypes: instancers[index], indent: "    ", into: &lines)
@@ -813,6 +821,7 @@ public enum USDExporter {
     private static func emitObjectPrim(
         obj: SceneObject,
         primName: String,
+        primType: String = "Xform",
         indent: String,
         snapshot: DocumentSnapshot,
         restPacket: RenderPacket,
@@ -826,7 +835,7 @@ public enum USDExporter {
         into lines: inout [String]
     ) {
         let childIndent = indent + "    "
-        lines.append("\(indent)def Xform \"\(primName)\"")
+        lines.append("\(indent)def \(primType) \"\(primName)\"")
         lines.append("\(indent){")
 
         // A reader at USD default time sees the first evaluated pose even when animation is present.
