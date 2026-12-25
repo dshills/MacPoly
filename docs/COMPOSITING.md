@@ -1,8 +1,39 @@
 # Compositing
 
-The compositing graph finishes a picture after it is rendered: color, glow, blur by distance, masks, blending. It is stored with the project in `DocumentSnapshot.compositeGraph` and works in linear Rec.709 light with premultiplied opacity.
+Compositing finishes a picture after it is rendered: color, glow, blur by distance, haze, masks and blending. The render itself stays as it is, so you can change your mind at any time.
 
-This page covers the operations, ready looks, storage and automation. Using the graph in renders, object and material masks and the canvas are built separately.
+## Start with a look
+
+1. Open the **Render** workspace and choose **Choose a Look…** in the **Compositing** section, or **View > Compositing**.
+2. Every look is shown on your own shot. Click one. The picture above the cards changes.
+3. Change what you like on the cards.
+4. Render as always. Pictures and movies now get the finished look. Turn off **Use in Renders** to render the plain shot.
+
+You can also begin with **Start with the Plain Picture** and add steps one by one.
+
+## Work with cards
+
+Each card is one step. The picture runs from left to right, and the card at the end is the finished picture.
+
+- **Add a step:** **Add Step** lists everything by purpose and has a search. Or drag a wire from a dot to an empty place: you get the steps that fit there.
+- **Connect:** drag from dot to dot.
+- **See what a step does:** click **Show** on its card, and **Show Finished Picture** to go back. **Before** shows the shot without any steps.
+- **Leave a step out:** turn it off on its card. The picture passes through unchanged.
+- **Limit a step to a part of the picture:** connect a mask to its Mask dot. On an Object Mask or Material Mask, press **Click in Picture** and click the things you mean. Click again to take one out.
+- **Tidy Up** in the **More** menu arranges the cards. **List** shows them as a list that works from the keyboard.
+
+Undo takes back every change, looks included.
+
+## Good to know
+
+- The picture on the canvas is quick or realistic, as you choose. Surface directions, and steps that read them, need **Realistic**.
+- Under **Reads**, a card that brings in a picture can use this shot, another camera, a picture in the project, or an image or EXR file. EXR files stay chosen until the project closes, and renders do not read them. Save the shown picture instead.
+- If a picture or file is missing, its card says which one and has a button to choose it again.
+- **Save…** writes the shown picture in full size as PNG or EXR.
+- **Remove Compositing** in the **More** menu gives you the plain shot back.
+- Other formats such as GLB or USD do not carry these steps. MacPoly says so when you export.
+
+The rest of this page is for people who build on MacPoly. The graph is stored with the project in `DocumentSnapshot.compositeGraph` and works in linear Rec.709 light with premultiplied opacity.
 
 ## A graph
 
@@ -43,7 +74,7 @@ Lengths in pixels belong to the canvas of the graph. For another size they scale
 
 ## Ready looks
 
-Soft Glow, Cinema, Crisp, Noir, Dreamy, Depth Haze, Shallow Focus and Object in Color. `CompositeLook.graph(canvas:options:)` makes an ordinary graph. Depth Haze and Shallow Focus take the distance to the subject, Object in Color the objects that keep their color.
+Studio, Soft Glow, Cinema, Crisp, Noir, Dreamy, Depth Haze, Shallow Focus and Object in Color. `CompositeLook.graph(canvas:options:)` makes an ordinary graph. Depth Haze and Shallow Focus take the distance to the subject, Object in Color the objects that keep their color.
 
 ## How it is calculated
 
