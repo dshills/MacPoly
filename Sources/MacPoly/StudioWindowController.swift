@@ -129,7 +129,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             menuItem.toolTip = now.disabledReason ?? command.tooltip
             return now.isEnabled && window?.attachedSheet == nil
         }
-        if menuItem.action == #selector(assetCommand(_:)) {
+        if menuItem.action == #selector(assetCommand(_:)) || menuItem.action == #selector(compositingAction(_:)) {
             guard let id = menuItem.representedObject as? String, window?.attachedSheet == nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
         }
@@ -892,6 +892,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func shadingSolidAction(_ sender: Any?) { state.shadingMode = .solid; state.reevaluateScene() }
     @objc public func shadingMaterialAction(_ sender: Any?) { state.shadingMode = .materialPreview; state.reevaluateScene() }
     @objc public func shadingLitAction(_ sender: Any?) { state.shadingMode = .sceneLit; state.reevaluateScene() }
+    @objc public func compositingAction(_ sender: Any?) { state.executeCommand(id: "render.compositing") }
     @objc public func quickRenderPreview(_ sender: Any?) {
         guard let window, state.isMetalAvailable else { return }
         if let previewPanel {

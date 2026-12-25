@@ -5,7 +5,7 @@ enum ConfinedTools {
     static let allowed = Set("""
         cad_link_finish cad_link_sculpt cad_link_status cad_link_studio
         add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_edit camera_frame_subject
-        building_add character_add character_dress character_face character_gun character_hair character_hands character_moves character_ruffle character_strap clip_action clip_create configure_atmosphere configure_post_process constraint_add
+        building_add character_add character_dress character_face character_gun character_hair character_hands character_moves character_ruffle character_strap clip_action clip_create composite_graph configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit detail_bake environment_set face_slider_edit fcurve_apply_easing fcurve_set_extrapolation force_field
         game_asset_check game_asset_far_picture game_asset_hollow game_asset_palette game_asset_set game_asset_textures group_edit
         edge_set_values mesh_open mesh_paint_colors mesh_reshape mesh_simplify object_set_shape object_shatter project_palette surface_edit
@@ -68,7 +68,7 @@ enum ConfinedTools {
     /// and `clipboard_use` can bring in what was copied there.
     static let refused = Set("""
         cad_link_load cad_link_refresh cad_link_return
-        asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz
+        asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package deliver_shots export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz
         scene_export_lookboard_contact_sheet scene_export_showcase_bundle scene_export_studio_portfolio_html
         scene_export_turntable_frames_manifest uv_layout_image

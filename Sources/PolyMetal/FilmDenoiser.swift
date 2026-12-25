@@ -31,6 +31,22 @@ public struct FilmHalf: Sendable {
         depth = zip(depth, first.depth).map { $1 + ($0 - $1) * gain }
     }
 
+    func scaled(by gain: Float) -> FilmHalf {
+        FilmHalf(color: color.map { $0 * gain }, albedo: albedo.map { $0 * gain }, normal: normal.map { $0 * gain }, depth: depth.map { $0 * gain })
+    }
+
+    /// A part of this picture, which is `across` pixels wide.
+    func cropped(x: Int, y: Int, width: Int, height: Int, across: Int) -> FilmHalf {
+        func part<T>(_ values: [T]) -> [T] {
+            if x == 0, y == 0, width == across, width * height == values.count { return values }
+            var result = [T]()
+            result.reserveCapacity(width * height)
+            for row in y..<(y + height) { result += values[(row * across + x)..<(row * across + x + width)] }
+            return result
+        }
+        return FilmHalf(color: part(color), albedo: part(albedo), normal: part(normal), depth: part(depth))
+    }
+
     /// Reads the layers that `render-tiles --passes --no-denoise` writes.
     public init(film: LinearFilm, layer: String = "ViewLayer") throws {
         func plane(_ name: String) throws -> [Float] {

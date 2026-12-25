@@ -440,6 +440,8 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Switch Perspective / Parallel", action: #selector(StudioWindowController.toggleProjectionAction(_:)), keyEquivalent: "")
         let preview = menu.addItem(withTitle: "Render Preview", action: #selector(StudioWindowController.quickRenderPreview(_:)), keyEquivalent: "r")
         preview.keyEquivalentModifierMask = [.command, .shift]
+        let compositing = menu.addItem(withTitle: "Compositing", action: #selector(StudioWindowController.compositingAction(_:)), keyEquivalent: "")
+        compositing.representedObject = "render.compositing"
         menu.addItem(withTitle: "Shot View", action: #selector(StudioWindowController.toggleActiveCameraAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Wireframe", action: #selector(StudioWindowController.shadingWireframeAction(_:)), keyEquivalent: "")

@@ -2740,6 +2740,154 @@ impl Fields for ClipSetFields<'_> {
     }
 }
 
+/// What composite.get returns.
+#[derive(Clone, Debug)]
+pub struct CompositeGetResult {
+    pub used_in_renders: bool,
+    pub nodes: Vec<Json>,
+    pub links: Vec<Json>,
+    pub output_id: Option<String>,
+    pub colors: String,
+}
+
+impl FromJson for CompositeGetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CompositeGetResult {
+            used_in_renders: needed(json, "usedInRenders")?,
+            nodes: needed(json, "nodes")?,
+            links: needed(json, "links")?,
+            output_id: maybe(json, "outputID")?,
+            colors: needed(json, "colors")?,
+        })
+    }
+}
+
+/// The fields of composite.look.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeLookFields<'a> {
+    pub look: &'a str,
+    pub object_i_ds: Option<&'a [&'a str]>,
+    pub distance: Option<f64>,
+}
+
+impl Fields for CompositeLookFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("look", &self.look);
+        out.optional("objectIDs", &self.object_i_ds);
+        out.optional("distance", &self.distance);
+    }
+}
+
+/// The fields of composite.add.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeAddFields<'a> {
+    pub node_id: &'a str,
+    pub operation: &'a str,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+    pub object_i_ds: Option<&'a [&'a str]>,
+    pub material_i_ds: Option<&'a [&'a str]>,
+    pub after_id: Option<&'a str>,
+    pub from_id: Option<&'a str>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
+impl Fields for CompositeAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("nodeID", &self.node_id);
+        out.field("operation", &self.operation);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+        out.optional("objectIDs", &self.object_i_ds);
+        out.optional("materialIDs", &self.material_i_ds);
+        out.optional("afterID", &self.after_id);
+        out.optional("fromID", &self.from_id);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
+/// What composite.add returns.
+#[derive(Clone, Debug)]
+pub struct CompositeAddResult {
+    pub node_id: String,
+}
+
+impl FromJson for CompositeAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CompositeAddResult {
+            node_id: needed(json, "nodeID")?,
+        })
+    }
+}
+
+/// The fields of composite.set.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeSetFields<'a> {
+    pub node_id: &'a str,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+    pub object_i_ds: Option<&'a [&'a str]>,
+    pub material_i_ds: Option<&'a [&'a str]>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
+impl Fields for CompositeSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("nodeID", &self.node_id);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+        out.optional("objectIDs", &self.object_i_ds);
+        out.optional("materialIDs", &self.material_i_ds);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
+/// The fields of composite.source.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeSourceFields<'a> {
+    pub node_id: &'a str,
+    pub name: Option<&'a str>,
+    pub scene_id: Option<&'a str>,
+    pub view_layer_id: Option<&'a str>,
+    pub camera_id: Option<&'a str>,
+    pub image_id: Option<&'a str>,
+}
+
+impl Fields for CompositeSourceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("nodeID", &self.node_id);
+        out.optional("name", &self.name);
+        out.optional("sceneID", &self.scene_id);
+        out.optional("viewLayerID", &self.view_layer_id);
+        out.optional("cameraID", &self.camera_id);
+        out.optional("imageID", &self.image_id);
+    }
+}
+
+/// The fields of composite.edit.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeEditFields<'a> {
+    pub operation: &'a str,
+    pub node_id: Option<&'a str>,
+    pub from_id: Option<&'a str>,
+    pub input: Option<&'a str>,
+    pub new_node_id: Option<&'a str>,
+}
+
+impl Fields for CompositeEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("operation", &self.operation);
+        out.optional("nodeID", &self.node_id);
+        out.optional("fromID", &self.from_id);
+        out.optional("input", &self.input);
+        out.optional("newNodeID", &self.new_node_id);
+    }
+}
+
 /// The fields of materials.list.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialsListFields {
@@ -3862,6 +4010,36 @@ impl Scene {
     /// Renames a clip or changes its first and last frame. A loop key right after the end moves along.
     pub fn clip_set(&self, fields: ClipSetFields) -> Result<()> {
         self.command("clip.set", &fields).map(|_: Json| ())
+    }
+
+    /// Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.
+    pub fn composite_get(&self) -> Result<CompositeGetResult> {
+        self.command("composite.get", &NoFields)
+    }
+
+    /// Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
+    pub fn composite_look(&self, fields: CompositeLookFields) -> Result<()> {
+        self.command("composite.look", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings.
+    pub fn composite_add(&self, fields: CompositeAddFields) -> Result<CompositeAddResult> {
+        self.command("composite.add", &fields)
+    }
+
+    /// Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers.
+    pub fn composite_set(&self, fields: CompositeSetFields) -> Result<()> {
+        self.command("composite.set", &fields).map(|_: Json| ())
+    }
+
+    /// Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.
+    pub fn composite_source(&self, fields: CompositeSourceFields) -> Result<()> {
+        self.command("composite.source", &fields).map(|_: Json| ())
+    }
+
+    /// Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input.
+    pub fn composite_edit(&self, fields: CompositeEditFields) -> Result<()> {
+        self.command("composite.edit", &fields).map(|_: Json| ())
     }
 
     /// Lists the materials in the project, one page at a time.

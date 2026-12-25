@@ -541,7 +541,7 @@ def cpp():
 RUST = {"id": "&'a str", "ids": "&'a [&'a str]", "text": "&'a str", "texts": "&'a [&'a str]", "choice": "&'a str", "number": "f64", "integer": "i64",
         "integers": "&'a [usize]", "flag": "bool", "vector3": "Vector", "quaternion": "Quaternion", "color": "Color", "points": "&'a [f64]",
         "settings": "&'a dyn Fields", "records": "&'a [Json]", "f64x3": "Buffer<'a>", "f32x2": "&'a [f32]", "f32x4": "&'a [f32]", "u32": "&'a [u32]", "u32x2": "&'a [u32]"}
-RUST_RESULT = {"id": "String", "ids": "Vec<String>", "text": "String", "texts": "Vec<String>", "number": "f64", "integer": "i64", "flag": "bool",
+RUST_RESULT = {"id": "String", "ids": "Vec<String>", "text": "String", "choice": "String", "texts": "Vec<String>", "number": "f64", "integer": "i64", "flag": "bool",
                "vector3": "Vector", "quaternion": "Quaternion", "record": "Json", "records": "Vec<Json>", "f64x3": "Vec<f64>", "f32x2": "Vec<f32>",
                "f32x4": "Vec<f32>", "u32": "Vec<u32>", "u32x2": "Vec<u32>"}
 

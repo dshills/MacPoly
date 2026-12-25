@@ -136,7 +136,7 @@ public final class MacPolyDocument: NSDocument {
     }
 
     /// Changes that a save would write.
-    private var hasUnsavedChanges: Bool { editorState.isDirty || super.isDocumentEdited }
+    private var hasUnsavedChanges: Bool { editorState.isDirty || editorState.compositing.hasDraft || super.isDocumentEdited }
 
     public override func makeWindowControllers() {
         let controller = StudioWindowController(document: self)
@@ -402,6 +402,7 @@ public final class MacPolyDocument: NSDocument {
     /// Waits for the last material edits before a save or an export. Inside AppKit's save it would be too late:
     /// a second Save would then wait on the main thread, which these edits need to finish.
     func afterMaterialEdits(_ save: @escaping @MainActor () -> Void) {
+        editorState.compositing.finish()
         let nodes = editorState.materialNodes
         guard nodes.hasUnfinished else { return save() }
         Task {
@@ -456,6 +457,7 @@ public final class MacPolyDocument: NSDocument {
                 return
             }
         }
+        editorState.compositing.finish()
         if editorState.materialNodes.isBusy, !hasWaitedForNodes {
             // The last edit of a material is a moment away from being in the document.
             Task {

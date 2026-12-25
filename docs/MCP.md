@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**429 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**431 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -146,6 +146,8 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Objects on bones:** `object_attach_to_bone` puts a sword in a hand or a hat on a head, picks it up and lets it go at a frame, and lists who holds what. `constraint_add` with `targetBone` lets a light or camera look at a bone, or copies its place, turn or size.
 
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)
+- **`composite_graph`:** Everything the compositing canvas does: ready looks, adding, connecting, setting, muting and removing steps, picking mask objects by a point in the picture, sources, use in renders, and pictures of any step. The commands `composite.get`, `composite.look`, `composite.add`, `composite.set`, `composite.source` and `composite.edit` do the same edits in scripts and `build_steps`, and accept and refuse the same values.
+- **`deliver_shots`:** Makes a shot list with a copy of the project, and renders or resumes one.
 - **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, render engine (`raster` or hardware ray-traced `pathtracer` with a noise filter that keeps fine detail, textured PBR, and thin-lens DoF), shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`, `pathTraced`), resolution (`16..4096`, or up to 16,384 a side with `pathtracer` and an `outputPath`; `size` takes `HD`, `4K`, `8K` or `16K`, and `estimateOnly` tells the time and memory first), sampling, optional straight-alpha transparency, and optionally the light of one of the app's looks (`viewLight`, such as `goldenHour` or `goldenHourNight`) for a scene without lights or a sky of its own. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.
 - **`render_multiview_contact_sheet`:** Computes exact evaluated world bounds and renders a single 2×2 auto-framed contact sheet via Metal `OffscreenRenderer` containing four labeled views:
   1. **Top-Left (`FRONT +Z`)** — Orthographic front elevation

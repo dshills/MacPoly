@@ -92,6 +92,8 @@ struct BuildSteps {
         case "collection.add": ["collectionID"]
         case "modifier.add": ["modifierID"]
         case "marker.edit" where step["operation"]?.stringValue == "add": ["markerID"]
+        case "composite.add": ["nodeID"]
+        case "composite.edit" where step["operation"]?.stringValue == "duplicate": ["newNodeID"]
         default: []
         }
         for field in fields {
@@ -100,7 +102,7 @@ struct BuildSteps {
             } else if field.type == "id", let text = step[field.name]?.stringValue {
                 step[field.name] = .string(try id(of: text, as: field.name))
             } else if field.type == "ids", let list = step[field.name]?.arrayValue {
-                step[field.name] = .array(try list.map { item in try item.stringValue.map { .string(try id(of: $0, as: field.name == "collectionIDs" ? "collectionID" : "id")) } ?? item })
+                step[field.name] = .array(try list.map { item in try item.stringValue.map { .string(try id(of: $0, as: ["materialIDs": "materialID", "collectionIDs": "collectionID"][field.name] ?? "id")) } ?? item })
             }
         }
         let known = fields.map(\.name), missing = fields.filter { $0.required && step[$0.name] == nil }.map(\.name)
@@ -165,14 +167,15 @@ struct BuildSteps {
 
     private mutating func name(new field: String, _ given: String?, called name: String?) -> String {
         let id = given.flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
-        let kind = field == "newMaterialID" ? "materialID" : field
+        let kind = ["newMaterialID": "materialID", "newNodeID": "nodeID"][field] ?? field
         for label in [given, name].compactMap({ $0 }) { made[kind, default: [:]][label] = id }
         return id
     }
 
     private func id(of text: String, as field: String) throws -> String {
         if UUID(uuidString: text) != nil { return text }
-        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID", "cameraID": "id", "toObjectID": "id", "toCollectionID": "collectionID", "toClipID": "clipID"][field] ?? field
+        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID", "cameraID": "id", "toObjectID": "id", "toCollectionID": "collectionID", "toClipID": "clipID",
+                    "afterID": "nodeID", "fromID": "nodeID"][field] ?? field
         if let id = made[kind]?[text] { return id }
         let (word, found): (String, [String]) = switch kind {
         case "id": ("object", scene.objects.values.filter { $0.name == text }.map(\.id.uuidString))
@@ -182,6 +185,9 @@ struct BuildSteps {
         case "modifierID": ("modifier", scene.objects.values.flatMap { $0.kind.meshData?.modifiers ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
         case "skeletonID": ("armature", scene.skeletons.values.filter { $0.name == text }.map(\.id.uuidString))
         case "boneID": ("bone", scene.skeletons.values.flatMap(\.joints).filter { $0.name == text }.map(\.id.uuidString))
+        case "nodeID": ("compositing step", scene.compositeGraph.map { graph in graph.nodes.map(\.id).filter { graph.title(of: $0) == text }.map(\.uuidString) } ?? [])
+        case "sceneID": ("scene", (scene.sceneLayout?.scenes ?? []).filter { $0.name == text }.map(\.id.uuidString))
+        case "viewLayerID": ("view layer", (scene.sceneLayout?.scenes ?? []).flatMap(\.layers).filter { $0.name == text }.map(\.id.uuidString))
         case "clipID": ("clip", scene.clips.values.filter { $0.name == text }.map(\.id.uuidString))
         case "markerID": ("marker", Set(scene.clips.values.flatMap { $0.action?.markers ?? [] }.filter { $0.name == text }.map(\.id.uuidString)).sorted())
         case "ownerID": ("object, armature or material", [made["id"]?[text], made["materialID"]?[text]].compactMap { $0 }
@@ -295,6 +301,7 @@ extension MCPToolRegistry {
             }
             reply["unknown"] = .array(near.map { .object(["name": .string(String($0.name.prefix(64))), "closest": .array($0.near.map { .string($0) })]) })
         }
+        if names.contains("composite.add") || names.contains("composite.set") { reply["compositeOperations"] = BuildSteps.description["compositeOperations"] }
         if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
         if names.contains(where: { $0.hasPrefix("material.") || $0 == "objects.material" }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
         if names.contains("textures.combine") { reply["combineSettings"] = BuildSteps.description["combineSettings"] }

@@ -16,8 +16,8 @@ extension InterfacePicture {
         window("reset-photo-failed", staged: .givenUp, light: true) { state in photo(state) },
         window("reset-compare", staged: .waiting, light: false) { state in AnyView(RenderCompareSheetView(editorState: state)) },
         window("reset-compare-failed", staged: .givenUp, light: true) { state in AnyView(RenderCompareSheetView(editorState: state)) },
-        window("reset-compositor", staged: .waiting, light: false) { state in AnyView(CompositorStudioSheetView(editorState: state)) },
-        window("reset-compositor-failed", staged: .givenUp, light: true) { state in AnyView(CompositorStudioSheetView(editorState: state)) },
+        window("reset-compositing", staged: .waiting, light: false, size: NSSize(width: 1200, height: 800)) { state in canvas(state, light: false) },
+        window("reset-compositing-light", staged: .waiting, light: true, size: NSSize(width: 1200, height: 800)) { state in canvas(state, light: true) },
         window("reset-preview", staged: .waiting, light: true, size: NSSize(width: 500, height: 320)) { state in
             state.renderEngine = .raster // The quick picture, so that nothing is traced here.
             let session = QuickRenderSession(editor: state)
@@ -33,6 +33,17 @@ extension InterfacePicture {
         InterfacePicture("reset-live-small", size: NSSize(width: 1024, height: 700), appearance: .dark) { try await live($0) },
         InterfacePicture("reset-live-render", size: NSSize(width: 1024, height: 700), appearance: .light, stage: .render) { try await live($0) },
     ]}
+
+    /// The canvas on the quick picture, so that nothing is traced here.
+    @MainActor private static func canvas(_ state: DocumentEditorState, light: Bool) -> AnyView {
+        state.renderEngine = .raster
+        let session = state.compositing
+        Task {
+            for _ in 0..<100 where session.picture == nil || session.isWorking { try? await Task.sleep(for: .milliseconds(100)) }
+            session.resetNotice.hear(.repeating)
+        }
+        return AnyView(CompositeEditor(editor: state) {}.environment(\.studioColors, state.preferences.appearance.palette(scheme: light ? .light : .dark)))
+    }
 
     @MainActor private static func photo(_ state: DocumentEditorState) -> AnyView {
         let desk = StudioPhotoDesk(editor: state)

@@ -198,6 +198,18 @@ public:
     void marker_edit(mp_marker_edit_fields fields) const { mp_cmd_marker_edit(raw, fields); check(raw); }
     /// Renames a clip or changes its first and last frame. A loop key right after the end moves along.
     void clip_set(mp_clip_set_fields fields) const { mp_cmd_clip_set(raw, fields); check(raw); }
+    /// Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.
+    mp_composite_get_result composite_get() const { auto result = mp_cmd_composite_get(raw); check(raw); return result; }
+    /// Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
+    void composite_look(mp_composite_look_fields fields) const { mp_cmd_composite_look(raw, fields); check(raw); }
+    /// Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings.
+    mp_composite_add_result composite_add(mp_composite_add_fields fields) const { auto result = mp_cmd_composite_add(raw, fields); check(raw); return result; }
+    /// Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers.
+    void composite_set(mp_composite_set_fields fields) const { mp_cmd_composite_set(raw, fields); check(raw); }
+    /// Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.
+    void composite_source(mp_composite_source_fields fields) const { mp_cmd_composite_source(raw, fields); check(raw); }
+    /// Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input.
+    void composite_edit(mp_composite_edit_fields fields) const { mp_cmd_composite_edit(raw, fields); check(raw); }
     /// Lists the materials in the project, one page at a time.
     mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
     /// Lists the images in the project, one page at a time.

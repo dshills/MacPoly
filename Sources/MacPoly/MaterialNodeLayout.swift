@@ -25,7 +25,6 @@ struct MaterialNodeLayout {
     static let outputRow: CGFloat = 22
     static let picture: CGFloat = 60
     static let inset: CGFloat = 12
-    static let dot: CGFloat = 11
 
     let outputs: [ShaderNodeSocket]
     let rows: [Row]
@@ -86,6 +85,18 @@ struct MaterialNodeLayout {
         if output { return CGPoint(x: Self.width, y: outputY(outputs.firstIndex { $0.name == socket } ?? 0)) }
         for row in rows { if case .input(let item, _) = row.content, item.name == socket { return CGPoint(x: 0, y: row.y + Self.socketY(in: row)) } }
         return CGPoint(x: 0, y: Self.header + 12)
+    }
+
+    /// The same places, in the form the board works with.
+    func card(_ id: NodeID, at position: SIMD2<Double>) -> NodeBoardCard {
+        let ins = rows.compactMap { row -> NodeBoardCard.Socket? in
+            guard case .input(let socket, _) = row.content else { return nil }
+            return .init(name: socket.name, color: socket.type.wire, point: CGPoint(x: 0, y: row.y + Self.socketY(in: row)), row: row.y..<row.y + row.height)
+        }
+        let outs = outputs.enumerated().map { i, socket in
+            NodeBoardCard.Socket(name: socket.name, color: socket.type.wire, point: CGPoint(x: Self.width, y: outputY(i)))
+        }
+        return NodeBoardCard(id: id, position: position, size: size, inputs: ins, outputs: outs)
     }
 
     var inputs: [ShaderNodeSocket] {

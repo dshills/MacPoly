@@ -77,6 +77,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryGroups = "geometry-groups.v1"
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
+    case compositeCanvas = "composite-canvas.v1"
     case lightShaping = "light-shaping.v1"
     case hollowCollision = "hollow-collision.v1"
     case followingCollision = "following-collision.v1"
@@ -108,7 +109,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -216,6 +217,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
         case .compositeDenoise: return "Read denoise operations and surface guidance passes."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
+        case .compositeCanvas: return "Keep compositing operations, their places, sources and use in renders."
         case .shaderAOVs: return "Preserve named shader passes and their material bindings."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
@@ -353,8 +355,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(resource.formatVersion == 2 ? .sequenceFraming : .sequenceTimeline)
         }
         if let graph = snapshot.compositeGraph {
-            try graph.validate()
+            try graph.validateStructure()
             features.append(.compositeGraph)
+            if graph.usesCanvasFeatures { features.append(.compositeCanvas) }
             if graph.nodes.contains(where: { $0.operation.requiresDenoiseReader }) {
                 features.append(.compositeDenoise)
             }

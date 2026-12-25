@@ -103,7 +103,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + meshPointSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + compositingSchemas + deliverySchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + meshPointSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -645,28 +645,30 @@ internal struct MCPToolRegistry: Sendable {
         // 39-43: Visual Feedback, Rendering & Exchange
         MCPToolSchema(
             name: "render_frame",
-            description: "Render a picture of the scene for you to look at, quickly (raster) or realistically (pathtracer).",
+            description: "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath."),
-                "height": MCPSchemaBuilder.integer("Render height in pixels, with the same limits (default 512)."),
-                "size": MCPSchemaBuilder.string("Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.", enumValues: PictureSize.allCases.map(\.rawValue)),
-                "estimateOnly": MCPSchemaBuilder.boolean("Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false)."),
-                "samples": MCPSchemaBuilder.integer("Raster samples: 1 or 4 (default 1)."),
-                "frame": MCPSchemaBuilder.integer("Animation frame to render (default 0)."),
+                "width": MCPSchemaBuilder.integer("Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath."),
+                "height": MCPSchemaBuilder.integer("Pixels, like width."),
+                "size": MCPSchemaBuilder.string("Instead of width and height.", enumValues: PictureSize.allCases.map(\.rawValue)),
+                "estimateOnly": MCPSchemaBuilder.boolean("Only tell the time and memory for a picture above 4096 pixels. Ask before a large one."),
+                "samples": MCPSchemaBuilder.integer("For raster: 1 or 4 (default 1)."),
+                "frame": MCPSchemaBuilder.integer("Default 0."),
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
                 "camera": MCPSchemaBuilder.string("Camera name or UUID."),
-                "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
-                "engine": MCPSchemaBuilder.string("Default raster.", enumValues: ["raster", "pathtracer"]),
-                "quality": MCPSchemaBuilder.string("Path tracer quality for this picture. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
-                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
-                "bounces": MCPSchemaBuilder.integer("Path tracer bounces (1-16, default 6)."),
+                "shadingMode": MCPSchemaBuilder.string("Default sceneLit.", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
+                "engine": MCPSchemaBuilder.string("raster (default, fast) or pathtracer (realistic).", enumValues: ["raster", "pathtracer"]),
+                "quality": MCPSchemaBuilder.string("Path tracer quality. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
+                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel, 1-4096. Default from the project, or 32."),
+                "bounces": MCPSchemaBuilder.integer("Path tracer: 1-16, default 6."),
                 "denoise": MCPSchemaBuilder.boolean("Path tracer: remove noise (default true)."),
-                "apertureFStop": MCPSchemaBuilder.number("f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's."),
-                "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's, then the project's."),
-                "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
-                "transparent": MCPSchemaBuilder.boolean("Transparent background (default false)."),
-                "viewLight": MCPSchemaBuilder.string("Light for a scene without lights or a sky of its own.", enumValues: ViewLight.names),
-                "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
+                "apertureFStop": MCPSchemaBuilder.number("Depth of field (0 = all sharp). Default from the camera, then the project."),
+                "focusDistance": MCPSchemaBuilder.number("Meters. Default as for apertureFStop."),
+                "shutter": shutterProperty,
+                "region": regionProperty,
+                "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff."),
+                "transparent": MCPSchemaBuilder.boolean("Transparent background."),
+                "viewLight": MCPSchemaBuilder.string("A look of the app that lights a scene without lights or sky of its own.", enumValues: ViewLight.names),
+                "outputPath": MCPSchemaBuilder.string("File path for the PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
             ])
         ),
@@ -699,8 +701,9 @@ internal struct MCPToolRegistry: Sendable {
                     "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
                     "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
                     "outputPath": MCPSchemaBuilder.string("Destination movie file path (.mp4 or .mov)."),
-                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing output file (default true).")
-                ],
+                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing output file (default true)."),
+                    "engine": MCPSchemaBuilder.string("Render engine (default raster).", enumValues: ["raster", "pathtracer"])
+                ].merging(tracingProperties) { a, _ in a },
                 required: ["outputPath"]
             )
         ),
@@ -735,7 +738,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "export_usdz",
-            description: "Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.",
+            description: "Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .usdz file path."),
@@ -4416,7 +4419,7 @@ internal struct MCPToolRegistry: Sendable {
         // V9.5 Blender Parity Post-Render Node Compositor, AOV Pass Export & 20 Geometry Nodes (278 Native MCP Tools!)
         MCPToolSchema(
             name: "render_aov_passes",
-            description: "Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.",
+            description: "Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputDirectory": MCPSchemaBuilder.string("Directory path to write beauty.png, albedo.png, normal.png, depth.png, and composited.png."),
@@ -4430,7 +4433,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "compositor_apply_graph",
-            description: "Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.",
+            description: "Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "inputPath": MCPSchemaBuilder.string("Source PNG file path."),
@@ -4606,6 +4609,8 @@ internal struct MCPToolRegistry: Sendable {
             case "animation_strips": return try await handleAnimationStrips(arguments)
             case "animation_clip": return try await handleAnimationClip(arguments)
             case "object_paint": return try await handlePaint(arguments)
+            case "composite_graph": return try await handleComposite(arguments)
+            case "deliver_shots": return try await handleDelivery(arguments)
             case "mesh_face_sets": return try await handleFaceSets(arguments)
             case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }
             case "mesh_sculpt_trim": return try await handleSculptTrim(arguments) { try commandWorlds($1)[$0.id]! }
@@ -6916,74 +6921,19 @@ internal struct MCPToolRegistry: Sendable {
         let clipID: ClipID? = try args["clip"]?.stringValue.map { try resolveClip($0, in: snapshot).id }
         let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
 
-        let resolvedEngine: RenderEngineKind
-        if let rawEngine = args["engine"]?.stringValue {
-            switch rawEngine.lowercased() {
-            case "raster":
-                resolvedEngine = .raster
-            case "pathtracer", "path_tracer", "path-tracer":
-                resolvedEngine = .pathTracer
-            default:
-                throw MCPToolError(
-                    code: "INVALID_RENDER_ENGINE",
-                    message: "Unknown engine '\(rawEngine)'.",
-                    suggestedAction: "Use 'raster' or 'pathtracer'."
-                )
-            }
-        } else if shadingMode == .pathTraced {
-            resolvedEngine = .pathTracer
-        } else {
-            resolvedEngine = .raster
-        }
+        let resolvedEngine = try renderEngineKind(args, or: shadingMode == .pathTraced ? .pathTracer : .raster)
+        try refuseMotionBlur(args, on: resolvedEngine)
+        let region = try renderRegion(args, width: width, height: height)
 
         if resolvedEngine == .pathTracer {
-            var saved = snapshot.renderSettings.pathTracing()
-            if let raw = args["quality"] {
-                guard let preset = RealisticPreset.builtIn.first(where: { $0.name.lowercased() == raw.stringValue }) else {
-                    throw MCPToolError(code: "INVALID_QUALITY", message: "Unknown quality.", suggestedAction: "Use draft, good or final.")
-                }
-                saved = preset.applied(to: saved)
-            }
-            let spp = args["spp"]?.intValue ?? saved.samplesPerPixel
-            guard (1...4096).contains(spp) else {
-                throw MCPToolError(
-                    code: "INVALID_SPP",
-                    message: "Path tracer spp \(spp) must be between 1 and 4096."
-                )
-            }
-            let bounces = args["bounces"]?.intValue ?? saved.maxBounces
-            guard (1...16).contains(bounces) else {
-                throw MCPToolError(
-                    code: "INVALID_BOUNCES",
-                    message: "Path tracer bounces \(bounces) must be between 1 and 16."
-                )
-            }
-            let denoise = args["denoise"]?.boolValue ?? saved.enableDenoiser
-            let apertureFStop = args["apertureFStop"]?.doubleValue ?? saved.apertureFStop
-            guard apertureFStop.isFinite && apertureFStop >= 0.0 else {
-                throw MCPToolError(
-                    code: "INVALID_APERTURE_FSTOP",
-                    message: "apertureFStop must be finite and >= 0 (0 = sharp pinhole)."
-                )
-            }
-            let focusDistance = args["focusDistance"]?.doubleValue ?? saved.focusDistance
-            guard focusDistance.isFinite && focusDistance > 0.0 else {
-                throw MCPToolError(
-                    code: "INVALID_FOCUS_DISTANCE",
-                    message: "focusDistance must be finite and > 0 meters."
-                )
-            }
             let trimmedAOVDir = args["aovDir"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let aovDirPath = (trimmedAOVDir?.isEmpty == false) ? trimmedAOVDir : nil
 
-            var ptSettings = snapshot.renderSettings.pathTracing(samples: spp, bounces: bounces, denoise: denoise,
-                fStop: args["apertureFStop"] == nil ? nil : apertureFStop,
-                focusDistance: args["focusDistance"] == nil ? nil : max(0.05, focusDistance))
-            ptSettings.enableAOVExport = aovDirPath != nil
+            let ptSettings = try tracingSettings(args, in: snapshot.renderSettings, passes: aovDirPath != nil)
 
             if max(width, height) > RenderSettings.maxDimension {
                 return try largePicture(snapshot: snapshot, clipID: clipID, cameraID: cameraID, frame: frame, width: width, height: height,
-                                        tracing: ptSettings, transparent: transparent, outputPath: args["outputPath"]?.stringValue, estimateOnly: estimateOnly)
+                                        tracing: ptSettings, transparent: transparent, region: region, outputPath: args["outputPath"]?.stringValue, estimateOnly: estimateOnly)
             }
             guard !estimateOnly else {
                 throw MCPToolError(code: "INVALID_ESTIMATE", message: "An estimate is only for pictures of more than \(RenderSettings.maxDimension) pixels a side.")
@@ -6997,7 +6947,8 @@ internal struct MCPToolRegistry: Sendable {
                 width: width,
                 height: height,
                 pathTracerSettings: ptSettings,
-                transparent: transparent
+                transparent: transparent,
+                region: region
             )
 
             var savedPath: String? = nil
@@ -7062,7 +7013,8 @@ internal struct MCPToolRegistry: Sendable {
             height: height,
             samples: samples,
             shadingMode: rasterShading,
-            transparent: transparent
+            transparent: transparent,
+            region: region
         )
 
         var savedPath: String? = nil
@@ -7187,6 +7139,10 @@ internal struct MCPToolRegistry: Sendable {
         let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
         let transparent = (format == .proRes4444) && snapshot.renderSettings.transparentBackground
 
+        let isTraced = try renderEngineKind(args, or: shadingMode == .pathTraced ? .pathTracer : .raster) == .pathTracer
+        try refuseMotionBlur(args, on: isTraced ? .pathTracer : .raster)
+        let tracing = try tracingSettings(args, in: snapshot.renderSettings)
+
         let request = MovieExportRequest(
             outputURL: outURL,
             format: format,
@@ -7201,7 +7157,11 @@ internal struct MCPToolRegistry: Sendable {
                                suggestedAction: "Render shorter frame ranges.")
         }
         let result = try await MovieEncoder.encodeSequence(count: span + 1, request: request) { [renderEngine] index in
-            try renderEngine.renderFrame(
+            if isTraced {
+                return try renderEngine.renderPathTracedFrame(snapshot: snapshot, clipID: clip?.id, frame: startFrame + index, cameraObjectID: cameraID, width: width, height: height,
+                                                              pathTracerSettings: tracing, transparent: transparent).pngData
+            }
+            return try renderEngine.renderFrame(
                 snapshot: snapshot,
                 clipID: clip?.id,
                 frame: startFrame + index,

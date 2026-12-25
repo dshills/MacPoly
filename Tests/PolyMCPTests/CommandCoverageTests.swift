@@ -190,6 +190,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setReferencePictures: .toolOnly("scene_reference_picture")
             case .setShaderAOVs: .toolOnly("scene_shader_aovs")
             case .setActiveCamera: .toolOnly("scene_focus_camera_on_object")
+            case .setCompositeGraph: .shared("composite.edit")
             case .setGroom: .toolOnly("mesh_groom")
             case .setHairStyle: .shared("character.hair")
             case .setGarment: .shared("character.dress")
@@ -270,7 +271,7 @@ final class CommandCoverageTests: XCTestCase {
             case .batch: .inside("Holds other edits.")
             case .updateLight, .setRenderIncluded: .shared("objects.set")
             case .reviseGeometry, .convertGeometry, .setOrigin, .setSceneLayout, .setTextBlocks,
-                 .setDrawing, .setFilmColor, .setCalibratedLighting, .setCompositeGraph, .setPropertyAnimation,
+                 .setDrawing, .setFilmColor, .setCalibratedLighting, .setPropertyAnimation,
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
                  .setSequenceTimeline, .updateRenderSettings, .deleteClip,
                  .applyLibrary: .missing
@@ -279,7 +280,7 @@ final class CommandCoverageTests: XCTestCase {
     }
 
     /// Edits that nobody can reach. Lower this when a gap closes. Never raise it.
-    private let mayBeMissing = 19
+    private let mayBeMissing = 18
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
     /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
     /// Isolating objects adds one to that, and `visibility_change` does it.

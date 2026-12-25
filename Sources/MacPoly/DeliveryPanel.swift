@@ -36,7 +36,7 @@ final class DeliveryQueue {
                 guard !token.isCancelled else { throw CancellationError() }
                 let result = try GraphicsResetReport.listening(listener) {
                     try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(), resume: resume,
-                        backend: MetalFrameRenderBackend(), cancellation: token, progress: { task, done, total, reused in
+                        backend: DeliveryRunner.backend(for: plan), cancellation: token, progress: { task, done, total, reused in
                             DispatchQueue.main.async {
                                 self.update(id, "\(task) · \(done) / \(total)" + (reused ? " · verified" : ""))
                             }
@@ -183,9 +183,10 @@ struct DeliveryPanel: View {
         do {
             let snapshot = editor.snapshot
             let settings = snapshot.renderSettings
-            let plan = DeliveryPlan(package: "Source.macpoly", generation: generation, width: settings.width,
+            let plan = DeliveryPlan(package: DeliveryPlan.savedPackage, generation: generation, width: settings.width,
                 height: settings.height, shots: shots, rate: try RationalRate(numerator, denominator),
-                transparent: settings.transparentBackground, samples: settings.samplesPerPixel, filename: filename)
+                transparent: settings.transparentBackground, samples: settings.samplesPerPixel, filename: filename,
+                engine: editor.renderEngine == .pathTracer ? .pathTracer : nil, tracing: editor.renderEngine == .pathTracer ? editor.pathTracerSettings : nil)
             try plan.validate()
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -193,18 +194,10 @@ struct DeliveryPanel: View {
             panel.canCreateDirectories = true
             panel.prompt = "Create Job Here"
             guard panel.runModal() == .OK, let parent = panel.url else { return }
-            let folder = parent.appendingPathComponent("\(generation)-\(UUID().uuidString.prefix(8))", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-            let file = folder.appendingPathComponent("job.json")
             message = "Saving the shot list…"
             Task {
                 do {
-                    try await Task.detached(priority: .userInitiated) {
-                        _ = try PackageWriter().write(snapshot: snapshot, to: folder.appendingPathComponent(plan.package))
-                        let encoder = JSONEncoder()
-                        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                        try encoder.encode(plan).write(to: file, options: .atomic)
-                    }.value
+                    let file = try await Task.detached(priority: .userInitiated) { try plan.save(snapshot, in: parent) }.value
                     message = "Saved \(file.path)"
                     NSWorkspace.shared.activateFileViewerSelecting([file])
                 } catch { message = error.localizedDescription }

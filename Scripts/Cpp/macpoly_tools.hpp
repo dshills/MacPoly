@@ -273,6 +273,10 @@ public:
     mp_tool_reply modifier_copy(mp_tool_modifier_copy_settings settings) const { auto reply = mp_tool_modifier_copy(raw, settings); check(raw); return reply; }
     /// List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
+    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    mp_tool_reply composite_graph(mp_tool_composite_graph_settings settings) const { auto reply = mp_tool_composite_graph(raw, settings); check(raw); return reply; }
+    /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+    mp_tool_reply deliver_shots(mp_tool_deliver_shots_settings settings) const { auto reply = mp_tool_deliver_shots(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
     /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
@@ -349,7 +353,7 @@ public:
     mp_tool_reply keyframe_insert(mp_tool_keyframe_insert_settings settings) const { auto reply = mp_tool_keyframe_insert(raw, settings); check(raw); return reply; }
     /// Return evaluated world position, matrix and bounds at a clip frame. rawWorldPosition is the pre-constraint origin.
     mp_tool_reply pose_evaluate(mp_tool_pose_evaluate_settings settings = {}) const { auto reply = mp_tool_pose_evaluate(raw, settings); check(raw); return reply; }
-    /// Render a picture of the scene for you to look at, quickly (raster) or realistically (pathtracer).
+    /// Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
     mp_tool_reply render_frame(mp_tool_render_frame_settings settings = {}) const { auto reply = mp_tool_render_frame(raw, settings); check(raw); return reply; }
     /// Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
     mp_tool_reply render_multiview_contact_sheet(mp_tool_render_multiview_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_multiview_contact_sheet(raw, settings); check(raw); return reply; }
@@ -359,7 +363,7 @@ public:
     mp_tool_reply export_glb(mp_tool_export_glb_settings settings) const { auto reply = mp_tool_export_glb(raw, settings); check(raw); return reply; }
     /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
-    /// Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+    /// Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
     mp_tool_reply export_usdz(mp_tool_export_usdz_settings settings) const { auto reply = mp_tool_export_usdz(raw, settings); check(raw); return reply; }
     /// Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
     mp_tool_reply mesh_boolean(mp_tool_mesh_boolean_settings settings) const { auto reply = mp_tool_mesh_boolean(raw, settings); check(raw); return reply; }
@@ -831,9 +835,9 @@ public:
     mp_tool_reply mesh_sculpt_filter(mp_tool_mesh_sculpt_filter_settings settings) const { auto reply = mp_tool_mesh_sculpt_filter(raw, settings); check(raw); return reply; }
     /// Apply an N-fold Radial Symmetry sculpted stroke pattern using the earlier 14 sculpt brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).
     mp_tool_reply sculpt_radial_mandala(mp_tool_sculpt_radial_mandala_settings settings) const { auto reply = mp_tool_sculpt_radial_mandala(raw, settings); check(raw); return reply; }
-    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.
+    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.
     mp_tool_reply render_aov_passes(mp_tool_render_aov_passes_settings settings) const { auto reply = mp_tool_render_aov_passes(raw, settings); check(raw); return reply; }
-    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.
+    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.
     mp_tool_reply compositor_apply_graph(mp_tool_compositor_apply_graph_settings settings) const { auto reply = mp_tool_compositor_apply_graph(raw, settings); check(raw); return reply; }
     /// Attach a V9.5 Blender-parity procedural Geometry Node graph using new V9.5 nodes (helixSpline, spikedTorus, grassyGrid) onto an object.
     mp_tool_reply geonodes_add_v95_preset(mp_tool_geonodes_add_v95_preset_settings settings) const { auto reply = mp_tool_geonodes_add_v95_preset(raw, settings); check(raw); return reply; }

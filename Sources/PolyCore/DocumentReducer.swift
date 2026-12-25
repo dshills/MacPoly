@@ -1297,7 +1297,10 @@ public enum DocumentReducer {
                     next.realisticSurfaces = enabled
 
                 case .setCompositeGraph(let graph):
-                    try graph?.validate()
+                    try graph?.validateStructure()
+                    if let gone = graph?.imageIDs.first(where: { next.images[$0] == nil }) {
+                        throw CompositeError("The compositing graph uses a picture that is not in the project (\(gone.uuidString)). Import it first or choose another one.")
+                    }
                     next.compositeGraph = graph
 
                 case .setPropertyAnimation(let animation):

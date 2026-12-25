@@ -398,6 +398,9 @@ public final class DocumentEditorState {
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
+    let compositing = CompositeSession()
+    /// The part of the picture that stills and the preview render, from 0 to 1 across and down. Nil renders all of it.
+    var renderRegion: CGRect?
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
@@ -456,6 +459,7 @@ public final class DocumentEditorState {
     var assetEditing: AssetEditing?
     /// Opens the Library on the artist's own assets. The window sets it.
     @ObservationIgnored var onBrowseAssets: (@MainActor () -> Void)?
+    @ObservationIgnored var onShowCompositing: (@MainActor () -> Void)?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.
@@ -547,6 +551,7 @@ public final class DocumentEditorState {
         }
 
         materialNodes.editor = self
+        compositing.host = self
         particleUpdates = NotificationCenter.default.publisher(for: ParticleStore.didChange).sink { [weak self] _ in
             // Always posted on the main queue.
             MainActor.assumeIsolated { self?.showSolvedParticles() }
@@ -557,7 +562,7 @@ public final class DocumentEditorState {
     // MARK: - Computed Properties
 
     public var isDirty: Bool { history.isDirty }
-    public var canUndo: Bool { (history.canUndo || materialNodes.hasDrafts) && !hasActivePreview }
+    public var canUndo: Bool { (history.canUndo || materialNodes.hasDrafts || compositing.hasDraft) && !hasActivePreview }
     public var canRedo: Bool { history.canRedo && !hasActivePreview }
     public var undoLabel: String? { history.undoLabel }
     public var redoLabel: String? { history.redoLabel }
@@ -737,6 +742,7 @@ public final class DocumentEditorState {
         effects.close()
         volumes.close()
         materialNodes.close()
+        compositing.close()
         rig.close()
         paint.close()
         colorPaint.release()
@@ -1411,7 +1417,7 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
         }
-        if materialNodes.stepBack() { return }
+        if materialNodes.stepBack() || compositing.stepBack() { return }
         if let um = undoManager, um.canUndo {
             um.undo()
             return
@@ -1450,7 +1456,7 @@ public final class DocumentEditorState {
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before undoing.")
         }
-        if materialNodes.stepBack() { return (snapshot: history.committedSnapshot, selection: history.currentSelection) }
+        if materialNodes.stepBack() || compositing.stepBack() { return (snapshot: history.committedSnapshot, selection: history.currentSelection) }
         guard history.canUndo else {
             throw PolyCoreError.invalidOperation("Nothing to undo.")
         }
@@ -4728,6 +4734,9 @@ public final class DocumentEditorState {
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
+        case "render.compositing":
+            setWorkspace(.render)
+            if workspace == .render { onShowCompositing?() }
         case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
         case _ where id.hasPrefix("palette."): PaletteActions.command(String(id.dropFirst(8)), self)

@@ -1151,6 +1151,71 @@ export interface ClipSetFields {
   endFrame?: number;
 }
 
+/** What composite.get returns. */
+export interface CompositeGetResult {
+  usedInRenders: boolean;
+  nodes: Json[];
+  links: Json[];
+  outputID?: string;
+  colors: "scene" | "file";
+}
+
+/** The fields of composite.look. */
+export interface CompositeLookFields {
+  look: "studio" | "softGlow" | "cinema" | "crisp" | "noir" | "dreamy" | "depthHaze" | "shallowFocus" | "objectInColor";
+  objectIDs?: readonly string[];
+  distance?: number;
+}
+
+/** The fields of composite.add. */
+export interface CompositeAddFields {
+  nodeID: string;
+  operation: "input" | "solid" | "colorBalance" | "hueSaturation" | "brightnessContrast" | "exposure" | "curves" | "colorRamp" | "vignette" | "filmGrain" | "glare" | "defocus" | "sharpen" | "blur" | "lens" | "motionBlur" | "denoise" | "objectMask" | "materialMask" | "depthMask" | "ellipse" | "evenMask" | "combineMasks" | "refineMask" | "invertMask" | "opacityMask" | "greenScreen" | "brightnessKey" | "blend" | "over" | "mix" | "cutOut" | "depthCombine" | "separateChannel" | "combineChannels" | "transform";
+  name?: string;
+  settings?: object;
+  objectIDs?: readonly string[];
+  materialIDs?: readonly string[];
+  afterID?: string;
+  fromID?: string;
+  x?: number;
+  y?: number;
+}
+
+/** What composite.add returns. */
+export interface CompositeAddResult {
+  nodeID: string;
+}
+
+/** The fields of composite.set. */
+export interface CompositeSetFields {
+  nodeID: string;
+  name?: string;
+  settings?: object;
+  objectIDs?: readonly string[];
+  materialIDs?: readonly string[];
+  x?: number;
+  y?: number;
+}
+
+/** The fields of composite.source. */
+export interface CompositeSourceFields {
+  nodeID: string;
+  name?: string;
+  sceneID?: string;
+  viewLayerID?: string;
+  cameraID?: string;
+  imageID?: string;
+}
+
+/** The fields of composite.edit. */
+export interface CompositeEditFields {
+  operation: "connect" | "disconnect" | "output" | "remove" | "duplicate" | "mute" | "unmute" | "tidy" | "useInRenders" | "skipInRenders" | "colorsLikeScene" | "colorsAsInFile" | "clear";
+  nodeID?: string;
+  fromID?: string;
+  input?: string;
+  newNodeID?: string;
+}
+
 /** The fields of materials.list. */
 export interface MaterialsListFields {
   offset?: number;
@@ -2373,6 +2438,36 @@ export class Commands extends Session {
   /** Renames a clip or changes its first and last frame. A loop key right after the end moves along. */
   async clipSet(fields: ClipSetFields = {}): Promise<void> {
     await this.command("clip.set", fields);
+  }
+
+  /** Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place. */
+  async compositeGet(): Promise<CompositeGetResult> {
+    return (await this.command("composite.get")) as unknown as CompositeGetResult;
+  }
+
+  /** Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5. */
+  async compositeLook(fields: CompositeLookFields): Promise<void> {
+    await this.command("composite.look", fields);
+  }
+
+  /** Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings. */
+  async compositeAdd(fields: CompositeAddFields): Promise<CompositeAddResult> {
+    return (await this.command("composite.add", fields)) as unknown as CompositeAddResult;
+  }
+
+  /** Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers. */
+  async compositeSet(fields: CompositeSetFields): Promise<void> {
+    await this.command("composite.set", fields);
+  }
+
+  /** Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot. */
+  async compositeSource(fields: CompositeSourceFields): Promise<void> {
+    await this.command("composite.source", fields);
+  }
+
+  /** Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input. */
+  async compositeEdit(fields: CompositeEditFields): Promise<void> {
+    await this.command("composite.edit", fields);
   }
 
   /** Lists the materials in the project, one page at a time. */

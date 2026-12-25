@@ -212,6 +212,7 @@ enum ScriptingModel {
                                      "rig.driveShape", "character.add", "character.hair", "character.blink", "character.face", "character.dress", "character.strap", "character.hands", "character.ruffle", "character.moves", "character.gun", "motion.check", "motion.transfer",
                                      "object.attachToBone", "object.pickUp", "object.letGo", "object.detachFromBone",
                                      "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",
+                                     "composite.get", "composite.look", "composite.add", "composite.set", "composite.source", "composite.edit",
                                      "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource",
                                      "objects.set", "objects.material", "objects.modifier", "scene.arrange",
                                      "particles.set", "particles.remove", "force.add", "force.set", "force.remove",
