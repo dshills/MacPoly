@@ -3,6 +3,10 @@
 Metres, Y up, the nose toward +Z, its left side toward +X, the ground at Y = 0. Every moving part stands at its own turning axis with
 no turn and no scale at rest (only the shock absorbers and the steering column lean), so that a game can drive it.
 """
+import hashlib, json, random, shutil, struct, subprocess, uuid, zlib
+from array import array
+from math import ceil, floor, log2
+from core import BINARY, b64
 from kit import *
 
 BASE = 1.10                                          # Half the wheelbase.
@@ -10,8 +14,8 @@ MIDDLE = .50                                         # Height of the body's own 
 FRONT, REAR = dict(r=.43, w=.34, x=.84), dict(r=.49, w=.43, x=.88)          # Tyre radius and width, and where the middle of the wheel stands.
 ARM_F = ((.25, .47), (.64, .40))                     # Lower front arm: inner and outer joint in X and Y.
 ARM_R = ((.43, .50, -.34), (.62, .49, -BASE))        # Trailing arm: front joint and hub.
-SHOCK_F = ((.525, .46, BASE - .02), (.27, 1.00, BASE - .06))                # Lower mount on the arm at rest, upper mount on the body.
-SHOCK_R = ((.520, .56, -.84), (.395, 1.33, -.56))
+SHOCK_F = ((.525, .46, BASE), (.39, 1.00, BASE))                # Lower mount on the arm at rest, upper mount on the body.
+SHOCK_R = ((.525, .56, -.84), (.425, 1.27, -.67))
 LIMIT_F, LIMIT_R = (-.17, .15), (-.23, .19)          # Wheel travel out and in.
 SPARE, SPARE_TILT = (0, 1.23, -1.46), 24
 
@@ -123,13 +127,13 @@ def hull():
     rings = []
     for z, yb, wb, wm, ws, ym, ys, we, ye, yt in rows:
         half = [(wb, yb), (wm - .015, ym - .07), (wm, ym + .02), (ws + .02, ys - .05), (ws - .02, ys), (we, ye)]
-        rings.append([(0, yt, z)] + [(x, y, z) for x, y in half[::-1]] + [(-x, y, z) for x, y in half])
-    ids = [[m.point(p) for p in r] for r in rings]
+        rings.append([(0, yt, z)] + [(x, y, z) for x, y in half[::-1]] + [(0, yb, z)])
+    side = Part()                                    # The left half. The right one is its mirror image and shares its place in the picture.
+    ids = [[side.point(p) for p in r] for r in rings]
     for k, (a, b) in enumerate(zip(ids, ids[1:])):
-        for i in range(13):
-            j = (i + 1) % 13
-            m.face((a[i], a[j], b[j], b[i]), BLACK if 6 <= k <= 8 and i in (0, 12, 1, 11) else CREAM)
-    m.face(ids[0], CREAM), m.face(ids[-1][::-1], BLACK)
+        for i in range(7): side.face((a[i], a[i + 1], b[i + 1], b[i]), BLACK if 6 <= k <= 8 and i < 2 else CREAM)
+    side.face(ids[0], CREAM), side.face(ids[-1][::-1], BLACK)
+    twins(m, side)
     blade = [(1.00, .96), (.50, 1.04), (.36, 1.09), (.40, 1.19), (.62, 1.145), (.90, 1.055)]                              # A low blade on the ridge.
     m.join(prism([(-z, y) for z, y in blade], .055), rot=(0, 90, 0), slot=TEAL)
     twins(m, Part().join(prism([(-.46, .50), (.20, .47), (.32, .58), (.14, .66), (-.32, .68), (-.46, .62)], .16), slot=TEAL), (.61, 0, 0), (0, -90, 0))      # Side ledges.
@@ -147,20 +151,20 @@ def cage():
     rail = bends([(.27, .84, 1.12), (.43, 1.01, .40), (.37, 1.62, .02), (.37, 1.71, -.40), (.36, 1.22, -1.14), (.30, .80, -1.27)], 2, .12)
     twins(m, tube(rail, r, 6, CREAM))
     twins(m, tube(bends([(.50, .62, -.50), (.52, 1.05, -.52), (.375, 1.69, -.43)], 1, .1), r, 6, CREAM))                     # Main hoop.
-    twins(m, tube([(.50, .94, -.50), (.37, 1.20, -1.08)], r * .85, 5, CREAM))                                                 # Rear stay.
+    twins(m, tube([(.435, 1.40, -.475), (.425, 1.34, -.67), (.36, 1.21, -1.13)], r * .85, 5, CREAM))                                 # Rear stay, which holds the rear springs.
     twins(m, tube([(.445, 1.04, .34), (.505, 1.12, -.10), (.51, 1.16, -.50)], r * .85, 5, CREAM))                             # Shoulder bar.
     for x, y, z in ((.37, 1.62, .02), (.37, 1.705, -.39), (.36, 1.20, -1.13), (.30, .82, -1.265)): m.join(line((-x, y, z), (x, y, z), r, 6), slot=CREAM)
     m.join(line((-.46, 1.06, -.51), (.375, 1.66, -.43), r * .8, 5), slot=CREAM)
     twins(m, Part().join(tube(bends([(.29, .42, 1.20), (.34, .44, 1.60), (.31, .69, 1.70), (.25, .77, 1.36)], 2, .08), r, 6), slot=STEEL))      # Bumper hoops.
     for y, z in ((.45, 1.60), (.66, 1.685)): m.join(line((-.33, y, z), (.33, y, z), r * 1.1, 6), slot=STEEL)
     # Front spring towers. The eye of each rod turns between two cheeks, inside a cap.
-    twins(m, Part().join(line((.30, .80, 1.10), (.245, 1.02, BASE - .06), .034, 5), slot=CREAM)), m.join(line((-.25, 1.0, BASE - .06), (.25, 1.0, BASE - .06), .028, 6), slot=CREAM)
-    for x, y, z, tilt in ((*SHOCK_F[1], 25), (*SHOCK_R[1], 9)):
+    twins(m, Part().join(tube([(.25, .84, BASE), (.27, 1.04, BASE), (.39, 1.06, BASE)], .032, 5), slot=CREAM)), m.join(line((-.27, 1.04, BASE), (.27, 1.04, BASE), .028, 5), slot=CREAM)
+    for low, high in (SHOCK_F, SHOCK_R):
         cup = Part()
         for e in (-1, 1): cup.join(box(.13, .115, .016), (0, -.055, e * .038), slot=STEEL)
         cup.join(chamfer(.14, .022, .10, .008), (0, .052, 0), slot=STEEL)
-        twins(m, cup, (x, y, z), (0, 0, tilt))
-    m.join(chamfer(.80, .035, .40, .012), (0, 1.68, -.155), (-12, 0, 0), slot=TEAL)
+        twins(m, cup, high, aim(low, high))
+    m.join(chamfer(.80, .035, .34, .012), (0, 1.685, -.20), (-12, 0, 0), slot=TEAL)
     twins(m, Part().join(line((.0, 1.02, -1.20), (.0, 1.26, -1.40), .026, 5), slot=STEEL), (.10, 0, 0))                      # Carrier of the spare wheel.
     m.join(cylinder(.075, .10, 8), add(SPARE, (0, -.045, .115)), (90 + SPARE_TILT, 0, 0), slot=STEEL)
     return m
@@ -179,8 +183,8 @@ def engine():
     head = Part()
     for k in range(4): head.join(box(.23 - .012 * k, .030, .50), (0, .055 * k, 0), slot=ALU)
     head.join(box(.17, .20, .44), slot=STEEL).join(chamfer(.20, .075, .46, .025), (0, .20, 0), slot=ORANGE)
-    twins(m, head, (.13, .24, 0), (0, 0, -42))
-    pipe = bends([(.26, .30, -.02), (.42, .20, -.10), (.40, .16, -.42), (.45, .60, -.78)], 2, .10)
+    twins(m, head, (.105, .24, 0), (0, 0, -34))
+    pipe = bends([(.26, .30, -.02), (.43, .20, -.12), (.53, .20, -.40), (.545, .50, -.74)], 2, .10)
     twins(m, Part().join(tube(pipe, [.046] * (len(pipe) - 1) + [.078], 7), slot=ALU))
     horn = Part().join(lathe([(.034, 0), (.038, .20), (.072, .27), (.034, .23)], 8), slot=ALU)
     for z in (-.12, .12): twins(m, horn, (.075, .42, z), (0, 0, -9))
@@ -209,7 +213,10 @@ def bottle():
 
 def body():
     """Everything that is fixed to the body, as one mesh about its own origin."""
-    m = Part().join(hull()).join(cage()).join(seat()).join(engine(), (0, .60, -.88))
+    _hull[0] = Part.made
+    m = Part().join(hull())
+    _hull[1] = Part.made
+    m.join(cage()).join(seat()).join(engine(), (0, .60, -.88))
     small, big = lamp(), lamp(.105)
     for i in range(5): m.join(small, ((i - 2) * .172, 1.80 - .012 * (i - 2) ** 2, .02 - .012 * (i - 2) ** 2))
     twins(m, big, (.235, .915, 1.36))
@@ -226,7 +233,7 @@ def steering_wheel(r=.165):
     return m.join(cylinder(.045, .03, 8), (0, -.012, 0), slot=ORANGE)
 
 
-WHIP, WIND = 1.05, .42
+WHIP, WIND = .94, .38
 def antenna(): return Part().join(tube([(0, WHIP * t, -WIND * t * t) for t in (0, .2, .4, .6, .8, 1)], [.022, .014, .012, .011, .010, .008], 4), slot=STEEL)
 
 
@@ -261,12 +268,14 @@ def rod(size, r=.018):
     return Part().join(lathe([(0, -size), (r, -size), (r, -.075), (r * 4.0, -.07), (r * 4.0, -.04), (r * 1.6, -.03), (r * 1.6, .03), (0, .03)], 7, crease=30), slot=ALU)
 
 
-def front_arm():
-    """A wishbone toward +X. Its inner joint, about which it turns, is the origin."""
+def front_arm(upper=False):
+    """A wishbone toward +X. The spring passes between the legs of the upper one. Its inner joint, about which it turns, is the origin."""
     (xi, yi), (xo, yo) = ARM_F
     l, d, m = xo - xi, yo - yi, Part()
-    for e in (-1, 1): m.join(line((0, 0, e * .15), (l, d, e * .02), .024, 5), slot=TEAL)
-    return m.join(line((l * .62, d * .62 + .012, -.075), (l * .62, d * .62 + .012, .075), .018, 4), slot=TEAL)
+    if upper: l, d = l * .93, d * .93
+    for e in (-1, 1): m.join(line((0, 0, e * (.19 if upper else .15)), (l, d, e * (.085 if upper else .02)), .024, 5), slot=TEAL)
+    t, w = (1, .085) if upper else (.705, .07)
+    return m.join(line((l * t, d * t, -w), (l * t, d * t, w), .022, 4), slot=TEAL)
 
 
 def upright():
@@ -282,7 +291,7 @@ def trailing_arm():
     for y, r in ((0, .036), (.10, .024)): m.join(tube([(0, 0, 0), (a[0] * .45, a[1] * .45 + y, a[2] * .5), (a[0], a[1] + y * .5, a[2])], r, 6), slot=TEAL)
     m.join(cylinder(.075, .10, 8), (a[0] - .06, a[1], a[2]), (0, 0, -90), slot=STEEL).join(cylinder(.042, .12, 6), (-.06, 0, 0), (0, 0, -90), slot=STEEL)
     m.join(line((a[0] - .10, a[1] + .03, SHOCK_R[0][2] - ARM_R[0][2]), (a[0] - .02, a[1] + .02, SHOCK_R[0][2] - ARM_R[0][2]), .03, 5), slot=STEEL)      # Foot of the spring.
-    hub, r, x0, x1 = (0, REAR["r"] - ARM_R[0][1], ARM_R[1][2] - ARM_R[0][2]), REAR["r"] + .055, .655 - ARM_R[0][0], 1.085 - ARM_R[0][0]
+    hub, r, x0, x1 = (0, REAR["r"] - ARM_R[0][1], ARM_R[1][2] - ARM_R[0][2]), REAR["r"] + .055, .625 - ARM_R[0][0], 1.085 - ARM_R[0][0]
     rows = []
     for i in range(7):                               # Over the top of the wheel and down behind it.
         t = i / 6
@@ -304,7 +313,7 @@ def long(shock): return length(sub(shock[1], shock[0]))
 FOOT = .075                                          # The spring stands this far above the lower mount and ends this far below the upper one.
 COIL = {"f": long(SHOCK_F) - FOOT * 2 + .005, "r": long(SHOCK_R) - FOOT * 2 + .005}
 SHAPES = {
-    "body": body, "wheel f": lambda: wheel(FRONT["r"], FRONT["w"]), "wheel r": lambda: wheel(REAR["r"], REAR["w"]), "arm": front_arm, "upright": upright, "trailing": trailing_arm,
+    "body": body, "wheel f": lambda: wheel(FRONT["r"], FRONT["w"]), "wheel r": lambda: wheel(REAR["r"], REAR["w"]), "arm": front_arm, "arm up": lambda: front_arm(True), "upright": upright, "trailing": trailing_arm,
     "damper f": lambda: damper(.30), "damper r": lambda: damper(.42), "rod f": lambda: rod(.33), "rod r": lambda: rod(.44), "coil f": lambda: coil(COIL["f"], .075, .016, 5), "coil r": lambda: coil(COIL["r"], .088, .019, 6),
     "steering": steering_wheel, "antenna": antenna, **{f"flag {k + 1}": (lambda k=k: flag(k)) for k in range(FLAGS)}}
 _made = {}
@@ -331,7 +340,7 @@ def parts():
         (xi, yi), _ = ARM_F
         def flip(p): return (e * p[0], *p[1:])
         out += [(f"Upright F{side}", m + "upright", "Body", shift((e * FRONT["x"], FRONT["r"], BASE)), (0, 0, 0)), (f"Wheel F{side}", m + "wheel f", f"Upright F{side}", (0, 0, 0), (0, 0, 0)),
-                (f"Lower Arm F{side}", m + "arm", "Body", shift((e * xi, yi, BASE)), (0, 0, 0)), (f"Upper Arm F{side}", m + "arm", "Body", shift((e * xi, yi + .15, BASE)), (0, 0, 0)),
+                (f"Lower Arm F{side}", m + "arm", "Body", shift((e * xi, yi, BASE)), (0, 0, 0)), (f"Upper Arm F{side}", m + "arm up", "Body", shift((e * xi, yi + .15, BASE)), (0, 0, 0)),
                 (f"Trailing Arm R{side}", m + "trailing", "Body", shift(flip(ARM_R[0])), (0, 0, 0)),
                 (f"Wheel R{side}", m + "wheel r", f"Trailing Arm R{side}", (e * (REAR["x"] - ARM_R[0][0]), REAR["r"] - ARM_R[0][1], ARM_R[1][2] - ARM_R[0][2]), (0, 0, 0))]
         for end, shock, k in (("F", SHOCK_F, "f"), ("R", SHOCK_R, "r")):
@@ -386,3 +395,1060 @@ def shock(out, name, e, low, high, kind):
     out[f"Damper {name}"] = {"translation": shift(low), "rotation": turn}
     out[f"Rod {name}"] = {"rotation": turn}
     out[f"Spring {name}"] = {"scale": (1, (length(sub(high, low)) - FOOT * 2 + .005) / COIL[kind], 1)}
+
+
+# ---- Motion --------------------------------------------------------------
+FPS = 30
+ROLL = (8, 7)                                        # Turns of the front and rear wheels over the same way, 21.6 m: no slip, and both end where they began.
+
+
+def flow(keys, t):
+    """A smooth line through (time, value) pairs, level at both ends."""
+    if t <= keys[0][0]: return keys[0][1]
+    if t >= keys[-1][0]: return keys[-1][1]
+    i = max(k for k in range(len(keys) - 1) if keys[k][0] <= t)
+    def slope(k): return 0.0 if k in (0, len(keys) - 1) else (keys[k + 1][1] - keys[k - 1][1]) / (keys[k + 1][0] - keys[k - 1][0])
+    (a, p), (b, q) = keys[i], keys[i + 1]
+    h, u = b - a, (t - a) / (b - a)
+    return p * (1 + 2 * u) * (1 - u) ** 2 + slope(i) * h * u * (1 - u) ** 2 + q * u * u * (3 - 2 * u) + slope(i + 1) * h * u * u * (u - 1)
+
+
+def waves(t, turns, size):
+    """The pennant: a wave that runs out along its four pieces. t from 0 to 1 is one loop."""
+    return [size * (.35 + .22 * k) * sin(tau * turns * t - 1.25 * k) for k in range(FLAGS)]
+
+
+def idle(f, n):
+    t = f / n                                        # The engine shakes fast and small, over one slow breath.
+    return dict(y=.0035 * sin(tau * 15 * t) + .004 * sin(tau * t), roll=.32 * sin(tau * 15 * t + 1) + .15 * sin(tau * 2 * t), pitch=.10 * sin(tau * 10 * t),
+                flutter=waves(t, 2, 22), sway=1.6 * sin(tau * 2 * t))
+
+
+def bump(way, side):
+    """Height of the ground, never below zero, that repeats after one loop."""
+    return .042 * max(0, sin(tau * 5 * way + side * .9)) ** 2 + .034 * max(0, sin(tau * 8 * way + 2 - side * 1.4)) ** 2 + .020 * max(0, sin(tau * 13 * way + side)) ** 2
+
+
+def drive(f, n):
+    t, lag = f / n, 2 * BASE / (ROLL[0] * tau * FRONT["r"])
+    ground = [bump(t, 0), bump(t, 1), bump(t - lag, 0), bump(t - lag, 1)]
+    late = [bump(t - .012 - d, k) for d, k in ((0, 0), (0, 1), (lag, 0), (lag, 1))]
+    return dict(y=.55 * sum(late) / 4, pitch=.62 * ((late[0] + late[1]) - (late[2] + late[3])) / 2 / (2 * BASE) * 180 / pi, roll=-.6 * ((late[0] + late[2]) - (late[1] + late[3])) / 2 / 1.7 * 180 / pi,
+                ground=ground, spin=(360 * ROLL[0] * t, 360 * ROLL[1] * t), flutter=waves(t, 8, 30), sway=-5 + 2.2 * sin(tau * 5 * t), steer=1.2 * sin(tau * 2 * t))
+
+
+AIR = dict(y=.27, pitch=2.0)                         # The pose in the air, in which "Jump" ends and "Landing" begins. A game adds the flight itself.
+
+
+def jump(f, n):
+    return dict(y=flow([(0, 0), (6, -.13), (12, .16), (17, AIR["y"]), (n, AIR["y"])], f), pitch=flow([(0, 0), (6, -1.2), (12, 4.5), (18, 2.6), (n, AIR["pitch"])], f),
+                spin=(360 * 2 * f / n, 360 * 2 * f / n), flutter=waves(f / n, 3, 34), sway=flow([(0, 0), (6, 5), (13, -9), (n, 0)], f))
+
+
+def landing(f, n):
+    return dict(y=flow([(0, AIR["y"]), (4, -.13), (8, -.14), (14, .055), (20, -.035), (26, .012), (n, 0)], f), pitch=flow([(0, AIR["pitch"]), (4, 1.0), (9, -1.6), (15, .9), (21, -.4), (n, 0)], f),
+                spin=(360 * 2 * f / n, 360 * 2 * f / n), flutter=waves(f / n, 3, 30), sway=flow([(0, 0), (6, 13), (13, -8), (20, 4), (n, 0)], f))
+
+
+def dune(f, n):
+    """The show clip: over the crest of a dune, a moment in the air, the springs take the landing and swing out."""
+    t = f / n
+    y = flow([(0, 0), (8, -.055), (15, -.125), (22, .09), (30, .37), (35, .42), (40, .36), (47, .06), (51, -.135), (55, -.145), (63, .085), (72, -.055), (81, .03), (89, -.012), (n, 0)], f)
+    pitch = flow([(0, 0), (8, 1.0), (15, 4.2), (22, 9.5), (30, 8), (38, 2.5), (47, -1.8), (52, .4), (57, -2.2), (65, 1.7), (74, -.9), (83, .4), (n, 0)], f)
+    roll = flow([(0, 0), (20, -1.2), (34, 3.2), (47, 1.8), (55, -1.6), (65, 1.1), (75, -.5), (n, 0)], f)
+    steer = flow([(0, 18), (16, 14), (32, 3), (46, 10), (60, 23), (76, 16), (n, 18)], f)
+    return dict(y=y, pitch=pitch, roll=roll, steer=steer, spin=(360 * ROLL[0] * t, 360 * ROLL[1] * t), flutter=waves(t, 9, 32), sway=flow([(0, -4), (16, 4), (26, -13), (40, 2), (52, 15), (60, -12), (70, 6), (80, -7), (n, -4)], f))
+
+
+CLIPS = {"Idle": (idle, 60, 1), "Drive": (drive, 96, 2), "Jump": (jump, 24, 1), "Landing": (landing, 32, 1), "Dune Bounce": (dune, 96, 2)}          # Motion, frames, step between keys.
+
+
+def quaternion(degrees):
+    q = (0.0, 0.0, 0.0, 1.0)
+    for axis, a in enumerate(degrees):               # About X first, then Y, then Z.
+        r = [0.0, 0.0, 0.0, cos(a * pi / 360)]
+        r[axis] = sin(a * pi / 360)
+        q = product(r, q)
+    return q
+
+
+def product(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def curves(clip):
+    """{(object, channel): [(frame, value)]}. What stands still in a clip gets one key at each end, so that no clip leaves a trace in the next."""
+    motion, n, step = CLIPS[clip]
+    out = {}
+    for f in range(0, n + 1, step):
+        for name, change in pose(**motion(f, n)).items():
+            for channel in ("translation", "rotation", "scale"):
+                if channel not in change: continue
+                v = change[channel]
+                if channel == "rotation":
+                    v = quaternion(v)
+                    if "spin" in change: v = product(v, quaternion((0, change["spin"], 0)))
+                    before = out.get((name, channel))
+                    if before and sum(a * b for a, b in zip(before[-1][1], v)) < 0: v = tuple(-c for c in v)
+                out.setdefault((name, channel), []).append((f, tuple(round(c, 5) for c in v)))
+    return {k: thinned(v) for k, v in out.items()}
+
+
+def thinned(keys, off=.0009):
+    """Leave out keys that a straight line between their neighbours meets anyway. A turn stays below 100 degrees from key to key."""
+    kept, start = [keys[0]], 0
+    for i in range(2, len(keys)):
+        (f0, a), (f1, b) = keys[start], keys[i]
+        def misses(k):
+            u = (keys[k][0] - f0) / (f1 - f0)
+            return max(abs(p + (q - p) * u - r) for p, q, r in zip(a, b, keys[k][1])) > off
+        if (len(a) == 4 and sum(p * q for p, q in zip(a, b)) < .65) or any(misses(k) for k in range(start + 1, i)):
+            start = i - 1
+            kept.append(keys[start])
+    return kept + [keys[-1]]
+
+
+# ---- Into the app --------------------------------------------------------
+def finish(part, layout=None, hard=32):
+    """Weld a part, split what is strongly bent, and find its hard edges, where smooth shading stops. The surface stays whole, so that
+    lower detail levels do not tear. layout: {number of a face: [corner places in the picture]}. Returns points, faces, places and hard edges."""
+    where, ids, faces, uvs, slots = {}, [], [], [], []
+    for p in part.points: ids.append(where.setdefault(tuple(round(c, 4) for c in p), len(where)))
+    points = list(where)
+    for f, slot, (n, turned) in zip(part.faces, part.slots, part.source):
+        place = layout[n] if layout else [(p[0] * .1 % 1, p[2] * .1 % 1) for p in (points[ids[i]] for i in f)]
+        if layout and turned: place = place[::-1]
+        ring = [(ids[i], w) for i, w in zip(f, place)]
+        ring = [c for c, before in zip(ring, ring[-1:] + ring[:-1]) if c[0] != before[0]]
+        if len({c[0] for c in ring}) < 3: continue
+        pieces = [ring]
+        if len(ring) == 4:
+            p = [points[c[0]] for c in ring]
+            if dot(flat(p[:3]), flat([p[0], p[2], p[3]])) < .995:
+                pieces = [ring[:3], [ring[0], ring[2], ring[3]]] if length(sub(p[0], p[2])) <= length(sub(p[1], p[3])) else [ring[1:], [ring[3], ring[0], ring[1]]]
+        for piece in pieces:
+            if length(area(p := [points[c[0]] for c in piece])) < 1e-9: continue
+            faces.append([c[0] for c in piece]), uvs.append([c[1] for c in piece]), slots.append(slot)
+    normals, edges, around = [flat([points[i] for i in f]) for f in faces], {}, {}
+    for n, f in enumerate(faces):
+        for i, j in zip(f, f[1:] + f[:1]): edges.setdefault((min(i, j), max(i, j)), []).append((n, i))
+        for i in f: around.setdefault(i, []).append(n)
+    soft, sharp, limit = {}, set(), cos(hard * pi / 180)
+    for pair, both in edges.items():
+        if len(both) == 2 and both[0][1] != both[1][1]:
+            if dot(normals[both[0][0]], normals[both[1][0]]) < limit or slots[both[0][0]] != slots[both[1][0]]: sharp.add((both[0][0], pair))
+            for i in pair: soft.setdefault((i, both[0][0]), []).append(both[1][0]), soft.setdefault((i, both[1][0]), []).append(both[0][0])
+    out, new = [], [[0] * len(f) for f in faces]
+    for i, near in around.items():
+        left = set(near)
+        while left:
+            fan = [left.pop()]
+            for n in fan:
+                for o in soft.get((i, n), ()):
+                    if o in left: left.discard(o), fan.append(o)
+            for n in fan: new[n][faces[n].index(i)] = len(out)
+            out.append(points[i])
+    order, marks = {}, []                            # The app counts edges in the order in which the faces first show them.
+    for n, (f, old) in enumerate(zip(new, faces)):
+        for i, j, a, b in zip(f, f[1:] + f[:1], old, old[1:] + old[:1]):
+            k = order.setdefault((min(i, j), max(i, j)), len(order))
+            if (n, (min(a, b), max(a, b))) in sharp: marks.append(k)
+    return out, new, uvs, marks
+
+
+def area(p):
+    n = (0, 0, 0)
+    for a, b in zip(p[1:], p[2:]): n = add(n, cross(sub(a, p[0]), sub(b, p[0])))
+    return n
+
+
+def flat(p): return unit(area(p)) if length(area(p)) > 1e-12 else (0, 1, 0)
+
+
+def assemble(s, material, layout=None):
+    """Put the buggy together under one empty that stands on the ground."""
+    s.tool("object_add_empty", name="Canyon Buggy", translation=[0, 0, 0])
+    first, done = {}, {}
+    for name, kind, parent, at, turn in parts():
+        if kind in first: s.tool("object_duplicate", object=first[kind], linked=True, newName=name)
+        else:
+            points, faces, uvs, marks = done.setdefault(kind, finish(shape(kind), layout))
+            key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}"))
+            s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": [
+                {"op": "mesh.add", "id": key, "meshID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}/mesh")), "name": name, "positions": b64("d", (v for p in points for v in p)),
+                 "counts": b64("I", (len(f) for f in faces)), "indices": b64("I", (i for f in faces for i in f)), "uvs": b64("f", (v for f in uvs for w in f for v in w)), "materials": b64("I", [0] * len(faces))},
+                {"op": "mesh.edit", "id": key, "operation": "shadeSmooth", "target": "all"}, *([{"op": "mesh.edit", "id": key, "operation": "markSharp", "edges": marks}] if marks else [])]}, separators=(",", ":")))
+            s.tool("material_assign", object=name, material=material, slot=0)
+            first[kind] = name
+        s.tool("object_reparent", object=name, parent=parent, preserveWorld=False)
+        s.place(name, at, turn)
+
+
+def animate(s, show="Dune Bounce"):
+    for clip, (_, n, _) in CLIPS.items():
+        s.tool("clip_create", name=clip, fps=FPS, startFrame=0, endFrame=n - 1, terminalKeyFrame=n)
+        for (name, channel), keys in curves(clip).items():
+            for f, v in keys: s.tool("keyframe_insert", clip=clip, object=name, channel=channel, frame=f, value=list(v))
+    s.tool("animation_clip", clip=show, activate=True)
+
+
+def game_ready(s):
+    """Detail levels and collision shapes."""
+    names = {n: k.lstrip("-") for n, k, *_ in parts()}
+    for name, kind in names.items():
+        levels = [{"triangles": .5, "below": .35}, {"triangles": .25, "below": .15}] if kind not in ("antenna", "arm", "arm up", "upright") and kind[:4] != "flag" else []
+        shape = [{"shape": "sphere", "radius": REAR["r"] if kind == "wheel r" else FRONT["r"]}] if kind[:5] == "wheel" and name != "Spare Wheel" else [{"shape": "convex"}] if name in ("Body", "Spare Wheel") else []
+        if levels or shape: s.tool("game_asset_set", objects=[name], levels=levels, collision=shape)
+
+
+# ---- Hand-painted pictures -----------------------------------------------
+# One set for the whole buggy: color, relief, and gloss (red: occlusion, green: roughness, blue: metal), with a small one for the lamps' glow.
+# Every face lies unfolded in it at its true proportions. Soft light from above, hollows and dust are worked out on a net of points over
+# each face. Livery, worn edges and brush strokes follow for each dot of the picture.
+SIZE = 2048
+SAND = (206, 142, 92)
+#            base             in the shade    in the light     gloss metal  wear   chips through to
+PAINT = {
+    CREAM:   ((236, 212, 168), (176, 124, 98), (255, 240, 208), .50, 0.0, .85, (96, 74, 66)),
+    TEAL:    ((20, 116, 120), (14, 56, 82), (74, 178, 164), .46, 0.0, .85, (52, 58, 66)),
+    RUBBER:  ((47, 46, 53), (25, 24, 33), (86, 82, 84), .88, 0.0, .55, None),
+    STEEL:   ((84, 88, 98), (42, 42, 56), (140, 146, 152), .46, .55, .70, None),
+    ALU:     ((176, 176, 178), (92, 88, 102), (226, 224, 216), .36, .75, .60, None),
+    ORANGE:  ((240, 104, 26), (168, 48, 26), (255, 164, 74), .42, 0.0, .70, (110, 48, 34)),
+    LEATHER: ((116, 68, 44), (58, 32, 32), (172, 112, 74), .66, 0.0, .50, None),
+    GLASS:   ((255, 188, 84), (226, 120, 40), (255, 232, 160), .18, 0.0, 0.0, None),
+    BLACK:   ((50, 48, 55), (26, 24, 32), (84, 82, 88), .75, 0.0, .40, None),
+    PLATE:   ((226, 208, 174), (180, 150, 122), (240, 226, 198), .50, 0.0, .60, (96, 74, 66)),
+    FLAG:    ((244, 104, 24), (186, 56, 24), (255, 150, 60), .85, 0.0, 0.0, None)}
+STANDS = {"body": MIDDLE, "arm": .47, "arm up": .62, "upright": .43, "trailing": .50, "damper f": .46, "damper r": .56, "rod f": 1.0, "rod r": 1.27}
+FINER = {"wheel f": 1.35, "wheel r": 1.35, "antenna": .7, "steering": .8}
+_hull = [0, 0]                                       # First and last number of the faces of the tub, for its livery.
+
+
+def spot(p): return tuple(round(c, 4) for c in p)
+
+
+def originals():
+    """{number: (kind, points, slot)} for each face that needs a place, and {kind: {edge: [(normal, middle, slot)]}} over all faces."""
+    faces, edges = {}, {}
+    for kind in SHAPES:
+        m, net = shape(kind), {}
+        for f, slot, (n, turned) in zip(m.faces, m.slots, m.source):
+            p = [m.points[i] for i in f]
+            if length(area(p)) > 1e-10:
+                note = (flat(p), tuple(sum(q[k] for q in p) / len(p) for k in range(3)), slot, n)
+                keys = [spot(q) for q in p]
+                for a, b in zip(keys, keys[1:] + keys[:1]):
+                    if a != b: net.setdefault((min(a, b), max(a, b)), []).append(note)
+            if n not in faces or (faces[n][3] and not turned): faces[n] = (kind, p[::-1] if turned else p, slot, turned)
+        edges[kind] = net
+    return {n: f[:3] for n, f in faces.items()}, edges
+
+
+def level(p):
+    """A polygon laid flat, in metres."""
+    n = flat(p)
+    u = unit(max((sub(b, a) for a, b in zip(p, p[1:] + p[:1])), key=length))
+    v = cross(n, u)
+    return [(dot(sub(q, p[0]), u), dot(sub(q, p[0]), v)) for q in p]
+
+
+def overlap(p, q, slack=2e-4):
+    """Whether two flat convex shapes cover each other."""
+    for ring in (p, q):
+        for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+            l = hypot(bx - ax, by - ay)
+            if l < 1e-7: continue
+            nx, ny = (by - ay) / l, (ax - bx) / l
+            i = [x * nx + y * ny for x, y in p]
+            j = [x * nx + y * ny for x, y in q]
+            if max(i) <= min(j) + slack or max(j) <= min(i) + slack: return False
+    return True
+
+
+def unfold(faces, roomy, fold=66, reach=.8, fill=.42):
+    """Cut the faces into charts and lay each out flat, edge to edge. Returns [{number: [(x, y)]}]."""
+    beside, sizes = {}, {n: length(area(p)) / 2 for n, (_, p, _) in faces.items()}
+    for n, (kind, p, slot) in faces.items():
+        keys = [spot(q) for q in p]
+        for i, (a, b) in enumerate(zip(keys, keys[1:] + keys[:1])):
+            if a != b: beside.setdefault((kind, slot, min(a, b), max(a, b)), []).append((n, i))
+    normals, limit, left, charts = {n: flat(f[1]) for n, f in faces.items()}, cos(fold * pi / 180), set(faces), []
+    for seed in sorted(faces, key=lambda n: (-sizes[n], n)):
+        if seed not in left: continue
+        left.discard(seed)
+        chart, total, queue = {seed: level(faces[seed][1])}, sizes[seed], [seed]
+        box_ = [f(c[k] for c in chart[seed]) for f in (min, max) for k in (0, 1)]
+        for n in queue:
+            kind, p, slot = faces[n]
+            for i in range(len(p)):
+                j = (i + 1) % len(p)
+                a, b = spot(p[i]), spot(p[j])
+                for o, k in beside.get((kind, slot, min(a, b), max(a, b)), ()):
+                    if o not in left or dot(normals[n], normals[o]) < limit: continue
+                    q = level(faces[o][1])
+                    l, (qa, qb) = (k + 1) % len(q), (q[k], q[(k + 1) % len(q)])
+                    if spot(faces[o][1][k]) != b: continue          # Neighbours run along a shared edge in opposite directions.
+                    (ax, ay), (bx, by) = chart[n][j], chart[n][i]
+                    turn = atan2(by - ay, bx - ax) - atan2(qb[1] - qa[1], qb[0] - qa[0])
+                    c, s = cos(turn), sin(turn)
+                    laid = [(ax + (x - qa[0]) * c - (y - qa[1]) * s, ay + (x - qa[0]) * s + (y - qa[1]) * c) for x, y in q]
+                    new = [min(box_[0], *(x for x, _ in laid)), min(box_[1], *(y for _, y in laid)), max(box_[2], *(x for x, _ in laid)), max(box_[3], *(y for _, y in laid))]
+                    w, h = new[2] - new[0], new[3] - new[1]
+                    if max(w, h) > reach or total + sizes[o] < fill * w * h or any(overlap(laid, other) for other in chart.values()): continue
+                    left.discard(o), queue.append(o)
+                    chart[o], total, box_ = laid, total + sizes[o], new
+        # Turn the chart so that its frame is as small as possible, and lie it down.
+        best = None
+        for a in {round(atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]) % (pi / 2), 3) for q in chart.values()}:
+            c, s = cos(a), sin(a)
+            x, y = [p[0] * c + p[1] * s for q in chart.values() for p in q], [p[1] * c - p[0] * s for q in chart.values() for p in q]
+            w, h = max(x) - min(x), max(y) - min(y)
+            if best is None or w * h < best[0] - 1e-9: best = (w * h, c, s, min(x), min(y), w, h)
+        _, c, s, x0, y0, w, h = best
+        chart = {n: [(x * c + y * s - x0, y * c - x * s - y0) for x, y in q] for n, q in chart.items()}
+        if h > w: chart, w, h = {n: [(h - y, x) for x, y in q] for n, q in chart.items()}, h, w
+        k = FINER.get(faces[seed][0], 1) * {PLATE: 1.9, GLASS: 1.3, FLAG: 1.2, BLACK: .7}.get(faces[seed][2], 1)
+        k *= roomy(chart)
+        charts.append(({n: [(x * k, y * k) for x, y in q] for n, q in chart.items()}, w * k, h * k))
+    return charts
+
+
+def pack(charts, gap=6):
+    """The largest scale at which all charts fit into the picture, and where each one lies."""
+    order = sorted(range(len(charts)), key=lambda i: (-charts[i][2], -charts[i][1]))
+    def fits(scale):
+        line, places = [(gap // 2, gap // 2, SIZE - gap)], {}            # The skyline: (x, y, width).
+        for i in order:
+            w, h = int(charts[i][1] * scale) + 2 + gap, int(charts[i][2] * scale) + 2 + gap
+            best = None
+            for a in range(len(line)):
+                x, y, room, b = line[a][0], 0, 0, a
+                if x + w > SIZE - gap // 2: break
+                while room < w and b < len(line):
+                    y, room, b = max(y, line[b][1]), room + line[b][2], b + 1
+                if room >= w and y + h <= SIZE - gap // 2 and (best is None or y + h < best[0]): best = (y + h, x, y)
+            if best is None: return None
+            top, x, y = best
+            places[i] = (x + gap // 2, y + gap // 2)
+            fresh = []
+            for lx, ly, lw in line:
+                if lx + lw <= x or lx >= x + w: fresh.append((lx, ly, lw)); continue
+                if lx < x: fresh.append((lx, ly, x - lx))
+                if lx + lw > x + w: fresh.append((x + w, ly, lx + lw - x - w))
+            fresh.append((x, top, w))
+            line = []
+            for c in sorted(fresh):
+                if line and line[-1][1] == c[1]: line[-1] = (line[-1][0], c[1], line[-1][2] + c[2])
+                else: line.append(c)
+        return places
+    low, high, found = 50.0, 3000.0, None
+    for _ in range(16):
+        mid = (low + high) / 2
+        places = fits(mid)
+        if places: low, found = mid, (mid, places)
+        else: high = mid
+    return found
+
+
+class Shade:
+    """How much of the open sky each spot of a part sees, from a coarse block model of it."""
+    def __init__(self, mesh, cell):
+        self.cell, self.full = cell, set()
+        for f in mesh.faces:
+            p = [mesh.points[i] for i in f]
+            for b, c in zip(p[1:], p[2:]):
+                a, k = p[0], max(1, int(max(length(sub(b, p[0])), length(sub(c, p[0])), length(sub(c, b))) / cell * 1.3))
+                for i in range(k + 1):
+                    for j in range(k + 1 - i): self.full.add(tuple(int((a[q] + (b[q] - a[q]) * i / k + (c[q] - a[q]) * j / k) // cell) for q in range(3)))
+        self.rays = [(cos(2.39996 * i) * sqrt(1 - y * y), y, sin(2.39996 * i) * sqrt(1 - y * y)) for i in range(26) for y in (1 - (i + .5) / 13,)]
+
+    def at(self, p, n):
+        c, full, dark, count = self.cell, self.full, 0.0, 0.0
+        x, y, z = (p[k] + n[k] * c * 1.6 for k in range(3))
+        for dx, dy, dz in self.rays:
+            k = dx * n[0] + dy * n[1] + dz * n[2]
+            if k < 0: dx, dy, dz, k = -dx, -dy, -dz, -k
+            count += k
+            for far in (1.4, 2.8, 4.8, 8, 13):
+                d = far * c
+                if (int((x + dx * d) // c), int((y + dy * d) // c), int((z + dz * d) // c)) in full:
+                    dark += k * (1 - far / 17)
+                    break
+        return 1 - dark / count
+
+
+def rad(degrees): return degrees * pi / 180
+def blend(a, b, t): return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+
+
+def wash(kind, slot, p, n, open_, mid):
+    """Soft colour at one spot: (red, green, blue, dust, open)."""
+    base, dim, lit = PAINT[slot][:3]
+    drift = fbm(p[0] * 3.1 + mid, p[1] * 3.1, p[2] * 3.1)
+    if kind in STANDS:
+        up, high = .5 + .5 * n[1], clamp((p[1] + STANDS[kind] - .30) / 1.3, 0, 1)
+        dust = smoothstep(.95, .38, p[1] + STANDS[kind] + .16 * drift) * .62 + .20 * max(0, n[1]) * (1 - high) + .10 * max(0, drift)
+    elif kind[:5] == "wheel":
+        r, full = hypot(p[1], p[2]), (FRONT if kind[-1] == "f" else REAR)["r"]
+        up, high = .55 + .2 * n[0], .5
+        if slot == RUBBER:                           # Sand sits between the blocks. Their tops are rubbed clean.
+            up, dust = .30 + .55 * smoothstep(full - .05, full, r), .30 * smoothstep(full - .012, full - .052, r) * smoothstep(full * .60, full * .80, r) + .16 * smoothstep(full * .75, full * .55, r) + .10 * drift
+        else: dust = .24 + .30 * smoothstep(.9, .4, open_) + .15 * drift
+    else: up, high, dust = .5 + .35 * n[1], .6, .08
+    light = clamp(.10 + .52 * up + .42 * high + .16 * drift, 0, 1) * (.35 + .65 * smoothstep(.30, .95, open_))
+    c = blend(dim, base, clamp(light / .52, 0, 1)) if light < .52 else blend(base, lit, clamp((light - .52) / .55, 0, 1) * .8)
+    if slot in (GLASS, FLAG, PLATE): dust *= .2
+    dust = clamp(dust, 0, .8)
+    return (*blend(c, tuple(v * (.55 + .5 * light) for v in SAND), dust), dust, open_)
+
+
+# ---- Livery: what is drawn on the parts, crisp ---------------------------
+def stroke(x, y, a, b, wide):
+    """Signed distance to a thick line, below zero inside."""
+    px, py, bx, by = x - a[0], y - a[1], b[0] - a[0], b[1] - a[1]
+    t = clamp((px * bx + py * by) / (bx * bx + by * by), 0, 1)
+    return hypot(px - bx * t, py - by * t) - wide
+
+
+def sign(x, y):
+    """Our own sign: a sun that sets behind two flat-topped rocks. x and y from -1 to 1. Returns "sun", "rock" or None."""
+    foot = .16 * smoothstep(-.25, -.8, y)                 # Each rock widens toward its foot.
+    if -.86 < y and (y < -.62 and abs(x) < .98 or y < -.10 and abs(x + .52) < .30 + foot or y < .20 and abs(x - .38) < .36 + foot): return "rock"
+    d = hypot(x, y + .06)
+    return "sun" if d < .56 and y > -.62 or (.70 < d < .95 and y > .02 and (atan2(y + .06, x) * 18 / tau) % 1 < .5) else None
+
+
+PLATE_INK, TEAL_INK, ORANGE_INK, CREAM_INK = (8, 52, 64), (18, 98, 106), (236, 98, 26), (250, 232, 198)
+
+
+def livery(kind, slot, n, tub):
+    """What is drawn on this face, if anything: a function of the spot that returns (ink or None, strength, relief, gloss or None)."""
+    if slot == PLATE and n[2] > .5:
+        def draw(x, y, z):
+            u, v = x / .17, ((y - (.475 - MIDDLE)) * cos(rad(16)) - (z - 1.725) * sin(rad(16)) - .105) / .105
+            rim = max(abs(x) - .158, abs(v) * .105 - .093)
+            if -.0055 < rim < 0: return PLATE_INK, .95, 0, None
+            if hypot(abs(u) - .86, abs(v) - .78) * .105 < .0065: return (70, 66, 74), .9, .5, .4
+            d = min(stroke(u * 1.62, v, (.30, .50), (1.02, .50), .12), stroke(u * 1.62, v, (1.02, .50), (.56, -.56), .12))
+            if d < 0: return PLATE_INK, .95, .25, None
+            mark = sign((u + .42) / .40, v / .66)
+            return ({"sun": ORANGE_INK, "rock": PLATE_INK}[mark], .95, .15, None) if mark else None
+        return draw
+    if kind[:4] == "flag":
+        k = int(kind[-1]) - 1
+        def draw(x, y, z):
+            along = k * FLAG_LONG - z
+            if along < .035: return CREAM_INK, .92, 0, None
+            mark = sign((along - .205) / .115 * (1 if n[0] < 0 else -1), y / .115)
+            if mark: return ({"sun": CREAM_INK, "rock": TEAL_INK}[mark], .92, 0, None)
+            edge = FLAG_HIGH / 2 * (1 - .09 * along / FLAG_LONG) - abs(y)
+            return ((190, 62, 22), .55, -.2, None) if edge < .007 else None
+        return draw
+    if tub and slot == CREAM:
+        def draw(x, y, z):
+            y, side = y + MIDDLE, abs(x)
+            relief, ink, strength, gloss = 0, None, 0, None
+            line_ = .575 + .025 * z + .235 * smoothstep(.95, -.05, z)                        # The turquoise flank sweeps up toward the scoop.
+            above = y - line_
+            hood = n[1] > .55 and z > .32
+            if not hood and z < 1.44:
+                if above < 0: ink, strength = blend(TEAL_INK, (30, 134, 132), clamp(1 + above * 5, 0, 1)), .93
+                elif .012 < above < .030: ink, strength = ORANGE_INK, .92
+            if hood or z >= 1.44:                                                          # A stripe along the middle, over the pressed ridge of the nose.
+                w = .050 + .030 * smoothstep(1.4, .4, z)
+                if side < w: ink, strength = TEAL_INK, .93
+                elif w + .010 < side < w + .022: ink, strength = ORANGE_INK, .92
+                relief += .9 * smoothstep(w + .006, w - .004, side)
+            if hood and .125 < side < .215 and .70 < z < 1.10:                             # Two vents of four slots.
+                t = (z + .25 * side) / .088 % 1
+                d = max(abs(t - .5) - .24, (abs(side - .170) - .040) / .088)
+                if d < 0: ink, strength, relief, gloss = (38, 32, 40), .95, -2.6, .8
+                elif d < .10: relief += 1.0
+            seams = [abs(z - .585)] if n[1] > .3 or y > .60 else []
+            if abs(n[0]) > .4:                                                             # A pressed panel in the side.
+                q = (abs(z + .06) - .29 + .05, abs(y - .735) - .115 + .05)
+                d = hypot(max(q[0], 0), max(q[1], 0)) + min(max(q), 0) - .05
+                if d < -.004: relief -= .7
+                seams.append(abs(d))
+                if abs(d + .020) < .006 and hypot((z * 12.5 % 1 - .5) / 12.5, d + .020) < .0062: relief, ink, strength = relief + 1.4, blend(SAND, (90, 84, 90), .6), .5
+            if seams and min(seams) < .0040: ink, strength, relief = (92, 56, 48), .72, relief - 1.8
+            return ink, strength, relief, gloss
+        return draw
+    if slot == LEATHER and kind == "body" and n[2] > .3:
+        def draw(x, y, z):                                                                 # Stitched channels of the seat.
+            d = abs((x / .075 + .5) % 1 - .5) * .075
+            return (54, 28, 26), .55 * smoothstep(.007, .002, d), -1.8 * smoothstep(.014, .0, d), None
+        return draw
+    return None
+
+
+# ---- Painting ------------------------------------------------------------
+def strokes(n=256):
+    """A tile of soft brush strokes, from -1 to 1."""
+    rng = random.Random(5)
+    rows = [[0.0] * n for _ in range(n)]
+    for _ in range(1500):
+        y, x, long, k, wide = rng.randrange(n), rng.randrange(n), rng.randrange(26, 96), rng.uniform(-.55, .55), rng.choice((1, 2, 2, 3))
+        for j in range(wide):
+            row = rows[(y + j) % n]
+            for i in range(long): row[(x + i) % n] += k * (1 - (2 * i / long - 1) ** 2)
+    top = max(abs(v) for r in rows for v in r)
+    return [[clamp(1.9 * v / top + rng.uniform(-.06, .06), -1, 1) for v in r] for r in rows]
+
+
+def blotches(n=256):
+    """A tile of round, irregular spots, from -1 to 1."""
+    rng, total = random.Random(9), [[0.0] * n for _ in range(n)]
+    for cells, k in ((24, 1.0), (56, .8), (128, .35)):
+        dots, step = [[rng.uniform(-1, 1) for _ in range(cells)] for _ in range(cells)], cells / n
+        for y in range(n):
+            j, fy = int(y * step), y * step % 1
+            fy, a, b, row = fy * fy * (3 - 2 * fy), dots[j], dots[(j + 1) % cells], total[y]
+            for x in range(n):
+                i, fx = int(x * step), x * step % 1
+                fx, o = fx * fx * (3 - 2 * fx), (i + 1) % cells
+                row[x] += k * ((a[i] * (1 - fx) + a[o] * fx) * (1 - fy) + (b[i] * (1 - fx) + b[o] * fx) * fy)
+    return [[clamp(v * .85, -1, 1) for v in r] for r in total]
+
+
+def paint(folder):
+    """Paint the pictures. Returns ({number: [corner places]}, {channel: path})."""
+    faces, edges = originals()
+    shades = {k: Shade(shape(k), .022 if k == "body" else .011) for k in SHAPES}
+    def roomy(chart):                                # What nobody sees well needs less room: insides, and the belly.
+        seen = max(shades[faces[n][0]].at(spot_middle(faces[n][1]), flat(faces[n][1])) * (.55 if flat(faces[n][1])[1] < -.8 and faces[n][0] == "body" else 1) for n in chart)
+        return .45 + .55 * smoothstep(.15, .6, seen)
+    charts = unfold(faces, roomy)
+    scale, places = pack(charts)
+    N, layout = SIZE, {}
+    red, green, blue, rough, metal, sky, glow = (bytearray(N * N) for _ in range(7))
+    relief, owner, tile = array("f", bytes(4 * N * N)), array("H", bytes(2 * N * N)), strokes()
+    spots = blotches()
+    for number, (chart, _, _) in enumerate(charts, 1):
+        ox, oy = places[number - 1]
+        for n, ring in chart.items():
+            kind, p, slot = faces[n]
+            ring = [(ox + 1 + x * scale, oy + 1 + y * scale) for x, y in ring]
+            layout[n] = [(x / N, y / N) for x, y in ring]
+            normal, net, shade_ = flat(p), edges[kind], shades[kind]
+            if length(area(p)) < 1e-10: continue
+            _, _, _, gloss, metallic, wear, chip = PAINT[slot]
+            draw = livery(kind, slot, normal, kind == "body" and _hull[0] < n <= _hull[1])
+            # Hard edges of this face, as lines in the picture with the inside above zero.
+            rims, middle = [], tuple(sum(q[k] for q in p) / len(p) for k in range(3))
+            for i, (a, b) in enumerate(zip(p, p[1:] + p[:1])):
+                ka, kb = spot(a), spot(b)
+                if ka == kb: continue
+                others = [o for o in net.get((min(ka, kb), max(ka, kb)), ()) if o[1] != spot_middle(p)]
+                if others:
+                    o = min(others, key=lambda o: dot(o[0], normal))
+                    if dot(o[0], normal) > .86: continue
+                    bulge = dot(normal, sub(o[1], middle)) < 0
+                else: bulge = True
+                (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+                l = hypot(x1 - x0, y1 - y0)
+                if l < .3: continue
+                rims.append((-(y1 - y0) / l, (x1 - x0) / l, ((y1 - y0) * x0 - (x1 - x0) * y0) / l, bulge))
+            turned = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1])) < 0
+            if turned: rims = [(-a, -b, -c, k) for a, b, c, k in rims]
+            seed = n * 7919 & 255
+            round_ = sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(ring, ring[1:] + ring[:1]))
+            slim = min(1, 2 * length(area(p)) * faces_k(chart, n, p, scale) / max(round_, 1) / 13)            # Narrow faces, like those of a pipe, get narrow worn edges.
+            for k in range(1, len(p) - 1):
+                A, B, C = p[0], p[k], p[k + 1]
+                (ax, ay), (bx, by), (cx, cy) = ring[0], ring[k], ring[k + 1]
+                whole = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+                if abs(whole) < 1e-6: continue
+                cuts = max(1, min(48, ceil(max(length(sub(B, A)), length(sub(C, A)), length(sub(C, B))) / .022)))
+                soft = [[wash(kind, slot, q, normal, shade_.at(q, normal), slot) for j in range(cuts + 1 - i) for q in (tuple(A[z] + (B[z] - A[z]) * i / cuts + (C[z] - A[z]) * j / cuts for z in range(3)),)] for i in range(cuts + 1)]
+                for y in range(max(0, int(min(ay, by, cy) - .5)), min(N, int(max(ay, by, cy) + 1.5))):
+                    v = y + .5
+                    # Where this row crosses the triangle, a little widened.
+                    at_u = ((cy - ay) * -ax - (cx - ax) * (v - ay)) / whole
+                    du = (cy - ay) / whole
+                    at_w = ((bx - ax) * (v - ay) + (by - ay) * ax) / whole
+                    dw = -(by - ay) / whole
+                    lo, hi, eps = 0.0, float(N), 1e-4
+                    for o, d in ((at_u + eps, du), (at_w + eps, dw), (1 + eps - at_u - at_w, -du - dw)):
+                        if d > 1e-12: lo = max(lo, -o / d)
+                        elif d < -1e-12: hi = min(hi, -o / d)
+                        elif o < 0: hi = -1
+                    first, last = ceil(lo - .5), int(hi - .5) if hi >= .5 else -1
+                    row, rubs = tile[(y + seed) & 255], spots[(y + 91 + seed) & 255]
+                    for x in range(first, min(last, N - 1) + 1):
+                        c = x + .5
+                        u, w = at_u + du * c, at_w + dw * c
+                        if u < 0: u = 0.0
+                        if w < 0: w = 0.0
+                        gu, gw = u * cuts, w * cuts
+                        i, j = int(gu), int(gw)
+                        if i + j >= cuts:
+                            i = min(i, cuts - 1)
+                            j = cuts - 1 - i
+                        fu, fw = gu - i, gw - j
+                        s0, s1, s2 = soft[i][j], soft[i + 1][j], soft[i][j + 1]
+                        if fu + fw > 1 and i + j + 2 <= cuts: s0, s1, s2, fu, fw = soft[i + 1][j + 1], s2, s1, 1 - fu, 1 - fw
+                        f0 = 1 - fu - fw
+                        r, g, b = s0[0] * f0 + s1[0] * fu + s2[0] * fw, s0[1] * f0 + s1[1] * fu + s2[1] * fw, s0[2] * f0 + s1[2] * fu + s2[2] * fw
+                        dust, open_ = s0[3] * f0 + s1[3] * fu + s2[3] * fw, s0[4] * f0 + s1[4] * fu + s2[4] * fw
+                        brush, rub, h, gl, me = row[(x + seed) & 255], rubs[(x + seed) & 255], 0.0, gloss, metallic
+                        if draw:
+                            q = draw(A[0] + (B[0] - A[0]) * u + (C[0] - A[0]) * w, A[1] + (B[1] - A[1]) * u + (C[1] - A[1]) * w, A[2] + (B[2] - A[2]) * u + (C[2] - A[2]) * w)
+                            if q:
+                                ink, strength, h, own = q
+                                if ink:
+                                    t, k_ = strength * (1 - .75 * dust), .55 + .45 * open_
+                                    r, g, b = r + (ink[0] * k_ - r) * t, g + (ink[1] * k_ - g) * t, b + (ink[2] * k_ - b) * t
+                                if own: gl = own
+                        k_ = 1 + (.034 if slot in (CREAM, TEAL, PLATE) else .055) * brush
+                        r, g, b = r * k_, g * k_, b * k_
+                        out = 99.0
+                        deep = 99.0
+                        for ea, eb, ec, bulge in rims:
+                            d = ea * c + eb * v + ec
+                            if bulge:
+                                if d < out: out = d
+                            elif d < deep: deep = d
+                        if out < 9:
+                            if out < 0: out = 0.0
+                            h -= .30 * max(0.0, 1 - out / (3.6 * slim)) ** 2 * 3.6 * slim
+                            t = wear * (.35 + .65 * slim) * max(0.0, 1 - out / ((4.4 + 3.0 * rub) * slim)) * (.80 + .20 * brush)
+                            if t > 0:
+                                r, g, b = r + (min(255, r * 1.18 + 46) - r) * t, g + (min(255, g * 1.18 + 44) - g) * t, b + (min(255, b * 1.18 + 38) - b) * t
+                            if chip and out < 9 * (rub - .50) * slim:
+                                r, g, b, me, gl, h = chip[0], chip[1], chip[2], .35, .55, h - .7
+                        if deep < 7:
+                            t = .42 * (1 - max(deep, 0) / 7) ** 2
+                            r, g, b = r * (1 - t), g * (1 - t), b * (1 - t * .85)
+                        if slot == RUBBER or slot == LEATHER: h += .10 * rub
+                        i = y * N + x
+                        red[i], green[i], blue[i] = (0 if q_ < 0 else 255 if q_ > 254 else int(q_ * .25 + .5) * 4 - (q_ > 253.9) for q_ in (r, g, b))
+                        gl += (.92 - gl) * dust * .8 + .07 * brush
+                        rough[i], metal[i] = int(255 * (gl if .05 < gl < 1 else .05 if gl <= .05 else 1)) & 240, int(255 * me * (1 - dust)) & 240
+                        sky[i] = int(255 * clamp(.25 + .80 * open_, 0, 1)) | 7
+                        relief[i], owner[i] = h, number
+                        if slot == GLASS: glow[i] = 255
+    # Relief to slopes. A hollow or a rim shows by how steeply it leaves the plain face. Green points down the picture.
+    slope_x, slope_y, bend = bytearray(b"\x80") * (N * N), bytearray(b"\x80") * (N * N), .42
+    for i in range(N, N * N - N):
+        o = owner[i]
+        if not o: continue
+        h = relief[i]
+        l, r, t, b = (relief[k] if owner[k] == o else None for k in (i - 1, i + 1, i - N, i + N))
+        dx = (r - l) / 2 if l is not None and r is not None else r - h if r is not None else h - l if l is not None else 0
+        dy = (b - t) / 2 if t is not None and b is not None else b - h if b is not None else h - t if t is not None else 0
+        if dx or dy:
+            x, y = clamp(-dx * bend, -1.2, 1.2), clamp(-dy * bend, -1.2, 1.2)
+            k = 127 / sqrt(1 + x * x + y * y)
+            slope_x[i], slope_y[i] = int(128.5 + x * k), int(128.5 + y * k)
+    # Let every chart run out over its border, so that no seam shows when the picture is drawn small.
+    maps = (red, green, blue, rough, metal, sky, slope_x, slope_y, glow)
+    rim = [i for i in range(N, N * N - N) if owner[i] and not (owner[i - 1] and owner[i + 1] and owner[i - N] and owner[i + N])]
+    for _ in range(5):
+        fresh = []
+        for i in rim:
+            for k in (i - 1, i + 1, i - N, i + N):
+                if 0 <= k < N * N and not owner[k]:
+                    owner[k] = owner[i]
+                    fresh.append(k)
+                    for m in maps: m[k] = m[i]
+        rim = fresh
+    for i in range(N * N):
+        if not owner[i]: red[i], green[i], blue[i], rough[i], sky[i] = 120, 98, 82, 160, 255
+    folder.mkdir(parents=True, exist_ok=True)
+    slope_z = bytes(int(127.5 + 127 * sqrt(max(0, 1 - ((x - 128) / 127) ** 2 - ((y - 128) / 127) ** 2))) for x, y in zip(slope_x, slope_y))
+    half = N // 4
+    small = bytearray(half * half * 3)
+    for y in range(half):
+        for x in range(half):
+            if glow[(y * 4 + 2) * N + x * 4 + 2]: small[(y * half + x) * 3:(y * half + x) * 3 + 3] = bytes((255, 142, 34))
+    names = {}
+    for channel, name, size, data in (("baseColor", "Buggy Color", N, (red, green, blue)), ("normal", "Buggy Relief", N, (slope_x, slope_y, slope_z)), ("metallicRoughness", "Buggy Gloss", N, (sky, rough, metal)), ("emissive", "Buggy Glow", half, None)):
+        both = bytearray(size * size * 3)
+        if data:
+            for k in range(3): both[k::3] = data[k]
+        else: both = small
+        names[channel] = picture(folder / f"{name}.png", size, both)
+    return layout, names, scale
+
+
+def faces_k(chart, n, p, scale):
+    """Dots of the picture on one square metre of this face, over two."""
+    ring = [(x * scale, y * scale) for x, y in chart[n]]
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))) / length(area(p)) / 2 / 1.0
+
+
+def spot_middle(p): return tuple(sum(q[k] for q in p) / len(p) for k in range(3))
+
+
+def picture(path, size, data):
+    """Save a color picture. Each row is stored as its change from the row above or from the dot before, whichever packs better."""
+    rows, before = [], bytes(size * 3)
+    for y in range(size):
+        row = bytes(data[y * size * 3:(y + 1) * size * 3])
+        ways = [bytes([kind]) + bytes((a - b) & 255 for a, b in zip(row, other)) for kind, other in ((1, bytes(3) + row[:-3]), (2, before))]
+        rows.append(min(ways, key=lambda w: len(zlib.compress(w, 1))))
+        before = row
+    def chunk(kind, body_): return struct.pack(">I", len(body_)) + kind + body_ + struct.pack(">I", zlib.crc32(kind + body_))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+    return path
+
+
+# ---- The stage: a bend in a red canyon -----------------------------------
+EYE, AIM_AT = (4.35, 1.02, 5.2), (.05, 1.29, -.12)
+SUN = unit((-.80, .42, .50))
+
+
+def tone(r, g, b): return tuple((v / 255 / 12.92 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4) for v in (r, g, b))
+
+
+class Tinted(Mesh):
+    """A mesh with a colour, and how solid it is, at each point."""
+    def __init__(self):
+        super().__init__()
+        self.tint = []
+
+    def point(self, p, ink=(1, 1, 1, 1)):
+        self.tint.append(ink if len(ink) == 4 else (*ink, 1.0))
+        return super().point(p)
+
+    def join(self, other, at=(0, 0, 0), rot=(0, 0, 0), scale=1.0, slot=None, ink=None):
+        super().join(other, at, rot, scale, slot)
+        self.tint += [(*ink, 1.0) if ink else t for t in (getattr(other, "tint", None) or [(1, 1, 1, 1)] * len(other.points))]
+        return self
+
+
+def show(s, name, m, material, tile=1.6, hard=None):
+    """Add a stage mesh. The brush strokes lie on it from the side it faces most. With `hard`, shading stops at edges sharper than that."""
+    points, tint, faces, uvs = m.points, m.tint, [], []
+    for f in m.faces:                                # Bent quads become two triangles.
+        p = [points[i] for i in f]
+        bent = len(f) == 4 and (dot(flat(p[:3]), flat([p[0], p[2], p[3]])) < .97 or dot(flat(p[1:]), flat([p[3], p[0], p[1]])) < .97)
+        faces += [g for g in ((f[:3], (f[0], f[2], f[3])) if bent else (f,)) if length(area([points[i] for i in g])) > 1e-9]
+    normals = [flat([points[i] for i in f]) for f in faces]
+    if hard:
+        at, limit, edges, fans = {}, cos(rad(hard)), {}, {}
+        for n, f in enumerate(faces):
+            for i in f: at.setdefault(i, []).append(n)
+        new_points, new_tint, new_faces = [], [], [list(f) for f in faces]
+        for i, near in at.items():
+            left = set(near)
+            while left:
+                fan = [left.pop()]
+                for n in fan:
+                    a = {faces[n][faces[n].index(i) - 1], faces[n][(faces[n].index(i) + 1) % len(faces[n])]}
+                    for o in [o for o in left if dot(normals[n], normals[o]) > limit and a & set(faces[o])]: left.discard(o), fan.append(o)
+                for n in fan: new_faces[n][faces[n].index(i)] = len(new_points)
+                new_points.append(points[i]), new_tint.append(tint[i])
+        points, tint, faces = new_points, new_tint, new_faces
+    for f, n in zip(faces, normals):
+        k = max(range(3), key=lambda a: abs(n[a]))
+        for i in f:
+            p = points[i]
+            uvs += (p[0] / tile, p[2] / tile) if k == 1 else ((p[2] if k == 0 else p[0]) / tile, -p[1] / tile)
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}"))
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": [
+        {"op": "mesh.add", "id": key, "meshID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}/mesh")), "name": name, "positions": b64("d", (round(v, 4) for p in points for v in p)),
+         "counts": b64("I", (len(f) for f in faces)), "indices": b64("I", (i for f in faces for i in f)), "uvs": b64("f", uvs), "materials": b64("I", [0] * len(faces)), "colors": b64("f", (v for f in faces for i in f for v in tint[i]))},
+        {"op": "mesh.edit", "id": key, "operation": "shadeSmooth", "target": "all"}]}, separators=(",", ":")))
+    s.tool("material_assign", object=name, material=material, slot=0)
+
+
+def track(z):
+    """Middle of the track: straight under the buggy, with a bend behind it and a gentle one in front."""
+    return -.055 * max(0, -z - 1.3) ** 1.85 + .035 * max(0, z - 1.3) ** 1.9
+
+
+def ground(x, z):
+    """Height of the canyon floor. The wheels stand at zero in the two ruts."""
+    side = abs(x - track(z))
+    rut = smoothstep(.40, .24, abs(side - .86))
+    near = smoothstep(1.3, 3.2, side)
+    swell = .34 * fbm(x * .16 + 3, z * .16, octaves=3) + .10 * fbm(x * .55, z * .55 + 7, octaves=3)
+    ripple = .010 * sin(9 * (z + .5 * x) + 4 * fbm(x * .4, z * .4, 3, octaves=2))
+    crest = .060 * smoothstep(1.02, 1.36, side) * smoothstep(2.0, 1.4, side)                      # Sand pushed out of the ruts.
+    return (1 - rut) * (.045 + near * (.16 + swell) + ripple * near + crest + .012 * noise(x * 2.4, z * 2.4))
+
+
+def floor_mesh(reach=17.5, n=56):
+    m = Tinted()
+    def spread(i): t = 2 * i / n - 1; return reach * (.20 * t + .80 * t ** 3)
+    rows = []
+    for j in range(n + 1):
+        row = []
+        for i in range(n + 1):
+            x, z = spread(i) - 1.5, spread(j) - 2.5
+            side = abs(x - track(z))
+            rut = smoothstep(.42, .22, abs(side - .86))
+            c = mix(tone(206, 122, 70), tone(232, 160, 100), clamp(.5 + .8 * fbm(x * .35, z * .35, 5, octaves=3)))
+            c = mix(c, tone(160, 84, 54), .62 * rut)
+            c = mix(c, tone(240, 178, 118), .5 * smoothstep(1.05, 1.35, side) * smoothstep(1.9, 1.4, side))
+            shade_ = smoothstep(1.25, .2, abs(x)) * smoothstep(1.9, 1.0, abs(z))                    # Soft dark under the car, for the live view.
+            row.append(m.point((x, ground(x, z), z), mul(c, 1 - .42 * shade_)))
+        rows.append(row)
+    for a, b in zip(rows, rows[1:]):
+        for i in range(n): m.face((a[i], b[i], b[i + 1], a[i + 1]))
+    return m
+
+
+BANDS = [tone(*c) for c in ((138, 50, 38), (172, 66, 42), (188, 82, 48), (152, 54, 40), (214, 130, 82), (178, 72, 44), (128, 48, 46), (194, 90, 50), (160, 60, 42), (218, 142, 94))]
+
+
+def columns(rng, total, wide):
+    """Where blocks of rock begin and end along a wall: [(place, how far out, whether it is a cleft)], four for each block."""
+    out, d = [], 0
+    while d < total:
+        w, far = wide * rng.uniform(.5, 1.7), rng.random()
+        w = min(w, total - d) if total - d - w > .4 * wide else total - d
+        lip = min(.10 * wide, w * .2)
+        out += [(d, far - .55, True), (d + lip, far, False), (d + w - lip, far + rng.uniform(-.2, .2), False), (d + w - .02 * wide, far - .5, True)]
+        d += w
+    return out
+
+
+def cliff(line, height, seed, layers=8, depth=1.0, wide=2.2):
+    """A wall of layered, blocky rock along a line of ground points. Its face looks to the right of the way the line runs."""
+    rng, m = random.Random(seed), Tinted()
+    spans = [hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line, line[1:])]
+    cells = columns(rng, sum(spans), wide)
+    def place(d):
+        k = 0
+        while k < len(spans) - 1 and d > spans[k]: d, k = d - spans[k], k + 1
+        return mix(line[k], line[k + 1], clamp(d / spans[k]))
+    path = [place(c[0]) for c in cells]
+    turns = []
+    for d, _, _ in cells:
+        a, b = place(max(0, d - 1.2)), place(min(sum(spans), d + 1.2))
+        l = hypot(b[0] - a[0], b[1] - a[1]) or 1
+        turns.append((-(b[1] - a[1]) / l, (b[0] - a[0]) / l))
+    crown = [1 + .20 * noise(int(i / 4) * 3.7, seed) - .30 * smoothstep(.14, 0, min(i, len(cells) - 1 - i) / len(cells)) for i in range(len(cells))]
+    rows, y = [], -.5
+    for k in range(layers):
+        thick = height / layers * (rng.uniform(1.2, 1.9) if k % 3 == 1 else rng.uniform(.4, .9)) * (1.4 if not k else 1)
+        ink, back = BANDS[(k * 3 + seed) % len(BANDS)], depth * (.22 * k + (.16 if k % 3 == 1 else -.10) - (.7 if not k else 0))
+        for y_, lip in ((y, .05), (y + thick * .90, 0), (y + thick, -.09 * depth)):
+            row = []
+            for i, (d, far, cleft) in enumerate(cells):
+                o = depth * (1.05 * far + .22 * noise(int(i / 4) * 5.3, k * 2.7, seed) * (not cleft)) - back + lip
+                c = mul(ink, (.74 + .36 * clamp(y_ / height)) * (.50 if cleft else 1) * (1.16 if lip < 0 else 1) * (1 + .09 * noise(int(i / 4) * 9.1, k * 4.3, seed + 2)))
+                row.append(m.point((path[i][0] + turns[i][0] * o, y_ * (crown[i] if y_ > 0 else 1), path[i][1] + turns[i][1] * o), c))
+            rows.append(row)
+        y += thick
+    rows.append([m.point((path[i][0] - turns[i][0] * 3 * depth, y * crown[i] - .3, path[i][1] - turns[i][1] * 3 * depth), mul(BANDS[4], .9)) for i in range(len(cells))])
+    for a, b in zip(rows, rows[1:]):
+        for i in range(len(cells) - 1): m.face((a[i], a[i + 1], b[i + 1], b[i]))
+    return m
+
+
+def butte(width, height, seed, haze):
+    """A distant flat-topped rock on a foot of rubble, pale with distance."""
+    rng, m = random.Random(seed), Tinted()
+    cells = columns(rng, tau, .75)
+    rows = []
+    for y, r, rough_, ink in ((0, 1.9, .06, 8), (.30, 1.18, .10, 1), (.33, 1.0, .16, 0), (.62, .95, .16, 0), (.64, 1.0, .13, 4), (.71, .98, .13, 4), (.73, .90, .15, 2), (.96, .85, .15, 2), (1.0, .80, .12, 4)):
+        rows.append([m.point((width / 2 * (r + rough_ * (far - .5)) * cos(a), height * y * (1 + .05 * noise(int(i / 4) * 3.3, seed)), width / 2 * .75 * (r + rough_ * (far - .5)) * sin(a)),
+                             mix(mul(BANDS[ink], .72 if cleft and y > .3 else 1), haze[0], min(1, haze[1] * (1.12 - .3 * y)))) for i, (a, far, cleft) in enumerate(cells)])
+    n = len(cells)
+    for a, b in zip(rows, rows[1:]):
+        for i in range(n): m.face((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n]))
+    m.face(rows[-1][::-1])
+    return m
+
+
+def boulder(r, seed):
+    m, stone = Tinted(), rock(r, seed, 5, .42, .74)
+    lo, hi = min(p[1] for p in stone.points), max(p[1] for p in stone.points)
+    for p in stone.points: m.point(p, mul(mix(BANDS[0], BANDS[2 + seed % 3], (p[1] - lo) / (hi - lo)), .72 + .45 * (p[1] - lo) / (hi - lo)))
+    for f in stone.faces: m.face(f)
+    return m
+
+
+def agave(size, seed):
+    """A small desert plant: a rosette of thick, pointed leaves."""
+    rng, m = random.Random(seed), Tinted()
+    for i in range(13):
+        a, rise, long, w = i * 2.4, lerp(18, 78, i / 12), size * lerp(1, .72, i / 12) * rng.uniform(.9, 1.1), size * .13
+        rows = []
+        for t, wide in ((0, .7), (.35, 1), (.7, .72), (1, .04)):
+            e = rad(rise + 16 * t)
+            d, y = long * t * cos(e), long * t * sin(e) + .02
+            ink = mix(tone(52, 92, 82), tone(150, 178, 130), t) if t < 1 else tone(196, 120, 70)
+            rows.append([m.point((d * cos(a) - q * wide * w * sin(a), y + h * wide * w, d * sin(a) + q * wide * w * cos(a)), mul(ink, k_)) for q, h, k_ in ((-1, .45, 1.1), (0, .1, 1), (1, .45, 1.1), (0, -.35, .6))])
+        for p, q in zip(rows, rows[1:]):
+            for k in range(4): m.face((p[k], p[(k + 1) % 4], q[(k + 1) % 4], q[k]))
+    return m
+
+
+def dust():
+    """Clouds of dust behind the rear wheels: many soft discs that face the camera, bright on the side of the sun."""
+    rng, m = random.Random(21), Tinted()
+    puffs = []
+    for i in range(31):
+        t = (i + .5) / 31                            # From the wheels back along the track.
+        z = -1.55 - 5.2 * t ** 1.25
+        for e in (-1, 1):
+            r = (.18 + .68 * t ** .7) * rng.uniform(.75, 1.25)
+            puffs.append(((track(z) + e * (.90 + .15 * t) + rng.gauss(0, .10 + .30 * t), .10 + r * .55 + rng.uniform(0, .75) * t ** .8, z + rng.gauss(0, .15)), r, (.42 - .22 * t) * smoothstep(0, .06, t)))
+    puffs.sort(key=lambda p: -length(sub(p[0], EYE)))
+    for c, r, solid in puffs:
+        f = unit(sub(c, EYE))
+        right = unit(cross(f, (0, 1, 0)))
+        up, spin = cross(right, f), rng.uniform(0, tau)
+        lit = (dot(right, SUN), dot(up, SUN))
+        def dot_(q, a):
+            wob = 1 + .14 * sin(3 * a + spin) + .08 * sin(5 * a - spin)
+            x, y = q * wob * cos(a), q * wob * sin(a)
+            glow = clamp(.5 + .55 * (x * lit[0] + y * (lit[1] + .35)))
+            p = add(c, add(mul(right, x * r), mul(up, y * r)))
+            return m.point((p[0], max(p[1], ground(p[0], p[2]) + .01), p[2]), (*mix(tone(186, 112, 78), tone(255, 214, 158), glow), solid * (1 - q * q) ** 1.5))
+        middle, rings = dot_(0, 0), [[dot_(q, tau * i / 11) for i in range(11)] for q in (.38, .72, 1)]
+        for i in range(11):
+            j = (i + 1) % 11
+            m.face((middle, rings[0][i], rings[0][j]))
+            for a, b in zip(rings, rings[1:]): m.face((a[i], b[i], b[j], a[j]))
+    return m
+
+
+def evening(d):
+    """The sky toward d: gold low on the sun's side, a clear blue-green above, thin rose clouds."""
+    x, y, z = d
+    flat_ = hypot(x, z) or 1e-6
+    near = clamp(.5 + .5 * (x * SUN[0] + z * SUN[2]) / flat_ / hypot(SUN[0], SUN[2]))
+    low = mix((1.02, .62, .44), (2.3, 1.36, .62), near ** 2)
+    if y < 0: return mix(low, mix((.62, .33, .18), (.34, .17, .10), smoothstep(.1, .5, -y)), smoothstep(0, .09, -y))
+    c = mix(mix(low, (.34, .66, .80), smoothstep(0, .26, y)), (.06, .26, .56), smoothstep(.12, .75, y))
+    k = fbm(x / (y + .16) * .8 + 4, z / (y + .16) * .8, 2.5, octaves=4)
+    c = mix(c, mix((1.05, .62, .52), (2.1, 1.25, .72), near), .55 * smoothstep(.08, .55, k) * smoothstep(.02, .12, y) * smoothstep(.75, .3, y))
+    sun = dot(d, SUN)
+    return add(c, mul((2.6, 1.5, .6), clamp(sun, 0, 1) ** 24))
+
+
+def sky_file(path, width=1024):
+    """The panorama in the Radiance format, packed in runs."""
+    height, rows = width // 2, []
+    out = bytearray(f"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n".encode())
+    for y in range(height):
+        v, row = pi * (y + .5) / height, []
+        for x in range(width):
+            p = (x + .5) / width * tau - pi
+            r = evening((sin(v) * cos(p), cos(v), sin(v) * sin(p)))
+            e = ceil(log2(max(r) + 1e-9) + 1e-9)
+            row.append((*(min(255, int(c * 2.0 ** (8 - e))) for c in r), e + 128))
+        out += bytes((2, 2, width >> 8, width & 255))
+        for channel in range(4):
+            values, i = bytes(c[channel] for c in row), 0
+            while i < width:
+                run = 1
+                while i + run < width and run < 127 and values[i + run] == values[i]: run += 1
+                if run > 3:
+                    out += bytes((128 + run, values[i]))
+                    i += run
+                    continue
+                start = i
+                while i < width and i - start < 128 and not (i + 3 < width and values[i] == values[i + 1] == values[i + 2] == values[i + 3]): i += 1
+                out += bytes((i - start,)) + values[start:i]
+    path.write_bytes(out)
+    return path
+
+
+def open_with_sky(s):
+    """Begin with a project whose sky is our own panorama. The app imports such a sky from a file, and a tool cannot,
+    so the panorama goes into a saved empty project, which is then opened."""
+    folder = s._temp / "sky"
+    folder.mkdir(exist_ok=True)
+    package = folder / "sky.macpoly"
+    shutil.rmtree(package, ignore_errors=True)
+    calls = [("initialize", {"protocolVersion": "2025-03-26", "clientInfo": {"name": "MacPolyExamples", "version": "3.0"}})]
+    calls += [("tools/call", {"name": n, "arguments": a}) for n, a in (("scene_new", {"template": "empty", "name": s.name}), ("scene_save", {"path": str(package)}))]
+    lines = "\n".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) for i, (m, p) in enumerate(calls, 1)) + "\n"
+    done = subprocess.run([BINARY, "mcp"], input=lines, text=True, capture_output=True, timeout=600)
+    if not package.exists(): raise RuntimeError("The empty project could not be saved: " + done.stdout[-600:])
+    data = sky_file(folder / "sky.hdr").read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    (package / "images").mkdir(exist_ok=True)
+    (package / f"images/{digest}.hdr").write_bytes(data)
+    scene = json.loads((package / "scene.json").read_text())
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/sky"))
+    scene["resources"].setdefault("imageResources", []).append({"displayName": "Stage Sky.hdr", "extension": "hdr", "id": key, "sha256": digest})
+    scene["environment"].update(hdriImageID=key, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    text = json.dumps(scene, separators=(",", ":"), sort_keys=True).encode()
+    (package / "scene.json").write_bytes(text)
+    manifest = json.loads((package / "manifest.json").read_text())
+    for entry in manifest["inventory"]:
+        if entry["path"] == "scene.json": entry.update(bytes=len(text), sha256=hashlib.sha256(text).hexdigest())
+    manifest["inventory"].append({"bytes": len(data), "path": f"images/{digest}.hdr", "sha256": digest})
+    manifest["inventory"].sort(key=lambda e: e["path"])
+    (package / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":"), sort_keys=True))
+    s.tool("scene_open", path=str(package))
+
+
+def seen(turn, far, y=0.0):
+    """A ground point as the camera sees it: degrees to the right of the middle, and metres away."""
+    a = atan2(AIM_AT[0] - EYE[0], AIM_AT[2] - EYE[2]) - rad(turn)
+    return (EYE[0] + far * sin(a), y, EYE[2] + far * cos(a))
+
+
+def canyon(s):
+    """Everything around the buggy."""
+    folder = s._temp / "stage"
+    folder.mkdir(exist_ok=True)
+    n, rows, spots = 512, strokes(512), blotches(256)
+    data = bytearray()
+    for y in range(n):
+        for x in range(n):
+            v = 226 + 15 * rows[y][x] + 9 * spots[y & 255][x & 255]
+            data += bytes((int(min(255, v + 2)), int(v), int(v - 3)))
+    s.tool("image_add", name="Stage Strokes", path=str(picture(folder / "strokes.png", n, data)))
+    for name in ("Stage Sand", "Stage Rock"): s.material(name, (1, 1, 1), .92)
+    s.material("Stage Plant", (1, 1, 1), .7)
+    s.material("Stage Far Rock", (1, 1, 1), 1, emissive=[.16, .075, .05])
+    s.tool("build_steps", label="Stage strokes", steps=[{"op": "material.texture", "materialID": m, "channel": "baseColor", "imageID": "Stage Strokes"} for m in ("Stage Sand", "Stage Rock", "Stage Far Rock")])
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, s.name + "Stage Dust"))
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": "Dust", "commands": [{"op": "material.add", "materialID": key, "name": "Stage Dust", "settings": {"baseColor": [1, 1, 1, 1], "roughness": 1, "emissive": [.30, .17, .09], "alphaMode": "blend", "doubleSided": True}}]}))
+    show(s, "Stage Ground", floor_mesh(), "Stage Sand", 2.3)
+    def line(*spots_): return [(p[0], p[2]) for p in (seen(a, d) for a, d in spots_)]
+    show(s, "Stage Cliff Right", cliff(line((9, 19.5), (17, 16), (27, 14), (42, 12.4), (62, 11), (92, 10.2)), 8.0, 3, 9, 1.1, 2.0), "Stage Rock", 3.2, 40)
+    show(s, "Stage Cliff Left", cliff(line((-92, 11), (-64, 12.2), (-44, 13.5), (-28, 15.5), (-14.5, 18.0)), 3.0, 6, 6, .85, 1.5), "Stage Rock", 2.6, 40)
+    haze = (tone(244, 178, 128), .52)
+    for i, (turn, far, w, h, k) in enumerate(((-9.5, 20.3, 2.9, 2.7, .50), (-1.5, 21.5, 1.6, 2.0, .60), (5.0, 20.8, 2.7, 2.3, .55), (-16, 21.5, 2.4, 1.8, .62))):
+        m, at = Tinted(), seen(turn, far, -.25)
+        m.join(butte(w, h, i + 2, (haze[0], k)), at, (0, 30 * i, 0))
+        show(s, f"Stage Butte {i + 1}", m, "Stage Far Rock", 2.0, 40)
+    rng, stones = random.Random(4), Tinted()
+    for i, (turn, far, r) in enumerate(((-27, 9.4, .62), (-31, 8.9, .34), (-23, 10.6, .28), (24, 11.5, .85), (29, 10.8, .45), (19, 13.5, .5), (-13, 15, .55), (33, 7.6, .20), (-34, 5.6, .15))):
+        p = seen(turn, far)
+        stones.join(boulder(r, i + 1), (p[0], ground(p[0], p[2]) - r * .12, p[2]), (0, 70 * i, 0))
+    for i in range(115):
+        x, z = rng.uniform(-9, 6), rng.uniform(-10, 5.5)
+        if abs(abs(x - track(z)) - .86) < .50 or hypot(x - EYE[0], z - EYE[2]) < 1.2: continue
+        r = .020 + .07 * rng.random() ** 3
+        stones.join(pebble(r, i), (x, ground(x, z) - r * .15, z), (0, rng.uniform(0, 360), 0))
+    show(s, "Stage Rocks", stones, "Stage Rock", .9, 45)
+    plants = Tinted()
+    for i, (turn, far, k) in enumerate(((-25, 8.3, .42), (-29.5, 10.2, .34), (21, 10.2, .50), (26.5, 9.6, .30), (-10, 13.5, .36), (15, 15, .5))):
+        p = seen(turn, far)
+        plants.join(agave(k, i), (p[0], ground(p[0], p[2]) - .02, p[2]))
+    show(s, "Stage Agaves", plants, "Stage Plant", 1, 50)
+    show(s, "Stage Dust Cloud", dust(), "Stage Dust")
+
+
+def pebble(r, seed):
+    rng, m = random.Random(seed), Tinted()
+    top, foot = m.point((0, r * 1.1, 0), BANDS[4]), [m.point((r * rng.uniform(.8, 1.3) * cos(a), 0, r * rng.uniform(.8, 1.3) * sin(a)), mul(BANDS[1], .7)) for a in (tau * i / 5 for i in range(5))]
+    belt = [m.point((p[0] * .85, r * rng.uniform(.5, .8), p[2] * .85), BANDS[2]) for p in (m.points[i] for i in foot)]
+    for i in range(5):
+        j = (i + 1) % 5
+        m.face((foot[j], foot[i], belt[i], belt[j])), m.face((belt[j], belt[i], top))
+    return m
+
+
+def light(s):
+    s.tool("environment_set", hdriRotationDegrees=0, ambientIntensity=1, exposureStops=0, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(SUN, 30)), target=[0, 0, 0], color=[1, .68, .36], intensity=20, castsShadows=True)
+    s.tool("object_add_light", name="Sky Fill", kind="directional", position=[14, 6, 13], target=[0, 0, 0], color=[1, .64, .42], intensity=4.2, castsShadows=False)
+    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="goldenHour", filmGrain=.0, bloomIntensity=.11, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.35)
+    s.tool("object_add_camera", name="Canyon View", position=list(EYE), target=list(AIM_AT), focalLengthMM=42, setActive=True)
+    s.camera, s.fstop, s.focus = "Canyon View", 0.0, length(EYE)
