@@ -83,11 +83,9 @@ public enum USDExporter {
         if frame == nil {
             // Solved cloth and soft bodies go out as moving points, with their bones already in them.
             let figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id))
-            var missing = Dictionary(uniqueKeysWithValues: (ConstrainedMotion.obstacles(snapshot, ids: payloadIDs.subtracting(figures))
-                + ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true)).map { ($0.id, $0.reason) })
-            let blocked = ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures))
-                + ConstrainedMotion.unsupportedMotion(snapshot, ids: figures, sampledJoints: true, basePose: true)
-            for (id, reason) in missing { missing[id] = "\(reason) cannot be written as motion. Apply that first, or export a single pose." }
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures)))
+            let obstacles = ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true)
+            var missing = Dictionary(uniqueKeysWithValues: obstacles.map { ($0.id, "\($0.reason) cannot be written as motion. Apply that first, or export a single pose.") })
             do {
                 characters = try USDCharacters(snapshot, ids: figures.subtracting(missing.keys), clip: activeClip, evaluator: evaluator)
             } catch is CancellationError { return (ExchangeConversionReport(errors: errors), nil) } catch {
@@ -97,19 +95,18 @@ public enum USDExporter {
             losses += characters.losses
             notes += characters.notes
             missing.merge(characters.refused) { first, _ in first }
-            // One object that cannot be written does not hold back the others.
-            let drawn = payloadIDs.filter { snapshot.objects[$0]?.kind.meshData != nil }
-            if !missing.isEmpty, drawn.isSubset(of: missing.keys) {
-                errors += blocked + characters.refused.sorted { $0.key < $1.key }.map { id, reason in
-                    DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "‘\(snapshot.objects[id]?.name ?? "")’ cannot be written, because \(reason)", targetEntity: id.uuidString)
-                }
-            } else {
-                payloadIDs.subtract(missing.keys)
-                for (id, reason) in missing.sorted(by: { $0.key < $1.key }) {
-                    guard let name = snapshot.objects[id]?.name else { continue }
+            // One character that cannot be written does not hold back the others. Alone, it stops the export.
+            let isAlone = payloadIDs.allSatisfy { snapshot.objects[$0]?.kind.meshData == nil || missing[$0] != nil }
+            for (id, reason) in missing.sorted(by: { $0.key < $1.key }) {
+                guard let name = snapshot.objects[id]?.name else { continue }
+                if isAlone {
+                    errors.append(DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error, message: "‘\(name)’ cannot be written: \(reason)",
+                                                 targetEntity: id.uuidString, suggestedAction: "Export a single evaluated pose."))
+                } else {
                     losses.append(.init(code: .hierarchy, message: "‘\(name)’ is left out: \(reason)", affectedEntities: [name]))
                 }
             }
+            if !isAlone { payloadIDs.subtract(missing.keys) }
         }
         let frozenSkins = payloadIDs.compactMap { id -> String? in
             guard characters.figures[id] == nil else { return nil }
@@ -515,10 +512,10 @@ public enum USDExporter {
 
         var reserved: Set<String> = ["Materials"]
         let instancerNames = plan.particles.map { uniqueUSDIdentifier($0.name + "_Particles", used: &reserved, fallback: "Particles") }
-        let groups = plan.characters.groups(top: childrenByParent[nil] ?? []) { id in
+        let rigGroups = plan.characters.groups(top: childrenByParent[nil] ?? []) { id in
             snapshot.objects[id]?.parentID.flatMap { includedObjectIDs.contains($0) ? $0 : nil }
         }
-        let grouped = Dictionary(uniqueKeysWithValues: groups.enumerated().flatMap { index, group in group.members.map { ($0, index) } })
+        let grouped = Dictionary(uniqueKeysWithValues: rigGroups.enumerated().flatMap { index, group in group.members.map { ($0, index) } })
         var rigPaths: [SkeletonID: String] = [:]
         func emitGroup(_ group: USDCharacters.Group, name: String, indent: String, into outLines: inout [String]) {
             let path = "/Scene/" + name, inner = indent + "    "
@@ -580,8 +577,8 @@ public enum USDExporter {
                     continue
                 }
                 // The first member of a group brings the others along.
-                guard groups[index].members.first == oid else { continue }
-                emitGroup(groups[index], name: uniqueUSDIdentifier(groups[index].name, used: &usedNames, fallback: "Armature"), indent: indent, into: &outLines)
+                guard rigGroups[index].members.first == oid else { continue }
+                emitGroup(rigGroups[index], name: uniqueUSDIdentifier(rigGroups[index].name, used: &usedNames, fallback: "Armature"), indent: indent, into: &outLines)
             }
         }
 
