@@ -240,7 +240,7 @@ The rule appears as a card with its settings. To follow something else later, pr
 - **A walk over hills:** choose **Ride over it**. The steps keep their own ups and downs, and the ground is added.
 - **On a slope:** **Lean with the slope** turns the object along with the ground. Inside a house, **Pass by roofs** ignores the ceiling.
 
-A character’s foot follows the height of the ground, but does not tilt with the slope.
+A character’s foot follows the height of the ground and tilts with the slope, so heel and toes both stay down. **Tilt with the goal** on the leg’s card turns that on or off.
 
 Bones can lead almost every rule, so a sword can aim along a finger and a lamp can keep its distance from a head. Only **Carried By**, **Follow a Curve** and the ground need an object. To let a bone carry something, use **Attach to Bone**.
 

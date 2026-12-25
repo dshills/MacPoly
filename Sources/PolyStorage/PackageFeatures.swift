@@ -49,6 +49,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
+    case tiltingFeet = "tilting-feet.v1"
     case riggedSculpts = "rigged-sculpts.v1"
     case carriedRigs = "carried-rigs.v1"
     case ownClips = "own-clips.v1"
@@ -83,7 +84,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .objectRules, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .objectRules, .tiltingFeet, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -142,6 +143,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .movingPoles: return "Aim elbows and knees at objects that move."
+        case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
         case .ownClips: return "Keep every figure moving with its own clip."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
@@ -323,6 +325,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.boneRelations)
         }
         if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.poleObjectID != nil } }) { features.append(.movingPoles) }
+        if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.flatTurn != nil } }) { features.append(.tiltingFeet) }
         if try snapshot.validateShapeKeyTools() { features.append(.shapeKeyTools) }
         if try snapshot.validateBlinking() { features.append(.blinking) }
         if snapshot.skeletons.values.contains(where: { $0.carrier != nil }) { features.append(.carriedRigs) }

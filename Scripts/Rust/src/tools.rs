@@ -3445,7 +3445,7 @@ pub struct ObjectRuleSetTool<'a> {
     pub enabled: Option<bool>,
     /// The pose to go by for the distance, for followMix and for the result. Default 0.
     pub frame: Option<i64>,
-    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.
+    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
     pub gap: Option<f64>,
     /// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
     pub goes_on: Option<bool>,
@@ -3455,11 +3455,11 @@ pub struct ObjectRuleSetTool<'a> {
     pub influence: Option<f64>,
     /// limitScale: largest scale \[x, y, z\].
     pub largest: Option<Vector>,
-    /// stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.
+    /// stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
     pub leans: Option<bool>,
     /// keepDistance: meters between the two origins. Default the distance at 'frame'.
     pub length: Option<f64>,
-    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
+    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
     pub level: Option<f64>,
     /// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
     pub members: Option<&'a Json>,
@@ -3477,7 +3477,7 @@ pub struct ObjectRuleSetTool<'a> {
     pub target: Option<&'a str>,
     /// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
     pub way: Option<&'a str>,
-    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.
+    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
     pub width: Option<f64>,
 }
 impl Fields for ObjectRuleSetTool<'_> {
@@ -5853,6 +5853,8 @@ pub struct RigAddIkTool<'a> {
     pub target_object: Option<&'a str>,
     /// World-space IK target position \[x,y,z\].
     pub target_position: Option<Vector>,
+    /// With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
+    pub tilts_with_target: Option<bool>,
     /// IK blend weight in \[0, 1\] (default 1.0).
     pub weight: Option<f64>,
 }
@@ -5866,6 +5868,7 @@ impl Fields for RigAddIkTool<'_> {
         out.optional("polePosition", &self.pole_position);
         out.optional("targetObject", &self.target_object);
         out.optional("targetPosition", &self.target_position);
+        out.optional("tiltsWithTarget", &self.tilts_with_target);
         out.optional("weight", &self.weight);
     }
 }
@@ -13123,7 +13126,7 @@ impl Tools<'_> {
         self.0.tool("object_attach_to_bone", &settings)
     }
 
-    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
     pub fn object_rule_set(&self, settings: ObjectRuleSetTool) -> Result<ToolReply> {
         self.0.tool("object_rule_set", &settings)
     }

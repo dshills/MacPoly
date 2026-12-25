@@ -2481,14 +2481,14 @@ typedef struct {
     const char *constraint_id; /* Edit this rule instead of adding one. Settings that are left out stay. See constraint_list. */
     mp_flag enabled; /* Whether the rule is on. Default true. */
     mp_integer frame; /* The pose to go by for the distance, for followMix and for the result. Default 0. */
-    mp_number gap; /* stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. */
+    mp_number gap; /* stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch. */
     mp_flag goes_on; /* moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
     mp_number headroom; /* stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default). */
     mp_number influence; /* Strength from 0 to 1. Default 1. It can have keys. */
     mp_vector largest; /* limitScale: largest scale [x, y, z]. */
-    mp_flag leans; /* stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false. */
+    mp_flag leans; /* stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it. */
     mp_number length; /* keepDistance: meters between the two origins. Default the distance at 'frame'. */
-    mp_number level; /* stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0. */
+    mp_number level; /* stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was. */
     const char *members; /* JSON. followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
     const char *result; /* JSON. moveInStepWith: what the object does in answer. */
     const char *rule; /* The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith. */
@@ -2497,9 +2497,9 @@ typedef struct {
     const char *source; /* JSON. moveInStepWith: the movement of the target that drives it. */
     const char *target; /* What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor. */
     const char *way; /* keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride. */
-    mp_number width; /* stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1. */
+    mp_number width; /* stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot. */
 } mp_tool_object_rule_set_settings;
-/* Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+/* Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
 static inline mp_tool_reply mp_tool_object_rule_set(mp_scene *scene, mp_tool_object_rule_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -4236,6 +4236,7 @@ typedef struct {
     mp_vector pole_position; /* Optional pole vector target position [x,y,z] controlling elbow/knee bend plane. */
     const char *target_object; /* Optional scene object name or UUID to follow as IK target. */
     mp_vector target_position; /* World-space IK target position [x,y,z]. */
+    mp_flag tilts_with_target; /* With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false. */
     mp_number weight; /* IK blend weight in [0, 1] (default 1.0). */
 } mp_tool_rig_add_ik_settings;
 /* Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object. */
@@ -4249,6 +4250,7 @@ static inline mp_tool_reply mp_tool_rig_add_ik(mp_scene *scene, mp_tool_rig_add_
     mp_set_vector(&w, "polePosition", settings.pole_position);
     mp_set_text(&w, "targetObject", settings.target_object);
     mp_set_vector(&w, "targetPosition", settings.target_position);
+    mp_set_flag(&w, "tiltsWithTarget", settings.tilts_with_target);
     mp_set_number(&w, "weight", settings.weight);
     return mp_tool(scene, "rig_add_ik", mp_end(&w));
 }

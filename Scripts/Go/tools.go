@@ -2820,7 +2820,7 @@ type ObjectRuleSetTool struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// The pose to go by for the distance, for followMix and for the result. Default 0.
 	Frame *int `json:"frame,omitempty"`
-	// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.
+	// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
 	Gap *float64 `json:"gap,omitempty"`
 	// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
 	GoesOn *bool `json:"goesOn,omitempty"`
@@ -2830,11 +2830,11 @@ type ObjectRuleSetTool struct {
 	Influence *float64 `json:"influence,omitempty"`
 	// limitScale: largest scale [x, y, z].
 	Largest *Vector `json:"largest,omitempty"`
-	// stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.
+	// stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
 	Leans *bool `json:"leans,omitempty"`
 	// keepDistance: meters between the two origins. Default the distance at 'frame'.
 	Length *float64 `json:"length,omitempty"`
-	// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
+	// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
 	Level *float64 `json:"level,omitempty"`
 	// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
 	Members []ObjectRuleSetMembers `json:"members,omitempty"`
@@ -2852,11 +2852,11 @@ type ObjectRuleSetTool struct {
 	Target *string `json:"target,omitempty"`
 	// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
 	Way *string `json:"way,omitempty"`
-	// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.
+	// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
 	Width *float64 `json:"width,omitempty"`
 }
 
-// ObjectRuleSet: Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+// ObjectRuleSet: Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
 func (t Tools) ObjectRuleSet(settings ObjectRuleSetTool) (*ToolReply, error) {
 	return t.scene.Tool("object_rule_set", settings)
 }
@@ -4987,6 +4987,8 @@ type RigAddIkTool struct {
 	TargetObject *string `json:"targetObject,omitempty"`
 	// World-space IK target position [x,y,z].
 	TargetPosition *Vector `json:"targetPosition,omitempty"`
+	// With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
+	TiltsWithTarget *bool `json:"tiltsWithTarget,omitempty"`
 	// IK blend weight in [0, 1] (default 1.0).
 	Weight *float64 `json:"weight,omitempty"`
 }
