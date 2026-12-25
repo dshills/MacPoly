@@ -1034,6 +1034,8 @@ struct InterfacePicture {
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export-colors", example: "AlpineLandscape", settle: 9000) { $0.exportGLBAction(nil) },
         InterfacePicture("export-colors-on", example: "HighlandCastleKeep", settle: 9000, prepare: joinColors),
+        InterfacePicture("export-fbx-step", settle: 5000, prepare: fbxPictures),
+        InterfacePicture("export-fbx-step-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000, prepare: fbxPictures),
         InterfacePicture("export-colors-light", example: "AlpineLandscape", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.exchangeProfilesAction(nil) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
     ] + beautiful + effects

@@ -79,8 +79,10 @@ struct FBXScene {
     }
 
     struct Image {
+        /// For a linked picture, its path as seen from the file.
         var filename: String
-        var data: Data
+        /// Nil for a picture that stays a file of its own.
+        var data: Data?
     }
 
     struct Texture {
@@ -261,24 +263,24 @@ struct FBXScene {
         for (index, material) in materials.enumerated() {
             objects.append(record(material, id: materialIDs[index]))
             for texture in material.textures {
-                let id = identifier(), file = images[texture.image].filename
-                objects.append(.init("Texture", [.id(id), P.title(file, "Texture"), .text("")], [
-                    .init("Type", [.text("TextureVideoClip")]), .init("Version", [.int(202)]), .init("TextureName", [P.title(file, "Texture")]),
+                let id = identifier(), file = images[texture.image].filename, title = (file as NSString).lastPathComponent
+                objects.append(.init("Texture", [.id(id), P.title(title, "Texture"), .text("")], [
+                    .init("Type", [.text("TextureVideoClip")]), .init("Version", [.int(202)]), .init("TextureName", [P.title(title, "Texture")]),
                     .init("Properties70", [], [
                         P.property("UVSet", "KString", "", "", [.text(texture.map)]), P.property("UseMaterial", "bool", "", "", [.int(1)]),
                         P.property("WrapModeU", "enum", "", "", [.int(texture.repeats.u ? 0 : 1)]),
                         P.property("WrapModeV", "enum", "", "", [.int(texture.repeats.v ? 0 : 1)])]),
-                    .init("Media", [P.title(file, "Video")]), .init("FileName", [.text(file)]), .init("RelativeFilename", [.text(file)]),
+                    .init("Media", [P.title(title, "Video")]), .init("FileName", [.text(file)]), .init("RelativeFilename", [.text(file)]),
                     .init("Texture_Alpha_Source", [.text("None")])]))
                 link(id, materialIDs[index], texture.property)
                 link(imageIDs[texture.image], id)
             }
         }
         for (index, image) in images.enumerated() {
-            objects.append(.init("Video", [.id(imageIDs[index]), P.title(image.filename, "Video"), .text("Clip")], [
+            objects.append(.init("Video", [.id(imageIDs[index]), P.title((image.filename as NSString).lastPathComponent, "Video"), .text("Clip")], [
                 .init("Type", [.text("Clip")]), .init("Properties70", [], [P.property("Path", "KString", "XRefUrl", "", [.text(image.filename)])]),
-                .init("UseMipMap", [.int(0)]), .init("Filename", [.text(image.filename)]), .init("RelativeFilename", [.text(image.filename)]),
-                .init("Content", [.raw(image.data)])]))
+                .init("UseMipMap", [.int(0)]), .init("Filename", [.text(image.filename)]), .init("RelativeFilename", [.text(image.filename)])]
+                + (image.data.map { [.init("Content", [.raw($0)])] } ?? [])))
         }
 
         var takes = [FBXNode("Current", [.text(clips.first?.name ?? "")])]
@@ -440,6 +442,9 @@ struct FBXScene {
         typealias P = Self
         func color(_ name: String, _ v: SIMD3<Double>) -> FBXNode { P.property(name, "Color", "", "A", P.vector(v)) }
         func number(_ name: String, _ v: Double) -> FBXNode { P.property(name, "Number", "", "A", [.real(v)]) }
+        // Slots that Phong does not have are declared the way 3ds Max declares its own.
+        let extra = material.textures.map(\.property).filter { $0.contains("|") }
+        let own = extra.isEmpty ? [] : [P.property("MacPoly", "Compound", "", "", [])] + extra.map { P.property($0, "Reference", "", "A+U", []) }
         return .init("Material", [.id(id), P.title(material.name, "Material"), .text("")], [
             .init("Version", [.int(102)]), .init("ShadingModel", [.text("Phong")]), .init("MultiLayer", [.int(0)]),
             .init("Properties70", [], [
@@ -449,7 +454,7 @@ struct FBXScene {
                 number("Opacity", material.opacity),
                 // Blender's convention for the two values Phong has no name for.
                 number("Shininess", pow((1 - material.roughness) * 10, 2)), number("ShininessExponent", pow((1 - material.roughness) * 10, 2)),
-                number("ReflectionFactor", material.metallic)])])
+                number("ReflectionFactor", material.metallic)] + own)])
     }
 
     private func world(_ index: Int) -> simd_double4x4 {

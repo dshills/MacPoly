@@ -78,6 +78,38 @@ final class GameAssetToolTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 
+    /// FBX has no slot for a picture of roughness and metal, so the reply names the file beside it and the step in the engine.
+    func testPicturesBesideAnFBXAreNamedWithTheStepThatIsLeft() async throws {
+        try await pack()
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([255, 100, 200, 255]), width: 1, height: 1, isSRGB: false, preserveAlpha: false).get()
+        var scene = await host.readSnapshot()
+        let image = PolyCore.ImageResource(name: "Surface", format: .png, width: 1, height: 1, encodedBytes: png)
+        var wood = MaterialResource(name: "Wood", metallicFactor: 1, roughnessFactor: 1)
+        wood.metallicRoughnessTexture = TextureBinding(imageID: image.id)
+        let id = try XCTUnwrap(scene.objects.values.first { $0.name == "Barrel" }?.id)
+        guard case .mesh(var data)? = scene.objects[id]?.kind else { return XCTFail("no mesh") }
+        data.materialSlots = [wood.id]
+        scene.objects[id]?.kind = .mesh(data)
+        scene.images[image.id] = image
+        scene.materials[wood.id] = wood
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func reply(_ tool: String, _ settings: [String: JSONValue]) async throws -> [String: JSONValue] {
+            let result = await tools.callTool(name: tool, arguments: settings)
+            guard case .text(let text)? = result.content.first else { return [:] }
+            XCTAssertFalse(result.isError, text)
+            return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)).objectValue ?? [:]
+        }
+        for (engine, ending, word) in [("unreal", "Wood_ORM.png", "Masks"), ("unity", "Wood_MetalOcclusionSmoothness.png", "Metallic Map")] {
+            let check = try await reply("game_asset_check", ["objects": .array([.string("Barrel")]), "engine": .string(engine), "format": .string("fbx")])
+            let made = try await reply("game_asset_export", ["objects": .array([.string("Barrel")]), "engine": .string(engine), "format": .string("fbx"),
+                                                             "outputPath": .string(folder.appendingPathComponent("\(engine).fbx").path), "allowLoss": .array([.string("materials")])])
+            for reply in [check, made] { XCTAssertEqual(reply["notes"]?.arrayValue?.filter { $0.stringValue?.contains(word) == true }.count, 1, "\(engine): \(reply)") }
+            let pictures = made["files"]?.arrayValue?.first?.objectValue?["pictures"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            XCTAssertEqual(pictures.map { ($0 as NSString).lastPathComponent }, [ending])
+            XCTAssertTrue(pictures.allSatisfy { FileManager.default.fileExists(atPath: $0) }, "\(pictures)")
+        }
+    }
+
     func testOneRefusedObjectLeavesTheOtherFiles() async throws {
         try await pack()
         try await call("object_add_primitive", #"{"kind":"cube","name":"Lid"}"#)

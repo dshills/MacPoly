@@ -44,13 +44,17 @@ struct FBXExporter {
     /// Images that FBX has no place for. They go beside the file.
     private(set) var files = [String: Data]()
     private var lights = [String: Double]()
+    /// Roughness, metal and occlusion, which go beside the file too.
+    private(set) var surfacePlans = [SurfacePicturePlan]()
+    var engine: GameAssetConvention { options.convention }
+    var pictures: [ImageID: ImageResource] { snapshot.images }
 
     static let maximumKeys = 2_000_000
 
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
         let original = source
-        var source = source.withoutVisualNodes(averaging: true).deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
+        var source = source.withoutVisualNodes().deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
         if options.frame == nil { source = source.withoutCompanions() }
         source = ParticleExport.source(source, clipID: source.renderSettings.activeClipID, frame: options.frame)
         do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }
@@ -60,8 +64,8 @@ struct FBXExporter {
         do { try build(source) } catch {
             report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
         }
-        report.informationalNotes += original.visualNodeNotes(materialIndex.keys,
-            carried: "The color, bump and glow images made from them transfer. Metal and roughness become their average.")
+        report.informationalNotes += original.visualNodeNotes(materialIndex.keys)
+        if !surfacePlans.isEmpty { report.engineStep = SurfacePacking.step(in: options.convention, ownOcclusion: surfacePlans.contains(where: \.splits)) }
         ParticleExport.appendLoss(original, ids: options.selection.map { Set($0) }, format: "FBX", frame: options.frame, to: &report.losses)
         for (name, strength) in lights.sorted(by: { $0.key < $1.key }) {
             report.informationalNotes.append("Baked light: ‘\(name)’ lies in a folder beside the file and belongs to the second UV map. Give it a strength of \(strength.formatted(.number.precision(.significantDigits(3)))) in the engine.")
@@ -492,10 +496,24 @@ struct FBXExporter {
                 throw ExchangeError.invalidInput("Bake the light of ‘\(source.name)’ again before exporting. Its image is missing.")
             }
             let file = scene.images[imageNode(light.texture.imageID, image)]
-            files[file.filename] = file.data
+            files[file.filename] = image.encodedBytes
             lights[file.filename] = light.strength
         }
-        lossy["Materials", default: []].append(source.name)
+        for binding in [source.metallicRoughnessTexture, source.occlusionTexture].compactMap({ $0 }) {
+            guard let image = snapshot.images[binding.imageID] else { throw ExchangeError.invalidInput("‘\(source.name)’ references a missing image.") }
+            guard !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
+                throw ExchangeError.invalidInput("Relink or replace the image ‘\(image.name)’ before exporting.")
+            }
+            guard image.format != .hdr, binding.udimTiles == nil else {
+                lossy["HDR and UDIM textures", default: []].append(source.name)
+                if binding == source.metallicRoughnessTexture { source.metallicRoughnessTexture = nil }
+                if binding == source.occlusionTexture { source.occlusionTexture = nil }
+                continue
+            }
+        }
+        let plan = SurfacePicturePlan(source, material: scene.materials.count)
+        if let plan { surfacePlans.append(plan) }
+        lossy[plan == nil ? "Materials" : "Materials with pictures", default: []].append(source.name)
         materialIndex[id] = scene.materials.count
         scene.materials.append(result)
         return scene.materials.count - 1
@@ -512,6 +530,23 @@ struct FBXExporter {
         scene.images.append(.init(filename: imageNames.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
                                   data: image.encodedBytes))
         return scene.images.count - 1
+    }
+
+    /// A picture that stays a file of its own, with its place in `scene.images`.
+    mutating func linkedPicture(_ data: Data, name: String, folder: String) -> Int {
+        let file = imageNames.allocate(name, fallback: "Surface") + ".png"
+        files[file] = data
+        scene.images.append(.init(filename: folder + file, data: nil))
+        return scene.images.count - 1
+    }
+
+    mutating func link(_ image: Int, to material: Int, as property: String, _ binding: TextureBinding) {
+        scene.materials[material].textures.append(.init(property: property, image: image, map: binding.uvLayerID.flatMap(mapName) ?? "",
+                                                        repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
+    }
+
+    mutating func setSurface(of material: Int, roughness: Double, metallic: Double) {
+        (scene.materials[material].roughness, scene.materials[material].metallic) = (roughness, metallic)
     }
 
     // MARK: - Animation
@@ -627,6 +662,8 @@ struct FBXExporter {
         if options.frame == nil { report.losses += CameraCutLoss.items(source, clips: Array(source.clips.values), exporting: Set(order)) }
         lose(.materials, "FBX materials carry base color, opacity, emission, and base color, normal and emission textures. Set metallic, roughness, occlusion and other surface values again in the engine.",
              (lossy["Materials"] ?? []).sorted())
+        lose(.materials, "FBX materials have no place for pictures of roughness, metal and occlusion. They go beside the file, and the engine needs one step for them. Set other surface values again in the engine.",
+             (lossy["Materials with pictures"] ?? []).sorted())
         lose(.materials, "HDR and UDIM textures omitted.", (lossy["HDR and UDIM textures"] ?? []).sorted())
         lose(.materials, "Placement tints omitted.", (lossy["Placement tints"] ?? []).sorted())
         lose(.animation, "FBX skinning is linear here. Dual-quaternion twisting may differ.", lossy["Dual-quaternion skinning"] ?? [])

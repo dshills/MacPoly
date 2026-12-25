@@ -34,13 +34,14 @@ struct ExchangeStudioView: View {
     @State private var showBatch = false
     @State private var readSource = false
 
-    init(snapshot: DocumentSnapshot, selection: SelectionState, frame: Int, source: (format: ExchangeFormat, url: URL)? = nil,
+    init(snapshot: DocumentSnapshot, selection: SelectionState, frame: Int, source: (format: ExchangeFormat, url: URL)? = nil, writes: ExchangeFormat? = nil,
          close: @escaping () -> Void) {
         self.snapshot = snapshot
         self.selection = selection
         self.frame = frame
         self.source = source?.url
         self.close = close
+        if let writes { _format = State(initialValue: writes) }
         if let source {
             _format = State(initialValue: source.format)
             _direction = State(initialValue: .read)
@@ -160,6 +161,7 @@ struct ExchangeStudioView: View {
                                 }
                             }
                         }
+                        if let step = check.engineStep { EngineStepNote(text: step) }
                     } else if direction == .write { ProgressView("Reviewing scene…") }
                     if let failure { Text(failure).foregroundStyle(.red).textSelection(.enabled) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
