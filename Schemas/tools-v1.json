@@ -11935,6 +11935,10 @@
             ],
             "type" : "string"
           },
+          "estimateOnly" : {
+            "description" : "Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).",
+            "type" : "boolean"
+          },
           "focusDistance" : {
             "description" : "Focus distance in meters. Defaults to the camera's, then the project's.",
             "type" : "number"
@@ -11944,7 +11948,7 @@
             "type" : "integer"
           },
           "height" : {
-            "description" : "Render height in pixels (16-4096, default 512).",
+            "description" : "Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.",
             "type" : "integer"
           },
           "includeBase64Image" : {
@@ -11979,6 +11983,16 @@
             ],
             "type" : "string"
           },
+          "size" : {
+            "description" : "Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.",
+            "enum" : [
+              "HD",
+              "4K",
+              "8K",
+              "16K"
+            ],
+            "type" : "string"
+          },
           "spp" : {
             "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
             "type" : "integer"
@@ -12000,7 +12014,7 @@
             "type" : "string"
           },
           "width" : {
-            "description" : "Render width in pixels (16-4096, default 512).",
+            "description" : "Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.",
             "type" : "integer"
           }
         },

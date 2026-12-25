@@ -986,11 +986,12 @@ private struct CPUIntegrator: Sendable {
         depth.reserveCapacity(n)
         rgba.reserveCapacity(n*4)
         let exposure = exp2(Float(packet.environment.exposureStops))
-        func encode(_ linear: Float) -> UInt8 {
+        let dither = FineDither(width: work.width, left: work.filmX, top: work.filmY)
+        func encode(_ linear: Float, _ shift: Float) -> UInt8 {
             guard linear.isFinite else { return 0 }
             let v = min(1,max(0,linear*exposure))
             let out = v <= 0.0031308 ? 12.92*v : 1.055*pow(v,1/2.4)-0.055
-            return UInt8(clamping:Int((out*255).rounded()))
+            return UInt8(clamping:Int((out*255+shift).rounded()))
         }
         for y in 0..<work.height {
             if cancelled() { throw CancellationError() }
@@ -1019,9 +1020,10 @@ private struct CPUIntegrator: Sendable {
                     color /= weight
                 }
                 if alpha > 0 { color /= alpha }
-                rgba.append(encode(color.x))
-                rgba.append(encode(color.y))
-                rgba.append(encode(color.z))
+                let shift = dither.shift(y*work.width+x)
+                rgba.append(encode(color.x, shift))
+                rgba.append(encode(color.y, shift))
+                rgba.append(encode(color.z, shift))
                 rgba.append(UInt8(clamping:Int((alpha*255).rounded())))
                 if settings.enableAOVExport {
                     for i in shaderPasses.outputs.indices {

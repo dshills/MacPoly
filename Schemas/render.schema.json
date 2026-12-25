@@ -15,17 +15,17 @@
   ],
   "properties": {
     "width": {
-      "description": "Output image width in pixels (even or odd, 16..4096, default 1920; REND-02).",
+      "description": "Output image width in pixels (even or odd, 16..16384, default 1920; REND-02. More than 4096 is for single realistic pictures).",
       "type": "integer",
       "minimum": 16,
-      "maximum": 4096,
+      "maximum": 16384,
       "default": 1920
     },
     "height": {
-      "description": "Output image height in pixels (even or odd, 16..4096, default 1080; REND-02).",
+      "description": "Output image height in pixels (even or odd, 16..16384, default 1080; REND-02. More than 4096 is for single realistic pictures).",
       "type": "integer",
       "minimum": 16,
-      "maximum": 4096,
+      "maximum": 16384,
       "default": 1080
     },
     "samples": {
