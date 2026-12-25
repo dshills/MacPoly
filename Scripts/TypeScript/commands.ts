@@ -589,7 +589,7 @@ export interface ObjectAttachToBoneFields {
   ids: readonly string[];
   skeletonID: string;
   boneID: string;
-  place?: "keep" | "bone";
+  place?: "keep" | "bone" | "hand";
   clipID?: string;
   frame?: number;
 }
@@ -604,7 +604,7 @@ export interface ObjectPickUpFields {
   ids: readonly string[];
   skeletonID: string;
   boneID: string;
-  place?: "keep" | "bone";
+  place?: "keep" | "bone" | "hand";
   clipID?: string;
   frame?: number;
 }
@@ -2053,7 +2053,7 @@ export class Commands extends Session {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
   }
 
-  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand. */
   async objectAttachToBone(fields: ObjectAttachToBoneFields): Promise<ObjectAttachToBoneResult> {
     return (await this.command("object.attachToBone", fields)) as unknown as ObjectAttachToBoneResult;
   }

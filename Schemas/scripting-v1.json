@@ -3466,7 +3466,8 @@
           "type" : "choice",
           "values" : [
             "keep",
-            "bone"
+            "bone",
+            "hand"
           ]
         },
         {
@@ -3505,7 +3506,8 @@
           "place" : {
             "enum" : [
               "keep",
-              "bone"
+              "bone",
+              "hand"
             ],
             "type" : "string"
           },
@@ -3530,7 +3532,7 @@
           "type" : "texts"
         }
       ],
-      "summary" : "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."
+      "summary" : "Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand."
     },
     {
       "changes" : true,
@@ -3556,7 +3558,8 @@
           "type" : "choice",
           "values" : [
             "keep",
-            "bone"
+            "bone",
+            "hand"
           ]
         },
         {
@@ -3595,7 +3598,8 @@
           "place" : {
             "enum" : [
               "keep",
-              "bone"
+              "bone",
+              "hand"
             ],
             "type" : "string"
           },

@@ -2813,7 +2813,7 @@ type ObjectAttachToBoneTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// Name or ID of the object to attach. Required except for list.
 	Object *string `json:"object,omitempty"`
-	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand.
 	Place *string `json:"place,omitempty"`
 }
 

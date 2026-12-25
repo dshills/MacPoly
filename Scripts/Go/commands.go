@@ -925,7 +925,7 @@ type ObjectAttachToBoneFields struct {
 	IDs        []string `json:"ids"`
 	SkeletonID string   `json:"skeletonID"`
 	BoneID     string   `json:"boneID"`
-	Place      *string  `json:"place,omitempty"` // keep, bone
+	Place      *string  `json:"place,omitempty"` // keep, bone, hand
 	ClipID     *string  `json:"clipID,omitempty"`
 	Frame      *int     `json:"frame,omitempty"`
 }
@@ -935,7 +935,7 @@ type ObjectAttachToBoneResult struct {
 	Notes []string `json:"notes"`
 }
 
-// ObjectAttachToBone: Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+// ObjectAttachToBone: Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand.
 func (s *Scene) ObjectAttachToBone(fields ObjectAttachToBoneFields) (ObjectAttachToBoneResult, error) {
 	var result ObjectAttachToBoneResult
 	err := s.Command("object.attachToBone", fields, &result)
@@ -947,7 +947,7 @@ type ObjectPickUpFields struct {
 	IDs        []string `json:"ids"`
 	SkeletonID string   `json:"skeletonID"`
 	BoneID     string   `json:"boneID"`
-	Place      *string  `json:"place,omitempty"` // keep, bone
+	Place      *string  `json:"place,omitempty"` // keep, bone, hand
 	ClipID     *string  `json:"clipID,omitempty"`
 	Frame      *int     `json:"frame,omitempty"`
 }

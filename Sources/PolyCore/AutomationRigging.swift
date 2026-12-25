@@ -50,7 +50,7 @@ enum AutomationRigging {
         if let action = BoneAttachmentRequest.Action(rawValue: a.op) {
             guard let attachments = services.attachments else { throw AutomationError("\(a.op) is not available here.") }
             guard let ids = a.ids, !ids.isEmpty, ids.allSatisfy({ scene.objects[$0] != nil }) else { throw AutomationError("\(a.op): 'ids' must name existing objects.") }
-            guard a.place == nil || ["keep", "bone"].contains(a.place) else { throw AutomationError("\(a.op): 'place' must be keep or bone.") }
+            guard a.place == nil || ["keep", "bone", "hand"].contains(a.place) else { throw AutomationError("\(a.op): 'place' must be keep, bone or hand.") }
             guard a.clipID.map({ scene.clips[$0] != nil }) ?? true else { throw AutomationError("\(a.op): 'clipID' must name an animation.") }
             guard let frame = Int(exactly: a.frame ?? 0) else { throw AutomationError("\(a.op): 'frame' must be a whole number.") }
             if action == .attach || action == .pickUp {
@@ -58,7 +58,7 @@ enum AutomationRigging {
                     throw AutomationError("\(a.op): 'skeletonID' and 'boneID' must name a bone. rigs.list and rig.get list them.")
                 }
             }
-            let result = try attachments(.init(action: action, objectIDs: ids, skeletonID: a.skeletonID, jointID: a.boneID, movesOntoBone: a.place == "bone",
+            let result = try attachments(.init(action: action, objectIDs: ids, skeletonID: a.skeletonID, jointID: a.boneID, movesOntoBone: a.place == "bone", movesIntoHand: a.place == "hand",
                                                clipID: a.clipID, frame: frame), scene)
             var outcome = Outcome(command: result.command)
             outcome.output = ["notes": result.notes]
