@@ -170,7 +170,8 @@ enum MCPToolGuide {
         "character_face": ["sad", "happy", "angry", "smile", "smiling", "frown", "laugh", "surprised", "mood"], "face_slider_edit": ["sad", "happy", "angry", "smile", "smiling", "frown", "laugh", "surprised", "blink"],
         "character_moves": ["runs", "running", "walks", "walking", "jumps", "jumping", "dance", "dancing"],
         "rig_pose_edit": ["sit", "sitting", "head", "arm", "arms", "leg", "legs", "bend", "raise", "lean"],
-        "build_steps": ["car", "vehicle", "truck", "bus", "spaceship", "rocket", "robot", "sword", "shield", "axe", "furniture", "sofa", "couch", "table", "bed", "shelf", "toy", "machine", "cup"],
+        "object_add_concept_supercar": ["car", "vehicle", "automobile"], "object_add_katana": ["sword", "blade"], "object_add_vintage_motorcycle": ["bike", "motorbike"],
+        "build_steps": ["truck", "bus", "spaceship", "robot", "shield", "axe", "furniture", "sofa", "couch", "table", "bed", "shelf", "toy", "machine", "cup"],
         "mesh_bevel": ["edges", "softer", "rounder", "sharp"],
         "scene_reference_picture": ["photo", "guide", "reference", "drawing", "sketch"],
         "export_glb": ["blender", "web", "website", "send"], "export_usdz": ["iphone", "ipad", "ar", "vision", "quicklook"],
@@ -266,6 +267,55 @@ enum MCPToolGuide {
         }
     }
 
+    // MARK: Map
+
+    /// The areas of the map, in the words of a person. A tool belongs to the first area that has its name, or its first words.
+    private static let areas: [(title: String, tools: [String])] = [
+        ("Work with the person", ["session_"]), ("Find and run tools", ["tools_", "build_", "script_", "automation_", "action_adjust"]),
+        ("Project: open, save, go back", ["scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_", "scene_diff"]),
+        ("Look at the scene, count and check", ["scene_inspect", "scene_summary_stats", "scene_health_audit", "scene_validate", "scene_audit", "scene_analyze", "scene_blender", "scene_v7", "scene_v8", "scene_print", "scene_purge"]),
+        ("Lamps, sun, sky and weather", ["object_add_light", "add_area_light", "light_", "scene_auto_light", "scene_set_all_lights", "scene_create_rim", "sky_", "environment_", "configure_atmosphere", "scene_volume", "volume_"]),
+        ("Camera and views", ["object_add_camera", "camera_", "scene_focus", "scene_auto_compose", "scene_reference"]),
+        ("Rain, snow, sparks, falling, cloth, wind, breaking", ["object_add_particle_emitter", "object_particles", "force_", "object_physics", "physics_", "object_shatter"]),
+        ("Hair and fur", ["character_hair", "object_add_hair_fur", "mesh_groom"]),
+        ("People and animals: bodies, faces, clothes, hands, ready moves", ["character_", "rig_add_human", "rig_add_articulated", "face_", "shape_"]),
+        ("Bones, poses and any other move", ["rig_", "pose_", "move_", "motion_", "object_attach_to_bone", "bake_"]),
+        ("Motion of things over time", ["animation_", "clip_", "key_", "keyframe_", "fcurve_", "constraint_", "object_rule_set"]),
+        ("Surfaces: real materials, colors, patterns, painting, wear", ["asset_library", "material_", "shader_", "texture_", "image_", "surface_", "object_paint", "object_wear", "mesh_paint", "project_palette", "scene_palette", "scene_batch_material", "scene_replace", "detail_", "uv_"]),
+        ("Pictures, movies and looks of the finished picture", ["render_", "composite_", "compositor_", "configure_post", "scene_apply_studio_look", "deliver_shots", "scene_compare", "scene_shader"]),
+        ("Matching sets of game pieces from one sentence", ["game_set_"]),
+        ("Files for games, web, phone, printing and other programs", ["export_", "scene_export", "game_", "deliver_", "collection_export"]),
+        ("Bring files in", ["import_", "cad_"]),
+        ("Whole surroundings at once", ["scene_create_", "scene_add_", "studio_", "building_"]),
+        ("Ready things, each made in one step", ["object_add_"]),
+        ("Place, copy, scatter and tidy", ["object_", "objects_", "scene_", "selection_", "group_", "visibility_", "clipboard_"]),
+        ("Shape and model by hand", ["mesh_", "modifier_", "curve_", "edge_", "sculpt_"]),
+        ("Rules that build shapes", ["geo_", "geonodes_", "node_"])
+    ]
+
+    /// Every tool, one line for each area, made from the list of tools itself. The one who asks knows what the words mean, and only lacks the overview.
+    static let map: [String] = {
+        var lines = [[String]](repeating: [], count: areas.count), other = [String]()
+        for name in byName.keys.sorted() {
+            if let area = areas.firstIndex(where: { $0.tools.contains { name == $0 || name.hasPrefix($0.hasSuffix("_") ? $0 : $0 + "_") } }) { lines[area].append(name) } else { other.append(name) }
+        }
+        let ready = "object_add_"
+        return zip(areas, lines).filter { !$1.isEmpty }.map { area, names in
+            // More than a hundred names with the same beginning: say it once.
+            let same = names.count > 20 && names.allSatisfy { $0.hasPrefix(ready) }
+            return "\(area.title)\(same ? " (put \(ready) before the name)" : ""): " + names.map { same ? String($0.dropFirst(ready.count)) : $0 }.joined(separator: ", ")
+        } + (other.isEmpty ? [] : ["Other: " + other.joined(separator: ", ")])
+    }()
+
+    /// What an agent gets when the search is not sure: everything there is, to choose from.
+    private static func overview(_ note: String, _ more: [String: JSONValue] = [:]) -> MCPToolCallResult {
+        .json(.object([
+            "tools": .array([]), "note": .string(note + "Choose from the map, which names every tool, and search for that name to get its settings. For a wish with several parts, take one thing or action at a time. "
+                                                 + "What has no ready tool can be built from parts with build_steps."),
+            "map": .array(map.map { .string($0) })
+        ].merging(more) { a, _ in a }))
+    }
+
     static func find(_ settings: [String: JSONValue]) throws -> MCPToolCallResult {
         let query = settings["query"]?.stringValue ?? ""
         let found = search(query)
@@ -273,22 +323,17 @@ enum MCPToolGuide {
         let examples = ExampleDescriptions.names(for: query.lowercased().split(separator: " ").filter { !["open", "load", "show", "me", "start"].contains($0) }.joined(separator: " "))
             .map { ExampleDescriptions.entry(for: $0).title }.prefix(3)
         let hint: [String: JSONValue] = examples.isEmpty ? [:] : ["examples": .array(examples.map { .string($0) }), "openExample": .string("These finished scenes come with MacPoly. scene_open opens one by this name, given as path.")]
-        guard !found.isEmpty || !hint.isEmpty else {
-            throw MCPToolError(code: "NO_TOOL_FOUND", message: "No tool matches '\(query)'.",
-                               suggestedAction: "Try one plain word for the thing or the action, such as 'stairs' or 'smooth'. Things without a tool of their own are built from parts with build_steps. Real materials such as wood and stone are in asset_library.")
-        }
+        if ["map", "tools", "all", "everything"].contains(query.trimmingCharacters(in: .whitespaces).lowercased()) { return overview("") }
         if let loose = looseMatches(query) {
-            return .json(.object([
-                "tools": .array([]),
-                "note": .string((hint.isEmpty ? "No tool clearly does '\(query)'. " : "This sounds like an example. ") + (loose.isEmpty ? "" : "onlyForWords lists tools that fit a single word of it, which may mean something else. ")
-                                + "Search again for one thing at a time in plain words, such as 'stairs' or 'smooth', or tell the person that MacPoly has no tool for this."),
-                "onlyForWords": .array(loose.map { .object(["tool": .string($0.tool), "words": .array($0.words.map { .string($0) })]) })
-            ].merging(hint) { a, _ in a }))
+            var more = hint
+            if !loose.isEmpty { more["onlyForWords"] = .array(loose.map { .object(["tool": .string($0.tool), "words": .array($0.words.map { .string($0) })]) }) }
+            return overview((hint.isEmpty ? "No tool clearly does '\(query)'. " : "This sounds like an example. ")
+                            + (loose.isEmpty ? "" : "onlyForWords lists tools that fit a single word of it, which may mean something else. "), more)
         }
         let full = min(10, max(1, settings["limit"]?.intValue ?? 4))
         var reply: [String: JSONValue] = [
             "tools": .array(found.prefix(full).map(\.jsonValue)),
-            "howToCall": .string("Call tools_run with {\"tool\": name, \"settings\": {...}}. If your client lets you call the tool by its own name, that works too.")
+            "howToCall": .string("Call tools_run with {\"tool\": name, \"settings\": {...}}. If your client lets you call the tool by its own name, that works too. None of these? Search for map to see every tool by area.")
         ]
         let rest = found.dropFirst(full).prefix(12)
         reply.merge(hint) { a, _ in a }

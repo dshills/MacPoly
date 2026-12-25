@@ -97,12 +97,12 @@ final class ToolGuideTests: XCTestCase {
             ("make the floor marble", "asset_library"),
             ("delete the tree", "object_delete"),
             ("make ten copies of it", "object_duplicate"),
-            ("make a car", "build_steps"),
-            ("make a vehicle", "build_steps"),
+            ("make a car", "object_add_concept_supercar"),
+            ("make a vehicle", "object_add_concept_supercar"),
             ("write my name in 3D letters", "object_add_3d_text"),
             ("make the water look real", "asset_library"),
             ("save it", "scene_save"),
-            ("make a sword", "build_steps"),
+            ("make a sword", "object_add_katana"),
             ("give him a hat", "character_dress"),
             ("sunset at the beach", "environment_set"),
             ("make the edges softer", "mesh_bevel"),
@@ -166,6 +166,27 @@ final class ToolGuideTests: XCTestCase {
     func testChoicesAreFoundAndFillerIsNot() {
         XCTAssertTrue(MCPToolGuide.search("noir").contains { $0.name == "composite_graph" })
         XCTAssertEqual(MCPToolGuide.search("could you please make me some stairs").map(\.name), MCPToolGuide.search("stairs").map(\.name))
+    }
+
+    /// When the search is not sure, the agent gets everything there is and chooses by itself.
+    func testTheMapHasEveryToolOnceAndStaysShort() async throws {
+        let ready = "object_add_"
+        let named = MCPToolGuide.map.flatMap { line -> [String] in
+            let parts = line.components(separatedBy: "): "), isShort = line.contains("(put \(ready) before the name)")
+            let list = isShort ? parts[parts.count - 1] : String(line[line.range(of: ": ", options: .backwards)!.upperBound...])
+            return list.components(separatedBy: ", ").map { isShort ? ready + $0 : $0 }
+        }
+        XCTAssertEqual(named.sorted(), MCPToolRegistry.allSchemas.map(\.name).sorted())
+        XCTAssertFalse(MCPToolGuide.map.contains { $0.hasPrefix("Other: ") }, "Give the new tool an area in MCPToolGuide: \(MCPToolGuide.map.last ?? "")")
+        XCTAssertLessThan(MCPToolGuide.map.joined().count, 13_000)
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()))
+        for words in ["map", "xylophone zebra"] {
+            let answer = try await call(server, "tools_find", ["query": .string(words)])
+            XCTAssertFalse(answer.isError)
+            XCTAssertEqual(answer.reply["map"]?.arrayValue?.count, MCPToolGuide.map.count, words)
+        }
+        let sure = try await call(server, "tools_find", ["query": .string("spiral staircase")])
+        XCTAssertNil(sure.reply["map"])
     }
 
     func testEverySayingNamesATool() {
