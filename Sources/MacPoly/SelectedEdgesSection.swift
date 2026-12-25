@@ -9,7 +9,7 @@ struct SelectedEdgesSection: View {
 
     var body: some View {
         if editor.selection.mode == .edit, editor.selection.domain == .edge, let mesh = editor.activeMeshHandle,
-           let summary = mesh.edgeSummary(editor.selection.selectedEdgeIDs, world: editor.currentPacket?.worldMatrices[object.id] ?? editor.snapshot.worldMatrix(objectID: object.id)) {
+           let summary = mesh.edgeSummary(editor.selection.selectedEdgeIDs, world: editor.scenePacket?.worldMatrices[object.id] ?? editor.snapshot.worldMatrix(objectID: object.id)) {
             let unit = editor.snapshot.displayUnit
             StudioSection("Selected Edges", systemImage: "line.diagonal", count: summary.count, open: true) {
                 VStack(alignment: .leading, spacing: 8) {
