@@ -9,7 +9,7 @@ public extension DocumentSnapshot {
     }
 
     func wearer(following rig: SkeletonID) -> ObjectID? {
-        objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+        objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.garment == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
             .map { id in (id, Set((objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values).map { $0.flatMap { w in (0..<4).filter { w.weights[$0] > 0 }.map { w.jointIndices[$0] } } } ?? []).count) }
             .max { $0.1 < $1.1 }?.0
     }

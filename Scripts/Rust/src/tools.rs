@@ -2071,6 +2071,48 @@ impl Fields for CharacterHairTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_dress`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterDressTool<'a> {
+    /// Name or UUID of the character, its armature or a piece of its clothing.
+    pub character: &'a str,
+    /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+    pub color: Option<&'a str>,
+    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+    pub length: Option<f64>,
+    /// 0 close to the body to 1 wide.
+    pub looseness: Option<f64>,
+    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+    pub outfit: Option<&'a str>,
+    /// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+    pub pieces: Option<&'a [&'a str]>,
+    /// True takes off everything that is not named here. Default false.
+    pub replace: Option<bool>,
+    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+    pub sleeves: Option<f64>,
+    /// Pieces to take off.
+    pub take_off: Option<&'a [&'a str]>,
+    /// A limit for all clothes together. If it is too small, the reply names the smallest that works.
+    pub triangles: Option<i64>,
+    /// The color of collars, cuffs, soles and hat bands.
+    pub trim: Option<&'a str>,
+}
+impl Fields for CharacterDressTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("length", &self.length);
+        out.optional("looseness", &self.looseness);
+        out.optional("outfit", &self.outfit);
+        out.optional("pieces", &self.pieces);
+        out.optional("replace", &self.replace);
+        out.optional("sleeves", &self.sleeves);
+        out.optional("takeOff", &self.take_off);
+        out.optional("triangles", &self.triangles);
+        out.optional("trim", &self.trim);
+    }
+}
+
 /// The settings of `Tools::move_transfer`.
 #[derive(Clone, Copy, Default)]
 pub struct MoveTransferTool<'a> {
@@ -12843,7 +12885,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12866,6 +12908,11 @@ impl Tools<'_> {
     /// Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
     pub fn character_hair(&self, settings: CharacterHairTool) -> Result<ToolReply> {
         self.0.tool("character_hair", &settings)
+    }
+
+    /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+    pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
+        self.0.tool("character_dress", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.

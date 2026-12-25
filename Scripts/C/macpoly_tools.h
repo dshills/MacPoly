@@ -1404,7 +1404,7 @@ typedef struct {
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
@@ -1512,6 +1512,36 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_text(&w, "style", settings.style);
     mp_set_number(&w, "volume", settings.volume);
     return mp_tool(scene, "character_hair", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of the character, its armature or a piece of its clothing. */
+    const char *color; /* Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
+    mp_number length; /* 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+    mp_number looseness; /* 0 close to the body to 1 wide. */
+    const char *outfit; /* Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter. */
+    mp_texts pieces; /* Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
+    mp_flag replace; /* True takes off everything that is not named here. Default false. */
+    mp_number sleeves; /* For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+    mp_texts take_off; /* Pieces to take off. */
+    mp_integer triangles; /* A limit for all clothes together. If it is too small, the reply names the smallest that works. */
+    const char *trim; /* The color of collars, cuffs, soles and hat bands. */
+} mp_tool_character_dress_settings;
+/* Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
+static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_character_dress_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "looseness", settings.looseness);
+    mp_set_text(&w, "outfit", settings.outfit);
+    mp_set_texts(&w, "pieces", settings.pieces);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_number(&w, "sleeves", settings.sleeves);
+    mp_set_texts(&w, "takeOff", settings.take_off);
+    mp_set_integer(&w, "triangles", settings.triangles);
+    mp_set_text(&w, "trim", settings.trim);
+    return mp_tool(scene, "character_dress", mp_end(&w));
 }
 
 typedef struct {

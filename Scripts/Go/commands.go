@@ -1225,6 +1225,34 @@ func (s *Scene) CharacterBlink(fields CharacterBlinkFields) (CharacterBlinkResul
 	return result, err
 }
 
+// CharacterDressFields are the fields of character.dress.
+type CharacterDressFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Outfit     *string  `json:"outfit,omitempty"` // everyday, explorer, rider, winter
+	Pieces     []string `json:"pieces,omitempty"`
+	TakeOff    []string `json:"takeOff,omitempty"`
+	Looseness  *float64 `json:"looseness,omitempty"`
+	Length     *float64 `json:"length,omitempty"`
+	Sleeves    *float64 `json:"sleeves,omitempty"`
+	Color      *Color   `json:"color,omitempty"`
+	Trim       *Color   `json:"trim,omitempty"`
+	Triangles  *int     `json:"triangles,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterDressResult is what character.dress returns.
+type CharacterDressResult struct {
+	Pieces    []map[string]any `json:"pieces"`
+	Triangles int              `json:"triangles"`
+}
+
+// CharacterDress: Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+func (s *Scene) CharacterDress(fields CharacterDressFields) (CharacterDressResult, error) {
+	var result CharacterDressResult
+	err := s.Command("character.dress", fields, &result)
+	return result, err
+}
+
 // CharacterMovesFields are the fields of character.moves.
 type CharacterMovesFields struct {
 	SkeletonID string   `json:"skeletonID"`
