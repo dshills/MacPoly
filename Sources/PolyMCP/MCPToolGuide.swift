@@ -100,6 +100,7 @@ enum MCPToolGuide {
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
         "texture_set": ["atlas", "combine", "merge", "shared", "share", "pack", "one", "material", "draw", "calls"],
+        "light_bake": ["lightmap", "shadow", "shadows", "lighting", "baked", "second", "uv", "ambient", "bounce", "game"],
         "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "project_palette": ["palette", "colors", "theme", "season", "summer", "winter", "night", "look", "looks", "recolor", "swap", "scheme"],
@@ -107,6 +108,7 @@ enum MCPToolGuide {
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
+        "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
@@ -197,7 +199,7 @@ enum MCPToolGuide {
             }
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
-        case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "game_asset_set", "game_asset_check", "game_asset_hollow": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
         case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
         case "character_gun": return "Giving \(settings["skeleton"]?.stringValue ?? "a character") a \(settings["gun"]?.stringValue ?? "gun")"
@@ -206,6 +208,7 @@ enum MCPToolGuide {
         case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
         case "texture_set": return "Sharing one set of textures"
+        case "light_bake": return "Baking light and shadow"
         case "detail_bake": return "Drawing fine detail onto light models"
         case "game_asset_palette": return "Sharing one color palette"
         case "project_palette": return "Choosing the colors of the project"

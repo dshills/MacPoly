@@ -7,7 +7,7 @@ import XCTest
 /// (both in `copyObjects` and in `paste`), check that in `ObjectClipTests`, and add it to `carried`. Otherwise say in `left` why it stays behind.
 final class ObjectClipCoverageTests: XCTestCase {
     private let carried: Set = ["objects", "objectOrder", "meshes", "meshNames", "sculpts", "geometrySources", "materials", "paintStacks", "images", "skeletons",
-                                "grooms", "clips", "propertyAnimation", "physics", "volumeBakes", "meshCaches"]
+                                "grooms", "clips", "propertyAnimation", "physics", "volumeBakes", "meshCaches", "shatterGroups"]
     private let left = [
         "documentID": "Names the project it came from.", "generation": "Counts states of the project.", "revision": "Counts states of the project.",
         "name": "The project's own.", "displayUnit": "The project's own. Lengths are stored in meters.",
@@ -17,6 +17,7 @@ final class ObjectClipCoverageTests: XCTestCase {
         "palettes": "The project's own. A copy keeps its colors and no longer follows a palette.",
         "assets": "Marks what the project offers to others. A copy is not offered twice.", "drawing": "Drawings lie beside the objects.",
         "shaderAOVs": "Passes of the render settings.", "filmColor": "The look of the whole picture.", "calibratedLighting": "Light units of the project.",
+        "realisticSurfaces": "How the whole project draws final pictures.",
         "compositeGraph": "Works on the whole picture.", "tracking": "Belongs to a filmed clip.",
         "meshMotions": "A solved run of the whole scene. Physics settings come along and can be run again.",
         "environment": "Light of the whole scene.", "renderSettings": "Settings of the whole picture. Paste only chooses a clip when there is none.",

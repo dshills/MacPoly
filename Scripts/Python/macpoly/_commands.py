@@ -206,6 +206,38 @@ class Commands:
         """Takes a mesh out of the emitters and obstacles of smoke or fire."""
         return self.command('volume.removeSource', **{"id": id, "sourceID": source_id})
 
+    def particles_set(self, *, id: str, starter: Literal["sparks", "droplets", "snow", "bubbles", "embers", "burst"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further."""
+        return self.command('particles.set', **{"id": id, "starter": starter, "settings": settings})
+
+    def particles_remove(self, *, id: str) -> dict:
+        """Stops a mesh from giving off particles."""
+        return self.command('particles.remove', **{"id": id})
+
+    def force_add(self, *, id: str, name: str, kind: Literal["wind", "vortex", "attraction", "turbulence"], near_id: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it."""
+        return self.command('force.add', **{"id": id, "name": name, "kind": kind, "nearID": near_id, "settings": settings})
+
+    def force_set(self, *, id: str, kind: Literal["wind", "vortex", "attraction", "turbulence"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes a force, or turns an empty object into one."""
+        return self.command('force.set', **{"id": id, "kind": kind, "settings": settings})
+
+    def force_remove(self, *, id: str) -> dict:
+        """Makes a force a plain empty object again."""
+        return self.command('force.remove', **{"id": id})
+
+    def shatter_break_(self, *, id: str, settings: Mapping[str, Any] | None = None) -> dict:
+        """Breaks a closed mesh into solid pieces that are ready for physics, and hides the original."""
+        return self.command('shatter.break', **{"id": id, "settings": settings})
+
+    def shatter_set(self, *, id: str, settings: Mapping[str, Any]) -> dict:
+        """Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original."""
+        return self.command('shatter.set', **{"id": id, "settings": settings})
+
+    def shatter_restore(self, *, id: str) -> dict:
+        """Deletes the pieces and brings the original back as it was."""
+        return self.command('shatter.restore', **{"id": id})
+
     def rigs_list(self) -> dict:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
@@ -381,6 +413,14 @@ class Commands:
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
+
+    def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
+        return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
+
+    def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
+        """Takes baked light and its UV map away again."""
+        return self.command('textures.removeLight', **{"ids": ids})
 
     def modifiers_list(self, *, id: str) -> dict:
         """Lists the modifiers of an object, first to last."""

@@ -23,10 +23,15 @@ public struct ScriptNeeds: Sendable, Equatable {
     public let isWritten: Bool
     /// What its calls need, listed or not.
     public let used: [Need]
+    /// The part of `used` that is called on the open project, or on something that came from it. The rest goes by its name alone, and text.find("a") only looks like ours.
+    public let surelyUsed: [Need]
 
     public var permissions: [ExtensionPermission] { list.map(\.permission) }
     /// Used without being on the script's own list, so the script will stop there.
     public var missing: [Need] { used.filter { !permissions.contains($0.permission) } }
+
+    /// The part of `missing` that no other call can be mistaken for.
+    public var surelyMissing: [Need] { surelyUsed.filter { !permissions.contains($0.permission) } }
 
     public init(text: String, language: ScriptLanguage) {
         var reader = Reader(ScriptWords(text, language).words, language)
@@ -34,6 +39,7 @@ public struct ScriptNeeds: Sendable, Equatable {
         let order = ScriptingAPI.permissions
         func sorted(_ needs: [ExtensionPermission: Need]) -> [Need] { order.compactMap { needs[$0] } }
         used = sorted(reader.used)
+        surelyUsed = sorted(reader.surelyUsed)
         let written = reader.written()
         isWritten = written != .absent
         switch written {
@@ -92,6 +98,11 @@ private struct Reader {
     let words: [Word]
     let language: ScriptLanguage
     var used = [ExtensionPermission: ScriptNeeds.Need]()
+    var surelyUsed = [ExtensionPermission: ScriptNeeds.Need]()
+    /// Names that hold the project or something from it everywhere in the script.
+    private var ours = Set<String>()
+    /// Whether the use being looked at is on one of these.
+    private var isSure = false
     /// A call that works out what it does while it runs.
     var isOpenEnded = false
     private var things: [String: Thing] = ["scene": .scene]
@@ -172,14 +183,17 @@ private struct Reader {
     // MARK: Uses
 
     private mutating func use(_ permission: ExtensionPermission, _ index: Int) {
-        guard used[permission].map({ $0.line > words[index].line }) ?? true else { return }
-        used[permission] = .init(permission: permission, line: words[index].line, call: words[index].text)
+        let need = ScriptNeeds.Need(permission: permission, line: words[index].line, call: words[index].text)
+        if used[permission].map({ $0.line > need.line }) ?? true { used[permission] = need }
+        if isSure, surelyUsed[permission].map({ $0.line > need.line }) ?? true { surelyUsed[permission] = need }
     }
 
     mutating func findUses() {
         findThings()
+        findOurs()
         for index in words.indices where words[index].kind == .name {
             let word = words[index].text, isCall = isSign(index + 1, "(")
+            isSure = language == .c || (language == .cpp && (word.hasPrefix("mp_") || (word == "Tools" && isSign(index + 2, "(") && isOurs(index + 3))))
             if language == .c || language == .cpp, word.hasPrefix("mp_") {
                 if isCall, !isSign(index - 1, ".") { useC(String(word.dropFirst(3)), index) }
                 continue
@@ -188,9 +202,13 @@ private struct Reader {
             if word == "Tools", language == .cpp { use(.tools, index) }
             guard let dot = [".", "?.", "->"].first(where: { isSign(index - 1, $0) }).map({ _ in index - 1 }) else { continue }
             let name = Self.plain(word), before = owner(dot).map { words[$0].text }
+            isSure = comesFromProject(dot)
             if name == "tools" || before?.lowercased() == "tools" { use(.tools, index) }
             else if isCall { useCall(name, index, before) }
-            else if language == .python { useProperty(name, index, isScene: thing(before) == .scene) }
+            else if language == .python {
+                isSure = isSure && (thing(before) == .object || name == "selection")
+                useProperty(name, index, isScene: thing(before) == .scene)
+            }
         }
         if words.contains(where: { $0.kind == .name && ["getattr", "eval", "exec", "__import__", "importlib"].contains($0.text) }), language == .python { isOpenEnded = true }
     }
@@ -234,6 +252,97 @@ private struct Reader {
                 if words[at].kind == .name, !["let", "const", "var", "auto", "mut", "err", "_"].contains(words[at].text) { things[words[at].text] = made }
             }
         }
+    }
+
+    // MARK: What surely is ours
+
+    private func isOurs(_ index: Int) -> Bool {
+        words.indices.contains(index) && words[index].kind == .name && ours.contains(words[index].text) && ![".", "?.", "->", "::"].contains { isSign(index - 1, $0) }
+    }
+
+    /// Whether the call after this dot is on a name of ours, or on its mesh, modifiers or tools.
+    private func comesFromProject(_ dot: Int) -> Bool {
+        guard let at = owner(dot) else { return false }
+        if (at + 1..<dot).allSatisfy({ isSign($0, "?") || isSign($0, "!") }), isOurs(at) { return true }
+        return ["mesh", "modifiers", "tools"].contains(Self.plain(words[at].text)) && [".", "?.", "->"].contains { isSign(at - 1, $0) } && isOurs(at - 2)
+    }
+
+    private func closing(_ open: Int) -> Int? {
+        var depth = 0
+        for at in words.indices.dropFirst(open) where words[at].kind == .sign {
+            if ["(", "[", "{"].contains(words[at].text) { depth += 1 } else if [")", "]", "}"].contains(words[at].text) { depth -= 1 }
+            if depth == 0 { return at }
+        }
+        return nil
+    }
+
+    /// Follows the project from where the script opens it to the names that hold what it gives back.
+    /// A name that also stands for something else, anywhere in the script, is left out.
+    private mutating func findOurs() {
+        guard language != .c else { return }
+        var places = [String: Set<Int>](), scenes = Set<String>()
+        func isEnd(_ index: Int) -> Bool { !words.indices.contains(index) }
+        func hold(_ index: Int, isScene: Bool) {
+            guard words.indices.contains(index), words[index].kind == .name else { return }
+            places[words[index].text, default: []].insert(index)
+            if isScene { scenes.insert(words[index].text) }
+        }
+        let makers: Set<String> = ["add", "find", "addsized", "addlight", "addcamera", "addmesh", "addmaterial", "findmaterial", "addcollection", "findcollection"]
+        let hasOwnScene = words.indices.contains { index in isName(index, "Scene") && !isSign(index + 1, ",") && !isSign(index + 1, "}") && ["class", "struct", "interface", "type", "enum"].contains { isName(index - 1, $0) } }
+
+        for index in words.indices where words[index].kind == .name {
+            let word = words[index].text, isPart = [".", "::", "?.", "->"].contains { isSign(index - 1, $0) }, isLibrary = !isPart || isName(index - 2, "macpoly")
+            if word == "Scene", isLibrary, !hasOwnScene {
+                if language == .cpp {
+                    if isSign(index + 1, "&") { hold(index + 2, isScene: true) }
+                } else {
+                    var before = isPart ? index - 3 : index - 1
+                    while isSign(before, "&") || isName(before, "mut") { before -= 1 }
+                    if isSign(before, language == .go ? "*" : ":") { hold(before - 1, isScene: true) }
+                }
+            }
+            guard isSign(index + 1, "("), let end = closing(index + 1) else { continue }
+            if let list = openers[word], isLibrary {
+                if language == .python, isName(end + 1, "as") { hold(end + 2, isScene: true) }
+                for range in arguments(index + 1).dropFirst(list) {
+                    if let at = range.first(where: { words[$0].kind == .name && (isSign($0 + 1, "=>") || (isSign($0 - 1, "(") && isSign($0 + 1, ")") && isSign($0 + 2, "=>")) || (isSign($0 - 1, "|") && isSign($0 + 1, "|"))) }) {
+                        hold(at, isScene: true)
+                    }
+                }
+            }
+            // seat = scene.add("Seat"), and nothing more after it.
+            guard makers.contains(Self.plain(word)), isSign(index - 1, "."), index >= 4, scenes.contains(words[index - 2].text) else { continue }
+            let sign = isName(index - 3, "await") ? index - 4 : index - 3
+            guard isSign(sign, "=") || isSign(sign, ":=") else { continue }
+            let name = language == .go && isSign(sign - 2, ",") ? sign - 3 : sign - 1
+            guard isEnd(name - 1) || words[name - 1].line < words[name].line || words[name - 1].kind == .name || [";", "{", "}"].contains(where: { isSign(name - 1, $0) }) else { continue }
+            var after = end + 1
+            while isSign(after, "?") || isSign(after, "!") { after += 1 }
+            guard isEnd(after) || isSign(after, ";") || (words[after].line > words[end].line && ![".", "?.", "->"].contains { isSign(after, $0) }) else { continue }
+            hold(name, isScene: false)
+        }
+
+        // The names between a function's brackets are its own.
+        var parameters = Set<Int>(), mixed = Set<Int>()
+        for index in words.indices {
+            if ["def", "func", "fn", "function"].contains(where: { isName(index, $0) }) {
+                parameters.formUnion(words.indices.dropFirst(index).prefix { language == .python ? !isSign($0, ")") : !isSign($0, "{") })
+            }
+            if language != .python, isSign(index, "("), let end = closing(index), isSign(end + 1, "{") || isSign(end + 1, "=>") { parameters.formUnion(index...end) }
+            if ["for", "lambda", "catch", "import"].contains(where: { isName(index, $0) }) || isSign(index, "=>") || (language == .rust && isSign(index, "|")) { mixed.insert(words[index].line) }
+        }
+        func isAnother(_ index: Int) -> Bool {
+            if [".", "?.", "->", "::"].contains(where: { isSign(index - 1, $0) || isSign(index + 1, $0) }) { return false }
+            if parameters.contains(index) || mixed.contains(words[index].line) { return true }
+            if ["as", "let", "const", "var", "auto", "mut", "class"].contains(where: { isName(index - 1, $0) }) || (language == .typescript && isSign(index + 1, ":")) { return true }
+            if language == .cpp, index > 0, words[index - 1].kind == .name, words[index - 1].text != "return" { return true }
+            return words.indices.dropFirst(index + 1).prefix { words[$0].line == words[index].line }.contains { isSign($0, "=") || isSign($0, ":=") }
+        }
+        var other = Set<String>()
+        for index in words.indices where words[index].kind == .name {
+            if let held = places[words[index].text], !held.contains(index), isAnother(index) { other.insert(words[index].text) }
+        }
+        ours = Set(places.keys).subtracting(other)
     }
 
     private func thing(_ owner: String?) -> Thing? {

@@ -214,9 +214,9 @@ public struct ScriptSession {
                 "project": ["id": original.documentID.uuidString, "revision": original.revision] as [String: Any]]
     }
 
-    /// Names everything else the script will miss, so that one correction is enough.
+    /// Names everything else the script will surely miss, so that one correction is enough and no list grows by a guess.
     private func alsoMissing(_ error: ScriptError) -> ScriptError {
-        let others = (needs?.used ?? []).filter { !granted.contains($0.permission) && !error.message.contains($0.permission.rawValue + ".") }
+        let others = (needs?.surelyUsed ?? []).filter { !granted.contains($0.permission) && !error.message.contains($0.permission.rawValue + ".") }
         guard error.code == .notPermitted, !others.isEmpty else { return error }
         return ScriptError(.notPermitted, error.message + " It also needs " + others.map { "\($0.permission.rawValue) (line \($0.line))" }.joined(separator: ", ") + ".", command: error.command)
     }

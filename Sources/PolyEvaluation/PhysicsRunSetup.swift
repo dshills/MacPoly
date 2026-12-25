@@ -14,6 +14,8 @@ struct PhysicsSetup {
     /// Enabled objects of the open scene, ordered by ID so that the outliner's order cannot change a result.
     let solids: [ObjectID]
     let deformables: [ObjectID]
+    /// Constraints whose influence follows time, such as a hold from a frame on. They count even while their own influence is 0.
+    private let timed: Set<UUID>
 
     init(_ snapshot: DocumentSnapshot, sourceClipID: ClipID?) {
         self.snapshot = snapshot
@@ -24,6 +26,8 @@ struct PhysicsSetup {
         }.sorted { $0.id < $1.id }
         solids = taking.filter { !$0.physics!.isDeformable }.map(\.id)
         deformables = taking.filter { $0.physics!.isDeformable }.map(\.id)
+        let paths = (snapshot.propertyAnimation?.curves.map(\.target) ?? []) + (snapshot.propertyAnimation?.drivers.map(\.target) ?? [])
+        timed = Set(paths.filter { $0.channel == .constraintInfluence }.compactMap(\.element))
     }
 
     /// The clip a new run starts from: the choice, else that of the last run, else the active clip.
@@ -41,6 +45,26 @@ struct PhysicsSetup {
         return physics.isEnabled && physics.kind == .rigid && snapshot.belongsToSelectedScene(id)
     }
     var rigid: [ObjectID] { solids.filter { physics($0).kind == .rigid } }
+    /// Force fields that act on something in this run.
+    var fields: [ObjectID] {
+        let kinds = Set((rigid + deformables).map { id -> ForceField.Target in
+            switch physics(id).kind {
+            case .cloth: .cloth
+            case .soft: .soft
+            case .rigid, .obstacle: .rigid
+            }
+        })
+        return ForceSampler.sources(in: snapshot).filter { !object($0).forceField!.affects.isDisjoint(with: kinds) }
+    }
+    /// What holds the pieces of shattered objects together, as far as both take part and one of them can move.
+    var bonds: [(strength: Double, bonds: [ShatterGroup.Bond])] {
+        guard !snapshot.shatterGroups.isEmpty else { return [] }
+        let taking = Set(solids), moving = Set(rigid)
+        return snapshot.shatterGroups.compactMap { group in
+            let bonds = group.bonds.filter { taking.contains($0.a) && taking.contains($0.b) && (moving.contains($0.a) || moving.contains($0.b)) }
+            return bonds.isEmpty ? nil : (group.holdingStrength, bonds)
+        }
+    }
     var isEmpty: Bool { deformables.isEmpty && rigid.isEmpty }
     var joints: [PhysicsJoint] {
         (snapshot.physics?.joints ?? []).filter { $0.isEnabled && snapshot.belongsToSelectedScene($0.first) }
@@ -54,7 +78,7 @@ struct PhysicsSetup {
     func holders(of id: ObjectID) -> [ObjectID] {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
-        for constraint in object.constraints where constraint.enabled && constraint.influence != 0 {
+        for constraint in object.constraints where constraint.enabled && (constraint.influence != 0 || timed.contains(constraint.id)) {
             if let bone = constraint.bone {
                 if let character = bone.characterID { result.append(character) }
                 result += snapshot.skeletons[bone.skeletonID]?.followedObjects ?? []
@@ -69,23 +93,6 @@ struct PhysicsSetup {
         return result
     }
 
-    /// The skeletons whose bones carry some of these objects.
-    private func carryingRigs(_ ids: Set<ObjectID>) -> Set<SkeletonID> {
-        var result = Set<SkeletonID>()
-        for id in ids {
-            for constraint in snapshot.objects[id]?.constraints ?? [] where constraint.enabled {
-                if let link = constraint.bone { result.insert(link.skeletonID) }
-            }
-        }
-        return result
-    }
-
-    /// Clips that carrying characters play by themselves beside the source.
-    private func ownClips(_ rigs: Set<SkeletonID>) -> [(rig: SkeletonResource, clip: AnimationClip)] {
-        guard let source, !rigs.isEmpty else { return [] }
-        return snapshot.companions(of: source).filter { rigs.contains($0.rig.id) }.map { ($0.rig, $0.clip) }
-    }
-
     func closure(_ start: [ObjectID], following next: (ObjectID) -> [ObjectID]) -> Set<ObjectID> {
         var seen = Set<ObjectID>(), pending = start
         while let id = pending.popLast() { if seen.insert(id).inserted { pending += next(id) } }
@@ -94,12 +101,15 @@ struct PhysicsSetup {
 
     /// Everything that places the objects of the run.
     var placing: Set<ObjectID> {
-        closure(solids + deformables + deformables.compactMap { physics($0).fabric.pinTarget }, following: holders)
+        closure(solids + deformables + deformables.compactMap { physics($0).fabric.pinTarget } + fields, following: holders)
     }
 
     /// The same, with what shapes the meshes that solids collide with.
     private var reading: Set<ObjectID> {
-        closure(placing + borrowed) { id in holders(of: id) + (shaped.contains(id) ? shapers(of: id) : []) }
+        let bent = shaped.union(readByGraphs)
+        return closure(placing + borrowed + readByGraphs.filter { !snapshot.placedShapers(of: $0).isEmpty }) { id in
+            holders(of: id) + (bent.contains(id) ? snapshot.placedShapers(of: id) : [])
+        }
     }
 
     /// Objects whose meshes the Game Asset collision shapes of a solid use.
@@ -119,12 +129,10 @@ struct PhysicsSetup {
         return try sampler.sample(tick(world.startFrame)).worlds
     }
 
-    func shapers(of id: ObjectID) -> [ObjectID] {
-        guard let data = snapshot.objects[id]?.kind.meshData else { return [] }
-        let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        return data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
-            + [rig?.carrier?.objectID].compactMap { $0 }.filter { $0 != id }
-    }
+    func shapers(of id: ObjectID) -> [ObjectID] { snapshot.shapers(of: id) }
+
+    /// Objects whose finished geometry the node graphs of solids read, directly or through each other.
+    private var readByGraphs: Set<ObjectID> { closure(shaped.sorted(), following: { snapshot.graphSources(of: $0) }).subtracting(shaped) }
 
     /// Objects whose place depends on a body that physics moves, and bodies that hold cloth.
     var carried: Set<ObjectID> {
@@ -141,8 +149,9 @@ struct PhysicsSetup {
     func isAnimated(_ ids: Set<ObjectID>) -> Bool {
         if snapshot.propertyAnimation?.isEmpty == false || source?.action?.layers.isEmpty == false { return true }
         if source?.tracks.contains(where: { $0.target.isTransformChannel && ids.contains($0.target.objectID) }) == true { return true }
-        let rigs = carryingRigs(ids)
-        if !rigs.isEmpty, source?.tracks.contains(where: { CurveTarget.track($0.target).joint.map { rigs.contains($0.skeleton) } == true }) == true || !ownClips(rigs).isEmpty { return true }
+        if let source, !snapshot.ownClips(behind: ids, while: source).isEmpty { return true }
+        let rigs = snapshot.carryingRigs(ids)
+        if !rigs.isEmpty, source?.tracks.contains(where: { CurveTarget.track($0.target).joint.map { rigs.contains($0.skeleton) } == true }) == true { return true }
         return ids.contains { id in
             snapshot.objects[id]?.constraints.contains { constraint in
                 guard constraint.enabled else { return false }
@@ -162,8 +171,12 @@ struct PhysicsSetup {
         guard snapshot.propertyAnimation?.isEmpty != false else { return result }
         result.objects = snapshot.objects.filter { ids.contains($0.key) }
         result.objectOrder = ids.sorted()
+        if let source {
+            // Without its keys for bones, the clip would seem to leave figures alone that it moves.
+            for rig in snapshot.skeletons.keys where source.moves(rig, in: snapshot) { result.skeletons[rig]?.carrier?.clipID = nil }
+        }
         if let source, source.action?.layers.isEmpty != false {
-            let rigs = carryingRigs(ids)
+            let rigs = snapshot.carryingRigs(ids)
             result.clips[source.id]?.tracks = source.tracks.filter { track in
                 (track.target.isTransformChannel && ids.contains(track.target.objectID))
                     || (!rigs.isEmpty && CurveTarget.track(track.target).joint.map { rigs.contains($0.skeleton) } == true)
@@ -304,7 +317,7 @@ struct PhysicsSetup {
             }
             if let curve = snapshot.curveSource(for: id) { try feed(curve) }
         }
-        for id in carryingRigs(reading).sorted() {
+        for id in snapshot.carryingRigs(reading).sorted() {
             guard let rig = snapshot.skeletons[id] else { continue }
             feed("carrying rig " + id.uuidString)
             try feedPose(of: rig, feed: { feed($0) }, encode: { try feed($0) })
@@ -326,15 +339,35 @@ struct PhysicsSetup {
             try feedShape(object, isSolid: !physics.isDeformable, feed: { feed($0) }, encode: { try feed($0) })
             if physics.shape == .gameAsset { try feed(object.gameAsset?.collisions ?? []) }
         }
+        for id in fields {
+            feed("force " + id.uuidString)
+            try feed(object(id).forceField!)
+        }
+        for group in bonds {
+            feed("bonds")
+            feed([group.strength])
+            for bond in group.bonds {
+                feed(bond.a.uuidString + bond.b.uuidString)
+                feed([bond.area])
+            }
+        }
         for id in borrowed {
             feed("shape " + id.uuidString)
             try feedShape(object(id), isSolid: true, feed: { feed($0) }, encode: { try feed($0) })
+        }
+        for id in readByGraphs.sorted() {
+            guard let object = snapshot.objects[id] else { continue }
+            feed("read " + id.uuidString)
+            if let curve = snapshot.curveSource(for: id) { try feed(curve) }
+            // A graph can use everything that the mesh holds, not only its shape.
+            feed(object.kind.meshData.flatMap { snapshot.meshes[$0.meshID]?.contentHashHex } ?? "")
+            try feedShape(object, isSolid: true, feed: { feed($0) }, encode: { try feed($0) })
         }
         if let source {
             // Other tracks count too, because the result carries copies of them.
             feed("clip \(source.preciseFPS) \(source.startFrame) \(source.endFrame)")
             var clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
-            for (rig, clip) in ownClips(carryingRigs(reading)) {
+            for (rig, clip) in snapshot.ownMoves(behind: reading.union(shaped).union(readByGraphs), while: source) {
                 feed("own clip \(rig.id.uuidString) \(clip.id.uuidString) \(clip.preciseFPS) \(clip.startFrame) \(clip.endFrame) \(clip.terminalKeyFrame ?? -1)")
                 clips += [clip.id] + (clip.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
             }
@@ -363,8 +396,8 @@ struct PhysicsSetup {
         }
         if let animation = snapshot.propertyAnimation, !animation.isEmpty {
             // A driver reaches the run when it writes to something the run reads.
-            let owners = Set(reading.map(\.rawValue)).union(shaped.compactMap { self.object($0).kind.meshData?.skinBinding?.skeletonID.rawValue })
-                .union(carryingRigs(reading).map(\.rawValue))
+            let owners = Set(reading.union(readByGraphs).map(\.rawValue)).union(shaped.union(readByGraphs).compactMap { self.object($0).kind.meshData?.skinBinding?.skeletonID.rawValue })
+                .union(snapshot.carryingRigs(reading).map(\.rawValue))
             if animation.drivers.contains(where: { owners.contains($0.target.owner) }) || animation.curves.contains(where: { owners.contains($0.target.owner) }) {
                 hash.update(data: try animation.encoded())
             }
@@ -377,13 +410,26 @@ struct PhysicsSetup {
         guard isSolid, !PhysicsShapeReader.isPlain(object, in: snapshot) else { return feed(Self.geometryDigest(mesh)) }
         feed(mesh.contentHashHex)
         if let sculpt = snapshot.sculpts[data.meshID] { try encode(sculpt.record) }
-        if let graph = data.geometryGraph { feed(GeometryNodeEvaluator.graphContentHash(graph)) }
+        if let cache = snapshot.meshCaches[object.id], cache.isPlaying { feed("recorded \(cache.motion.digest) \(cache.delay) \(cache.speed) \(cache.repeats)") }
+        if let graph = data.geometryGraph {
+            feed(GeometryNodeEvaluator.graphContentHash(graph))
+            for source in snapshot.graphSources(of: object.id) { feed(source.uuidString) }
+        }
         feed(ModifierStackEvaluator.contentKey(baseMeshHash: "", modifiers: data.modifiers, quality: .full))
         for group in data.vertexGroups { feed(group.weights.digest) }
         for image in data.modifiers.flatMap(\.imageIDs) { feed(snapshot.images[image]?.sha256 ?? "") }
         for target in data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) {
-            if let id = snapshot.objects[target]?.kind.meshData?.meshID { feed(snapshot.meshes[id]?.contentHashHex ?? "") }
+            guard let other = snapshot.objects[target], let shape = other.kind.meshData else { continue }
+            feed(snapshot.meshes[shape.meshID]?.contentHashHex ?? "")
+            // Modifiers see their target sculpted and posed, but without its own modifiers.
+            if let sculpt = snapshot.sculpts[shape.meshID] { try encode(sculpt.record) }
+            try feedPose(shape, feed: feed, encode: encode)
         }
+        try feedPose(data, feed: feed, encode: encode)
+    }
+
+    /// Shape keys and bones. Nothing for a mesh without them.
+    private func feedPose(_ data: MeshObjectData, feed: (String) -> Void, encode: (any Encodable) throws -> Void) throws {
         // These dictionaries have no order of their own.
         for key in data.shownShapeKeys() {
             feed("\(key.id.uuidString) \(key.weight)")
@@ -452,6 +498,67 @@ struct PhysicsSampler {
 
 // MARK: - Collision geometry
 
+extension DocumentSnapshot {
+    /// Other objects that decide the shape of one, a step away. Physics, particles and smoke all ask here.
+    func shapers(of id: ObjectID) -> [ObjectID] {
+        shapersBesideGraph(of: id) + graphSources(of: id)
+    }
+
+    /// Only those that change the shape when they move. A graph can read an object in its own space, and then its place is all the same.
+    func placedShapers(of id: ObjectID) -> [ObjectID] {
+        shapersBesideGraph(of: id) + graphSources(of: id, onlyPlaced: true)
+    }
+
+    private func shapersBesideGraph(of id: ObjectID) -> [ObjectID] {
+        guard let data = objects[id]?.kind.meshData else { return [] }
+        let rig = data.skinBinding.flatMap { skeletons[$0.skeletonID] }
+        return data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
+            + [rig?.carrier?.objectID].compactMap { $0 }.filter { $0 != id }
+    }
+
+    /// The skeletons whose bones carry or guide some of these objects.
+    func carryingRigs(_ ids: Set<ObjectID>) -> Set<SkeletonID> {
+        var result = Set<SkeletonID>()
+        for id in ids {
+            for constraint in objects[id]?.constraints ?? [] where constraint.enabled {
+                if let link = constraint.bone { result.insert(link.skeletonID) }
+            }
+        }
+        return result
+    }
+
+    /// Clips that figures play by themselves while another is on show. Only those that can move or shape one of `ids`.
+    func ownMoves(behind ids: Set<ObjectID>, while shown: AnimationClip) -> [(rig: SkeletonResource, clip: AnimationClip)] {
+        let others = companions(of: shown)
+        guard !others.isEmpty else { return [] }
+        // Modifiers follow the pose of their target as well.
+        let meshes = ids.union(ids.flatMap { shapersBesideGraph(of: $0) })
+        let rigs = Set(meshes.compactMap { objects[$0]?.kind.meshData?.skinBinding?.skeletonID }).union(carryingRigs(meshes))
+        return others.filter { other in
+            // Its clip can move the shape keys of the figure too.
+            let figure = other.rig.carrier.map(\.objectID).flatMap { meshes.contains($0) ? objects[$0]?.kind.meshData : nil }
+            return rigs.contains(other.rig.id) || figure?.shapeKeys.isEmpty == false || !ids.isDisjoint(with: other.rig.ikConstraints.flatMap(\.objectIDs))
+        }.map { ($0.rig, $0.clip) }
+    }
+
+    /// The same clips, with the strips in them.
+    func ownClips(behind ids: Set<ObjectID>, while shown: AnimationClip) -> [ClipID] {
+        ownMoves(behind: ids, while: shown).flatMap { [$0.clip.id] + ($0.clip.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? []) }
+    }
+
+    /// The objects that the node graph of one reads, in the order of its nodes, so that a copy of everything reads them alike.
+    func graphSources(of id: ObjectID, onlyPlaced: Bool = false) -> [ObjectID] {
+        guard let graph = objects[id]?.kind.meshData?.geometryGraph, graph.readsScene else { return [] }
+        return graph.references.flatMap { reference -> [ObjectID] in
+            switch reference.source {
+            case .geometry(let id), .curve(let id): objects[id] == nil || onlyPlaced && !reference.relative ? [] : [id]
+            // Its members keep their places to each other in either space.
+            case .collection(let id): geometryMembers(of: id)
+            }
+        }
+    }
+}
+
 /// The meshes that solids collide with, as they stand at the first physics frame.
 struct PhysicsShapeReader {
     struct Shape {
@@ -474,24 +581,35 @@ struct PhysicsShapeReader {
             meshes[id] = snapshot.objects[id]?.kind.meshData.flatMap { snapshot.meshes[$0.meshID] }
         }
         guard !built.isEmpty else { return }
-        var scene = snapshot
-        scene.meshMotions = [:]
-        if snapshot.propertyAnimation?.isEmpty != false {
-            // Leave out meshes that nothing here needs.
-            let targets = built.flatMap { snapshot.objects[$0]?.kind.meshData?.modifiers.flatMap(\.targetObjectIDs) ?? [] }
-            let needed = Set(built + targets)
-            for (id, object) in snapshot.objects where object.kind.meshData != nil && !needed.contains(id) && snapshot.curveSource(for: id) == nil {
-                scene.objects[id]?.kind = .empty
-            }
-        }
-        let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: setup.source?.id, tick: setup.tick(setup.world.startFrame), quality: .full)
+        let results = Self.evaluated(built, in: snapshot, clipID: setup.source?.id, tick: setup.tick(setup.world.startFrame))
         for id in built {
-            guard let instance = packet.instances.first(where: { $0.objectID == id }), !instance.hasInvalidModifier,
-                  let mesh = packet.meshes[instance.contentKey]?.meshHandle, mesh.faceCount > 0 else {
+            guard let mesh = results[id] else {
                 throw SimulationCacheError("‘\(setup.object(id).name)’ has no mesh to collide with after its modifiers. Repair them, or realize its copies.")
             }
             meshes[id] = mesh
         }
+    }
+
+    /// Meshes after their modifiers, sculpting, shape keys and skins, in local space. Those that fail are missing.
+    static func evaluated(_ built: [ObjectID], in snapshot: DocumentSnapshot, clipID: ClipID?, tick: Int64) -> [ObjectID: MeshHandle] {
+        var scene = snapshot
+        scene.meshMotions = [:]
+        if snapshot.propertyAnimation?.isEmpty != false {
+            // Leave out meshes that nothing here needs.
+            var needed = Set<ObjectID>(), pending = built
+            while let id = pending.popLast() { if needed.insert(id).inserted { pending += snapshot.shapers(of: id) } }
+            for (id, object) in snapshot.objects where object.kind.meshData != nil && !needed.contains(id) && snapshot.curveSource(for: id) == nil {
+                scene.objects[id]?.kind = .empty
+            }
+        }
+        let packet = SceneEvaluator(particles: .hidden).evaluate(snapshot: scene, clipID: clipID, tick: tick, quality: .full)
+        var result = [ObjectID: MeshHandle]()
+        for id in built {
+            guard let instance = packet.instances.first(where: { $0.objectID == id }), !instance.hasInvalidModifier,
+                  let mesh = packet.meshes[instance.contentKey]?.meshHandle, mesh.faceCount > 0 else { continue }
+            result[id] = mesh
+        }
+        return result
     }
 
     /// Points in the object's rotated frame with its scale applied. The triangles stay wound as in the mesh, because the

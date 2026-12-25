@@ -10,7 +10,8 @@ final class CanvasClickTests: XCTestCase {
     func testAClickHitsWhatIsDrawnOverTheModelFirst() {
         /// What takes a click when all of these are under it.
         func hit(_ under: [CanvasClick], adding: Bool = false) -> CanvasClick? { CanvasClick.hit(adding: adding) { under.contains($0) } }
-        XCTAssertEqual(hit([.model, .volume, .joint, .picture]), .joint)
+        XCTAssertEqual(hit([.model, .volume, .force, .joint, .picture]), .joint)
+        XCTAssertEqual(hit([.model, .volume, .force]), .force)
         XCTAssertEqual(hit([.model, .volume, .picture]), .volume)
         XCTAssertEqual(hit([.model, .picture]), .picture)
         XCTAssertEqual(hit([.model]), .model)
@@ -18,6 +19,7 @@ final class CanvasClickTests: XCTestCase {
         // With Shift, a click adds to the selection, and joints and pictures cannot be added.
         XCTAssertEqual(hit([.model, .joint, .picture], adding: true), .model)
         XCTAssertEqual(hit([.model, .volume, .joint], adding: true), .volume)
+        XCTAssertEqual(hit([.model, .force, .joint], adding: true), .force)
         XCTAssertNil(hit([.joint, .picture], adding: true))
     }
 
@@ -33,7 +35,7 @@ final class CanvasClickTests: XCTestCase {
                 switch $0 {
                 case .volume: box.distance(to: point, view) <= VolumeBox.outlineReach
                 case .model: true
-                case .joint, .picture: false
+                case .joint, .force, .picture: false
                 }
             }
         }
@@ -50,6 +52,7 @@ final class CanvasClickTests: XCTestCase {
         func count(_ part: String) -> Int { text.components(separatedBy: part).count - 1 }
         XCTAssertEqual(count("performClickPick("), 2, "Its definition and the one use in click(at:toggle:token:). Call click instead.")
         XCTAssertEqual(count("physicsCanvas.pick("), 1, "Only click(at:toggle:token:) looks for joints.")
+        XCTAssertEqual(count("effectsCanvas.pick("), 1, "Only click(at:toggle:token:) looks for forces.")
         XCTAssertEqual(count(".pickVolume("), 1, "Only click(at:toggle:token:) looks for smoke, fire and fog.")
         XCTAssertEqual(count("!click(at: "), 2, "A press with the gizmo tools, and the end of a press with the Select tool.")
     }

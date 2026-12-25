@@ -44,7 +44,7 @@ public enum ScriptingAPI {
             case "flag": ["type": "boolean"]
             case "vector3": numbers(3)
             case "quaternion", "color": numbers(4)
-            case "points": ["type": "array", "items": ["type": "number"]]
+            case "points", "sizeCurve", "colorCurve": ["type": "array", "items": ["type": "number"]]
             case "settings", "record": ["type": "object"]
             case "records": ["type": "array", "items": ["type": "object"]]
             default: ["type": "string", "contentEncoding": "base64"]
@@ -201,6 +201,17 @@ public enum ScriptingAPI {
         .init("volume.emitter", .edit, "Lets a mesh give off smoke or fire, or changes how it does.", "id:id! sourceID:id! enabled:flag settings:settings"),
         .init("volume.obstacle", .edit, "Lets smoke or fire flow around a mesh.", "id:id! sourceID:id! enabled:flag"),
         .init("volume.removeSource", .edit, "Takes a mesh out of the emitters and obstacles of smoke or fire.", "id:id! sourceID:id!"),
+        .init("particles.set", .edit, "Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.",
+              "id:id! starter:\(choice(ParticleStarter.self)) settings:settings"),
+        .init("particles.remove", .edit, "Stops a mesh from giving off particles.", "id:id!"),
+        .init("force.add", .edit, "Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.",
+              "id:id! name:text! kind:\(choice(ForceField.Kind.self))! nearID:id settings:settings", returns: "id:id!"),
+        .init("force.set", .edit, "Changes a force, or turns an empty object into one.", "id:id! kind:\(choice(ForceField.Kind.self)) settings:settings"),
+        .init("force.remove", .edit, "Makes a force a plain empty object again.", "id:id!"),
+        .init("shatter.break", .meshEdit, "Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.", "id:id! settings:settings",
+              returns: "pieces:ids! mass:number!"),
+        .init("shatter.set", .edit, "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.", "id:id! settings:settings!"),
+        .init("shatter.restore", .edit, "Deletes the pieces and brings the original back as it was.", "id:id!", returns: "id:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
         .init("object.attachToBone", .edit, "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.",
               "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
@@ -287,6 +298,9 @@ public enum ScriptingAPI {
               "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
               "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
+        .init("textures.bakeLight", .materialEdit, "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.",
+              "ids:ids! name:text settings:settings", returns: "imageID:id! materialIDs:ids! width:integer! height:integer! notes:texts!"),
+        .init("textures.removeLight", .materialEdit, "Takes baked light and its UV map away again.", "ids:ids!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -404,6 +418,7 @@ public enum ScriptingAPI {
         size:integer padding:integer detail:\(choice(TextureSetSettings.Detail.self)) rotation:\(choice(UVPackSettings.Rotation.self)) \
         sharePlaces:flag keepMaps:flag trim:flag cut:flag
         """)
+    static let lightBakeSettings = Field.list("size:integer samples:integer bounces:integer padding:integer smooth:flag")
     static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag trim:flag cut:flag")
     /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
     static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
@@ -420,6 +435,20 @@ public enum ScriptingAPI {
         """)
     static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
 
+    /// For particles.set. Objects and collections are named by their IDs.
+    static let particleSettings = Field.list("""
+        enabled:flag showEmitter:flag origin:\(choice(ParticleEmitter.Origin.self)) look:text lookObjects:texts lookCollection:text \
+        startFrame:integer endFrame:integer rate:number burst:integer speed:number speedVariation:number life:number lifeVariation:number \
+        size:number sizeVariation:number turn:number turnVariation:number spreadDegrees:number inherit:number gravity:number drag:number \
+        hit:\(choice(ParticleEmitter.Hit.self)) bounce:number friction:number sizeOverLife:sizeCurve colorOverLife:colorCurve seed:integer substeps:integer
+        """)
+    /// For force.add and force.set. A radius of 0 reaches everywhere.
+    static let forceSettings = Field.list("strength:number radius:number falloff:number swirlSize:number seed:integer affects:texts")
+    /// For shatter.break. shatter.set takes only strength and mass.
+    static let shatterSettings = Field.list("""
+        pieces:integer seed:integer focus:vector3 focusStrength:number insideMaterial:text hold:flag strength:number mass:number
+        """)
+
     static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
@@ -428,7 +457,9 @@ public enum ScriptingAPI {
         "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
         "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightSettings, cameraSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+        "sizeCurve": "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
+        "colorCurve": "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -456,8 +487,12 @@ public enum ScriptingAPI {
             "textureSettings": textureSettings.map(\.json),
             "combineSettings": combineSettings.map(\.json),
             "bakeSettings": bakeSettings.map(\.json),
+            "lightBakeSettings": lightBakeSettings.map(\.json),
             "volumeSettings": volumeSettings.map(\.json),
             "emitterSettings": emitterSettings.map(\.json),
+            "particleSettings": particleSettings.map(\.json),
+            "forceSettings": forceSettings.map(\.json),
+            "shatterSettings": shatterSettings.map(\.json),
             "placeSettings": placeSettings.map(\.json),
             "lightSettings": lightSettings.map(\.json),
             "cameraSettings": cameraSettings.map(\.json),

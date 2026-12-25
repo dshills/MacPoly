@@ -4,7 +4,9 @@ import Foundation
 enum AutomationTextures {
     static let fields: [String: Set<String>] = [
         "textures.combine": ["ids", "name", "settings"],
-        "textures.bake": ["pairs", "maps", "name", "settings"]
+        "textures.bake": ["pairs", "maps", "name", "settings"],
+        "textures.bakeLight": ["ids", "name", "settings"],
+        "textures.removeLight": ["ids"]
     ]
 
     struct Pair: Decodable {
@@ -12,7 +14,32 @@ enum AutomationTextures {
         let high: [ObjectID]
     }
 
+    private static func light(_ a: AutomationRegistry.Action, scene: DocumentSnapshot, services: AutomationServices) throws -> AutomationAuthoring.Outcome? {
+        guard a.op == "textures.bakeLight" || a.op == "textures.removeLight" else { return nil }
+        guard let ids = a.ids, !ids.isEmpty, Set(ids).count == ids.count else { throw AutomationError("\(a.op): 'ids' must list mesh objects once each.") }
+        var outcome = AutomationAuthoring.Outcome()
+        if a.op == "textures.removeLight" {
+            guard let remove = services.removeLight else { throw AutomationError("textures.removeLight: this client cannot do that.") }
+            outcome.command = try remove(ids, scene)
+            return outcome
+        }
+        guard let bake = services.bakeLight else { throw AutomationError("textures.bakeLight: this client cannot trace light.") }
+        var settings = AutomationSettings(a.settings, context: a.op), light = LightBakeSettings()
+        if a.name != nil { light.name = try AutomationRegistry.name(a.name) }
+        light.size = try settings.integer("size", light.size, in: LightBakeSettings.sizes)
+        light.samples = try settings.integer("samples", light.samples, in: LightBakeSettings.sampleCounts)
+        light.bounces = try settings.integer("bounces", light.bounces, in: LightBakeSettings.bounceCounts)
+        light.padding = try settings.integer("padding", light.padding, in: TextureSetSettings.paddings)
+        light.smooths = try settings.flag("smooth", light.smooths)
+        try settings.finish()
+        let result = try bake(ids, light, scene)
+        outcome.command = result.command
+        outcome.output = ["imageID": result.imageID.uuidString, "materialIDs": result.materialIDs.map(\.uuidString), "width": result.width, "height": result.height, "notes": result.notes]
+        return outcome
+    }
+
     static func perform(_ a: AutomationRegistry.Action, scene: DocumentSnapshot, services: AutomationServices) throws -> AutomationAuthoring.Outcome? {
+        if let outcome = try light(a, scene: scene, services: services) { return outcome }
         var settings = AutomationSettings(a.settings, context: a.op)
         let result: TextureSetResult
         switch a.op {

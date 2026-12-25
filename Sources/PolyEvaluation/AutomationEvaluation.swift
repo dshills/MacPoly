@@ -40,9 +40,10 @@ public extension AutomationServices {
                 "matches": armature.joints.compactMap { bone in made.match.sources[bone.id].map { ["boneID": bone.id.uuidString, "sourceBoneID": $0.uuidString] } },
                 "findings": made.unexpected, "notes": made.notes
             ])
-        }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) },
+        }, shatter: { id, settings, scene in try Shatter.result(scene, object: id, settings: settings) }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) },
               attachments: { try BoneAttachmentMotion.command(for: $0, in: $1) })
         services.budgetPoses = { $1.budgetPoses(for: $0) }
+        services.removeLight = { ids, scene in try LightBaker.removal(ids, in: scene) }
         return services
     }
 }

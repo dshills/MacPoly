@@ -81,7 +81,7 @@ extension DocumentSnapshot {
         for object in objects.values {
             guard let data = object.kind.meshData else { continue }
             for case let id? in data.materialSlots {
-                layers[data.meshID, default: []].formUnion(materials[id]?.allTextureBindings.map(\.uvLayerID) ?? [])
+                layers[data.meshID, default: []].formUnion(materials[id]?.withoutBakedLight.allTextureBindings.map(\.uvLayerID) ?? [])
             }
         }
         var snapshot = self

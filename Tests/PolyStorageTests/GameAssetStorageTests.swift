@@ -49,3 +49,34 @@ final class GameAssetStorageTests: XCTestCase {
         XCTAssertThrowsError(try PackageFeature.requirements(for: scene, limits: .default))
     }
 }
+
+final class FittedHullStorageTests: XCTestCase {
+    func testFittedHullsSurviveSaveAndDeclareTheirFeature() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let owner = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        let corners: [SIMD3<Double>] = [[0, 0, 0], [1.25, 0, 0], [0, 1 / 3, 0], [0, 0, 2]]
+        let spec = GameAssetSpec(collisions: [.init(geometry: .fittedHull(points: corners)), .init(geometry: .sphere(radius: 1))])
+        scene.objects[owner]?.gameAsset = spec
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+        XCTAssertEqual(Set(manifest.requiredFeatures), ["game-assets.v1", "hollow-collision.v1"])
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        let reopened = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(reopened.objects[owner]?.gameAsset, spec)
+        XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
+
+        let flat: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
+        let line: [SIMD3<Double>] = (0..<4).map { SIMD3(Double($0), 0, 0) }
+        let many: [SIMD3<Double>] = (0..<65).map { (n: Int) -> SIMD3<Double> in
+            let x = Double(n)
+            return SIMD3(x, x * x, x * x * x)
+        }
+        let broken: [SIMD3<Double>] = corners + [SIMD3(.nan, 0, 0)]
+        let refused: [[SIMD3<Double>]] = [Array(corners.prefix(3)), flat, line, broken, many]
+        for bad in refused {
+            scene.objects[owner]?.gameAsset = GameAssetSpec(collisions: [.init(geometry: .fittedHull(points: bad))])
+            XCTAssertThrowsError(try PackageFeature.requirements(for: scene, limits: .default), "\(bad.count) corners")
+        }
+    }
+}

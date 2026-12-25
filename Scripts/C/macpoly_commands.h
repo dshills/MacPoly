@@ -1116,6 +1116,74 @@ typedef struct {
 void mp_cmd_volume_remove_source(mp_scene *scene, mp_volume_remove_source_fields fields);
 
 typedef struct {
+    const char *id;
+    const char *starter; /* sparks, droplets, snow, bubbles, embers, burst, optional */
+    const char *settings; /* JSON, optional */
+} mp_particles_set_fields;
+/* Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further. */
+void mp_cmd_particles_set(mp_scene *scene, mp_particles_set_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_particles_remove_fields;
+/* Stops a mesh from giving off particles. */
+void mp_cmd_particles_remove(mp_scene *scene, mp_particles_remove_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *name;
+    const char *kind; /* wind, vortex, attraction, turbulence */
+    const char *near_id; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_force_add_fields;
+typedef struct {
+    const char *id;
+} mp_force_add_result;
+/* Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it. */
+mp_force_add_result mp_cmd_force_add(mp_scene *scene, mp_force_add_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *kind; /* wind, vortex, attraction, turbulence, optional */
+    const char *settings; /* JSON, optional */
+} mp_force_set_fields;
+/* Changes a force, or turns an empty object into one. */
+void mp_cmd_force_set(mp_scene *scene, mp_force_set_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_force_remove_fields;
+/* Makes a force a plain empty object again. */
+void mp_cmd_force_remove(mp_scene *scene, mp_force_remove_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *settings; /* JSON, optional */
+} mp_shatter_break__fields;
+typedef struct {
+    mp_texts pieces;
+    double mass;
+} mp_shatter_break__result;
+/* Breaks a closed mesh into solid pieces that are ready for physics, and hides the original. */
+mp_shatter_break__result mp_cmd_shatter_break_(mp_scene *scene, mp_shatter_break__fields fields);
+
+typedef struct {
+    const char *id;
+    const char *settings; /* JSON */
+} mp_shatter_set_fields;
+/* Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original. */
+void mp_cmd_shatter_set(mp_scene *scene, mp_shatter_set_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_shatter_restore_fields;
+typedef struct {
+    const char *id;
+} mp_shatter_restore_result;
+/* Deletes the pieces and brings the original back as it was. */
+mp_shatter_restore_result mp_cmd_shatter_restore(mp_scene *scene, mp_shatter_restore_fields fields);
+
+typedef struct {
     const mp_json *rigs;
 } mp_rigs_list_result;
 /* Lists the armatures in the project. */
@@ -1674,6 +1742,27 @@ typedef struct {
 } mp_textures_bake_result;
 /* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_light_fields;
+typedef struct {
+    const char *image_id;
+    mp_texts material_i_ds;
+    long width;
+    long height;
+    mp_texts notes;
+} mp_textures_bake_light_result;
+/* Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_textures_bake_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
+} mp_textures_remove_light_fields;
+/* Takes baked light and its UV map away again. */
+void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
 
 typedef struct {
     const char *id;
