@@ -7,7 +7,7 @@ import XCTest
 /// (both in `copyObjects` and in `paste`), check that in `ObjectClipTests`, and add it to `carried`. Otherwise say in `left` why it stays behind.
 final class ObjectClipCoverageTests: XCTestCase {
     private let carried: Set = ["objects", "objectOrder", "meshes", "meshNames", "sculpts", "geometrySources", "materials", "paintStacks", "images", "skeletons",
-                                "grooms", "clips", "propertyAnimation", "physics", "volumeBakes", "meshCaches"]
+                                "grooms", "clips", "propertyAnimation", "physics", "volumeBakes", "meshCaches", "shatterGroups"]
     private let left = [
         "documentID": "Names the project it came from.", "generation": "Counts states of the project.", "revision": "Counts states of the project.",
         "name": "The project's own.", "displayUnit": "The project's own. Lengths are stored in meters.",

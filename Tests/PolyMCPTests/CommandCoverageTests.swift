@@ -33,6 +33,7 @@ final class CommandCoverageTests: XCTestCase {
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
         case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle
+        case setParticles, setForceField, shatter, setShatterStrength, setShatterMass
         case changeAttachments
         case requireRevision, batch
 
@@ -43,6 +44,11 @@ final class CommandCoverageTests: XCTestCase {
             case .setAssets: .setAssets
             case .setMeshCaches: .setMeshCaches
             case .setVolume: .setVolume
+            case .setParticles: .setParticles
+            case .setForceField: .setForceField
+            case .shatter: .shatter
+            case .setShatterStrength: .setShatterStrength
+            case .setShatterMass: .setShatterMass
             case .setVolumeBake: .setVolumeBake
             case .editCurves: .editCurves
             case .setMarkers: .setMarkers
@@ -190,6 +196,10 @@ final class CommandCoverageTests: XCTestCase {
             case .addImage: .toolOnly("image_add")
             case .setMeshCaches: .toolOnly("motion_cache")
             case .setVolume: .shared("volume.set")
+            case .setParticles: .shared("particles.set")
+            case .setForceField: .shared("force.set")
+            case .shatter: .shared("shatter.break")
+            case .setShatterStrength, .setShatterMass: .shared("shatter.set")
             case .setVolumeBake: .toolOnly("volume_bake")
             case .paintTiles: .toolOnly("object_paint")
             case .applyMaterialTexture: .inside("material.texture binds an image through updateMaterial.")

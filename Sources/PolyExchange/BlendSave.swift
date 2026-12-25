@@ -184,9 +184,11 @@ struct BlendSavePlan {
         }
         if !doc.paintStacks.isEmpty { losses.insert("Paint layers transfer as flattened images. The layers stay in MacPoly.") }
         if doc.usesPhysics { losses.insert("Physics settings, joints and world stay in MacPoly. Solved keys transfer as ordinary animation.") }
+        if source.usesEffects { losses.insert("Particle settings, force fields and the bonds of shattered pieces stay in MacPoly.") }
         if doc.usesVolumes { losses.insert("\(ExchangeRegistry.volumeLoss(doc)) stay in MacPoly.") }
         var solved = [ExchangeLossItem]()
         MeshMotionExport.appendLoss(source, format: "Blender files", to: &solved)
+        ParticleExport.appendLoss(source, format: "Blender files", frame: nil, to: &solved)
         for loss in solved { losses.insert("\(loss.message) Affects \(loss.affectedEntities.joined(separator: ", ")).") }
         if doc.collections.count != 1 { losses.insert("Collections flatten into one scene collection.") }
         if !validName(doc.name) { errors.insert("Choose a scene name of 1–255 UTF-8 bytes.") }

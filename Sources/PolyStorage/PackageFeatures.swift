@@ -59,6 +59,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case realSize = "real-size.v1"
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
+    case particles = "particles.v1"
     case shapedFog = "shaped-fog.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
@@ -77,7 +78,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .colorLinks, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .projectPalette, .hairStyles, .colorLinks, .groomShape, .realSize, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -111,6 +112,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .particles: return "Keep particle settings, force fields and the bonds of shattered pieces."
         case .hairStyles: return "Keep hairstyles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
@@ -223,6 +225,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
+        try snapshot.validateEffects()
+        if snapshot.usesEffects { features.append(.particles) }
         if snapshot.objects.values.contains(where: { $0.volume?.fog?.isShaped == true }) { features.append(.shapedFog) }
         try snapshot.validateMeshCaches()
         if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }

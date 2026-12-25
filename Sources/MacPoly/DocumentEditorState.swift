@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -169,6 +170,7 @@ public final class DocumentEditorState {
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
+    @ObservationIgnored private var particleUpdates: AnyCancellable?
     @ObservationIgnored private var playbackEvaluation: Task<Void, Never>?
     public let preferences: UserPreferences
     public weak var undoManager: UndoManager?
@@ -363,6 +365,7 @@ public final class DocumentEditorState {
     public var isTexturePaintModeEnabled: Bool { paint.isOn || colorPaint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     let physicsCanvas = PhysicsCanvas()
+    let effectsCanvas = EffectsCanvas()
     let volumeCanvas = VolumeCanvas()
     /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
     public var selectedPhysicsJointID: UUID? {
@@ -384,6 +387,7 @@ public final class DocumentEditorState {
         }
     }
     let physics = PhysicsController()
+    let effects = EffectsController()
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
@@ -512,7 +516,8 @@ public final class DocumentEditorState {
         let history = TransactionHistory(initialSnapshot: initialSnapshot)
         self.history = history
         self.sessionReports = history.enableReports()
-        self.evaluator = SceneEvaluator()
+        // The canvas never waits for particles. Renders and exports have evaluators of their own, which do.
+        self.evaluator = SceneEvaluator(particles: .nearest)
         self.snapshot = initialSnapshot
         self.selection = initialSnapshot.defaultInitialSelection
         self.editorCamera = EditorCameraState(persisted: preferences.lastEditorCamera)
@@ -530,6 +535,10 @@ public final class DocumentEditorState {
         }
 
         materialNodes.editor = self
+        particleUpdates = NotificationCenter.default.publisher(for: ParticleStore.didChange).sink { [weak self] _ in
+            // Always posted on the main queue.
+            MainActor.assumeIsolated { self?.showSolvedParticles() }
+        }
         reevaluateScene()
     }
 
@@ -718,6 +727,7 @@ public final class DocumentEditorState {
         wear.cancel()
         textureSets.cancel()
         physics.close()
+        effects.close()
         volumes.close()
         materialNodes.close()
         rig.close()
@@ -726,7 +736,16 @@ public final class DocumentEditorState {
         previews.close()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
+        particleUpdates = nil
+        ParticleStore.shared.forget(history.committedSnapshot.documentID)
         evaluator.clearCaches()
+    }
+
+    /// Particles are solved in the background, and more of them are ready now.
+    private func showSolvedParticles() {
+        // Playback asks for its next frame anyway, and a paint stroke is not interrupted: its end draws the scene again.
+        guard !isPlaying, activePaintStroke == nil, currentPacket?.awaitsParticles == true else { return }
+        refreshScene(deferred: true)
     }
 
     @ObservationIgnored private let visibleParts = VisiblePartCache()
@@ -922,6 +941,8 @@ public final class DocumentEditorState {
                     worldMatrix: worldMat,
                     isSelected: isSel
                 ))
+            case .empty where obj.forceField != nil && overlayOptions.showPhysics:
+                break // Its own symbol is drawn with the physics shapes.
             // The outline of its box stands for smoke, fire and fog.
             case .empty where obj.volume != nil && showsVolumeBoxes: break
             case .empty:
@@ -4638,6 +4659,7 @@ public final class DocumentEditorState {
         case _ where id.hasPrefix("palette."): PaletteActions.command(String(id.dropFirst(8)), self)
         case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
+        case _ where id.hasPrefix("effects."): runEffectCommand(String(id.dropFirst(8)))
         case _ where id.hasPrefix("volume."): runVolumeCommand(String(id.dropFirst(7)))
         default: break
         }

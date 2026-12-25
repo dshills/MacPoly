@@ -1101,6 +1101,83 @@ class Tools:
         """
         return self._run('physics_simulate', {"action": action, "sourceClip": source_clip})
 
+    def object_particles(self, *, action: Literal["add", "apply", "remove", "inspect", "solve"], bounce: float | None = None, burst: int | None = None, color_over_life: Sequence[Sequence[float]] | None = None, drag: float | None = None, enabled: bool | None = None, end_frame: int | None = None, frame: int | None = None, friction: float | None = None, gravity: float | None = None, hit: Literal["ignore", "bounce", "stick", "die"] | None = None, inherit: float | None = None, life: float | None = None, life_variation: float | None = None, look: Literal["ball"] | None = None, look_collection: str | None = None, look_objects: Sequence[str] | None = None, name: str | None = None, objects: Sequence[str] | None = None, origin: Literal["faces", "points", "volume"] | None = None, position: Vector | None = None, rate: float | None = None, seed: int | None = None, show_emitter: bool | None = None, size: float | None = None, size_over_life: Sequence[Sequence[float]] | None = None, size_variation: float | None = None, speed: float | None = None, speed_variation: float | None = None, spread_degrees: float | None = None, start_frame: int | None = None, starter: Literal["sparks", "droplets", "snow", "bubbles", "embers", "burst"] | None = None, substeps: int | None = None, turn: float | None = None, turn_variation: float | None = None) -> Any:
+        """Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.
+
+        action: Operation
+        bounce: Speed kept by a bounce, 0 to 1.
+        burst: Particles born at once at the start of the first frame.
+        color_over_life: [life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material.
+        drag: How quickly particles take on the speed of the air, per second. At 0 wind does not move them.
+        enabled: False keeps the settings and makes no particles.
+        end_frame: Last frame in which particles are born.
+        frame: solve: the frame to solve up to. Default: the last frame in which particles are born.
+        friction: 0 to 10.
+        gravity: Share of the scene's gravity. Negative rises.
+        hit: What happens at physics obstacles, falling bodies and the floor.
+        inherit: How much of the emitter's own motion particles keep.
+        life: Seconds.
+        life_variation: How much life differs between particles, 0 to 1.
+        look: ball: round balls in the emitter's first material. Or use lookObjects or lookCollection.
+        look_collection: Name or UUID of a collection whose meshes the particles are copies of.
+        look_objects: Mesh objects that the particles are copies of, 1 to 64.
+        name: add: name of the new object. By default the starter.
+        objects: Mesh object names or UUIDs. Required for apply, remove and solve.
+        origin: faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh.
+        position: add: world position of the new object. By default just above the ground, and snow high up.
+        rate: Particles per second.
+        seed: Another seed gives another pattern.
+        show_emitter: Draw the emitting mesh as well.
+        size: Meters across.
+        size_over_life: [life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size.
+        size_variation: How much size differs between particles, 0 to 1.
+        speed: Meters per second along the surface normal.
+        speed_variation: How much speed differs between particles, 0 to 1.
+        spread_degrees: 0 leaves straight out of the surface, 180 in every direction.
+        start_frame: First frame in which particles are born. May lie before the clip, to have some in the air already.
+        starter: Settings that look right at once, scaled to each object. Other fields change them further.
+        substeps: Steps per frame, 1 to 64.
+        turn: Degrees per second about an axis of each particle's own.
+        turn_variation: How much turn differs between particles, 0 to 1.
+        """
+        return self._run('object_particles', {"action": action, "bounce": bounce, "burst": burst, "colorOverLife": color_over_life, "drag": drag, "enabled": enabled, "endFrame": end_frame, "frame": frame, "friction": friction, "gravity": gravity, "hit": hit, "inherit": inherit, "life": life, "lifeVariation": life_variation, "look": look, "lookCollection": look_collection, "lookObjects": look_objects, "name": name, "objects": objects, "origin": origin, "position": position, "rate": rate, "seed": seed, "showEmitter": show_emitter, "size": size, "sizeOverLife": size_over_life, "sizeVariation": size_variation, "speed": speed, "speedVariation": speed_variation, "spreadDegrees": spread_degrees, "startFrame": start_frame, "starter": starter, "substeps": substeps, "turn": turn, "turnVariation": turn_variation})
+
+    def force_field(self, *, action: Literal["add", "update", "remove", "list"], affects: Sequence[Literal["particles", "rigid", "cloth", "soft"]] | None = None, direction: Vector | None = None, falloff: float | None = None, force: str | None = None, keep_object: bool | None = None, kind: Literal["wind", "vortex", "attraction", "turbulence"] | None = None, name: str | None = None, near: str | None = None, position: Vector | None = None, radius: float | None = None, seed: int | None = None, strength: float | None = None, swirl_size: float | None = None) -> Any:
+        """Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force.
+
+        action: Operation
+        affects: What it moves. Default all of them.
+        direction: add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright.
+        falloff: How it fades toward the radius, 0 to 10. 0 is even all the way.
+        force: Name or UUID of the force object. Required for update and remove.
+        keep_object: remove: true leaves a plain empty object. Default false.
+        kind: Required for add.
+        name: add: name of the new object. By default the kind.
+        near: add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X.
+        position: add: world position. Default [0, 1, 0].
+        radius: Meters. Nothing is felt further away. null or 0 has no end.
+        seed: Turbulence: another seed gives other swirls.
+        strength: Meters per second of moving air. For attraction, meters per second squared.
+        swirl_size: Turbulence: meters across one swirl.
+        """
+        return self._run('force_field', {"action": action, "affects": affects, "direction": direction, "falloff": falloff, "force": force, "keepObject": keep_object, "kind": kind, "name": name, "near": near, "position": position, "radius": radius, "seed": seed, "strength": strength, "swirlSize": swirl_size})
+
+    def object_shatter(self, *, action: Literal["run", "strength", "mass", "restore", "select", "inspect"], focus: Vector | None = None, focus_strength: float | None = None, hold: bool | None = None, inside_material: str | None = None, mass: float | None = None, object: str | None = None, pieces: int | None = None, seed: int | None = None, strength: float | None = None) -> Any:
+        """Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+
+        action: Operation
+        focus: World position that gets the smallest pieces. By default they are all about the same size.
+        focus_strength: 0 is even, 1 puts most pieces at the focus. Default 0.7.
+        hold: Pieces stay together until something hits them. Default true.
+        inside_material: Material name or UUID for the broken faces. By default a new one.
+        mass: Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
+        object: Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
+        pieces: 2 to 500. Default 20.
+        seed: Another seed breaks along other lines.
+        strength: How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+        """
+        return self._run('object_shatter', {"action": action, "focus": focus, "focusStrength": focus_strength, "hold": hold, "insideMaterial": inside_material, "mass": mass, "object": object, "pieces": pieces, "seed": seed, "strength": strength})
+
     def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
         """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
 
@@ -5190,7 +5267,7 @@ class Tools:
         return self._run('object_add_hair_fur', {"object": object, "count": count, "curl": curl, "gravity": gravity, "keepBase": keep_base, "length": length, "rootRadius": root_radius, "seed": seed, "segments": segments})
 
     def object_add_particle_emitter(self, *, object: str, count: int | None = None, gravity: float | None = None, keep_base: bool | None = None, lifetime: float | None = None, particle_size: float | None = None, preset: Literal["fountain", "sparks", "snow", "embers", "fireflies"] | None = None, seed: int | None = None, speed: float | None = None, spread_degrees: float | None = None) -> Any:
-        """Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.
+        """Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.
 
         object: Emitter mesh object name or UUID.
         count: Particle count 4..1200 (default 180).

@@ -46,6 +46,19 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertTrue(OverlappingSurfaces.marks([apart])[0].isEmpty)
     }
 
+    /// Many particles must not slow down each frame, and must not switch the search off for the rest of the scene.
+    func testManyParticlesLeaveTheSearchToTheOthers() {
+        let floor = square([0, 0, 0], 4), tile = square([0.5, 0, 0.5], 0.1), leaf = square([-1, 0, 1], 0.1, cuts: 10)
+        func particles(_ count: Int) -> OverlappingSurfaces.Part {
+            .init(vertices: leaf.vertices, indices: leaf.indices, placements: Array(repeating: matrix_identity_float4x4, count: count), isCrowd: true)
+        }
+        let few = OverlappingSurfaces.marks([floor, tile, particles(1)]), many = OverlappingSurfaces.marks([floor, tile, particles(OverlappingSurfaces.limit / 200 + 1)])
+        XCTAssertEqual(count(few[2]), 200, "A few are looked at like everything else")
+        XCTAssertEqual(count(many[1]), 2)
+        XCTAssertEqual(count(many[0]), 1)
+        XCTAssertTrue(many[2].isEmpty)
+    }
+
     /// Without the rule, each new structure may show either surface.
     func testFirstSurfaceInTheSceneWinsInEveryBuild() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }

@@ -68,11 +68,13 @@ struct StudioGuideBar: View {
             case .mesh: editor.curves.active(editor) == nil ? .mesh : .curve
             case .camera: .camera
             case .light: .light
+            case .empty where object.forceField != nil: .force(turns: object.forceField?.kind.turning != nil)
             default: object.volume.map { $0.needsBake ? .smoke : .fog } ?? .other
             }
         }
         if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
         if let joint = editor.physicsCanvas.selected(in: editor) { now.subject = joint.hasTwoEnds ? .spring : .joint }
+        if editor.effectsCanvas.isChoosingPoint(in: editor) { now.breaking = editor.activeObject?.name }
         return StudioGuide(now)
     }
 
@@ -94,6 +96,7 @@ struct StudioGuideBar: View {
         .task(id: editor.snapshot.revision) {
             editor.physics.refresh(from: editor)
             editor.volumes.refresh(from: editor)
+            editor.effects.follow(editor)
         }
     }
 

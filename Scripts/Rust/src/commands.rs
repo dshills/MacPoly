@@ -1239,6 +1239,165 @@ impl Fields for VolumeRemoveSourceFields<'_> {
     }
 }
 
+/// The fields of particles.set.
+#[derive(Clone, Copy, Default)]
+pub struct ParticlesSetFields<'a> {
+    pub id: &'a str,
+    /// sparks, droplets, snow, bubbles, embers, burst
+    pub starter: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ParticlesSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("starter", &self.starter);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of particles.remove.
+#[derive(Clone, Copy, Default)]
+pub struct ParticlesRemoveFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for ParticlesRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// The fields of force.add.
+#[derive(Clone, Copy, Default)]
+pub struct ForceAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// wind, vortex, attraction, turbulence
+    pub kind: &'a str,
+    pub near_id: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ForceAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("nearID", &self.near_id);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What force.add returns.
+#[derive(Clone, Debug)]
+pub struct ForceAddResult {
+    pub id: String,
+}
+
+impl FromJson for ForceAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ForceAddResult { id: needed(json, "id")? })
+    }
+}
+
+/// The fields of force.set.
+#[derive(Clone, Copy, Default)]
+pub struct ForceSetFields<'a> {
+    pub id: &'a str,
+    /// wind, vortex, attraction, turbulence
+    pub kind: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ForceSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("kind", &self.kind);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of force.remove.
+#[derive(Clone, Copy, Default)]
+pub struct ForceRemoveFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for ForceRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// The fields of shatter.break.
+#[derive(Clone, Copy, Default)]
+pub struct ShatterBreakFields<'a> {
+    pub id: &'a str,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ShatterBreakFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What shatter.break returns.
+#[derive(Clone, Debug)]
+pub struct ShatterBreakResult {
+    pub pieces: Vec<String>,
+    pub mass: f64,
+}
+
+impl FromJson for ShatterBreakResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ShatterBreakResult {
+            pieces: needed(json, "pieces")?,
+            mass: needed(json, "mass")?,
+        })
+    }
+}
+
+/// The fields of shatter.set.
+#[derive(Clone, Copy)]
+pub struct ShatterSetFields<'a> {
+    pub id: &'a str,
+    pub settings: &'a dyn Fields,
+}
+
+impl Fields for ShatterSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("settings", &self.settings);
+    }
+}
+
+/// The fields of shatter.restore.
+#[derive(Clone, Copy, Default)]
+pub struct ShatterRestoreFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for ShatterRestoreFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// What shatter.restore returns.
+#[derive(Clone, Debug)]
+pub struct ShatterRestoreResult {
+    pub id: String,
+}
+
+impl FromJson for ShatterRestoreResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ShatterRestoreResult { id: needed(json, "id")? })
+    }
+}
+
 /// What rigs.list returns.
 #[derive(Clone, Debug)]
 pub struct RigsListResult {
@@ -2956,6 +3115,46 @@ impl Scene {
     /// Takes a mesh out of the emitters and obstacles of smoke or fire.
     pub fn volume_remove_source(&self, fields: VolumeRemoveSourceFields) -> Result<()> {
         self.command("volume.removeSource", &fields).map(|_: Json| ())
+    }
+
+    /// Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.
+    pub fn particles_set(&self, fields: ParticlesSetFields) -> Result<()> {
+        self.command("particles.set", &fields).map(|_: Json| ())
+    }
+
+    /// Stops a mesh from giving off particles.
+    pub fn particles_remove(&self, fields: ParticlesRemoveFields) -> Result<()> {
+        self.command("particles.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.
+    pub fn force_add(&self, fields: ForceAddFields) -> Result<ForceAddResult> {
+        self.command("force.add", &fields)
+    }
+
+    /// Changes a force, or turns an empty object into one.
+    pub fn force_set(&self, fields: ForceSetFields) -> Result<()> {
+        self.command("force.set", &fields).map(|_: Json| ())
+    }
+
+    /// Makes a force a plain empty object again.
+    pub fn force_remove(&self, fields: ForceRemoveFields) -> Result<()> {
+        self.command("force.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
+    pub fn shatter_break_(&self, fields: ShatterBreakFields) -> Result<ShatterBreakResult> {
+        self.command("shatter.break", &fields)
+    }
+
+    /// Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.
+    pub fn shatter_set(&self, fields: ShatterSetFields) -> Result<()> {
+        self.command("shatter.set", &fields).map(|_: Json| ())
+    }
+
+    /// Deletes the pieces and brings the original back as it was.
+    pub fn shatter_restore(&self, fields: ShatterRestoreFields) -> Result<ShatterRestoreResult> {
+        self.command("shatter.restore", &fields)
     }
 
     /// Lists the armatures in the project.

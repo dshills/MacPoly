@@ -213,7 +213,9 @@ enum ScriptingModel {
                                      "object.attachToBone", "object.pickUp", "object.letGo", "object.detachFromBone",
                                      "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",
                                      "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource",
-                                     "objects.set", "objects.material", "objects.modifier", "scene.arrange"]
+                                     "objects.set", "objects.material", "objects.modifier", "scene.arrange",
+                                     "particles.set", "particles.remove", "force.add", "force.set", "force.remove",
+                                     "shatter.break", "shatter.set", "shatter.restore"]
 
     static var json: [String: Any] {
         ["concepts": concepts.map(\.json), "values": values, "byKind": byKind, "plain": plain.sorted()]

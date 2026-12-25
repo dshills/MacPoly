@@ -304,6 +304,8 @@ extension MCPToolRegistry {
         if names.contains(where: { $0.hasPrefix("light.") }) { reply["lightSettings"] = BuildSteps.description["lightSettings"] }
         if names.contains(where: { $0.hasPrefix("camera.") }) { reply["cameraSettings"] = BuildSteps.description["cameraSettings"] }
         if names.contains("objects.set") { for name in ["placeSettings", "lightSettings", "cameraSettings"] { reply[name] = BuildSteps.description[name] } }
+        for (key, commands) in [("particleSettings", ["particles.set"]), ("forceSettings", ["force.add", "force.set"]), ("shatterSettings", ["shatter.break", "shatter.set"])]
+        where commands.contains(where: names.contains) { reply[key] = BuildSteps.description[key] }
         reply["types"] = BuildSteps.description["types"]
         if names.contains(where: { ["mesh.add", "mesh.replace", "mesh.positions"].contains($0) }) { reply["plainLists"] = .string(BuildSteps.listHelp) }
         return .json(.object(reply))

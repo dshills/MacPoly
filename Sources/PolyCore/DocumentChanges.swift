@@ -132,6 +132,7 @@ public struct DocumentChangeSet: Sendable {
             if a?.hair != b?.hair { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.gameAsset != b?.gameAsset { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.physics != b?.physics { record(.object, id.rawValue, .metadata, .metadata) }
+            if a?.particles != b?.particles || a?.forceField != b?.forceField { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.volume != b?.volume { record(.object, id.rawValue, .metadata, .shading) }
             if a?.surfaceWear != b?.surfaceWear { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.viewportVisible != b?.viewportVisible || a?.renderVisible != b?.renderVisible {
@@ -192,6 +193,7 @@ public struct DocumentChangeSet: Sendable {
             domains.formUnion([.time, .metadata])
         }
         if old.physics != new.physics { record(.document, documentID.rawValue, .metadata, .metadata) }
+        if old.shatterGroups != new.shatterGroups { record(.document, documentID.rawValue, .metadata, .metadata) }
         if old.meshCaches != new.meshCaches { record(.document, documentID.rawValue, .animation, .time) }
         if old.meshMotions != new.meshMotions { record(.document, documentID.rawValue, .animation, .time) }
         for id in changes(old.volumeBakes, new.volumeBakes) {

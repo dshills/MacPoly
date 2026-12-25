@@ -301,7 +301,8 @@ public enum LibraryService {
             .init("name",\.object.name),.init("translation",\.object.transform.translation),.init("rotation",\.object.transform.rotation),
             .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
             .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
-            .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),.init(optional:"hairstyle",\.object.hair),
+            .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
+            .init(optional:"hairstyle",\.object.hair),.init(optional:"particles",\.object.particles),.init(optional:"force",\.object.forceField),
             .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
             objectData
         ],name:{ $0.object.name }) { value,key in
@@ -372,6 +373,7 @@ public enum LibraryService {
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
+        target.pruneEffects()
         notes += target.pruneLibraryVolumes(source:source,before:destination,namespace:ns)
         for (id, cache) in source.meshCaches where target.objects[ns.map(id)] != nil { target.meshCaches[ns.map(id)] = cache }
         target.meshCaches = target.meshCaches.filter { target.objects[$0.key]?.kind.meshData != nil }
@@ -484,17 +486,20 @@ private extension LibraryMerge {
         let physics = try LibraryPhysics(source:source,ns:ns,clips:Set(old.filter { $0.kind == .action }.map(\.localID)),
                                          destination:destination)
         let incoming = LibraryProperties(animation:ns.remap(source.propertyAnimation ?? .init()),
-                                         joints:physics.joints.isEmpty ? nil : physics.joints,result:physics.result)
+                                         joints:physics.joints.isEmpty ? nil : physics.joints,result:physics.result,
+                                         shattered:try ns.shattered(source.shatterGroups))
         let joined = joints.filter { owners.contains($0.first.rawValue) }
         let ours = LibraryProperties(animation:PropertyAnimation(
             curves:all.curves.filter { owners.contains($0.target.owner) },
             drivers:all.drivers.filter { owners.contains($0.target.owner) },
-            custom:all.custom.filter { owners.contains($0.path.owner) }),joints:joined.isEmpty ? nil : joined,result:physics.local)
+            custom:all.custom.filter { owners.contains($0.path.owner) }),joints:joined.isEmpty ? nil : joined,result:physics.local,
+            shattered:destination.shatterGroups.owned(by:owners))
         let root = DocumentID(link.id)
         var local = ours.isEmpty ? [:] : [root:ours]
         try merge(.properties,remote:incoming.isEmpty ? [:] : [root:incoming],local:&local,fields:[
             .init("curves",\.animation.curves),.init("drivers",\.animation.drivers),.init("custom",\.animation.custom),
-            .init(optional:"joints",\.joints),.init(optional:"solved physics",\.result)
+            .init(optional:"joints",\.joints),.init(optional:"solved physics",\.result),
+            .init(optional:"shattered pieces",\.shattered)
         ],name:{ $0.animation.isEmpty ? "Physics" : "Property animation" }) { value,_ in value }
         // Preserve the original slots among other libraries and local properties.
         // Moving a linked block to the end changes even a no-op resync's hash.
@@ -511,6 +516,7 @@ private extension LibraryMerge {
             custom:replace(all.custom,with:item.animation.custom) { $0.path.owner }
         )
         destination.propertyAnimation = result.isEmpty ? nil : result
+        destination.shatterGroups = replace(destination.shatterGroups,with:item.shattered ?? []) { $0.bonds.first?.a.rawValue ?? $0.id }
         return try physics.place(joints:replace(joints,with:item.joints ?? []) { $0.first.rawValue },result:item.result,
                                  fresh:fresh,in:&destination)
     }
