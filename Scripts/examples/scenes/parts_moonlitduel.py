@@ -244,6 +244,17 @@ def duel_clip(package, scene, files):
             d = sqrt(sum(x * x for x in q))
             return [x / d for x in q]
         return [lerp(x, y, k) for x, y in zip(a, b)]
+    # Her free hand rests on the hip in the clash: the forearm turns inward around the elbow, and lets go in the recoil.
+    turned = {j["id"]: (.17457, 0, -.18336, .96742) for f in (package / "skeletons").glob("*.json") for g in [json.loads(f.read_text())] if g["name"] == WHO["Blue"]["name"] + " Rig" for j in g["joints"] if j["name"] == "Forearm.L"}
+    def rest_hand(c, f, v):
+        k = max(1 - smoothstep(0, 16, f), smoothstep(LOOP - 12, LOOP, f))
+        if c.get("targetJointID") not in turned or c["property"] != "jointRotation" or k <= 0: return v
+        x, y, z, w = turned[c["targetJointID"]]
+        x, y, z, w = x * k, y * k, z * k, 1 + (w - 1) * k
+        d = sqrt(x * x + y * y + z * z + w * w)
+        x, y, z, w = x / d, y / d, z / d, w / d
+        a, b, e, g = v
+        return [g * x + a * w + b * z - e * y, g * y - a * z + b * w + e * x, g * z + a * y - b * x + e * w, g * w - a * x - b * y - e * z]
     made = dict(next(iter(clips.values())))
     made.update(id=str(uuid.uuid5(uuid.NAMESPACE_URL, "MoonlitDuel/clip")), name="Moonlit Duel", startFrame=0, endFrame=LOOP - 1, terminalFrame=LOOP, loop=True, channels=[])
     for who, w in WHO.items():
@@ -261,6 +272,7 @@ def duel_clip(package, scene, files):
                     v = sample(c["keys"], hit * (1 - smoothstep(0, 1, t)))
                 elif f >= LOOP - hit: v = sample(c["keys"], f - (LOOP - hit))
                 else: v = sample(rest, (f - RECOIL) / wait * (len(rest) - 1)) if rest else c["keys"][0]["value"]
+                v = rest_hand(c, f, v)
                 keys.append({"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{who}/{c['id']}/{f}")), "interpolation": "linear", "tick": str(f * step), "value": [round(x, 5) for x in v] if isinstance(v, list) else v})
             made["channels"].append({**c, "keys": keys})
     files[f"clips/{made['id']}.json"] = json.dumps(made, sort_keys=True, separators=(",", ":")).encode()
@@ -468,7 +480,7 @@ class Head:
         f, w, b = self.front(y), self.wide(y), self.back(y)
         low = smoothstep(1.62, 1.53, y) * smoothstep(1.49, 1.515, y)
         w *= 1 + low * lerp(-.11, .02, m)
-        k = lerp(.88, 1, smoothstep(1.50, 1.47, y))
+        k = lerp(lerp(.88, .98, smoothstep(1.640, 1.600, y)), 1, smoothstep(1.50, 1.47, y))  # rounder below the eyes
         x = w * abs(s) ** k * (1 if s >= 0 else -1)
         z = self.Z0 + (f - self.Z0 if c > 0 else b + self.Z0) * abs(c) ** k * (1 if c >= 0 else -1)
         rise = bell(y - 1.512, .030) * smoothstep(.45, 1.75, abs(a if a <= pi else a - tau)) * .042  # the jaw climbs to the ear
@@ -498,9 +510,9 @@ class Head:
             d -= .0016 * bell(X, .004) * bell(y - 1.585, .007)
             # Chin, cheeks.
             d += lerp(.004, .008, m) * bell(X, lerp(.013, .020, m)) * bell(y - 1.531, .012)
-            d -= .004 * bell(X - .034, .010) * bell(y - 1.590 + .35 * (X - .034), .014)
-            o += lerp(.005, .0065, m) * bell(X - .066, .020) * bell(y - 1.630, .015)
-            o -= lerp(.003, .0075, m) * bell(X - .070, .020) * bell(y - 1.585, .020)
+            d -= .0018 * bell(X - .034, .015) * bell(y - 1.590 + .35 * (X - .034), .018)
+            o += lerp(.0035, .0045, m) * bell(X - .064, .028) * bell(y - 1.626, .021)
+            o -= lerp(.0008, .0028, m) * bell(X - .070, .028) * bell(y - 1.585, .026)
             o -= .004 * bell(X - .092, .020) * bell(y - 1.690, .022)
         n = unit((x / .10, 0, (z - self.Z0) / .115))
         return (x + n[0] * o, h, z + d + n[2] * o)
@@ -542,7 +554,7 @@ def face_picture(s, name, man, tone, seed):
         x, h, z = head.skull(a, y)
         X, front = abs(x), smoothstep(1.55, 1.2, abs(a))
         c = tone
-        red = .55 * bell(X - .058, .024) * bell(y - 1.612, .020) + .50 * bell(X, .016) * bell(y - 1.612, .014) + .7 * bell(abs(a) - 1.62, .22) * bell(y - 1.635, .03) + .25 * bell(X, .02) * bell(y - 1.533, .012)
+        red = .50 * bell(X - .058, .030) * bell(y - 1.612, .026) + .50 * bell(X, .016) * bell(y - 1.612, .014) + .7 * bell(abs(a) - 1.62, .22) * bell(y - 1.635, .03) + .25 * bell(X, .02) * bell(y - 1.533, .012)
         c = mix(c, (tone[0] * 1.02, tone[1] * .66, tone[2] * .60), clamp(red) * .8 * (1 if front or abs(a) > 1.3 else 0))
         c = mix(c, (tone[0] * 1.02, tone[1] * 1.03, tone[2] * .92), .5 * smoothstep(1.69, 1.73, y))
         beard = man * smoothstep(1.603, 1.585, y) * smoothstep(1.505, 1.520, y) * smoothstep(1.62, 1.35, abs(a)) * (1 - bell(X, .030) * bell(y - 1.5685, .011))
@@ -550,7 +562,7 @@ def face_picture(s, name, man, tone, seed):
         c = mul(c, 1 + .07 * fbm(a * 9, y * 90, 0, 3, seed))
         c = mul(c, 1 - .30 * bell(X - .034, .020) * bell(y - 1.6625, .0055) - .16 * bell(X - .036, .020) * bell(y - 1.6415, .004) - .28 * bell(X, .012) * bell(y - 1.5945, .0035) - .20 * bell(X, .020) * bell(y - 1.5515, .0035))
         c = mul(c, 1 - .32 * man * bell(X - .0065, .0018) * bell(y - 1.670, .0075))  # frown
-        c = mul(c, 1 - .22 * man * bell(X - .034 - .5 * (1.592 - y), .0025) * smoothstep(1.572, 1.585, y) * smoothstep(1.611, 1.600, y))
+        c = mul(c, 1 - .09 * man * bell(X - .034 - .5 * (1.592 - y), .0050) * smoothstep(1.568, 1.587, y) * smoothstep(1.613, 1.597, y))
         if front:
             c = mix(c, (.030, .010, .008), .9 * smoothstep(1.3, .6, hypot((X - .0085) / .0052, (y - 1.5985) / .0024)))
             top, low = 1.5785 - .0022 * smoothstep(.006, .0, X) - .0085 * (X / .027) ** 2, 1.5555 + .0105 * (X / .027) ** 2
@@ -731,22 +743,31 @@ def shape_hand(s, fig, name, side, wrist, center, axis, grip=True):
             palm.append([add(p, add(mul(up, tall * cos(tau * j / 12)), mul(nrm, thick * sin(tau * j / 12) * (1.25 if sin(tau * j / 12) > 0 and .2 < t < .8 else 1)))) for j in range(12)])
         # Pad of the thumb.
         g.tube(spline([add(wrist, mul(e3, .012)), at(-.052, -.002, .016), at(-.030, .010, .034)], 5), lambda t: .018 - .006 * t, w, 8, 0)
+        k = -k  # the rings of the palm run the other way around
     else:
-        base = center
-        for i, c in enumerate((.030, .010, -.010, -.028)):
-            r, L = (.0096, .0100, .0096, .0084)[i], (.92, 1.0, .95, .78)[i]
-            curl = .55 + .14 * i
-            q, d, path = at(-.012, 0, c * .9), 0, []
-            path.append(q)
-            for step, bend in ((.020, .15), (.034 * L, curl * .75), (.026 * L, curl * .85), (.020 * L, curl * .6)):
-                d += bend
-                q = add(q, mul(add(mul(e1, cos(d)), mul(e2, sin(d))), step))
-                path.append(add(q, mul(e3, c * .10)))
+        # At rest on the hip: the palm lies on the sash, the fingers follow its curve forward, the thumb hooks in behind.
+        on = lambda deg, drop, out: fig.waist(deg * pi / 180, drop, out)
+        knuckles = []
+        for i, drop in enumerate((.086, .070, .0535, .038)):
+            r, L = (.0096, .0100, .0096, .0084)[i], (.94, 1.0, .95, .80)[i]
+            a = 73 + 2.2 * i
+            path = [mix(on(a, drop, .040), wrist, .25), on(a, drop, .045), on(a - 9 * L, drop - .008 * L, .050), on(a - 15.5 * L, drop - .029 * L, .043), on(a - 18 * L, drop - .049 * L, .027)]
+            knuckles.append(path[1])
             finger(path, r, r * .80)
-        finger([at(-.062, .006, .014), at(-.040, .014, .038), at(-.016, .022, .050), at(.010, .026, .050)], .0125, .0086)
-        for t, tall, thick in ((-.22, .0165, .0150), (0, .0245, .0215), (.35, .034, .0185), (.7, .042, .0160), (1, .0420, .0125), (1.12, .036, .0075)):
-            p, x = lerp_point(wrist, base, t), unit(sub(base, wrist))
-            palm.append([add(p, add(mul(e3, tall * cos(tau * j / 12)), mul(e2, thick * sin(tau * j / 12)))) for j in range(12)])
+        finger([mix(wrist, knuckles[0], .15), mix(wrist, on(76, .092, .030), .6), on(78, .076, .022), on(77, .056, .010)], .0115, .0086)
+        base = tuple(sum(q[n] for q in knuckles) / 4 for n in range(3))
+        up, arm = sub(knuckles[0], knuckles[3]), unit(sub(wrist, fig.joint[f"Forearm.{side}"]))
+        # The palm grows out of the forearm: its first ring takes the very points of the arm's ring at the wrist.
+        a_, b_ = frame(arm)
+        palm.append([add(wrist, add(mul(a_, .0238 * cos(tau * j / 10)), mul(b_, .0238 * sin(tau * j / 10)))) for j in range(10)])
+        for t, tall, thick in ((.12, .0244, .0228), (.40, .0295, .0184), (.7, .0350, .0155), (1, .0345, .0118), (1.10, .030, .0070)):
+            p = mix(add(wrist, mul(arm, .010)), add(mix(wrist, base, t), mul(fig.turn((1, 0, 0)), .006 * sin(pi * min(t, 1)))), smoothstep(.05, .40, t))
+            ahead = unit(mix(arm, unit(sub(base, wrist)), smoothstep(.05, .55, t)))
+            u = unit(sub(up, mul(ahead, dot(up, ahead))))
+            v = cross(ahead, u)
+            at0 = atan2(dot(a_, v), dot(a_, u))
+            palm.append([add(p, add(mul(u, tall * cos(at0 + tau * j / 10)), mul(v, thick * sin(at0 + tau * j / 10)))) for j in range(10)])
+        k = 1  # these rings run the other way around
     ids = g.sheet(palm, lambda i, j: w, 0, True, flip=k < 0)
     g.f.append(tuple(ids[-1] if k > 0 else ids[-1][::-1])); g.s.append(0)
     fig.pin(s, name, g, [fig.w["name"] + " Skin"], f"Hand.{side}")
@@ -820,7 +841,7 @@ def jacket(g, fig, look):
             row.append(fig.onto(p, lift, .034))
         rows.append(row)
     ws = [[fig.near(fig.world(*q)) for q in r] for r in rows]
-    g.sheet([[fig.pose(fig.world(*q), w) for q, w in zip(r, wr)] for r, wr in zip(rows, ws)], lambda i, j: ws[i][j], 0, True, flip=True, uv=lambda i, j: (j * 3 / M, i * 1.5 / N))
+    g.sheet([[fig.pose(fig.world(*q), w) for q, w in zip(r, wr)] for r, wr in zip(rows, ws)], lambda i, j: ws[i][j], 0, True, uv=lambda i, j: (j * 3 / M, i * 1.5 / N))
 
 
 def robe(s, fig, look):
@@ -964,11 +985,11 @@ def hakama(s, fig, look):
             ws = [[share(q) for q in r] for r in rows]
             g.sheet([[fig.pose(fig.world(*q), w) for q, w in zip(r, wr)] for r, wr in zip(rows, ws)], lambda i, j: ws[i][j], slot, around, flip)
         def foot(z, wide, tall, y): return [(x0 + wide * cos(tau * j / 8) * (1 + .10 * k * cos(tau * j / 8) * (z > .08)), y + tall * sin(tau * j / 8), z) for j in range(8)]
-        lay([foot(*q) for q in ((-.074, .004, .004, .050), (-.070, .024, .026, .050), (-.050, .034, .040, .058), (-.01, .038, .052, .068), (.05, .041, .040, .056), (.11, .045, .026, .044), (.16, .042, .021, .039), (.188, .030, .015, .034), (.198, .006, .004, .030))], 3, flip=True)
+        lay([foot(*q) for q in ((-.074, .004, .004, .050), (-.070, .024, .026, .050), (-.050, .034, .040, .058), (-.01, .038, .052, .068), (.05, .041, .040, .056), (.11, .045, .026, .044), (.16, .042, .021, .039), (.188, .030, .015, .034), (.198, .006, .004, .030))], 3)
         lay([[(x0 + r * cos(tau * j / 8), y, -.012 + r * 1.1 * sin(tau * j / 8)) for j in range(8)] for y, r in ((.07, .042), (.13, .039), (.22, .047))], 3, flip=True)
         sole = lambda r, y: [(x0 + r * cos(a) * (.040 + .010 * sin(a)), y, .062 + r * .142 * sin(a)) for a in (tau * j / 12 for j in range(12))]
         lay([sole(1.0, 0), sole(1.0, .017), sole(.05, .018)], 4, flip=True)
-        for z in (.045, .105): lay([[(x0 + cos(a) * .047, .030 + sin(a) * (.062 if z < .1 else .046), z + d + .02 * sin(a)) for d in (-.008, .008)] for a in (pi * j / 6 for j in range(7))], 2, False)
+        for z in (.045, .105): lay([[(x0 + cos(a) * .047, .030 + sin(a) * (.062 if z < .1 else .046), z + d + .02 * sin(a)) for d in (-.008, .008)] for a in (pi * j / 6 for j in range(7))], 2, False, flip=True)
     fig.save(s, look["hakama"], g, look["trousers"], weave=1)
 
 
@@ -1118,7 +1139,7 @@ def sword(length_=.80, wrap=0):
                 e = .0018 + .0012 * (cos(a * 1.0 + (0 if sgn > 0 else pi)) > 0)
                 c = (cos(a) * (.0185 * grip(y) + e), y, sin(a) * (.0130 * grip(y) + e))
                 rows.append([(cos(a) * (.0185 * grip(y) + e * k), y + d, sin(a) * (.0130 * grip(y) + e * k)) for d, k in ((-.0052, .4), (-.0030, 1.2), (.0030, 1.2), (.0052, .4))])
-            m.grid(rows, False, 3, True, flip=sgn > 0)
+            m.grid(rows, False, 3, True, flip=sgn < 0)
     stack([oval(.0212, .0157, y, 16) if k else oval(.018, .0125, y, 16) for y, k in ((-.226, 0), (-.223, 1), (-.206, 1), (-.203, 0))], 2)
     stack([oval(.0208, .0152, y, 16) for y in (.047, .049, .056, .058)], 2)
     return m
