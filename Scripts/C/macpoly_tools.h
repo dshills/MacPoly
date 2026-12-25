@@ -1653,6 +1653,8 @@ static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_cha
 typedef struct {
     const char *character; /* Required. Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
     mp_number amount; /* How strong the look is, 0 to 1. Default 1. */
+    mp_number blush; /* -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
+    mp_number brow_arch; /* -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
     mp_number brow_height; /* -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
     mp_number brow_thickness; /* -1 to 1, 0 is the plain style. Thinner or stronger brows. */
     mp_number brow_tilt; /* -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
@@ -1668,13 +1670,18 @@ typedef struct {
     mp_number highlight; /* -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
     mp_number iris; /* -1 to 1, 0 is the plain style. A smaller or larger iris. */
     mp_number jaw; /* -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
+    mp_number lash_tips; /* -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
     mp_number lashes; /* -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
+    mp_number lip_color; /* -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
     mp_number lips; /* -1 to 1, 0 is the plain style. A thin line, or full lips. */
     const char *look; /* An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce. */
+    mp_number lower_lashes; /* -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
     mp_number mouth_level; /* -1 to 1, 0 is the plain style. The mouth lower or higher. */
     mp_number mouth_width; /* -1 to 1, 0 is the plain style. A smaller or wider mouth. */
     mp_number nose_level; /* -1 to 1, 0 is the plain style. The nose lower or higher. */
+    mp_number nose_shade; /* -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
     mp_number nose_size; /* -1 to 1, 0 is the plain style. A smaller or larger nose. */
+    const char *preset; /* A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle. */
     mp_flag reset; /* True starts from the plain style before the settings below are used. Default false: what is not named stays. */
     mp_number upper_lid; /* -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
 } mp_tool_character_face_settings;
@@ -1683,6 +1690,8 @@ static inline mp_tool_reply mp_tool_character_face(mp_scene *scene, mp_tool_char
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
     mp_set_number(&w, "amount", settings.amount);
+    mp_set_number(&w, "blush", settings.blush);
+    mp_set_number(&w, "browArch", settings.brow_arch);
     mp_set_number(&w, "browHeight", settings.brow_height);
     mp_set_number(&w, "browThickness", settings.brow_thickness);
     mp_set_number(&w, "browTilt", settings.brow_tilt);
@@ -1698,13 +1707,18 @@ static inline mp_tool_reply mp_tool_character_face(mp_scene *scene, mp_tool_char
     mp_set_number(&w, "highlight", settings.highlight);
     mp_set_number(&w, "iris", settings.iris);
     mp_set_number(&w, "jaw", settings.jaw);
+    mp_set_number(&w, "lashTips", settings.lash_tips);
     mp_set_number(&w, "lashes", settings.lashes);
+    mp_set_number(&w, "lipColor", settings.lip_color);
     mp_set_number(&w, "lips", settings.lips);
     mp_set_text(&w, "look", settings.look);
+    mp_set_number(&w, "lowerLashes", settings.lower_lashes);
     mp_set_number(&w, "mouthLevel", settings.mouth_level);
     mp_set_number(&w, "mouthWidth", settings.mouth_width);
     mp_set_number(&w, "noseLevel", settings.nose_level);
+    mp_set_number(&w, "noseShade", settings.nose_shade);
     mp_set_number(&w, "noseSize", settings.nose_size);
+    mp_set_text(&w, "preset", settings.preset);
     mp_set_flag(&w, "reset", settings.reset);
     mp_set_number(&w, "upperLid", settings.upper_lid);
     return mp_tool(scene, "character_face", mp_end(&w));

@@ -1945,6 +1945,8 @@ impl FromJson for CharacterHairResult {
 #[derive(Clone, Copy, Default)]
 pub struct CharacterFaceFields<'a> {
     pub id: &'a str,
+    /// classic, fighter, gentle
+    pub preset: Option<&'a str>,
     pub settings: Option<&'a dyn Fields>,
     /// calm, smirk, fierce
     pub look: Option<&'a str>,
@@ -1955,6 +1957,7 @@ pub struct CharacterFaceFields<'a> {
 impl Fields for CharacterFaceFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("id", &self.id);
+        out.optional("preset", &self.preset);
         out.optional("settings", &self.settings);
         out.optional("look", &self.look);
         out.optional("amount", &self.amount);
@@ -3521,7 +3524,7 @@ impl Scene {
         self.command("character.hair", &fields)
     }
 
-    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1.
+    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
     pub fn character_face(&self, fields: CharacterFaceFields) -> Result<CharacterFaceResult> {
         self.command("character.face", &fields)
     }

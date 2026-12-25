@@ -1889,6 +1889,10 @@ type CharacterFaceTool struct {
 	Character string `json:"character"`
 	// How strong the look is, 0 to 1. Default 1.
 	Amount *float64 `json:"amount,omitempty"`
+	// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+	Blush *float64 `json:"blush,omitempty"`
+	// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+	BrowArch *float64 `json:"browArch,omitempty"`
 	// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
 	BrowHeight *float64 `json:"browHeight,omitempty"`
 	// -1 to 1, 0 is the plain style. Thinner or stronger brows.
@@ -1919,20 +1923,30 @@ type CharacterFaceTool struct {
 	Iris *float64 `json:"iris,omitempty"`
 	// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
 	Jaw *float64 `json:"jaw,omitempty"`
+	// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+	LashTips *float64 `json:"lashTips,omitempty"`
 	// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
 	Lashes *float64 `json:"lashes,omitempty"`
+	// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+	LipColor *float64 `json:"lipColor,omitempty"`
 	// -1 to 1, 0 is the plain style. A thin line, or full lips.
 	Lips *float64 `json:"lips,omitempty"`
 	// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
 	Look *string `json:"look,omitempty"`
+	// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+	LowerLashes *float64 `json:"lowerLashes,omitempty"`
 	// -1 to 1, 0 is the plain style. The mouth lower or higher.
 	MouthLevel *float64 `json:"mouthLevel,omitempty"`
 	// -1 to 1, 0 is the plain style. A smaller or wider mouth.
 	MouthWidth *float64 `json:"mouthWidth,omitempty"`
 	// -1 to 1, 0 is the plain style. The nose lower or higher.
 	NoseLevel *float64 `json:"noseLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+	NoseShade *float64 `json:"noseShade,omitempty"`
 	// -1 to 1, 0 is the plain style. A smaller or larger nose.
 	NoseSize *float64 `json:"noseSize,omitempty"`
+	// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+	Preset *string `json:"preset,omitempty"`
 	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
 	Reset *bool `json:"reset,omitempty"`
 	// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.

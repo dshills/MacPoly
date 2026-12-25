@@ -1318,6 +1318,10 @@ export interface CharacterFaceTool {
   readonly character: string;
   /** How strong the look is, 0 to 1. Default 1. */
   readonly amount?: number;
+  /** -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
+  readonly blush?: number;
+  /** -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
+  readonly browArch?: number;
   /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
   readonly browHeight?: number;
   /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
@@ -1348,20 +1352,30 @@ export interface CharacterFaceTool {
   readonly iris?: number;
   /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
   readonly jaw?: number;
+  /** -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
+  readonly lashTips?: number;
   /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
   readonly lashes?: number;
+  /** -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
+  readonly lipColor?: number;
   /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
   readonly lips?: number;
   /** An expression, set with the face sliders. calm puts every slider back to its middle. */
   readonly look?: "calm" | "smirk" | "fierce";
+  /** -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
+  readonly lowerLashes?: number;
   /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
   readonly mouthLevel?: number;
   /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
   readonly mouthWidth?: number;
   /** -1 to 1, 0 is the plain style. The nose lower or higher. */
   readonly noseLevel?: number;
+  /** -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
+  readonly noseShade?: number;
   /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
   readonly noseSize?: number;
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle";
   /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
   readonly reset?: boolean;
   /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
