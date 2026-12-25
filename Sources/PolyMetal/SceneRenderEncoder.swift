@@ -876,6 +876,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true) {
             surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
         }
+        // The same for sunlight under water. If that fails, the light falls evenly.
+        let rippled = !studio && frame.waterLight.w > 0
+        if rippled, let wet = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, rippled: true) {
+            surface = wet
+        }
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
         func bindScene() -> MaterialBinder {
@@ -905,7 +910,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
         let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, rippled: rippled)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
@@ -916,7 +921,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Glass and water wait until everything they may show is drawn.
         let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, rippled: rippled) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0

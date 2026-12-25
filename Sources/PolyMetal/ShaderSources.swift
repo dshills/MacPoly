@@ -977,6 +977,8 @@ inline float interleavedGradientNoise(float2 pos) {
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
 constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
+constant bool kUnderWater [[function_constant(12)]]; // the scene has water that gathers sunlight. Others pay nothing for it.
+constant bool kRippled = is_function_constant_defined(kUnderWater) && kUnderWater;
 
 // Where a place lies in the first shadow picture, and its depth there. The light is parallel, so there is no perspective.
 inline float3 shadowPlace(constant FrameUniforms& frame, float3 place) {
@@ -1102,7 +1104,7 @@ inline float3 sampleShadowPCF(
     float3 passes = float3(1.0f);
     if (frame.shadowUse.z > 0.5f) {
         passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
-        if (frame.waterLight.w > 0.0f) {
+        if (kRippled) {
             passes *= underWater(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer, worldPos, lightDirToLight, frame);
         }
     }

@@ -56,6 +56,15 @@ final class WaterLightTests: XCTestCase {
         XCTAssertEqual(glass.spread, plainGlass.spread, accuracy: 0.5, "\(name) draws lines under glass")
     }
 
+    /// Water that people pick brings the light along in new scenes. Glass does not.
+    func testReadyMadeWaterCounts() throws {
+        for (id, water) in [("water-calm", true), ("glass-clear", false)] {
+            let made = try XCTUnwrap(RealMaterial.all.first { $0.id == id }).make(pixels: 64)
+            XCTAssertEqual(made.material.isWater, water, id)
+        }
+        XCTAssertEqual(DocumentSnapshot.makeEmpty().asNewScene().environment.waterLight, 1)
+    }
+
     func testTheLiveViewDrawsLinesOfLight() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let renderer = try OffscreenRenderer(device: device)
