@@ -42,7 +42,7 @@ final class PointColorPipelines: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let ready = made[stage] { return ready }
-        func pipeline(cutout: Bool, blended: Bool = false) throws -> any MTLRenderPipelineState {
+        func pipeline(cutout: Bool, blended: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, colors = true
             constants.setConstantValue(&cutout, type: .bool, index: 0)
@@ -62,10 +62,11 @@ final class PointColorPipelines: @unchecked Sendable {
                 target.sourceAlphaBlendFactor = .one
                 target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             }
-            return try library.device.makeRenderPipelineState(descriptor: descriptor)
+            return PendingPipeline(library.device, descriptor)
         }
-        let opaque = try pipeline(cutout: false)
-        let ready: SurfacePipelines = (opaque, opaque, try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
+        let started = (try pipeline(cutout: false), try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
+        let opaque = try started.0.value()
+        let ready: SurfacePipelines = (opaque, opaque, try started.1.value(), try started.2.value())
         made[stage] = ready
         return ready
     }
