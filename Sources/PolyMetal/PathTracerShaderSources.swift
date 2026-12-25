@@ -6596,6 +6596,8 @@ kernel void wf_bounce0(
                     if (kHasEnvEffects && params.fogColorAndDensity.w > 1e-6f) {
                         float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
                         sky = mix(sky, params.fogColorAndDensity.rgb, skyFog);
+                        radiance += throughput * ptSunbeams(rayOrigin, rayDir, 60.0f, skyFog, units, nearRay, rng, params, tlas, vertices, indices, submeshes,
+                                    instances, materials, lights, lightExtra, coordinates, tiles, baseColorArray, metallicRoughnessArray, texSampler);
                     }
                     radiance += throughput * sky;
                     primaryAlbedo = saturate(sky);
@@ -6734,6 +6736,8 @@ kernel void wf_bounce0(
             float hitFog = ptComputeHeightFogFactor(rayOrigin, rayDir, hit.distance, params.fogColorAndDensity, params.fogHeightParams);
             if (hitFog > 1e-5f) {
                 radiance += throughput * params.fogColorAndDensity.rgb * hitFog;
+                radiance += throughput * ptSunbeams(rayOrigin, rayDir, hit.distance, hitFog, units, nearRay, rng, params, tlas, vertices, indices, submeshes,
+                            instances, materials, lights, lightExtra, coordinates, tiles, baseColorArray, metallicRoughnessArray, texSampler);
                 throughput *= (1.0f - hitFog);
             }
         }

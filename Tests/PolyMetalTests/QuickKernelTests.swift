@@ -108,6 +108,35 @@ final class QuickKernelTests: XCTestCase {
         }
     }
 
+    /// Haze shows the way of the sunlight between the walls and the ball.
+    func testSunbeams() throws {
+        for realistic in [false, true] {
+            func foggy(_ strength: Double) throws -> RenderPacket {
+                try room(MaterialResource(name: "Matte", baseColorFactor: [0.2, 0.5, 0.8, 1], roughnessFactor: 0.8), lamps: [sun(-50, angle: 2)]) {
+                    $0.realisticSurfaces = realistic
+                    $0.environment.atmosphere = AtmosphereSettings(fogDensity: 0.2, fogColor: [0.10, 0.11, 0.13], fogHeightFalloff: 0, fogStartDistance: 0)
+                    $0.environment.sunShafts = strength
+                }
+            }
+            let without = try check("haze, realistic \(realistic)", foggy(0)), with = try check("sunbeams, realistic \(realistic)", foggy(1))
+            XCTAssertGreaterThan(zip(with, without).map { abs($0 - $1) }.max() ?? 0, 0.01, "Sunbeams show")
+        }
+    }
+
+    /// The glow of a night sky is stronger on matte things than in mirrors.
+    func testANightSky() throws {
+        for (name, metal, rough) in [("matte", 0.0, 0.9), ("mirror", 1, 0.05)] {
+            for realistic in [false, true] {
+                let packet = try room(MaterialResource(name: name, baseColorFactor: [0.8, 0.8, 0.8, 1], metallicFactor: metal, roughnessFactor: rough), lamps: []) {
+                    $0.realisticSurfaces = realistic
+                    $0.environment.sunSky = SunSky(placement: .angles(elevation: -30, azimuth: 17), starryNight: true)
+                }
+                XCTAssertGreaterThan(packet.environment.nightLift, 1.5)
+                try check("night sky, \(name), realistic \(realistic)", packet, allowed: 0.08)
+            }
+        }
+    }
+
     /// A sky with a round sun in it. The kernels aim at it, on matte, shiny and thin surfaces, on the first and on later steps.
     func testASkyWithABrightSun() throws {
         let columns = 256, rows = 128, sun = simd_normalize(SIMD3<Float>(0.5, 0.6, 0.6))

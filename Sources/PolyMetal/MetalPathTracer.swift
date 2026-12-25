@@ -2291,8 +2291,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         // Dispatch through the Wavefront Path Tracer (dedicated RTU intersect/shadow kernels + 64-bin
         // octahedral ray sorting) whenever scene features are covered and no audit/pass/volume is active.
-        // Only the full kernel draws sunbeams.
-        if usesQuickKernels, !asksEveryLamp, frameUniforms.air.x <= 0,
+        if usesQuickKernels, !asksEveryLamp,
            prepared.volumes == nil,
            !prepared.hasRealSize,
            !prepared.hasDrawn,
