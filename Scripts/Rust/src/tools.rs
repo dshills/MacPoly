@@ -2383,6 +2383,8 @@ pub struct CharacterHairTool<'a> {
     pub length: Option<f64>,
     /// 0 tidy to 1 wild.
     pub mess: Option<f64>,
+    /// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+    pub over_eyes: Option<f64>,
     /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
     pub part: Option<f64>,
     pub picture: Option<&'a Json>,
@@ -2409,6 +2411,7 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("mess", &self.mess);
+        out.optional("overEyes", &self.over_eyes);
         out.optional("part", &self.part);
         out.optional("picture", &self.picture);
         out.optional("ribbonColor", &self.ribbon_color);

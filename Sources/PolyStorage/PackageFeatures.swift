@@ -111,7 +111,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .hairLayers, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"

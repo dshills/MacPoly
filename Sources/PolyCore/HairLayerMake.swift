@@ -6,11 +6,13 @@ extension HairStyle {
     func drawn(_ layers: [HairLayer], on head: HairHead, meshID: MeshID) throws -> Made {
         var cap = HairMesh(), growth = HairLayerGrowth(head)
         cap.addCap(on: head, above: { min(HairGrowth.hairline($0), head.paint($0)) }, gap: 0.022, turns: 36, rings: 7, uneven: 0, slot: HairLayerMesh.shade)
+        growth.overEyes = overEyes
         for (number, var layer) in layers.enumerated() {
             // Shuffle moves the locks of every layer.
             layer.seed = layer.seed &+ (seed &- 1) &* 7919
             growth.grow(layer, number: number)
         }
+        if head.hasHat { growth.mesh.points = growth.mesh.points.map(head.underHat) }
         let locks = growth.mesh, first = cap.points.count
         guard cap.faces.count + locks.faces.count <= 400_000 else { throw PolyCoreError.invalidOperation("This hair would have more than 400,000 faces. Use fewer locks, or shorter guides.") }
         func facing(_ way: SIMD3<Double>) -> SIMD3<Float> { SIMD3<Float>(simd_normalize(head.place.transformDirection(way))) }

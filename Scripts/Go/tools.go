@@ -2036,6 +2036,8 @@ type CharacterHairLayers struct {
 	Rename *string `json:"rename,omitempty"`
 	// Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.
 	Ribbon *bool `json:"ribbon,omitempty"`
+	// How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.
+	Roundness *float64 `json:"roundness,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
 	// How tall the band of light across the locks is. 0 leaves it out. 0 to 1.
@@ -2092,6 +2094,8 @@ type CharacterHairTool struct {
 	Length *float64 `json:"length,omitempty"`
 	// 0 tidy to 1 wild.
 	Mess *float64 `json:"mess,omitempty"`
+	// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+	OverEyes *float64 `json:"overEyes,omitempty"`
 	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
 	Part    *float64              `json:"part,omitempty"`
 	Picture *CharacterHairPicture `json:"picture,omitempty"`

@@ -1744,6 +1744,7 @@ typedef struct {
     const char *layers; /* JSON. Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
     mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
     mp_number mess; /* 0 tidy to 1 wild. */
+    mp_number over_eyes; /* For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
     mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
     const char *picture; /* JSON. */
     const char *ribbon_color; /* For drawn styles: the color of the ribbons, such as #8c0f1e. */
@@ -1764,6 +1765,7 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_json(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "mess", settings.mess);
+    mp_set_number(&w, "overEyes", settings.over_eyes);
     mp_set_number(&w, "part", settings.part);
     mp_set_json(&w, "picture", settings.picture);
     mp_set_text(&w, "ribbonColor", settings.ribbon_color);
