@@ -1,11 +1,12 @@
+import Accelerate
 import Foundation
 import simd
 
 /// Weights that follow the shape of a mesh, with a plain account of what could not be solved.
 public struct ShapeWeights: Sendable {
     public let binding: MeshSkinBinding
-    /// Separate parts that no bone can see from inside, such as a button on a coat.
-    /// They move with the nearest solved surface, or with the nearest bone.
+    /// Separate parts without a bone of their own, such as a button or a bow on a coat.
+    /// They move with the surface they sit on, or with the nearest bone.
     public let hiddenParts: Int
     /// Vertices without a surface around them, or in a part whose solve did not settle.
     /// They got weights by distance and deserve a look.
@@ -18,9 +19,8 @@ public struct ShapeWeights: Sendable {
 /// For each bone this solves `(L + M·H) w = M·H·p` over the surface: `L` is the
 /// cotangent Laplacian, `M` the area around each vertex and `H` falls with the
 /// squared distance to the nearest visible bone. The matrix is the same for all
-/// bones, so its preconditioner is built once.
+/// bones, so it is factored once, and each bone then takes a few milliseconds.
 public enum HeatWeights {
-    static let maximumIterations = 1500
     /// The largest error of a weight.
     static let tolerance = 1e-3
 
@@ -40,7 +40,7 @@ public enum HeatWeights {
         let bones = segments(of: skeleton)
         let index = mesh.faceCount > 0
             ? try mesh.makeSurfaceIndex(targetToSource: meshWorldMatrix).get() : nil
-        let sight = try nearestVisibleBones(graph, bones: bones, index: index, work: work)
+        var sight = try nearestVisibleBones(graph, bones: bones, index: index, work: work)
         try check()
         progress?(0.15)
 
@@ -51,13 +51,21 @@ public enum HeatWeights {
         var warm = [Bool](repeating: false, count: partCount)
         for i in 0..<graph.nodeCount where touched[i] && sight.bone[i] >= 0 { warm[Int(part[i])] = true }
 
-        let system = HeatSystem(graph, distance: sight.distance, bone: sight.bone)
+        // A small part that no bone runs through follows what it sits on. A bone that it happens to see may be far away.
+        let ground = try PartGround(graph, part: part, count: partCount, touched: touched, warm: warm, bones: bones)
+        for i in ground.follows.indices where ground.follows[i] { warm[i] = false }
+        for i in 0..<graph.nodeCount where ground.follows[Int(part[i])] { sight.bone[i] = -1 }
         try check()
+        progress?(0.25)
+
+        let system = HeatSystem(graph, distance: sight.distance, bone: sight.bone, isWarm: part.map { warm[Int($0)] })
+        try check()
+        progress?(0.5)
         let active = Set(sight.bone.indices.lazy.filter { touched[$0] }.map { sight.bone[$0] }).filter { $0 >= 0 }.sorted()
         var best = TopWeights(count: graph.nodeCount)
         var unsettled = Set<Int32>()
-        let failures = try system.solve(active, tolerance: tolerance, iterations: maximumIterations, into: &best, work: work) {
-            progress?(0.15 + 0.8 * $0)
+        let failures = try system.solve(active, tolerance: tolerance, into: &best, work: work) {
+            progress?(0.5 + 0.45 * $0)
         }
         for bone in failures {
             for i in 0..<graph.nodeCount where sight.bone[i] == bone { unsettled.insert(part[i]) }
@@ -74,20 +82,19 @@ public enum HeatWeights {
         var influences = [VertexSkinInfluence?](repeating: nil, count: graph.nodeCount)
         for i in 0..<graph.nodeCount where solved[i] { influences[i] = best.influence(i) }
 
-        // Buttons, eyes and loose clothing follow the skin they lie on when it is closer than a bone.
+        // Buttons, bows, eyes and loose clothing follow the skin they lie on when it is closer than a bone.
         if !hidden.isEmpty {
-            let sources = (0..<Int32(graph.nodeCount)).filter { solved[Int($0)] }
-            let grid = PointGrid(graph.positions, indices: sources, cell: graph.size / 64)
+            // Tiny parts are stiff: all of a button goes where its closest point goes.
+            var stiff = [Int32: (gap: Double, influence: VertexSkinInfluence)]()
             for i in 0..<graph.nodeCount where touched[i] && hidden.contains(part[i]) {
                 if i & 1023 == 0 { try check() }
-                let near = closest(graph.positions[i], bones)
-                if !sources.isEmpty, let source = grid.nearest(to: graph.positions[i], limit: near.distance) {
-                    influences[i] = influences[source]
-                }
-                if influences[i] == nil {
-                    influences[i] = VertexSkinInfluence(jointIndices: [UInt16(near.bone), 0, 0, 0], weights: [1, 0, 0, 0])
-                }
+                let near = closest(graph.positions[i], bones), hit = ground.surface(near: graph.positions[i])
+                var follow = VertexSkinInfluence(jointIndices: [UInt16(near.bone), 0, 0, 0], weights: [1, 0, 0, 0]), gap = near.distance
+                if let hit, hit.gap < near.distance, let mixed = Self.mixed(hit.nodes.map { influences[Int($0)] }, hit.shares) { (follow, gap) = (mixed, hit.gap) }
+                influences[i] = follow
+                if ground.extent[Int(part[i])] < graph.size * 0.05, gap < stiff[part[i]]?.gap ?? .infinity { stiff[part[i]] = (gap, follow) }
             }
+            if !stiff.isEmpty { for i in 0..<graph.nodeCount where touched[i] { if let one = stiff[part[i]] { influences[i] = one.influence } } }
         }
 
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: graph.ids.count), unsolved = [UInt64]()
@@ -105,6 +112,23 @@ public enum HeatWeights {
         progress?(1)
         return ShapeWeights(binding: MeshSkinBinding(skeletonID: skeleton.id, vertexWeights: weights, useDualQuaternion: useDualQuaternion),
                             hiddenParts: hidden.count, unsolvedVertexIDs: unsolved)
+    }
+
+    /// The weights between the corners of a triangle.
+    private static func mixed(_ corners: [VertexSkinInfluence?], _ shares: SIMD3<Double>) -> VertexSkinInfluence? {
+        var sum = [(bone: UInt16, weight: Float)]()
+        for (k, corner) in corners.enumerated() {
+            guard let corner else { continue }
+            for j in 0..<4 where corner.weights[j] > 0 {
+                let weight = corner.weights[j] * Float(shares[k])
+                if let known = sum.firstIndex(where: { $0.bone == corner.jointIndices[j] }) { sum[known].weight += weight } else { sum.append((corner.jointIndices[j], weight)) }
+            }
+        }
+        let top = sum.filter { $0.weight > 1e-4 }.sorted { $0.weight != $1.weight ? $0.weight > $1.weight : $0.bone < $1.bone }.prefix(4), total = top.reduce(0) { $0 + $1.weight }
+        guard total > 0 else { return nil }
+        var joints = SIMD4<UInt16>.zero, weights = SIMD4<Float>.zero
+        for (k, one) in top.enumerated() { joints[k] = one.bone; weights[k] = one.weight / total }
+        return VertexSkinInfluence(jointIndices: joints, weights: weights)
     }
 
     struct Bone { let index: Int; let head: SIMD3<Double>; let tail: SIMD3<Double> }
@@ -241,7 +265,76 @@ struct TopWeights {
     }
 }
 
-/// A sparse symmetric system with an incomplete Cholesky preconditioner.
+/// The surfaces that loose parts of a mesh can follow.
+private struct PartGround {
+    /// Which parts follow another one, although they see a bone.
+    private(set) var follows: [Bool]
+    /// The length of the box around each part.
+    private(set) var extent: [Double]
+    private var index: MeshSurfaceIndex?
+    private var triangles = [SIMD3<Int32>](), numbers = [UInt64: Int](), positions: [SIMD3<Double>]
+
+    init(_ graph: WeightGraph, part: [Int32], count: Int, touched: [Bool], warm: [Bool], bones: [HeatWeights.Bone]) throws {
+        typealias V = SIMD3<Double>
+        positions = graph.positions
+        follows = .init(repeating: false, count: count)
+        var low = [V](repeating: V(repeating: .infinity), count: count), high = [V](repeating: V(repeating: -.infinity), count: count)
+        for i in 0..<graph.nodeCount where touched[i] {
+            let p = Int(part[i])
+            low[p] = simd_min(low[p], graph.positions[i])
+            high[p] = simd_max(high[p], graph.positions[i])
+        }
+        extent = (0..<count).map { low[$0].x.isFinite ? simd_distance(low[$0], high[$0]) : 0 }
+        guard count > 1 else { return }
+        /// Whether a bone runs through the box around a part.
+        func holds(_ p: Int) -> Bool {
+            bones.contains { bone in
+                let way = bone.tail - bone.head
+                var from = 0.0, to = 1.0
+                for k in 0..<3 {
+                    if abs(way[k]) < 1e-12 {
+                        if bone.head[k] < low[p][k] || bone.head[k] > high[p][k] { return false }
+                        continue
+                    }
+                    let a = (low[p][k] - bone.head[k]) / way[k], b = (high[p][k] - bone.head[k]) / way[k]
+                    from = max(from, min(a, b))
+                    to = min(to, max(a, b))
+                }
+                return from <= to
+            }
+        }
+        let own = (0..<count).map { warm[$0] && holds($0) }
+        // Where no part has a bone of its own, the ones that see a bone carry the others.
+        let carries = own.contains(true) ? own : warm
+        guard carries.contains(true) else { return }
+        triangles = graph.triangles.filter { carries[Int(part[Int($0.x)])] }
+        guard !triangles.isEmpty else { return }
+        let mesh = try MeshHandle.buildFromRaw(positions: triangles.flatMap { t in (0..<3).map { graph.positions[Int(t[$0])] } },
+                                               faceCornerCounts: .init(repeating: 3, count: triangles.count), faceVertexIndices: (0..<UInt32(triangles.count * 3)).map { $0 }).get().mesh
+        index = try mesh.makeSurfaceIndex().get()
+        numbers = Dictionary(uniqueKeysWithValues: mesh.faces.enumerated().map { ($1.id, $0) })
+        // A part that is closer to a bone than to any surface keeps its own heat.
+        var gap = [Double](repeating: .infinity, count: count), reach = gap
+        for i in 0..<graph.nodeCount where touched[i] && warm[Int(part[i])] && !carries[Int(part[i])] {
+            let p = Int(part[i])
+            if let hit = index?.nearest(to: graph.positions[i]) { gap[p] = min(gap[p], simd_distance(hit.point, graph.positions[i])) }
+            reach[p] = min(reach[p], HeatWeights.closest(graph.positions[i], bones).distance)
+        }
+        for p in 0..<count where gap[p] < reach[p] { follows[p] = true }
+    }
+
+    /// The closest place on a part that others can follow: three nodes and the share of each.
+    func surface(near p: SIMD3<Double>) -> (gap: Double, nodes: [Int32], shares: SIMD3<Double>)? {
+        guard let hit = index?.nearest(to: p), let number = numbers[hit.faceID] else { return nil }
+        let t = triangles[number], a = positions[Int(t.x)], b = positions[Int(t.y)], c = positions[Int(t.z)]
+        let all = simd_length(simd_cross(b - a, c - a))
+        var shares = SIMD3(simd_length(simd_cross(b - hit.point, c - hit.point)), simd_length(simd_cross(c - hit.point, a - hit.point)), simd_length(simd_cross(a - hit.point, b - hit.point)))
+        shares = all > 1e-18 && shares.sum() > 0 ? shares / shares.sum() : [1, 0, 0]
+        return (simd_distance(hit.point, p), [t.x, t.y, t.z], shares)
+    }
+}
+
+/// A sparse symmetric system that is factored once and then solved for every bone.
 private final class HeatSystem: @unchecked Sendable {
     private let count: Int
     private let source: [Double]
@@ -249,10 +342,11 @@ private final class HeatSystem: @unchecked Sendable {
     /// One over the residual that means an error of one, by node.
     private let allowance: [Double]
     private var starts: [Int32], columns: [Int32], values: [Double], diagonal: [Double]
-    /// The strictly lower part of the factor by rows, and its inverted diagonal.
-    private var lowerStarts: [Int32] = [], lowerColumns: [Int32] = [], lower: [Double] = [], inverted: [Double] = []
+    private var factored: SparseOpaqueFactorization_Double?
 
-    init(_ graph: WeightGraph, distance: [Double], bone: [Int32]) {
+    deinit { if let factored { SparseCleanup(factored) } }
+
+    init(_ graph: WeightGraph, distance: [Double], bone: [Int32], isWarm: [Bool]) {
         count = graph.nodeCount
         self.bone = bone
         var links = [(key: UInt64, weight: Double)](), area = [Double](repeating: 0, count: count)
@@ -288,7 +382,7 @@ private final class HeatSystem: @unchecked Sendable {
         for i in 0..<count {
             if bone[i] >= 0, distance[i] > 0 { heat[i] = area[i] / (distance[i] * distance[i]) }
             // A part without a source stays regular and simply solves to zero.
-            d[i] += heat[i] + 1e-12 * max(d[i], 1)
+            d[i] += heat[i] + (isWarm[i] ? 1e-12 : 1) * max(d[i], 1)
         }
         starts = s; columns = c; values = v; diagonal = d; source = heat
         // The matrix turns ones into `heat`. By the maximum principle, a residual below a share of the
@@ -300,37 +394,40 @@ private final class HeatSystem: @unchecked Sendable {
     }
 
     private func factor() {
-        lowerStarts = [0]
-        inverted = .init(repeating: 0, count: count)
+        // The lower half by columns, which is the upper half by rows.
+        var first = [Int](), rows = [Int32](), entries = [Double]()
+        first.reserveCapacity(count + 1)
+        rows.reserveCapacity(count + values.count / 2)
+        entries.reserveCapacity(count + values.count / 2)
         for i in 0..<count {
-            for k in Int(starts[i])..<Int(starts[i + 1]) where columns[k] < i {
-                lowerColumns.append(columns[k])
-                lower.append(values[k])
+            first.append(rows.count)
+            rows.append(Int32(i))
+            entries.append(diagonal[i])
+            for k in Int(starts[i])..<Int(starts[i + 1]) where columns[k] > i {
+                rows.append(columns[k])
+                entries.append(values[k])
             }
-            lowerStarts.append(Int32(lower.count))
         }
-        for i in 0..<count {
-            let row = Int(lowerStarts[i])..<Int(lowerStarts[i + 1])
-            var d = diagonal[i]
-            for k in row {
-                let j = Int(lowerColumns[k])
-                var sum = lower[k], a = row.lowerBound, b = Int(lowerStarts[j])
-                let end = Int(lowerStarts[j + 1])
-                while a < k, b < end {
-                    if lowerColumns[a] == lowerColumns[b] { sum -= lower[a] * lower[b]; a += 1; b += 1 }
-                    else if lowerColumns[a] < lowerColumns[b] { a += 1 } else { b += 1 }
-                }
-                lower[k] = sum * inverted[j]
-                d -= lower[k] * lower[k]
-            }
-            inverted[i] = 1 / (d > diagonal[i] * 1e-6 ? d : diagonal[i]).squareRoot()
-        }
+        first.append(rows.count)
+        var kind = SparseAttributes_t()
+        kind.kind = SparseSymmetric
+        kind.triangle = SparseLowerTriangle
+        // Trouble is reported by the status instead of ending the app.
+        let options = SparseSymbolicFactorOptions(control: SparseDefaultControl, orderMethod: SparseOrderDefault, order: nil, ignoreRowsAndColumns: nil,
+                                                  malloc: { malloc($0) }, free: { free($0) }, reportError: { _ in })
+        let numeric = SparseNumericFactorOptions(control: SparseDefaultControl, scalingMethod: SparseScalingDefault, scaling: nil, pivotTolerance: 0.01, zeroTolerance: 0)
+        let made = first.withUnsafeMutableBufferPointer { first in rows.withUnsafeMutableBufferPointer { rows in entries.withUnsafeMutableBufferPointer { entries in
+            SparseFactor(SparseFactorizationCholesky, SparseMatrix_Double(structure: SparseMatrixStructure(rowCount: Int32(count), columnCount: Int32(count), columnStarts: first.baseAddress!, rowIndices: rows.baseAddress!, attributes: kind, blockSize: 1),
+                                                                          data: entries.baseAddress!), options, numeric)
+        } } }
+        if made.status == SparseStatusOK { factored = made } else { SparseCleanup(made) }
     }
 
     /// Returns the bones whose solve did not reach a usable residual.
-    func solve(_ bones: [Int32], tolerance: Double, iterations: Int, into result: inout TopWeights,
+    func solve(_ bones: [Int32], tolerance: Double, into result: inout TopWeights,
                work: WeightWork?, progress: @Sendable (Double) -> Void) throws -> [Int32] {
-        let stop = work ?? WeightWork(), lock = NSLock()
+        guard let factored else { return bones }
+        let stop = work ?? WeightWork(), lock = NSLock(), factor = Shared(factored)
         var done = 0, failed = [Int32]()
         withoutActuallyEscaping(progress) { progress in
             withUnsafeMutablePointer(to: &result) { best in
@@ -339,7 +436,12 @@ private final class HeatSystem: @unchecked Sendable {
                         let shared = Shared((best, done, failed))
                         DispatchQueue.concurrentPerform(iterations: bones.count) { k in
                             if stop.isCancelled { return }
-                            let (x, settled) = self.conjugateGradient(bones[k], tolerance: tolerance, iterations: iterations, stop: stop)
+                            var x = [Double](repeating: 0, count: self.count)
+                            for i in 0..<self.count where self.bone[i] == bones[k] { x[i] = self.source[i] }
+                            x.withUnsafeMutableBufferPointer { SparseSolve(factor.value, DenseVector_Double(count: Int32(self.count), data: $0.baseAddress!)) }
+                            if stop.isCancelled { return }
+                            // A hundredth is still a good start for painting.
+                            let settled = self.error(of: x, for: bones[k]) <= tolerance * 10
                             lock.lock()
                             defer { lock.unlock() }
                             if stop.isCancelled { return }
@@ -357,57 +459,18 @@ private final class HeatSystem: @unchecked Sendable {
         return failed.sorted()
     }
 
-    private func conjugateGradient(_ target: Int32, tolerance: Double, iterations: Int, stop: WeightWork) -> ([Double], Bool) {
-        var x = [Double](repeating: 0, count: count), r = x, z = x, p = x, q = x
-        for i in 0..<count where bone[i] == target { r[i] = source[i] }
-        var error = Double.infinity, rho = 0.0
-        for step in 0..<iterations {
-            if step & 15 == 0, stop.isCancelled { return (x, false) }
-            precondition(r, &z)
-            var next = 0.0
-            for i in 0..<count { next += r[i] * z[i] }
-            let beta = step == 0 ? 0 : next / rho
-            rho = next
-            for i in 0..<count { p[i] = z[i] + beta * p[i] }
-            multiply(p, &q)
-            var curvature = 0.0
-            for i in 0..<count { curvature += p[i] * q[i] }
-            guard curvature > 0, curvature.isFinite else { break }
-            let alpha = rho / curvature
-            error = 0
-            for i in 0..<count {
-                x[i] += alpha * p[i]
-                r[i] -= alpha * q[i]
-                error = max(error, abs(r[i]) * allowance[i])
-            }
-            if error <= tolerance { return (x, true) }
-        }
-        // A hundredth is still a good start for painting.
-        return (x, error.isFinite && error <= tolerance * 10)
-    }
-
-    private func multiply(_ x: [Double], _ y: inout [Double]) {
+    /// The largest error that these weights can have.
+    private func error(of x: [Double], for target: Int32) -> Double {
+        var worst = 0.0
         x.withUnsafeBufferPointer { x in values.withUnsafeBufferPointer { v in columns.withUnsafeBufferPointer { c in
             for i in 0..<count {
                 var sum = diagonal[i] * x[i]
                 for k in Int(starts[i])..<Int(starts[i + 1]) { sum += v[k] * x[Int(c[k])] }
-                y[i] = sum
+                let off = abs((bone[i] == target ? source[i] : 0) - sum) * allowance[i]
+                // A number that is not finite must not pass.
+                worst = off.isFinite ? max(worst, off) : .infinity
             }
         } } }
-    }
-
-    private func precondition(_ r: [Double], _ z: inout [Double]) {
-        z.withUnsafeMutableBufferPointer { z in lower.withUnsafeBufferPointer { l in lowerColumns.withUnsafeBufferPointer { c in
-            for i in 0..<count {
-                var sum = r[i]
-                for k in Int(lowerStarts[i])..<Int(lowerStarts[i + 1]) { sum -= l[k] * z[Int(c[k])] }
-                z[i] = sum * inverted[i]
-            }
-            for i in stride(from: count - 1, through: 0, by: -1) {
-                let value = z[i] * inverted[i]
-                z[i] = value
-                for k in Int(lowerStarts[i])..<Int(lowerStarts[i + 1]) { z[Int(c[k])] -= l[k] * value }
-            }
-        } } }
+        return worst
     }
 }
