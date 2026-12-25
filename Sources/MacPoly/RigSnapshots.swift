@@ -600,20 +600,23 @@ extension InterfacePicture {
             let before = state.snapshot.skeletons[rig.id], manager = state.undoManager
             state.undoManager = nil
             defer { state.undoManager = manager }
+            // The bones that turn the forearms are hidden from the start.
+            let helpers = rig.hiddenBones, hidden = helpers.union(arm.joints)
+            try expect(!helpers.isEmpty && rig.hiddenGroupCount == 1, "a new figure hides its helpers")
             tool.selectAll(editor: state)
             tool.changeGroups("Hide Bone Group", editor: state) { try $0.editBoneGroup(arm.id) { $0.isHidden = true } }
-            try expect(tool.bones == Set(rig.joints.map(\.id)).subtracting(arm.joints), "hidden bones are no longer selected, the others are")
-            try expect(state.buildOverlayContext().hiddenBones == Set(arm.joints), "the canvas leaves them out")
+            try expect(tool.bones == Set(rig.joints.map(\.id)).subtracting(hidden), "hidden bones are no longer selected, the others are")
+            try expect(state.buildOverlayContext().hiddenBones == hidden, "the canvas leaves them out")
             tool.clearBones(editor: state)
             tool.selectAll(editor: state)
-            try expect(tool.bones.isDisjoint(with: arm.joints), "Select All leaves them alone")
+            try expect(tool.bones.isDisjoint(with: hidden), "Select All leaves them alone")
             state.performUndo()
-            try expect(state.snapshot.skeletons[rig.id] == before && state.buildOverlayContext().hiddenBones.isEmpty, "one undo shows them again")
+            try expect(state.snapshot.skeletons[rig.id] == before && state.buildOverlayContext().hiddenBones == helpers, "one undo shows them again")
             tool.changeGroups("Hide Bone Group", editor: state) { try $0.editBoneGroup(arm.id) { $0.isHidden = true } }
             tool.changeGroups("Show All Bones", editor: state) { $0.showAllBones() }
             try expect(state.snapshot.skeletons[rig.id]?.hiddenBones.isEmpty == true, "Show All shows them")
             state.performUndo()
-            try expect(state.snapshot.skeletons[rig.id]?.hiddenGroupCount == 1, "one group is hidden")
+            try expect(state.snapshot.skeletons[rig.id]?.hiddenGroupCount == 2, "the arm is hidden again, beside the helpers")
         }
         tool.choose(try bone("Shin.R", state).jointID, toggle: false, editor: state)
         // Beside the button that opens it.
@@ -853,6 +856,83 @@ extension InterfacePicture {
         window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + place.x, y: InterfaceSnapshots.origin.y + y, width: size.width, height: size.height), display: true)
         window.isReleasedWhenClosed = false
         window.orderFront(nil)
+    }
+
+    /// A figure with full hands and face sliders in the smallest window, seen from the front, before anybody poses it.
+    private static func roomFigure(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, rig: SkeletonID) {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.addCharacter(.hero, detail: .medium)
+        try await wait("the hero") { !state.snapshot.skeletons.isEmpty }
+        state.stopPlayback()
+        _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+        state.alignCamera(to: .front)
+        state.frameSelection()
+        guard let rig = state.snapshot.skeletons.keys.first else { throw CheckFailure(description: "No rig") }
+        return (state, rig)
+    }
+
+    private static func startPosing(_ rig: SkeletonID, _ state: DocumentEditorState) async throws {
+        state.rig.startPosing(rig, editor: state)
+        try await wait("the pose bar") { !state.rig.barFrame.isEmpty && !state.rig.wantsHeadRoom }
+        // Longer than the movement of the view takes.
+        try await Task.sleep(for: .milliseconds(1500))
+    }
+
+    private static func roomCheck(_ controller: StudioWindowController) async throws {
+        let (state, rig) = try await roomFigure(controller), tool = state.rig, before = state.editorCamera
+        try await startPosing(rig, state)
+        let made = state.editorCamera
+        try expect(made != before, "the bar would cover the head, so the view moves")
+        try expect(made.yaw == before.yaw && made.pitch == before.pitch, "but it looks from the same side")
+        try expect(tool.viewWithHeadInSight(state) == nil, "the head is in sight now")
+
+        func sliders() -> Int { state.shapes.onCanvas(state).count }
+        let all = state.shapes.shown(state).count
+        try expect(all > 0 && sliders() == all, "the face sliders show while no bone is selected")
+        var found = ["not measured"]
+        for _ in 0..<40 where !found.isEmpty { try await Task.sleep(for: .milliseconds(150)); found = FaceControlOverlay.problems(state) }
+        try expect(found.isEmpty, "and keep clear of the bar: \(found.joined(separator: " "))")
+        let shin = try bone("Shin.R", state).jointID, head = try bone("Head", state).jointID
+        tool.choose(shin, toggle: false, editor: state)
+        try expect(sliders() == 0, "they step aside for a leg")
+        tool.choose(head, toggle: false, editor: state)
+        try expect(sliders() == all, "and come back for the head")
+        state.shapes.beginDrag()
+        tool.choose(shin, toggle: false, editor: state)
+        try expect(sliders() == all, "none leaves a hand that holds one")
+        state.shapes.endDrag(state)
+        try expect(sliders() == 0, "after that they do")
+
+        // A view with a free head was set up on purpose.
+        var own = made
+        own.distance *= 1.6
+        tool.stop(editor: state)
+        state.editorCamera = own
+        state.reevaluateScene()
+        try await Task.sleep(for: .milliseconds(400))
+        try await startPosing(rig, state)
+        try expect(state.editorCamera == own, "a view that shows the head stays")
+        for (name, frame) in [("Frame", { state.frameSelection() }), ("Fit All", { state.frameVisibleScene() })] {
+            frame()
+            try await Task.sleep(for: .milliseconds(400))
+            try expect(tool.viewWithHeadInSight(state) == nil, "\(name) leaves the head in sight")
+        }
+        print("POSE ROOM CHECK passed, bar \(Int(tool.barFrame.width)) x \(Int(tool.barFrame.height))")
+    }
+
+    /// What every button of the pose bar opens, in the smallest window.
+    static var poseRoom: [InterfacePicture] {
+        let size = NSSize(width: 1024, height: 700), kinds: [(String, RigHUD.Panel)] = [("library", .library), ("between", .between), ("shape", .shape), ("constraints", .constraints), ("trails", .trails), ("groups", .groups)]
+        return [InterfacePicture("pose-room-check", size: size, prepare: roomCheck)] + kinds.map { name, kind in
+            InterfacePicture("pose-room-\(name)", size: size, settle: 1500) { controller in
+                let (state, rig) = try await roomFigure(controller)
+                try await startPosing(rig, state)
+                state.rig.choose(try bone("Forearm.R", state).jointID, toggle: false, editor: state)
+                show(kind, state, light: false, at: NSPoint(x: 626, y: 80), hangs: size.height)
+            }
+        }
     }
 
     static var boneGroups: [InterfacePicture] {
