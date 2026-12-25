@@ -1961,7 +1961,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
     }
 
-    func encodeAtrousDenoiser(
+    private func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
         pingTexture: any MTLTexture,

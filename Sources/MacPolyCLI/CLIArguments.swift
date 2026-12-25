@@ -1211,7 +1211,7 @@ internal enum CLIArgumentParser {
               --samples <1|4>           Raster spatial sampling count (1 or 4).
               --spp <N>                 Path tracer samples per pixel (1...4096, default: the project's, or 32).
               --bounces <N>             Path tracer maximum light bounces (1...16, default: the project's, or 6).
-              --no-denoise              Disable À-Trous wavelet denoiser for path tracer.
+              --no-denoise              Path tracer: keep the noise instead of cleaning the picture.
               --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: the camera's).
               --focus-distance <m>      Thin-lens focus distance in meters (default: the camera's).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,

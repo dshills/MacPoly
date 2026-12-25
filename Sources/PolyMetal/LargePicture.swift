@@ -256,7 +256,7 @@ private struct HalfTracer {
         let dense = packet.instanceBatches.contains { (packet.meshes[$0.prototype.contentKey]?.triangleCount ?? 0) >= 100_000 }
         let base = dense ? 64 * 64 : packet.calibratedLighting ? 192 * 192 : 384 * 384
         // Smoke takes many more steps per ray, so each command covers fewer pixels.
-        let budget = prepared.volumes.map { max(min(1024, base), base / $0.work(lights: Int(prepared.lightCount))) } ?? base
+        let budget = prepared.volumes.map { max(min(1024, base), base / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? base
         let batch = max(1, min(4, budget / (width * height)))
         let rows = width * height <= budget ? height : max(1, budget / width)
         var flight = TraceFlight<any MTLCommandBuffer>(serial: dense, commit: { $0.commit() }) { [tracer] buffer in
