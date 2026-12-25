@@ -47,6 +47,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public var contact = 0.6
     public var contactSize = 0.05
     public var glow = 0.0
+    public var frame = 0.0
     public var ink = SIMD3(0.014, 0.006, 0.008)
     /// Draw a line where this material meets another one on the same object. Both materials have to agree.
     public var borders = true
@@ -86,7 +87,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
             (shadowEdge, softness, rim, paper) = (-0.18, 0.30, 0.2, 0.2)
             (gradient, bounce, contact) = (0.9, 0.7, 0.5)
             ink = SIMD3(0.10, 0.028, 0.020)
-            if preset == .face { (shadowEdge, rim, calm, folds) = (-0.2, 0, 0.92, 0.15) }
+            if preset == .face { (shadowEdge, rim, calm, folds, frame) = (-0.2, 0, 0.92, 0.15, 0.6) }
         case .eyes:
             // Clear and bright: a soft shade from the lid, one crisp spot and no lines inside.
             tones = 2
@@ -132,7 +133,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     }
 
     /// Settings that came later, with the value a project without them has.
-    public static let later = ["innerTint": 0.0, "speckle": 0.0, "speckleSize": 0.006, "lampLight": 1.0, "bounce": 0.0, "contact": 0.0, "contactSize": 0.05, "glow": 0.0]
+    public static let later = ["innerTint": 0.0, "speckle": 0.0, "speckleSize": 0.006, "lampLight": 1.0, "bounce": 0.0, "contact": 0.0, "contactSize": 0.05, "glow": 0.0, "frame": 0.0]
 
     public static var settings: [Setting] { [
         .init(key: "shadowEdge", path: \.shadowEdge, range: -1...1, title: "Shadow start",
@@ -154,6 +155,8 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         .init(key: "innerTint", path: \.innerTint, range: 0...1, title: "Line color",
               help: "0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it."),
         .init(key: "folds", path: \.folds, range: 0...1, title: "Fold lines", help: "How easily folds and creases get a line. 0 draws none."),
+        .init(key: "frame", path: \.frame, range: 0...1, title: "Framing lines",
+              help: "How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small."),
         .init(key: "fade", path: \.fade, range: 0...1000, title: "Thinner after",
               help: "Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same.", meters: true),
         .init(key: "gradient", path: \.gradient, range: 0...1, title: "Gradient",
@@ -213,7 +216,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
 
     /// The record for the shaders. `center` and `half` describe the part that has this material, in the object's own space.
     public func record(center: SIMD3<Double>, half: SIMD3<Double>, material: UInt32 = 0) -> [SIMD2<UInt32>] {
-        let flags = UInt32(tones) | shine.code << 4 | (borders ? 1 << 8 : 0) | UInt32((min(max(innerTint, 0), 1) * 255).rounded()) << 16
+        let flags = UInt32(tones) | shine.code << 4 | (borders ? 1 << 8 : 0) | UInt32((min(max(frame, 0), 1) * 127).rounded()) << 9 | UInt32((min(max(innerTint, 0), 1) * 255).rounded()) << 16
             | UInt32((min(max(glow, 0), 4) / 4 * 255).rounded()) << 24
         let values = [shadow.x, shadow.y, shadow.z, accent.x, accent.y, accent.z, shadowEdge, accentEdge, softness, receivedShadow,
                       shineStrength, shineSize, rim, rimWidth, calm, paper, line, innerLine, folds, ink.x, ink.y, ink.z,

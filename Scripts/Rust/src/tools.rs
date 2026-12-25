@@ -937,6 +937,8 @@ pub struct MaterialAnimeTool<'a> {
     pub fold_size: Option<f64>,
     /// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
     pub folds: Option<f64>,
+    /// How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+    pub frame: Option<f64>,
     /// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
     pub glow: Option<f64>,
     /// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
@@ -1002,6 +1004,7 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("foldShade", &self.fold_shade);
         out.optional("foldSize", &self.fold_size);
         out.optional("folds", &self.folds);
+        out.optional("frame", &self.frame);
         out.optional("glow", &self.glow);
         out.optional("gradient", &self.gradient);
         out.optional("inkColor", &self.ink_color);

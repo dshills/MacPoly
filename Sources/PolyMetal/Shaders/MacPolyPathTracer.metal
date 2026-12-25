@@ -91,6 +91,7 @@ struct AnimeLook {
     bool borders;
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
+    float frame;         // how firmly lines hold where something lies on this surface or hangs over it
     float glow;          // light beyond the painted color
     float innerTint;     // how far inner lines take the color of their surface
     float speckle, speckleSize, lamps, bounce, contact, contactSize;
@@ -105,6 +106,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.shine = (r[0].x >> 4u) & 0xFu;
     a.borders = (r[0].x & 0x100u) != 0u;
     a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
+    a.frame = float((r[0].x >> 9u) & 0x7Fu) / 127.0f;
     a.glow = float(r[0].x >> 24u) * (4.0f / 255.0f);
     a.material = r[0].y;
     a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));

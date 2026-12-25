@@ -7,6 +7,17 @@ public struct AnimeFigure: Sendable {
         public let preset: AnimeLook.Preset
         /// It has a look already, which stays as somebody tuned it.
         public let isDrawn: Bool
+        /// It is on a figure whose eyes have their lights and tones painted in.
+        public let hasDrawnFace: Bool
+
+        public var look: AnimeLook {
+            var look = AnimeLook(preset)
+            guard hasDrawnFace, preset == .skin || preset == .face else { return look }
+            // Small shapes make up this face. Around them the skin stays clean: a breath of shadow from the hair, no grain and no edge light.
+            look.shadow = SIMD3(0.93, 0.76, 0.71)
+            (look.rim, look.bounce, look.paper, look.gradient, look.receivedShadow, look.frame) = (0, 0, 0, 0.4, 0.35, 0.6)
+            return look
+        }
     }
 
     public let objects: [ObjectID]
@@ -33,11 +44,13 @@ public struct AnimeFigure: Sendable {
         var parts = [Part](), seen = Set<MaterialID>()
         for id in objects {
             guard let object = scene.objects[id], let slots = object.kind.meshData?.materialSlots else { continue }
+            let hasDrawnFace = slots.contains { $0.flatMap { scene.materials[$0] }.map { !Self.paintedLights.isDisjoint(with: Self.spelled($0.name)) } ?? false }
             for case let slot? in slots where !seen.contains(slot) {
                 guard let material = scene.materials[slot] else { continue }
                 seen.insert(slot)
-                guard let preset = Self.preset(for: material, on: object) else { continue }
-                parts.append(Part(material: slot, preset: preset, isDrawn: material.anime != nil))
+                guard var preset = Self.preset(for: material, on: object) else { continue }
+                if hasDrawnFace, !Self.faceShapes.isDisjoint(with: Self.spelled(material.name)) { preset = .flat }
+                parts.append(Part(material: slot, preset: preset, isDrawn: material.anime != nil, hasDrawnFace: hasDrawnFace))
             }
         }
         self.parts = parts
@@ -66,27 +79,36 @@ public struct AnimeFigure: Sendable {
         return named(object.name) ?? .cloth
     }
 
+    /// Only an eye that is drawn by hand has these.
+    private static let paintedLights: Set = ["glint", "glints", "rims"]
+    private static let faceShapes: Set = ["eye", "eyes", "whites", "iris", "pupil", "pupils", "rims", "glint", "glints", "brow", "brows", "lash", "lashes", "lines", "lip", "lips", "mouth"]
+
     private static let words: [(AnimeLook.Preset, Set<String>)] = [
         (.eyes, ["eye", "eyes", "iris", "irises", "pupil", "pupils", "eyeball", "eyeballs", "eyewhites", "sclera", "whites"]),
         (.cloth, ["tie", "ties", "ribbon", "ribbons", "bow", "bows", "hairband", "headband"]),
         (.face, ["face", "head", "lips", "lip", "mouth"]),
-        (.hair, ["hair", "brow", "brows", "eyebrow", "eyebrows", "lash", "lashes", "eyelashes", "beard", "mustache", "braid", "braids", "fur"]),
+        // Brows and lashes are strokes of one color. A band of shine would cut through them.
+        (.flat, ["brow", "brows", "eyebrow", "eyebrows", "lash", "lashes", "eyelash", "eyelashes"]),
+        (.hair, ["hair", "beard", "mustache", "braid", "braids", "fur"]),
         (.leather, ["leather", "boot", "boots", "shoe", "shoes", "belt", "belts", "strap", "straps", "glove", "gloves", "bag", "pouch", "holster"]),
         (.metal, ["metal", "steel", "iron", "gold", "silver", "brass", "bronze", "copper", "chrome", "armor", "armour", "blade", "buckle", "buckles", "chain"]),
         (.skin, ["skin", "body", "hand", "hands", "ear", "ears", "nail", "nails"]),
         (.cloth, ["cloth", "clothes", "shirt", "top", "bottom", "pants", "trousers", "skirt", "dress", "coat", "cape", "jacket", "sock", "socks", "sleeve", "corset", "hat"]),
     ]
 
-    /// Reads whole words, so that a chair is no hair and a cape no cap.
-    private static func named(_ name: String) -> AnimeLook.Preset? {
+    /// Whole words, so that a chair is no hair and a cape no cap.
+    private static func spelled(_ name: String) -> [String] {
         var spaced = ""
         for letter in name {
             if letter.isUppercase, let last = spaced.last, last.isLowercase { spaced.append(" ") }
             spaced.append(letter)
         }
-        let found = spaced.lowercased().split { !$0.isLetter }.map(String.init)
+        return spaced.lowercased().split { !$0.isLetter }.map(String.init)
+    }
+
+    private static func named(_ name: String) -> AnimeLook.Preset? {
         // The last word says what a thing is: a leather belt buckle is a buckle, hair ties are ties.
-        for word in found.reversed() { if let hit = words.first(where: { $0.1.contains(word) }) { return hit.0 } }
+        for word in spelled(name).reversed() { if let hit = words.first(where: { $0.1.contains(word) }) { return hit.0 } }
         return nil
     }
 }
@@ -98,7 +120,7 @@ public extension DocumentSnapshot {
         let changed: [DocumentCommand] = figure.parts.compactMap { part in
             guard var material = materials[part.material] else { return nil }
             if remove { guard material.anime != nil else { return nil } } else { guard again || material.anime == nil else { return nil } }
-            material.anime = remove ? nil : AnimeLook(part.preset)
+            material.anime = remove ? nil : part.look
             return .updateMaterial(material: material)
         }
         guard !figure.parts.isEmpty else { throw PolyCoreError.invalidOperation("Nothing here has a material that can be drawn. Choose a character or an object with materials.") }

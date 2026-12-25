@@ -123,6 +123,7 @@ struct AnimeLook {
     bool borders;
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
+    float frame;         // how firmly lines hold where something lies on this surface or hangs over it
     float glow;          // light beyond the painted color
     float innerTint;     // how far inner lines take the color of their surface
     float speckle, speckleSize, lamps, bounce, contact, contactSize;
@@ -137,6 +138,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.shine = (r[0].x >> 4u) & 0xFu;
     a.borders = (r[0].x & 0x100u) != 0u;
     a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
+    a.frame = float((r[0].x >> 9u) & 0x7Fu) / 127.0f;
     a.glow = float(r[0].x >> 24u) * (4.0f / 255.0f);
     a.material = r[0].y;
     a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
@@ -4595,8 +4597,9 @@ inline float inkGap(texture2d<uint, access::read> guide, InkPlace p, InkPlace q,
 }
 
 // How strong a line between two neighbors is, and whose line it is. 1 is a full outer line.
-inline float inkBetween(InkPlace p, InkPlace q, float gap, float facing, device const uint2* tiles, thread uint& owner, thread bool& mine) {
+inline float inkBetween(InkPlace p, InkPlace q, float gap, float facing, device const uint2* tiles, thread uint& owner, thread bool& mine, thread float& frame) {
     owner = 0u;
+    frame = 0.0f;
     if (p.empty && q.empty) return 0.0f;
     mine = q.empty || (!p.empty && p.away <= q.away);
     InkPlace near = p, far = q;
@@ -4614,16 +4617,24 @@ inline float inkBetween(InkPlace p, InkPlace q, float gap, float facing, device 
     // Neither has a material without lines that lies on this one, such as a painted highlight.
     if (far.look != 0u && gap < 0.004f && animeLook(far.look, tiles).line <= 0.0f) return 0.0f;
     owner = near.look;
+    // Hair over a forehead, brows, a jaw in front of a neck: what frames a face keeps its line, so that the face stays readable.
+    if (!far.empty && far.look != near.look && (!same || a.borders)) {
+        AnimeLook b;
+        b.frame = 0.0f;
+        b.borders = true;
+        if (far.look != 0u) b = animeLook(far.look, tiles);
+        if (!same || b.borders) frame = max(a.frame, b.frame);
+    }
     // Lines grow out of nothing where one part starts to stand off from another, which gives them pointed ends.
     float weight = mix(a.inner * smoothstep(0.0007f, 0.004f, gap), 1.0f, smoothstep(0.012f, 0.045f, gap));
     if (!same) {
         // Where two pieces of one material lie flush, as a sleeve on a blouse, only a bend between them gets a line.
         flush = !far.empty && far.look != 0u && animeLook(far.look, tiles).material == a.material;
-        return max(weight, a.inner * (flush ? smoothstep(0.03f, 0.25f, 1.0f - dot(p.normal, q.normal)) : 1.0f));
+        return max(max(weight, frame), a.inner * (flush ? smoothstep(0.03f, 0.25f, 1.0f - dot(p.normal, q.normal)) : 1.0f));
     }
     if (p.look != q.look) {
         bool agreed = a.borders && (p.look == 0u || animeLook(p.look, tiles).borders) && (q.look == 0u || animeLook(q.look, tiles).borders);
-        if (agreed) weight = max(weight, a.inner * 0.85f);
+        if (agreed) weight = max(weight, max(a.inner * 0.85f, frame));
         else if (gap < 0.004f) weight = 0.0f;
     }
     if (a.folds > 0.0f && facing > 0.0f) {
@@ -4690,7 +4701,7 @@ kernel void ink_edges_kernel(
     if (any(gid >= ink.size.xy)) return;
     InkPlace here = inkPlace(guide, int2(gid), ink);
     const int2 steps[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
-    float most = 0.0f;
+    float most = 0.0f, framed = 0.0f;
     uint look = 0u;
     float3 normal = here.normal;
     float away = here.away, pen = here.pen;
@@ -4701,10 +4712,11 @@ kernel void ink_edges_kernel(
         InkPlace other = inkPlace(guide, next, ink);
         uint owner;
         bool mine = true;
-        float facing, gap = inkGap(guide, here, other, int2(gid), steps[k], ink, facing);
-        float weight = inkBetween(here, other, gap, facing, tiles, owner, mine);
+        float facing, frame, gap = inkGap(guide, here, other, int2(gid), steps[k], ink, facing);
+        float weight = inkBetween(here, other, gap, facing, tiles, owner, mine, frame);
         if (weight > most) {
             most = weight;
+            framed = frame;
             look = owner;
             normal = here.look == owner ? here.normal : other.normal;
             away = other.away;
@@ -4729,7 +4741,9 @@ kernel void ink_edges_kernel(
             if (breadth > reach) breadth = min(breadth, inkBreadth(guide, from, inward.yx, reach, ink) + inkBreadth(guide, from, -inward.yx, reach, ink) - 1.0f);
             // Between thin strands a line would only be clutter, so it fades there. An outline stays.
             float outline = smoothstep(0.6f, 1.0f, most);
-            reach *= mix(0.45f * outline, 1.0f, smoothstep(mix(2.5f, 1.0f, outline), mix(9.0f, 6.0f, outline), breadth / reach));
+            reach *= mix(max(0.45f * outline, 0.8f * framed), 1.0f, smoothstep(mix(2.5f, 1.0f, outline), mix(9.0f, 6.0f, outline), breadth / reach));
+            // It never gets thinner than the eye can follow, however small the figure is.
+            reach = max(reach, framed * a.line * 0.6f * float(ink.size.z));
         }
     }
     // Haze takes weight from a line as well as color.
