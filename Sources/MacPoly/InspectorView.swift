@@ -2403,6 +2403,20 @@ public struct InspectorView: View {
                     .accessibilityIdentifier("macpoly.inspector.env.softAurora")
                 }
 
+                if editorState.snapshot.materials.values.contains(where: \.isWater) {
+                    Toggle("Sunlight Patterns Under Water", isOn: Binding(
+                        get: { env.waterLight > 0 },
+                        set: { on in
+                            var copy = env
+                            copy.waterLight = on ? 1 : 0
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ))
+                    .controlSize(.small)
+                    .help("Ripples draw bright lines on what lies below the water. They need a sun and move while the animation plays.")
+                    .accessibilityIdentifier("macpoly.inspector.env.waterLight")
+                }
+
                 HStack {
                     Text("Brightness")
                         .font(.caption)

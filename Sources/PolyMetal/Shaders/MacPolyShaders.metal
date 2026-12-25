@@ -63,6 +63,7 @@ struct FrameUniforms {
     uint flags;
     float4 shadowWindows[2];   // sharper shadow pictures: xy = corner in the first one, z = how much sharper (0 = none), w = pixel in meters
     float4 shadowUse;          // x = shadow depth per meter, y = pixel of the first picture in meters, z = 1 when some surfaces let light pass
+    float4 waterLight;         // x, y = place of the camera in the world along x and z, z = seconds, w = strength of light patterns under water
 };
 
 struct InstanceUniforms {
@@ -979,6 +980,8 @@ constant bool kStage [[function_constant(1)]];
 constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
 constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
 constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
+constant bool kUnderWater [[function_constant(12)]]; // the scene has water that gathers sunlight. Others pay nothing for it.
+constant bool kRippled = is_function_constant_defined(kUnderWater) && kUnderWater;
 
 // Where a place lies in the first shadow picture, and its depth there. The light is parallel, so there is no perspective.
 inline float3 shadowPlace(constant FrameUniforms& frame, float3 place) {
@@ -1000,6 +1003,65 @@ inline float3 clearShadow(texture2d_array<float> light, texture2d_array<float> d
         sum += left * (weight.x * weight.y);
     }
     return sum;
+}
+
+// Seven ripples that cross each other on calm water: direction, 2 pi / length in meters, and share of the bending.
+constant float4 kRipples[7] = {
+    float4(0.93937f, 0.34290f, 12.8692f, 1.00f),
+    float4(0.12050f, 0.99271f, 17.5105f, 0.90f),
+    float4(-0.86703f, 0.49826f, 15.0443f, 0.95f),
+    float4(-0.72593f, -0.68777f, 22.7264f, 0.75f),
+    float4(0.37798f, -0.92581f, 27.3882f, 0.65f),
+    float4(0.58168f, 0.81342f, 34.4561f, 0.50f),
+    float4(-0.30733f, -0.95160f, 39.5609f, 0.40f)
+};
+
+// How ripples gather sunlight below the water: 1 where it falls evenly, more on the bright lines, less between them. `entry` is where
+// the light went into the water, in meters of the world, and `depth` its way through the water. The two shaders share this rule.
+inline float rippleLight(float2 entry, float depth, float seconds) {
+    // Right below the surface the light has not come together yet.
+    float focus = 0.56f * (1.0f - exp(-max(depth, 0.0f) / 0.12f));
+    float2 from = entry;
+    for (uint turn = 0u; turn < 3u; ++turn) {
+        float2 slope = float2(0.0f);
+        for (uint i = 0u; i < 7u; ++i) {
+            float4 w = kRipples[i];
+            slope += w.xy * (cos(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w / w.z);
+        }
+        from = entry - focus * slope;
+    }
+    float3 bend = float3(0.0f);
+    for (uint i = 0u; i < 7u; ++i) {
+        float4 w = kRipples[i];
+        bend -= float3(w.x * w.x, w.x * w.y, w.y * w.y) * (sin(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w);
+    }
+    float spread = (1.0f + focus * bend.x) * (1.0f + focus * bend.z) - focus * focus * bend.y * bend.y;
+    // The last factor keeps the average, so that the ground gets neither more nor less light.
+    return (1.0f + 0.05f * focus) / sqrt(spread * spread + 0.03f);
+}
+
+inline bool isWater(float transmission, float ior) { return transmission > 0.05f && ior > 1.299f && ior < 1.361f; }
+
+// The light patterns that water leaves on what lies below it. `here` is as in `clearShadow`.
+inline float underWater(texture2d_array<float> light, texture2d_array<float> depth, float2 uv, float here, uint layer,
+                        float3 place, float3 toLight, constant FrameUniforms& frame) {
+    float size = float(light.get_width());
+    float2 at = uv * size - 0.5f, corner = floor(at), part = at - corner;
+    float share = 0.0f, surface = 0.0f;
+    for (uint k = 0u; k < 4u; ++k) {
+        float2 next = float2(float(k & 1u), float(k >> 1u));
+        uint2 pixel = uint2(clamp(corner + next, 0.0f, size - 1.0f));
+        float2 weight = mix(1.0f - part, part, next);
+        float first = depth.read(pixel, layer).x;
+        if (first < here && light.read(pixel, layer).a < 0.5f) {
+            share += weight.x * weight.y;
+            surface += first * weight.x * weight.y;
+        }
+    }
+    if (share < 1e-3f) return 1.0f;
+    float way = max(here - surface / share, 0.0f) / max(frame.shadowUse.x, 1e-6f);
+    float3 entry = place + toLight * way;
+    return mix(1.0f, rippleLight(entry.xz + frame.waterLight.xy, way, frame.waterLight.z), share * frame.waterLight.w);
 }
 
 // 16-tap Vogel-disk rotated soft PCF. All margins are counted in pixels of the picture that is used, so they stay small
@@ -1047,6 +1109,9 @@ inline float3 sampleShadowPCF(
     float3 passes = float3(1.0f);
     if (kStage && frame.shadowUse.z > 0.5f) {
         passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
+        if (kRippled) {
+            passes *= underWater(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer, worldPos, lightDirToLight, frame);
+        }
     }
     // The stage asks for fewer samples while its view turns.
     const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
@@ -1100,6 +1165,9 @@ inline float3 sampleShadowPCF(
     }
     if (visibility > 0.0f && frame.shadowUse.z > 0.5f) {
         passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
+        if (kRippled) {
+            passes *= underWater(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer, worldPos, lightDirToLight, frame);
+        }
     }
     return passes * (visibility / float(taps));
 }
@@ -1336,7 +1404,9 @@ fragment ClearShadow clear_shadow_fragment(
         bool dark = clear <= 0.05f || dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f;
         passes = dark ? float3(0.0f) : sqrt(max(slab, float3(0.005f)));
     }
-    return { float4(passes, 1.0f), float4(in.position.z) };
+    // Water is marked, because it also gathers light.
+    bool water = (mat.flags & kMatBlend) == 0u && isWater(mat.clearcoatTransmissionParams.z, mat.clearcoatTransmissionParams.w);
+    return { float4(passes, water ? 0.0f : 1.0f), float4(in.position.z) };
 }
 
 // ============================================================================
@@ -3677,14 +3747,46 @@ inline float3 clearToWorld(constant FrameUniforms& frame, float2 uv, float z) {
 
 inline bool clearOnScreen(float2 uv) { return all(uv > 0.0f) && all(uv < 1.0f); }
 
-struct ClearLine { float3 from, along; float4 clip, clipStep; };
+// `enter` is where the view goes into the glass, `outward` the way out of it there, and `room` how far from the eye its own bank or rim can be.
+struct ClearLine { float3 from, along; float4 clip, clipStep; float3 enter, outward; float room; };
 
-inline ClearLine clearLine(constant FrameUniforms& frame, float3 from, float3 along) {
-    return { from, along, frame.viewProjMatrix * float4(from, 1.0f), frame.viewProjMatrix * float4(along, 0.0f) };
+inline ClearLine clearLine(constant FrameUniforms& frame, float3 from, float3 along, float3 enter, float3 outward, float room) {
+    return { from, along, frame.viewProjMatrix * float4(from, 1.0f), frame.viewProjMatrix * float4(along, 0.0f), enter, outward, room };
+}
+
+// Whether the picture shows something there that stands on this side of the glass, like the bank of a pond or grass in front of it.
+// It hides what the line would meet, and is never what the view through the glass shows.
+inline bool clearHides(constant FrameUniforms& frame, ClearLine line, float2 uv, float z) {
+    if (z >= 1.0f) return false;
+    float3 s = clearToWorld(frame, uv, z);
+    // Water often reaches exactly to the top of its bank, which then lies in the same plane.
+    return dot(s - line.enter, line.outward) > -2e-3f * length(line.enter) && length(s) < line.room;
+}
+
+// The same for a place and both its sides. With a wide `side` it finds only banks and rims, and no blades of grass. With a narrow
+// one and `any`, it also finds places so close to a blade that blending between pixels would bring in its color.
+inline bool clearHidesAcross(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float2 uv, float2 side, bool any) {
+    if (clearHides(frame, line, uv, depth.sample(point, uv)) == any) return any;
+    if (clearHides(frame, line, uv + side, depth.sample(point, uv + side)) == any) return any;
+    return clearHides(frame, line, uv - side, depth.sample(point, uv - side));
+}
+
+// Whether something there stands nearer than this point of the glass. The view through it never leads to such a place. At the side of round
+// glass the plane of `clearHides` stands askew, and a sign in front of the glass lies behind that plane.
+inline bool clearNearer(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float2 uv, float2 side) {
+    const float limit = 0.998f * length(line.enter);
+    for (int i = -1; i <= 1; ++i) {
+        const float2 near = uv + side * float(i);
+        const float z = depth.sample(point, near);
+        if (z < 1.0f && length(clearToWorld(frame, near, z)) < limit) return true;
+    }
+    return false;
 }
 
 // Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
-inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, thread bool& gone) {
+// With `exact`, slipping behind an edge does not count: the line has to meet the surface itself.
+inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, bool exact,
+                       thread bool& gone, thread bool& hidden) {
     float4 clip = line.clip + line.clipStep * t;
     gone = clip.w <= 1e-5f;
     if (gone) return -1.0f;
@@ -3696,16 +3798,33 @@ inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, samp
         if (s.z >= 1.0f || last.w <= 1e-5f) return -1.0f;
         float2 a = clearToScreen(frame, last).xy, way = s.xy - a;
         float2 room = select((select(float2(0.0f), float2(1.0f), way > 0.0f) - a) / way, float2(1.0f), abs(way) < 1e-6f);
-        float2 edge = clamp(a + way * saturate(min(room.x, room.y)), 0.5f / frame.viewportParams.xy, 1.0f - 0.5f / frame.viewportParams.xy);
-        return clearOnScreen(a) && depth.sample(point, edge) < 1.0f ? t : -1.0f;
+        const float part = saturate(min(room.x, room.y));
+        float2 edge = clamp(a + way * part, 0.5f / frame.viewportParams.xy, 1.0f - 0.5f / frame.viewportParams.xy);
+        if (!clearOnScreen(a) || depth.sample(point, edge) >= 1.0f) return -1.0f;
+        // Where the line leaves the picture, not where the step ends. Steps would show as bands.
+        return before + (t - before) * part * last.w / max(clip.w + part * (last.w - clip.w), 1e-6f);
     }
     float z = depth.sample(point, s.xy);
-    if (z >= 1.0f || s.z < z || distance(clearToWorld(frame, s.xy, z), line.from + line.along * t) >= 2.0f * (t - before) + slack) return -1.0f;
+    if (z >= 1.0f || s.z < z) {
+        hidden = false; // In the open
+        return -1.0f;
+    }
+    // Behind something in front of the glass. What the line meets there can't be seen, until it comes out into the open again.
+    if (hidden || clearHides(frame, line, s.xy, z)) {
+        hidden = true;
+        return -1.0f;
+    }
+    if (distance(clearToWorld(frame, s.xy, z), line.from + line.along * t) >= 2.0f * (t - before) + slack) return -1.0f;
     float near = before, far = t;
     for (uint k = 0u; k < 6u; ++k) {
         float middle = 0.5f * (near + far);
         float3 m = clearToScreen(frame, line.clip + line.clipStep * middle);
-        if (m.z >= depth.sample(point, m.xy)) far = middle; else near = middle;
+        float there = depth.sample(point, m.xy);
+        if (m.z >= there && !clearHides(frame, line, m.xy, there)) far = middle; else near = middle;
+    }
+    if (exact) {
+        float3 m = clearToScreen(frame, line.clip + line.clipStep * far);
+        if (distance(clearToWorld(frame, m.xy, depth.sample(point, m.xy)), line.from + line.along * far) > 0.25f * (t - before)) return -1.0f;
     }
     return far;
 }
@@ -3714,7 +3833,7 @@ inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, samp
 // w is 0 when the picture doesn't show that place. `leave` is then the direction to look up in the sky.
 inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearScene& scene, texture2d<float> behind, depth2d<float> behindDepth,
                                 texture2d<float> exitNormal, depth2d<float> exitDepth, float3 P, float4 place, float3 V, float3 N,
-                                bool front, float owner, float ior, float roughness, thread float3& leave, thread float& deep) {
+                                float3 flatN, bool front, float owner, float ior, float roughness, thread float3& leave, thread float& deep) {
     constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
     constexpr sampler point(filter::nearest, address::clamp_to_edge);
     const float2 size = frame.viewportParams.xy;
@@ -3725,10 +3844,14 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     float zOut = exitDepth.sample(point, here);
     const float unit = 0.01f * max(length(P), 1e-3f);
     float reach = -1.0f;
-    bool gone = false;
+    bool gone = false, hidden = false;
+    const float3 outward = front ? flatN : float3(0.0f);
+    float room = length(P);
+    float3 bent = -V;
     // A single sheet has no far side, and light goes straight on.
     if (front && zOut < 1.0f && zOut > place.z && abs(exitNormal.sample(point, here).w - owner) < 0.5f) {
         float3 inside = refract(-V, N, 1.0f / ior);
+        bent = inside;
         float thick = distance(clearToWorld(frame, here, zOut), P);
         from = P + inside * thick;
         float3 out = exitNormal.sample(point, here).xyz;
@@ -3745,12 +3868,13 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
             thick = t;
             out = there.xyz;
         }
-        // Things may stand inside, like the floor of a pool.
-        const ClearLine through = clearLine(frame, P, inside);
+        // Things may stand inside, like the floor of a pool. A label in front of the glass, or a stem far behind the line, is no hit.
+        room += 2.0f * thick;
+        const ClearLine through = clearLine(frame, P, inside, P, outward, room);
         for (uint i = 0u; i < 8u && reach < 0.0f && !gone; ++i) {
             // Stop just before the far side, so that glass standing on a floor always ends at the glass.
             const float part = 0.97f * thick / 8.0f;
-            reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
+            reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, true, gone, hidden);
         }
         gone = false;
         deep = reach >= 0.0f ? reach : thick;
@@ -3766,23 +3890,77 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     }
 
     // Walk on from there in growing steps until the way passes behind something in the picture.
-    const ClearLine onward = clearLine(frame, from, leave);
+    const ClearLine onward = clearLine(frame, from, leave, P, outward, room);
     float before = 0.0f;
-    for (uint i = 1u; i <= 18u && reach < 0.0f && !gone; ++i) {
+    // A way that ends behind the bank leads into it, not out into the open.
+    const bool ends = hidden;
+    for (uint i = 1u; i <= 18u && reach < 0.0f && !gone && !ends; ++i) {
         float t = unit * (pow(1.55f, float(i)) - 1.0f);
-        reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, gone);
+        reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, false, gone, hidden);
         before = t;
     }
-    if (reach < 0.0f && scene.ground.y > 0.5f && leave.y < -1e-3f) {
+    if (reach < 0.0f && !hidden && scene.ground.y > 0.5f && leave.y < -1e-3f) {
         // The stage's ground has no depth.
         float t = (scene.ground.x - from.y) / leave.y;
         if (t > 0.0f) reach = t;
+    }
+    // Where the bent view ends behind the bank, the picture doesn't hold what it meets. Take it that the floor lies as deep
+    // there as right behind this point.
+    const float hereDepth = behindDepth.sample(point, here);
+    if (hidden && reach < 0.0f && hereDepth < 1.0f) {
+        const float3 straight = clearToWorld(frame, here, hereDepth) - P;
+        const float sinks = dot(bent, outward), down = dot(straight, outward);
+        const bool sure = sinks < -0.05f && down < 0.0f;
+        from = P;
+        leave = sure ? bent : -V;
+        reach = sure ? min(down / sinks, 2.0f * length(straight)) : length(straight);
     }
     float4 clip = reach >= 0.0f ? frame.viewProjMatrix * float4(from + leave * reach, 1.0f) : frame.viewProjMatrix * float4(leave, 0.0f);
     if (clip.w <= 1e-5f) return float4(0.0f);
     float2 at = clearToScreen(frame, clip).xy;
     const float2 wanted = at;
-    if (reach >= 0.0f) at = clamp(at, 0.5f / size, 1.0f - 0.5f / size); else if (!clearOnScreen(at)) return float4(0.0f);
+    if (reach >= 0.0f) {
+        // Near a bank and near the edge of the picture the view bends less and less, a quarter as fast as they come closer. So every
+        // point still looks at a place of its own: nothing shows twice, and round stones stay nearly round.
+        const float2 bend = at - here;
+        const float2 room = select((select(float2(0.0f), float2(1.0f), bend > 0.0f) - here) / bend, float2(1e6f), abs(bend) < 1e-6f);
+        float open = min(room.x, room.y);
+        const float2 pixels = bend * size;
+        const bool looks = front && length(pixels) > 1.0f;
+        const float2 across = looks ? normalize(float2(-pixels.y, pixels.x)) / size : float2(0.0f);
+        if (looks) {
+            const float2 wide = across * (0.025f * size.y);
+            const float pace = 0.25f;
+            for (uint i = 1u; i <= 17u && pace * float(i) < open; ++i) {
+                if (!clearHidesAcross(frame, behindDepth, point, onward, here + bend * (pace * float(i)), wide, false)) continue;
+                float near = pace * float(i - 1u), far = pace * float(i);
+                for (uint k = 0u; k < 6u; ++k) {
+                    const float middle = 0.5f * (near + far);
+                    if (clearHidesAcross(frame, behindDepth, point, onward, here + bend * middle, wide, false)) far = middle; else near = middle;
+                }
+                open = near;
+                break;
+            }
+        }
+        at = clamp(here + bend * saturate(0.25f * open), 0.5f / size, 1.0f - 0.5f / size);
+        // A blade of grass in front of the water hides what lies there. Take what shows right beside it.
+        if (looks && clearHidesAcross(frame, behindDepth, point, onward, at, across * 1.5f, true)) {
+            const float pace = max(size.y / 480.0f, 1.0f) * 1.5f;
+            bool found = false;
+            for (uint k = 1u; k <= 24u && !found; ++k) {
+                const float2 next = at + across * (pace * float((k + 1u) / 2u) * ((k & 1u) == 0u ? -1.0f : 1.0f));
+                if (!clearOnScreen(next) || clearHidesAcross(frame, behindDepth, point, onward, next, across * 1.5f, true)) continue;
+                at = next;
+                found = true;
+            }
+            // Nothing free beside it: straight through, where the water itself is in sight.
+            if (!found) at = here;
+        }
+        // The way there may lead across a sign in front of round glass. Straight on, the glass itself is in sight.
+        if (looks && clearNearer(frame, behindDepth, point, onward, at, across * 1.5f)) at = here;
+    } else if (!clearOnScreen(at)) {
+        return float4(0.0f);
+    }
     if (reach < 0.0f) {
         // Nothing solid that way. The background has no depth, and anything else there stands in front of it.
         if (scene.ground.z < 0.5f || behindDepth.sample(point, at) < 1.0f) return float4(0.0f);
@@ -3794,7 +3972,9 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     float spread = kGlassBlur * roughness * roughness * max(reach, 0.0f);
     float3 up = float3(frame.viewProjMatrix[0].y, frame.viewProjMatrix[1].y, frame.viewProjMatrix[2].y);
     float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : kGlassBlur * roughness * roughness * length(up) * 0.5f * size.y;
-    return float4(behind.sample(smooth, at, level(scene.ground.w * log2(max(2.0f * pixels, 1.0f)))).rgb, sure);
+    const float blur = scene.ground.w * log2(max(2.0f * pixels, 1.0f));
+    const float3 seen = behind.sample(smooth, at, level(blur)).rgb;
+    return float4(seen, sure);
 }
 
 fragment float4 pbr_fragment_instanced(
@@ -4262,7 +4442,7 @@ fragment float4 pbr_fragment_instanced(
             float deep = -1.0f;
             if (kSeesThrough) {
                 seen = lightThroughGlass(frame, clearScene, behindTex, behindDepthTex, glassExitTex, glassExitDepthTex,
-                                         in.worldPos, in.position, V, N, isFrontFacing, clearOwner(inst), ior, clampedRoughness, refrDir, deep);
+                                         in.worldPos, in.position, V, N, geomN, isFrontFacing, clearOwner(inst), ior, clampedRoughness, refrDir, deep);
             }
             // With a tint depth, thin places let light through nearly unchanged and deep ones get dark.
             const float tintDepth = as_type<float>(maps.pointColor.y);

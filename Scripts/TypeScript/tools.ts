@@ -3770,6 +3770,8 @@ export interface EnvironmentSetTool {
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
   /** Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
   readonly softAurora?: boolean;
+  /** Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33. */
+  readonly waterLight?: number;
 }
 
 export interface ClipActionTool {

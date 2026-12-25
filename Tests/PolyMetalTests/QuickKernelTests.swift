@@ -95,6 +95,16 @@ final class QuickKernelTests: XCTestCase {
         }
     }
 
+    /// Sunlight draws lines under water, on what the camera sees and on what that reflects.
+    func testLightUnderWater() throws {
+        var water = MaterialResource(name: "Water", baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.02)
+        water.transmissionFactor = 1
+        water.ior = 1.33
+        for strength in [0.0, 1] {
+            try check("water \(strength)", room(water, lamps: [sun(-60)]) { $0.environment.waterLight = strength }, allowed: 0.08)
+        }
+    }
+
     func testCutoutsAndSeeThroughSurfaces() throws {
         var veil = MaterialResource(name: "Veil", baseColorFactor: [0.3, 0.6, 0.9, 0.4], roughnessFactor: 0.8)
         veil.alphaMode = .blend

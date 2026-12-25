@@ -524,6 +524,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             let catalog = try SharedShaders.raster(device: dev, bundle: bundle)
             let cache = try GPUResourceCache(device: dev, resourceBroker: resourceBroker)
             let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
+            encoder.clearOrder.whenChanged { [weak self] in
+                Task { @MainActor in
+                    self?.stageRefiner?.reset()   // The pictures so far have the old order
+                    self?.requestRedraw()
+                }
+            }
 
             self.device = dev
             self.commandQueue = queue
@@ -1003,7 +1009,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 showsVolumes: volumesAreReady(packet, device: dev, traced: false),
                 volumePicture: averagedPicture,
                 volumeRest: restsVolumes ? volumeRest : nil,
-                closeShadow: closeShadow
+                closeShadow: closeShadow,
+                ordersGlassLater: true
             )
             var drawnParts: (any MTLTexture)?
             if diagnosticMode == .none, effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {

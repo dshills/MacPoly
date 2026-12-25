@@ -656,8 +656,9 @@ struct PTFrameUniforms {
     uint4 passInfo;    // plane count, local pixels, sample offset, 1 = real-world light units, 2 = realistic surfaces
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
-    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it
+    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
     float4 rayOriginOffset; // xyz = cameraPositionWorld - prepared.anchorWorld (for anchored viewport TLAS)
+    uint4 sampling;    // x = samples in one go, y = step between their numbers
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -1005,6 +1006,43 @@ inline float ptFresnelSchlickScalar(float cosTheta, float F0) {
     float x2 = x * x;
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
+
+// Seven ripples that cross each other on calm water: direction, 2 pi / length in meters, and share of the bending.
+constant float4 kRipples[7] = {
+    float4(0.93937f, 0.34290f, 12.8692f, 1.00f),
+    float4(0.12050f, 0.99271f, 17.5105f, 0.90f),
+    float4(-0.86703f, 0.49826f, 15.0443f, 0.95f),
+    float4(-0.72593f, -0.68777f, 22.7264f, 0.75f),
+    float4(0.37798f, -0.92581f, 27.3882f, 0.65f),
+    float4(0.58168f, 0.81342f, 34.4561f, 0.50f),
+    float4(-0.30733f, -0.95160f, 39.5609f, 0.40f)
+};
+
+// How ripples gather sunlight below the water: 1 where it falls evenly, more on the bright lines, less between them. `entry` is where
+// the light went into the water, in meters of the world, and `depth` its way through the water. The two shaders share this rule.
+inline float rippleLight(float2 entry, float depth, float seconds) {
+    // Right below the surface the light has not come together yet.
+    float focus = 0.56f * (1.0f - exp(-max(depth, 0.0f) / 0.12f));
+    float2 from = entry;
+    for (uint turn = 0u; turn < 3u; ++turn) {
+        float2 slope = float2(0.0f);
+        for (uint i = 0u; i < 7u; ++i) {
+            float4 w = kRipples[i];
+            slope += w.xy * (cos(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w / w.z);
+        }
+        from = entry - focus * slope;
+    }
+    float3 bend = float3(0.0f);
+    for (uint i = 0u; i < 7u; ++i) {
+        float4 w = kRipples[i];
+        bend -= float3(w.x * w.x, w.x * w.y, w.y * w.y) * (sin(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w);
+    }
+    float spread = (1.0f + focus * bend.x) * (1.0f + focus * bend.z) - focus * focus * bend.y * bend.y;
+    // The last factor keeps the average, so that the ground gets neither more nor less light.
+    return (1.0f + 0.05f * focus) / sqrt(spread * spread + 0.03f);
+}
+
+inline bool isWater(float transmission, float ior) { return transmission > 0.05f && ior > 1.299f && ior < 1.361f; }
 
 // Unpolarized reflectance. eta is the incident/transmitted index ratio,
 // so the same function covers both entry and near-critical exit.
@@ -4008,8 +4046,8 @@ kernel void pathtrace_rows_kernel(
 #endif
     const bool verifying = kHasAudit && (visibilityMode == 2u);
     const uint visibilityIndex = gid.y * params.width + gid.x;
-    const uint batchCount = verifying ? 1u : max(1u, uint(params.film.z + 0.5f));
-    const uint batchStep = max(1u, uint(params.film.w + 0.5f));
+    const uint batchCount = verifying ? 1u : max(1u, params.sampling.x);
+    const uint batchStep = max(1u, params.sampling.y);
 
     if (kHasAudit && verifying) {
         const uint verifySample = params.sampleIndex + localPixel.z;
@@ -5052,6 +5090,7 @@ kernel void pathtrace_rows_kernel(
                 }
 
                 float3 shadowTransmittance = float3(1.0f);
+                float throughWater = 0.0f;
                 bool occluded = false;
                 if (light.spotParams.z > 0.5f) {
                     ray sRay;
@@ -5153,6 +5192,7 @@ kernel void pathtrace_rows_kernel(
                                 }
                                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                                 shadowTransmittance *= sqrt(max(slabTint, float3(0.005f)));
+                                if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
                                 if (max(shadowTransmittance.r, max(shadowTransmittance.g, shadowTransmittance.b)) < 0.01f) {
                                     occluded = true;
                                     break;
@@ -5167,6 +5207,11 @@ kernel void pathtrace_rows_kernel(
                     }
                 }
 
+                // Only the sun, as in the live view: its light arrives in parallel, which is what draws the lines.
+                if (!occluded && throughWater > 0.0f && params.film.z > 0.0f && kind == 0u) {
+                    float3 entry = shadowOrigin + L * throughWater + params.cameraWorld.xyz;
+                    shadowTransmittance *= mix(1.0f, rippleLight(entry.xz, throughWater, params.film.w), params.film.z);
+                }
 #if MACPOLY_VOLUMES
                 if (!occluded && light.spotParams.z > 0.5f)
                     shadowTransmittance *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
@@ -5895,6 +5940,9 @@ struct WFHit {
     float bx, by;
 };
 
+// How far shadow rays toward a sun go. wf_shadow knows the sun by it.
+constant float kPTSunReach = 1e5f;
+
 struct WFShadowRay {
     float4 originAndTMin;
     float4 dirAndTMax;
@@ -6579,6 +6627,7 @@ kernel void wf_bounce0(
                 }
 
                 float3 shadowTransmittance = float3(1.0f);
+                float throughWater = 0.0f;
                 bool occluded = false;
                 if (light.spotParams.z > 0.5f) {
                     ray sRay;
@@ -6666,6 +6715,7 @@ kernel void wf_bounce0(
                                 if (dot(sCol, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f) { occluded = true; break; }
                                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                                 shadowTransmittance *= sqrt(max(slabTint, float3(0.005f)));
+                                if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
                                 if (max(shadowTransmittance.r, max(shadowTransmittance.g, shadowTransmittance.b)) < 0.01f) { occluded = true; break; }
                                 if (kSettleTies && place.count > 0u) continue;
                                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
@@ -6693,6 +6743,10 @@ kernel void wf_bounce0(
                         float nv = max(dot(V, N), 1e-4f);
                         float weight = dot(L, Ng) > 0.0f ? ptPowerWeight(areaPDF, ptGlossPDF(dot(N, H), nv, max(roughness * roughness, 0.0025f))) : 0.0f;
                         brdfNdotL = diffuseBRDF + weight * (brdfNdotL - diffuseBRDF);
+                    }
+                    if (throughWater > 0.0f && params.film.z > 0.0f && kind == 0u) {
+                        float3 entry = shadowOrigin + L * throughWater + params.cameraWorld.xyz;
+                        shadowTransmittance *= mix(1.0f, rippleLight(entry.xz, throughWater, params.film.w), params.film.z);
                     }
                     radiance += throughput * brdfNdotL * lightColor * shadowTransmittance * (intensity * attenuation);
                 }
@@ -7646,7 +7700,7 @@ kernel void wf_shade(
                         aniso == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
                     float3 L = float3(0.0f, 1.0f, 0.0f);
                     float attenuation = 1.0f;
-                    float shadowMaxDist = 1e5f;
+                    float shadowMaxDist = kPTSunReach;
                     bool validLightSample = true;
 
                     if (kind == 0u) {
@@ -8152,6 +8206,7 @@ kernel void wf_shadow(
 
     const bool units = (params.passInfo.w & 1u) != 0u;
     float3 transmittance = float3(1.0f);
+    float throughWater = 0.0f;
     bool occluded = false;
 
     if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
@@ -8242,6 +8297,7 @@ kernel void wf_shadow(
                 if (dot(sCol, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f) { occluded = true; break; }
                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                 transmittance *= sqrt(max(slabTint, float3(0.005f)));
+                if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
                 if (max(transmittance.r, max(transmittance.g, transmittance.b)) < 0.01f) { occluded = true; break; }
                 if (kSettleTies && place.count > 0u) continue;
                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
@@ -8250,6 +8306,12 @@ kernel void wf_shadow(
             occluded = true;
             break;
         }
+    }
+
+    // Only the sun, which is the one light whose rays end at kPTSunReach.
+    if (!occluded && throughWater > 0.0f && params.film.z > 0.0f && sr.dirAndTMax.w == kPTSunReach) {
+        float3 entry = sr.originAndTMin.xyz + sr.dirAndTMax.xyz * throughWater + params.cameraWorld.xyz;
+        transmittance *= mix(1.0f, rippleLight(entry.xz, throughWater, params.film.w), params.film.z);
     }
 
     if (!occluded) {

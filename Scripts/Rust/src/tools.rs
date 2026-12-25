@@ -6372,6 +6372,8 @@ pub struct EnvironmentSetTool<'a> {
     pub preset: Option<&'a str>,
     /// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
     pub soft_aurora: Option<bool>,
+    /// Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.
+    pub water_light: Option<f64>,
 }
 impl Fields for EnvironmentSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -6383,6 +6385,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);
         out.optional("preset", &self.preset);
         out.optional("softAurora", &self.soft_aurora);
+        out.optional("waterLight", &self.water_light);
     }
 }
 

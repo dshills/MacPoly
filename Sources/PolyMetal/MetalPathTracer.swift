@@ -204,9 +204,12 @@ internal struct PTFrameUniforms: Sendable {
     var cameraWorld: SIMD4<Float> = .zero
     var nextViewProjMatrix: simd_float4x4 = matrix_identity_float4x4
     /// Exposure and film curve, or -1 where a view of its own replaces the curve. Drawn surfaces behind glass and in mirrors undo it.
+    /// z = strength of light patterns under water, w = seconds.
     var film = SIMD4<Float>(1, -1, 0, 0)
     /// Offset from the cached TLAS anchor to the current camera (`cameraPositionWorld - anchorWorld`).
     var rayOriginOffset: SIMD4<Float> = .zero
+    /// x = samples in one go, y = step between their numbers.
+    var sampling = SIMD4<UInt32>(1, 1, 0, 0)
 }
 
 internal struct PTDenoiseUniforms: Sendable {
@@ -2172,6 +2175,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             Float(min(max(atmo.fogMaxOpacity, 0.0), 1.0))
         )
 
+        let water = FrameUniforms.waterLight(packet)
         return PTFrameUniforms(
             invViewProjMatrix: invViewProjFloat,
             nextInvViewProjMatrix: nextInvViewProjFloat,
@@ -2196,7 +2200,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(prepared.anchorWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse,
-            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, 0, 0),
+            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds),
             rayOriginOffset: SIMD4<Float>(rayOffset, 0)
         )
     }
@@ -2288,8 +2292,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
 
         var params = frameUniforms
-        params.film.z = Float(max(1, sampleCount))
-        params.film.w = Float(max(1, sampleStep))
+        params.sampling.x = UInt32(max(1, sampleCount))
+        params.sampling.y = UInt32(max(1, sampleStep))
         encoder.setBytes(&params, length: MemoryLayout<PTFrameUniforms>.stride, index: 0)
         encoder.setAccelerationStructure(prepared.tlas, bufferIndex: 1)
         encoder.setBuffer(prepared.vertexBuffer, offset: 0, index: 2)
@@ -2423,8 +2427,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             : maxBounces
 
         var params = frameUniforms
-        params.film.z = Float(batch)
-        params.film.w = Float(step)
+        params.sampling.x = UInt32(batch)
+        params.sampling.y = UInt32(step)
 
         // Bind invariant scene & wavefront buffers once across all sub-strips
         encoder.setBytes(&params, length: MemoryLayout<PTFrameUniforms>.stride, index: 0)
