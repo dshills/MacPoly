@@ -1,0 +1,72 @@
+import Foundation
+import simd
+
+/// Closes a hand around whatever it holds: each finger bends until its skin lies on the surface.
+public struct HandGrip: Sendable {
+    public typealias V = SIMD3<Double>
+    let hand: HandModel
+    /// How far a place in the hand's space is from the surface of the thing. Negative inside.
+    let distance: @Sendable (V) -> Double
+    public init(_ hand: HandModel, distance: @escaping @Sendable (V) -> Double) { self.hand = hand; self.distance = distance }
+
+    private static let fingerLimits: [ClosedRange<Double>] = [-10...95, 0...110, 0...75, -12...12]
+    private static let thumbLimits: [ClosedRange<Double>] = [0...100, -35...30, -10...60, -10...75]
+
+    /// The pose closest to `start` in which the fingers touch. `reach` is how far from the surface a finger may be and still go for it.
+    public func closed(from start: HandPose = HandPose.Ready.hold.pose) -> HandPose {
+        var pose = start
+        let s = hand.look.size
+        func cost(_ f: Int, _ pose: HandPose, _ way: (V) -> Double) -> Double {
+            let at = pose.placed(hand)[f].points, r = hand.chains[f].radii
+            var sum = 0.0
+            for k in (f == 0 ? 1 : 0)..<3 {
+                for i in 1...4 {
+                    let t = Double(i) / 4 - (k == 2 ? 0.05 : 0), p = simd_mix(at[k], at[k + 1], V(repeating: t)), gap = (way(p) - simd_mix(r[k], r[k + 1], t) * 0.97) / s
+                    // Into the thing costs far more than away from it, and what is far off matters less.
+                    let weight = (k == 2 ? 1.5 : 1) * (f == 0 && k == 1 ? 0.3 : 1)
+                    sum += weight * (gap < 0 ? 40 * gap * gap : gap * gap / (1 + gap * gap * 2))
+                }
+            }
+            let now = f == 0 ? pose.thumb : pose.fingers[f - 1], own = f == 0 ? start.thumb : start.fingers[f - 1], d = (now - own) / 90
+            // The tip bends along with the middle joint, as sinews make it.
+            let coupled = f == 0 ? 0 : pow((now.z - now.y * 0.55) / 90, 2) * 0.10
+            return sum + (f == 0 ? 0.06 : 0.012) * simd_dot(d, d) + (f == 0 ? 0 : 0.6 * pow(d.w, 2)) + coupled
+        }
+        func settle(_ f: Int, _ way: (V) -> Double) {
+            let limits = f == 0 ? Self.thumbLimits : Self.fingerLimits
+            func with(_ v: SIMD4<Double>) -> HandPose { var p = pose; if f == 0 { p.thumb = v } else { p.fingers[f - 1] = v }; return p }
+            var best = f == 0 ? pose.thumb : pose.fingers[f - 1], least = cost(f, with(best), way)
+            // From several places, because a finger that starts on the wrong side of the thing stays there.
+            let first = best
+            for from in f == 0 ? [first, [60, -20, 10, 20], [90, -20, 10, 20], [90, 0, 20, 40], [40, 0, 10, 10]] : [0.15, 0.6, 1.2].map({ SIMD4(first.x * $0, first.y * $0, first.z * $0, first.w) }) {
+                var now = from
+                for j in 0..<4 { now[j] = min(max(now[j], limits[j].lowerBound), limits[j].upperBound) }
+                var value = cost(f, with(now), way), step = 16.0
+                while step > 0.2 {
+                    var moved = false
+                    for j in 0..<4 { for sign in [step, -step] {
+                        var next = now; next[j] = min(max(next[j] + sign, limits[j].lowerBound), limits[j].upperBound)
+                        let v = cost(f, with(next), way)
+                        if v < value - 1e-12 { now = next; value = v; moved = true; break }
+                    } }
+                    if !moved { step /= 2 }
+                }
+                if value < least { least = value; best = now }
+            }
+            pose = with(best)
+        }
+        for f in 1...4 { settle(f, distance) }
+        // The thumb closes over the fingers that already lie there.
+        let placed = pose.placed(hand), chains = hand.chains
+        settle(0) { p in
+            // Not through the palm either.
+            var d = p.x > 0.95 * s && abs(p.z) < 0.85 * s ? min(distance(p), -p.y - 0.30 * s) : distance(p)
+            for f in 1...2 { for k in 0..<3 {
+                let a = placed[f].points[k], b = placed[f].points[k + 1], t = min(max(simd_dot(p - a, b - a) / simd_length_squared(b - a), 0), 1)
+                d = min(d, simd_distance(p, a + (b - a) * t) - simd_mix(chains[f].radii[k], chains[f].radii[k + 1], t) * 0.95)
+            } }
+            return d
+        }
+        return pose
+    }
+}
