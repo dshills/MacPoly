@@ -9220,7 +9220,7 @@
       "settings" : {
         "properties" : {
           "alongside" : {
-            "description" : "List what belongs to it, such as a held sword or a horse, so the copies stay together.",
+            "description" : "More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.",
             "items" : {
               "description" : "Object name or UUID.",
               "type" : "string"
@@ -9254,7 +9254,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands."
+      "summary" : "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword."
     },
     {
       "changes" : true,

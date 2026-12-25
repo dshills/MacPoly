@@ -2599,7 +2599,7 @@ export interface ObjectTransformTool {
 export interface ObjectDuplicateTool {
   /** Object name or UUID to duplicate. */
   readonly object: string;
-  /** List what belongs to it, such as a held sword or a horse, so the copies stay together. */
+  /** More objects to copy in the same step, such as a horse beside its rider, so the copies stay together. */
   readonly alongside?: readonly string[];
   /** Share base mesh data with source object (default false). */
   readonly linked?: boolean;
@@ -7922,7 +7922,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }

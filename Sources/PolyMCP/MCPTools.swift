@@ -250,11 +250,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
+            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
-                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "List what belongs to it, such as a held sword or a horse, so the copies stay together."),
+                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "More objects to copy in the same step, such as a horse beside its rider, so the copies stay together."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
                     "offset": MCPSchemaBuilder.vec3("How far to move the copy [dx,dy,dz] in meters (default: not at all).")
@@ -5830,6 +5830,12 @@ internal struct MCPToolRegistry: Sendable {
         if !others.isEmpty {
             let copies = dupSelection.selectedObjectIDs.filter { $0 != newID }.compactMap { finalSnap.objects[$0]?.name }
             result["alongside"] = .array(copies.map { .string($0) })
+        }
+        // What a character wears and holds came along by itself.
+        let known = Set(dupSelection.selectedObjectIDs), quiet = finalSnap.quietHelpers
+        let parts = finalSnap.objectOrder.filter { snapshot.objects[$0] == nil && !known.contains($0) && quiet[$0] == nil }.compactMap { finalSnap.objects[$0]?.name }
+        if !parts.isEmpty {
+            result["parts"] = .array(parts.map { .string($0) })
         }
         return .json(.object(result))
     }

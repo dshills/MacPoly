@@ -4427,7 +4427,7 @@ impl Fields for ObjectTransformTool<'_> {
 pub struct ObjectDuplicateTool<'a> {
     /// Object name or UUID to duplicate.
     pub object: &'a str,
-    /// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+    /// More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
     pub alongside: Option<&'a [&'a str]>,
     /// Share base mesh data with source object (default false).
     pub linked: Option<bool>,
@@ -13273,7 +13273,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }
