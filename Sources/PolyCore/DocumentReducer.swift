@@ -531,6 +531,7 @@ public enum DocumentReducer {
             }
         }
         next.settleLinkedColors(since: snapshot)
+        next.bringBackSkin(since: snapshot)
         next.revision = nextRevision ?? (snapshot.revision + 1)
         let inverse = InversePatch(label: label, previousSnapshot: snapshot, previousSelection: selection,
                                    affectedObjectIDs: orderedUnique(affected))
@@ -2610,6 +2611,7 @@ public enum DocumentReducer {
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)
             if !isPart { next.settleLinkedColors(since: snapshot) }
+            if !isPart { next.bringBackSkin(since: snapshot) }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
