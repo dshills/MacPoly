@@ -22,7 +22,14 @@ final class WaterLightTests: XCTestCase {
                             kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id]))))
         }
         put("Floor", .cube(size: [6, 0.2, 6]), MaterialResource(name: "Floor", baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 1), [0, -0.9, 0])
-        put("Water", .cube(size: [3, 0.6, 3]), MaterialResource(name: "Water", baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.02, transmissionFactor: 1, ior: ior), [0, -0.4, 0])
+        // A basin around it, as in a pond. A loose block of water shows its own walls from inside, and they mirror the lines.
+        let rim = MaterialResource(name: "Rim", baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 1)
+        for (n, side) in [-1.0, 1].enumerated() {
+            put("Rim \(n)", .cube(size: [1.2, 0.74, 5.4]), rim, [side * 2.1, -0.43, 0])
+            put("Rim \(n + 2)", .cube(size: [3, 0.74, 1.2]), rim, [0, -0.43, side * 2.1])
+        }
+        // It reaches a little into the floor and the rim, so that no two faces lie in one place.
+        put("Water", .cube(size: [3.04, 0.72, 3.04]), MaterialResource(name: "Water", baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.02, transmissionFactor: 1, ior: ior), [0, -0.46, 0])
         add(SceneObject(name: "Sun", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 6, 0], rotation: .fromEulerXYZDegrees([-80, 0, 0])),
                         kind: .light(LightData(kind: .directional, intensity: 3))))
         scene.environment.ambientIntensity = 0.1

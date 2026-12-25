@@ -135,6 +135,9 @@ enum TileCommand {
             let (loaded, digest) = try PackageLoader.load(packagePath: options.package, command: .render)
             hash = digest
             let doc = loaded.snapshot
+            if doc.compositeGraph?.isActive == true {
+                CLIIO.writeStderr("Tiles are raw renders. The project's compositing graph is not applied. Use 'macpoly render' for composited pictures.\n")
+            }
             let clip = try options.clip.map {
                 try EntityResolver.resolveClip(query: $0, in: doc, command: .render, documentHash: digest).id
             } ?? doc.renderSettings.activeClipID

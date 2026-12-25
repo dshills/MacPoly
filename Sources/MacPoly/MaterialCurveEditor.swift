@@ -152,7 +152,7 @@ struct MaterialCurveEditor: View {
                 next[axis] = value / 100
                 move(curves, index, to: next, phase: .done)
             }), format: .number.precision(.fractionLength(0...1)))
-            .modifier(MaterialNodeField(width: 38))
+            .modifier(NodeField(width: 38))
             .help(axis == 0 ? "Brightness that comes in, from 0 to 100" : "Brightness that goes out, from 0 to 100")
         }
     }

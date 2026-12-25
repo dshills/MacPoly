@@ -188,7 +188,14 @@
             "type": "object", "required": ["name", "node", "format"],
             "properties": { "format": { "enum": ["viewer", "png", "exr"] } }
           }
-        }
+        },
+        "isActive": { "type": "boolean", "description": "Use the graph in renders." },
+        "layout": { "type": "object", "description": "Places of cards by node ID.",
+          "additionalProperties": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } },
+        "muted": { "type": "array", "items": { "type": "string", "format": "uuid" }, "uniqueItems": true },
+        "sources": { "type": "object", "maxProperties": 64,
+          "additionalProperties": { "type": "object", "minProperties": 1, "maxProperties": 1,
+            "properties": { "render": { "type": "object" }, "picture": { "type": "object" } }, "additionalProperties": false } }
       }
     },
     "shaderAOVs": {

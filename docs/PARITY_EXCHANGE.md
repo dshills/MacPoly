@@ -19,7 +19,7 @@ Only approve the codes from your report after reviewing their effects. The CLI r
 | --- | --- | --- |
 | GLB 2.0 | Triangle geometry, PBR, TRS, supported skins, morphs, cameras and animation. Bounded sparse and meshopt accessors, sequential Draco subset. | Dense accessors or optional sequential Draco, referenced geometry, supported PBR, cameras, directional, point and spot lights, and motion. No area lights. |
 | External glTF 2.0 | Same scene conversion after resolving relative local buffers and PNG/JPEG images or bounded data URIs. | JSON and one local binary resource with embedded images. |
-| OBJ | Metres and +Y up by default. One UV set. Assign materials with explicit folder authorization. | World-space triangles. Choose optional MTL for diffuse color and texture, opacity, metallic and roughness. |
+| OBJ | Metres and +Y up by default. One UV set. Assign materials with explicit folder authorization. | World-space meshes in one piece: faces share the points they share in the project, quads and larger faces stay whole, and each corner keeps its normal and UV. Choose optional MTL for diffuse color and texture, opacity, metallic and roughness. |
 | USD, USDA, USDC | Static USD prim subset, selected variant and approved layer composition. Y or Z up and stage units, with any stack of transform ops. See [Open FBX and USD files](OPEN_MORE_FILES.md). | Metres and +Y up, PreviewSurface, sampled transforms, cameras, lights and placements within the stage profile. USD writes an editable root and sublayer. USDA writes ASCII, USDC a binary crate. |
 | USDZ | The first layer in a stored ZIP, text or binary, with layers and images from the same archive and checked entry CRCs. | ASCII root and embedded assets, uncompressed, aligned at 64 bytes. |
 

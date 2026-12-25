@@ -56,6 +56,7 @@ public enum USDExporter {
         let shapes: [ObjectID: MeshMotionExport.Samples]
         let materials: [MaterialID: MaterialResource]
         let particles: [ParticleExport.Track]
+        let characters: USDCharacters
     }
 
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
@@ -76,13 +77,39 @@ public enum USDExporter {
         }
         let frame = options.currentPoseFrame ?? (options.includeAnimation ? nil : clip?.startFrame ?? 0)
         let activeClip = frame == nil ? clip : nil
-        let payloadIDs = options.selectedObjectIDs.map { options.takesHeldObjects ? $0.union(snapshot.heldBy($0)) : $0 } ?? Set(snapshot.objectOrder.filter {
+        var payloadIDs = options.selectedObjectIDs.map { options.takesHeldObjects ? $0.union(snapshot.heldBy($0)) : $0 } ?? Set(snapshot.objectOrder.filter {
             snapshot.effectiveRenderVisible(objectID: $0)
         })
+        let evaluator = options.evaluator ?? SceneEvaluator()
+        var characters = USDCharacters()
+        /// Moving meshes that no skeleton can carry. Their finished shape is written for each frame.
+        var unrigged = [ObjectID: USDCharacters.Obstacle]()
         if frame == nil {
-            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs))
+            // Solved cloth and soft bodies go out as moving points, with their bones already in them.
+            let cloth = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
+            var figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(cloth)
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures)))
+            // Without a clip only the shape of this moment counts, so just what runs with the time stands in the way.
+            if activeClip == nil { errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: figures, sampledJoints: true)) }
+            for (id, reason) in ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true) {
+                unrigged[id] = .init(cause: "a skeleton cannot carry \(reason)".trimmingCharacters(in: .punctuationCharacters), remedy: "apply that first")
+            }
+            figures.subtract(unrigged.keys)
+            do {
+                let faces = activeClip == nil ? [] : USDCharacters.faces(of: snapshot, in: payloadIDs.subtracting(cloth))
+                characters = try USDCharacters(snapshot, ids: figures, faces: faces, clip: activeClip, evaluator: evaluator)
+            } catch is CancellationError { return (ExchangeConversionReport(errors: errors), nil) } catch {
+                errors.append(DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "Unable to write the characters. \(error.localizedDescription)"))
+            }
+            errors += characters.errors
+            losses += characters.losses
+            notes += characters.notes
+            unrigged.merge(characters.refused) { first, _ in first }
+            // One pose needs no samples. It is written as plain geometry, and the report says that the skeleton is missing.
+            if activeClip == nil { unrigged = [:] }
         }
         let frozenSkins = payloadIDs.compactMap { id -> String? in
+            guard characters.figures[id] == nil, unrigged[id] == nil else { return nil }
             guard let obj = snapshot.objects[id], let mesh = obj.kind.meshData,
                   mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty else { return nil }
             return obj.name
@@ -141,7 +168,6 @@ public enum USDExporter {
                 message: "Unable to bake USD motion. \(error.localizedDescription)"))
             return (ExchangeConversionReport(errors: errors), nil)
         }
-        let evaluator = options.evaluator ?? SceneEvaluator()
         let solved = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
         var packet: RenderPacket
         var shapes = [ObjectID: MeshMotionExport.Samples]()
@@ -153,15 +179,38 @@ public enum USDExporter {
             if packet.hasBlockingErrors {
                 errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
             } else if let activeClip {
-                let tracks = try MeshMotionExport.sample(snapshot, solved, clip: activeClip, first: packet, evaluator: evaluator, writing: writing)
+                let tracks = try MeshMotionExport.sample(snapshot, solved + unrigged.keys.sorted(), everyFrame: Set(unrigged.keys), clip: activeClip, first: packet, evaluator: evaluator, writing: writing)
                 shapes = tracks.samples
                 errors += tracks.diagnostics
-                let still = Set(tracks.frozen), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
+                let still = Set(tracks.frozen), stillSolved = solved.filter(still.contains), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
                 if !names.isEmpty { notes.append("The motion of cloth, soft bodies and motion caches is written as point samples for \(names.joined(separator: ", ")).") }
-                if !still.isEmpty {
+                if !stillSolved.isEmpty {
                     losses.append(.init(code: .animation, message: "USD keeps only the first frame of this solved motion. It is too large, drawn as placements, or its number of points changes. Shorten the clip or export one frame at a time.",
-                                        affectedEntities: MeshMotionExport.names(tracks.frozen, snapshot)))
+                                        affectedEntities: MeshMotionExport.names(stillSolved, snapshot)))
                 }
+                let lost = unrigged.filter { still.contains($0.key) }
+                // One character that cannot be written does not hold back the others. Alone, it stops the export.
+                let isAlone = payloadIDs.allSatisfy { snapshot.objects[$0]?.kind.meshData == nil || lost[$0] != nil }
+                for (id, obstacle) in unrigged.sorted(by: { $0.key < $1.key }) where tracks.diagnostics.isEmpty {
+                    guard let name = snapshot.objects[id]?.name else { continue }
+                    let hasBones = snapshot.objects[id]?.kind.meshData?.skinBinding != nil
+                    if lost[id] == nil {
+                        losses.append(.init(code: .animation, message: hasBones
+                            ? "‘\(name)’ moves correctly, but without its skeleton: its finished shape is written for each frame, because \(obstacle.cause). To keep the skeleton, \(obstacle.remedy)."
+                            : "‘\(name)’ moves correctly, but without its shape keys: its finished shape is written for each frame, because \(obstacle.cause). To keep the shape keys, \(obstacle.remedy).",
+                            affectedEntities: [name]))
+                        continue
+                    }
+                    let reason = "\(obstacle.cause), and its finished shape has too many points for this clip, or a changing number of them. Shorten the clip, \(obstacle.remedy), or export a single pose."
+                    if isAlone {
+                        errors.append(DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error, message: "‘\(name)’ cannot be written, because \(reason)",
+                                                     targetEntity: id.uuidString, suggestedAction: "Export a single evaluated pose."))
+                    } else {
+                        losses.append(.init(code: .hierarchy, message: "‘\(name)’ is left out, because \(reason)", affectedEntities: [name]))
+                    }
+                }
+                // Its place stays in the file, without a shape.
+                payloadIDs.subtract(lost.keys)
                 let flying = try ParticleExport.sample(snapshot, ids: payloadIDs, clip: activeClip, packet: packet, writing: writing)
                 particles = flying.tracks
                 packet = packet.withoutPlacements(of: Set(particles.map(\.emitter)))
@@ -218,7 +267,9 @@ public enum USDExporter {
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
-            case .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight: return true
+            case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _):
+                return characters.rigs[rig] == nil && !unrigged.keys.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+            case .shapeKeyWeight(let id, _): return characters.figures[id] == nil && unrigged[id] == nil
             default: return false
             }
         }) {
@@ -315,7 +366,7 @@ public enum USDExporter {
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
-                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials, particles: particles))
+                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials, particles: particles, characters: characters))
     }
 
     public static func exportUSDA(
@@ -359,7 +410,7 @@ public enum USDExporter {
         lines.append("    defaultPrim = \"Scene\"")
         lines.append("    metersPerUnit = 1")
         lines.append("    upAxis = \"Y\"")
-        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty || !plan.particles.isEmpty {
+        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty || !plan.particles.isEmpty || !plan.characters.figures.isEmpty {
             let lastFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
             let rate = clip.action?.frameRate.map { String($0.value) } ?? String(clip.fps)
             lines.append("    framesPerSecond = \(rate)")
@@ -494,9 +545,59 @@ public enum USDExporter {
 
         var reserved: Set<String> = ["Materials"]
         let instancerNames = plan.particles.map { uniqueUSDIdentifier($0.name + "_Particles", used: &reserved, fallback: "Particles") }
-        func emitSubtree(parentID: ObjectID?, indent: String, into outLines: inout [String]) {
+        let rigGroups = plan.characters.groups(top: childrenByParent[nil] ?? []) { id in
+            snapshot.objects[id]?.parentID.flatMap { includedObjectIDs.contains($0) ? $0 : nil }
+        }
+        let grouped = Dictionary(uniqueKeysWithValues: rigGroups.enumerated().flatMap { index, group in group.members.map { ($0, index) } })
+        var rigPaths: [SkeletonID: String] = [:]
+        func emitGroup(_ group: USDCharacters.Group, name: String, indent: String, into outLines: inout [String]) {
+            let path = "/Scene/" + name, inner = indent + "    "
+            outLines.append("\(indent)def SkelRoot \"\(name)\"")
+            outLines.append("\(indent){")
+            var usedNames = Set<String>()
+            for rig in group.rigs {
+                let prim = uniqueUSDIdentifier("Skeleton", used: &usedNames, fallback: "Skeleton")
+                rigPaths[rig] = "\(path)/\(prim)"
+                plan.characters.write(rig, prim: prim, path: "\(path)/\(prim)", indent: inner, into: &outLines)
+            }
+            for id in group.members { emitObject(id, used: &usedNames, path: path, isInRoot: true, indent: inner, into: &outLines) }
+            outLines.append("\(indent)}")
+        }
+        func emitObject(_ oid: ObjectID, used usedNames: inout Set<String>, path: String, isInRoot: Bool, indent: String, into outLines: inout [String]) {
+            guard var obj = snapshot.objects[oid] else { return }
+            if !plan.payloadIDs.contains(oid) { obj.kind = .empty }
+            let primName = uniqueUSDIdentifier(obj.name, used: &usedNames, fallback: "Object"), own = "\(path)/\(primName)"
+            let figure = plan.characters.figures[oid], isStandIn = figure.flatMap { plan.characters.rigs[$0.rig]?.isStandIn } ?? false
+            emitObjectPrim(
+                obj: obj,
+                primName: primName,
+                primType: isStandIn && !isInRoot ? "SkelRoot" : "Xform",
+                indent: indent,
+                snapshot: snapshot,
+                restPacket: restPacket,
+                instance: figure == nil ? instanceByID[oid] : nil,
+                materialPrimNames: materialPrimNames,
+                pose: plan.pose,
+                clip: plan.clip,
+                samples: plan.motion[oid] ?? [],
+                shape: plan.shapes[oid],
+                emitChildren: { childIndent, childOut in
+                    if let figure, isStandIn {
+                        rigPaths[figure.rig] = "\(own)/Skeleton"
+                        plan.characters.write(figure.rig, prim: "Skeleton", path: "\(own)/Skeleton", indent: childIndent, into: &childOut)
+                    }
+                    if let figure, let skeleton = rigPaths[figure.rig] {
+                        plan.characters.write(oid, path: "\(own)/Mesh", skeleton: skeleton, materials: materialPrimNames, indent: childIndent, into: &childOut)
+                    }
+                    emitSubtree(parentID: oid, path: own, isInRoot: isInRoot || isStandIn, indent: childIndent, into: &childOut)
+                },
+                into: &outLines
+            )
+        }
+        func emitSubtree(parentID: ObjectID?, path: String, isInRoot: Bool, indent: String, into outLines: inout [String]) {
             let children = childrenByParent[parentID] ?? []
             var usedNames: Set<String> = parentID == nil ? Set(["Materials"] + instancerNames) : ["Mesh", "Camera", "Light"]
+            if let parentID, let rig = plan.characters.figures[parentID]?.rig, plan.characters.rigs[rig]?.isStandIn == true { usedNames.insert("Skeleton") }
             if let parentID, let batches = groups[parentID] {
                 for group in batches {
                     for p in group.placements {
@@ -510,30 +611,17 @@ public enum USDExporter {
                 }
             }
             for oid in children {
-                guard var obj = snapshot.objects[oid] else { continue }
-                if !plan.payloadIDs.contains(oid) { obj.kind = .empty }
-                let primName = uniqueUSDIdentifier(obj.name, used: &usedNames, fallback: "Object")
-                emitObjectPrim(
-                    obj: obj,
-                    primName: primName,
-                    indent: indent,
-                    snapshot: snapshot,
-                    restPacket: restPacket,
-                    instance: instanceByID[oid],
-                    materialPrimNames: materialPrimNames,
-                    pose: plan.pose,
-                    clip: plan.clip,
-                    samples: plan.motion[oid] ?? [],
-                    shape: plan.shapes[oid],
-                    emitChildren: { childIndent, childOut in
-                        emitSubtree(parentID: oid, indent: childIndent, into: &childOut)
-                    },
-                    into: &outLines
-                )
+                guard parentID == nil, let index = grouped[oid] else {
+                    emitObject(oid, used: &usedNames, path: path, isInRoot: isInRoot, indent: indent, into: &outLines)
+                    continue
+                }
+                // The first member of a group brings the others along.
+                guard rigGroups[index].members.first == oid else { continue }
+                emitGroup(rigGroups[index], name: uniqueUSDIdentifier(rigGroups[index].name, used: &usedNames, fallback: "Armature"), indent: indent, into: &outLines)
             }
         }
 
-        emitSubtree(parentID: nil, indent: "    ", into: &lines)
+        emitSubtree(parentID: nil, path: "/Scene", isInRoot: false, indent: "    ", into: &lines)
         // Beside the objects, because particles move in the world.
         for (index, track) in plan.particles.enumerated() {
             ParticleExport.write(track, prim: instancerNames[index], prototypes: instancers[index], indent: "    ", into: &lines)
@@ -764,6 +852,7 @@ public enum USDExporter {
     private static func emitObjectPrim(
         obj: SceneObject,
         primName: String,
+        primType: String = "Xform",
         indent: String,
         snapshot: DocumentSnapshot,
         restPacket: RenderPacket,
@@ -777,7 +866,7 @@ public enum USDExporter {
         into lines: inout [String]
     ) {
         let childIndent = indent + "    "
-        lines.append("\(indent)def Xform \"\(primName)\"")
+        lines.append("\(indent)def \(primType) \"\(primName)\"")
         lines.append("\(indent){")
 
         // A reader at USD default time sees the first evaluated pose even when animation is present.
@@ -996,7 +1085,7 @@ public enum USDExporter {
 
     // MARK: - Formatting Helpers
 
-    private static func uniqueUSDIdentifier(_ raw: String, used: inout Set<String>, fallback: String) -> String {
+    static func uniqueUSDIdentifier(_ raw: String, used: inout Set<String>, fallback: String) -> String {
         var cleaned = ""
         for ch in raw {
             if ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_") {
@@ -1018,7 +1107,7 @@ public enum USDExporter {
         return candidate
     }
 
-    private static func fmt(_ v: Double) -> String {
+    static func fmt(_ v: Double) -> String {
         if !v.isFinite || abs(v) < 1e-12 { return "0" }
         var text = USDText()
         text.general(v, precision: 15)

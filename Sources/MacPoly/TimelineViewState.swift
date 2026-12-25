@@ -23,9 +23,9 @@ final class TimelineViewState {
     private var range = Range(clip: nil, first: 0, last: 47)
 
     /// Call when the canvas gets a size or the clip may have changed.
-    func layout(width: CGFloat, clip: AnimationClip?) {
+    func layout(width: CGFloat, clip: ClipID?, frames: ClosedRange<Int>) {
         guard width > 40 else { return }
-        let next = Range(clip: clip?.id, first: clip?.startFrame ?? 0, last: clip?.endFrame ?? 47)
+        let next = Range(clip: clip, first: frames.lowerBound, last: frames.upperBound)
         if next.clip != range.clip { showsWholeClip = true }
         guard next != range || width != self.width else { return }
         range = next
@@ -36,6 +36,22 @@ final class TimelineViewState {
     func showWholeClip() {
         show(Double(range.first)...Double(max(range.last, range.first + 1)))
         showsWholeClip = true
+    }
+
+    /// Keeps the marker in sight when the frame changes. The view turns like a page, so it stands still in between.
+    func follow(_ frame: Int) {
+        let x = axis.x(frame: Double(frame))
+        guard width > 40, !(0...width).contains(x) else { return }
+        let margin = Double(Self.margin) * axis.framesPerPoint
+        var first = Double(frame) - margin
+        // A page back ends at the marker, but shows no empty time before the clip. Otherwise Play would turn two pages each time it starts over.
+        if x < 0 { first = max(Double(frame) + margin - Double(width) * axis.framesPerPoint, Double(min(frame, range.first)) - margin) }
+        set(first: first, scale: axis.framesPerPoint)
+    }
+
+    /// Stands behind the frame field: "of 119", or the range while the frame lies outside of it.
+    nonisolated static func rangeText(_ shown: ClosedRange<Int>, at frame: Int) -> String {
+        shown.contains(frame) ? "of \(shown.upperBound)" : "outside \(shown.lowerBound) to \(shown.upperBound)"
     }
 
     func show(_ frames: ClosedRange<Double>) {

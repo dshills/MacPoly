@@ -426,6 +426,7 @@ targets:
     sources:
       - path: Tests/PolyEvaluationTests
       - path: Sources/MacPoly/FollowTarget.swift
+      - path: Sources/MacPoly/NodeBoardState.swift
       - path: Sources/MacPoly/ObjectDeletionReview.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
@@ -477,6 +478,17 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyMetalTests
+      - path: Sources/MacPoly/NodeBoardState.swift
+      - path: Sources/MacPoly/MaterialNodeLayout.swift
+      - path: Sources/MacPoly/CompositeCardLayout.swift
+      - path: Sources/MacPoly/CompositeBoardEdits.swift
+      - path: Sources/MacPoly/CompositeDisplay.swift
+      - path: Sources/MacPoly/CompositeWorker.swift
+      - path: Sources/MacPoly/CompositeSession.swift
+      - path: Sources/MacPoly/GraphicsResetNotice.swift
+      - path: Sources/MacPoly/CompositeSessionFiles.swift
+      - path: Sources/MacPoly/CompositeFile.swift
+      - path: Sources/MacPoly/CompositeFixtures.swift
     dependencies:
       - target: PolyMetal
       - target: PolyEvaluation

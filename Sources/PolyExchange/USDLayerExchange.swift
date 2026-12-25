@@ -224,13 +224,17 @@ public enum USDLayerExchange {
         var text = result.usdaString.replacingOccurrences(of: "@textures/", with: "@" + output.prefix + "textures/")
         if format == "usd" {
             resources["Scene.usda"] = Data(result.usdaString.utf8)
+            // The outer layer decides how fast a file plays, so it names the same times as the scene.
+            let times = result.usdaString.prefix { $0 != ")" }.split(separator: "\n").filter { line in
+                ["framesPerSecond", "timeCodesPerSecond", "startTimeCode", "endTimeCode"].contains { line.hasPrefix("    \($0) = ") }
+            }
             text = """
             #usda 1.0
             (
                 defaultPrim = "Scene"
                 metersPerUnit = 1
                 upAxis = "Y"
-                subLayers = [@\(output.prefix)Scene.usda@]
+                subLayers = [@\(output.prefix)Scene.usda@]\(times.map { "\n" + $0 }.joined())
             )
 
             """

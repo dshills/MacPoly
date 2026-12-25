@@ -128,9 +128,13 @@ The panel button at the right end of the toolbar hides the controls so you can e
 
 Under **More Options**, existing files are kept unless you choose to replace them. MacPoly checks the destination and codec dimensions before rendering, then publishes a movie only after encoding succeeds.
 
+**Finish a picture:** In the Render workspace, choose **Choose a Look…** under **Compositing**, or **View > Compositing**. Every look is shown on your own shot. Pictures and movies use it at once. See [Compositing](COMPOSITING.md).
+
 ### Export to another app
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.
+
+**Characters in USD:** The file holds the bones, the motion and the shape keys of a character, with one clip. If something cannot come along, the export window names it and says why. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 
 **Leaves, cloth and other thin shapes:** MacPoly shows both of their sides, in the live view and in final pictures. Game engines hide the back unless **Show both sides** is on in the material, so turn it on before you export.
 

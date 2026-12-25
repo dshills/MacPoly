@@ -418,6 +418,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// What the current shadow map shows, or nil when it must be drawn again.
     private var drawnShadow: ShadowScene?
+    private var shadowsDrawnAt = 0.0
+    private var awaitsShadows = false
     private var closeShadow: CloseShadow?
     private var drawnCloseShadow: ShadowScene?
     private(set) var shadowPassCount = 0
@@ -520,6 +522,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             let catalog = try SharedShaders.raster(device: dev, bundle: bundle)
             let cache = try GPUResourceCache(device: dev, resourceBroker: resourceBroker)
             let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
+            encoder.clearOrder.whenChanged { [weak self] in
+                Task { @MainActor in
+                    self?.stageRefiner?.reset()   // The pictures so far have the old order
+                    self?.requestRedraw()
+                }
+            }
 
             self.device = dev
             self.commandQueue = queue
@@ -874,6 +882,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                                                      inOwnLight: isLit && !usePathTracing)
         averagedPicture = refiner?.count
 
+        let ownShadows = keptShadows(packet, light: nil, at: drawTime)
+        var stageShadows: KeptShadows?
         var setup = encoder.buildLightingAndFrame(
             packet: packet,
             width: sceneW,
@@ -886,14 +896,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,
             forRender: isShotPreview,
             highContrast: !isShotPreview && overlayContext.highContrast,
-            keptShadows: keptShadows(packet, light: nil)
+            keptShadows: ownShadows
         )
 
         let stageFrame = shown.flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples,
-                                    keptShadows: keptShadows(packet, light: renderer.light(for: shown).toKey), setup: &setup)
+            stageShadows = keptShadows(packet, light: renderer.light(for: shown).toKey, at: drawTime)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples, keptShadows: stageShadows, setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
@@ -996,7 +1006,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 showsVolumes: volumesAreReady(packet, device: dev, traced: false),
                 volumePicture: averagedPicture,
                 volumeRest: restsVolumes ? volumeRest : nil,
-                closeShadow: closeShadow
+                closeShadow: closeShadow,
+                ordersGlassLater: true
             )
             // 2.4 Sunbeams in the haze, under corners and glow like the haze itself
             if diagnosticMode == .none, effectiveRasterMode == .sceneLit, stageFrame == nil, !xRay, setup.hasShadowLight {
@@ -1163,7 +1174,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             if timestamp == 0, accumulation?.isLost == true { return }
             Task { @MainActor [weak self] in self?.presented(submission, at: timestamp) }
         }
-        if let shadowUpdate { drawnShadow = shadowUpdate }
+        if let shadowUpdate {
+            drawnShadow = shadowUpdate
+            shadowsDrawnAt = drawTime
+        }
+        if let kept = stageFrame == nil ? ownShadows : stageShadows, kept.isBehind { drawShadowsLater() }
         if let closeUpdate { drawnCloseShadow = closeUpdate }
         // Uploads and a new shadow map say nothing about the next frame of the same move.
         // The bands of a traced frame have command buffers of their own, so its pass adds up the time.
@@ -1708,9 +1723,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The sharper shadow pictures that already show this scene in this light.
-    private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?) -> [SIMD4<Float>] {
-        guard let drawnShadow, drawnShadow.scene == packet.sceneIdentity, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return [] }
-        return drawnShadow.windows
+    private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?, at time: Double) -> KeptShadows? {
+        guard let drawnShadow, drawnShadow.scene == packet.sceneIdentity, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return nil }
+        return KeptShadows(windows: drawnShadow.windows, waits: time - shadowsDrawnAt < KeptShadows.time)
+    }
+
+    /// Draws once more when the sharper shadow pictures may follow the view. One wait serves a whole move.
+    private func drawShadowsLater() {
+        guard !awaitsShadows else { return }
+        awaitsShadows = true
+        let left = shadowsDrawnAt + KeptShadows.time - CACurrentMediaTime()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(left, 0) + 0.002))
+            self?.awaitsShadows = false
+            self?.requestRedraw()
+        }
     }
 
     private func ensureShadowMap(_ frame: FrameUniforms) -> (any MTLTexture)? {

@@ -84,8 +84,7 @@ public struct TimelineWorkspaceView: View {
     private func transportBar(_ room: Room) -> some View {
         let clips = Array(editorState.snapshot.clips.values).sorted { $0.name < $1.name }
         let active = editorState.activeClip
-        let startF = active?.startFrame ?? 0
-        let endF = active?.endFrame ?? 47
+        let shown = editorState.snapshot.shownFrames, startF = shown.lowerBound, endF = shown.upperBound
         let fps = active?.preciseFPS ?? 24
 
         return HStack(spacing: 8) {
@@ -118,7 +117,7 @@ public struct TimelineWorkspaceView: View {
                         Spacer()
                         Button("Cancel") { showingCreateClipPopover = false }.keyboardShortcut(.cancelAction)
                         Button("Create") {
-                            let clip = AnimationClip(name: newClipName.isEmpty ? "Animation" : newClipName, fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+                            let clip = editorState.snapshot.newClip(name: newClipName.isEmpty ? "Animation" : newClipName)
                             var render = editorState.snapshot.renderSettings
                             render.activeClipID = clip.id
                             _ = editorState.commit(.batch(commands: [.createClip(clip: clip), .updateRenderSettings(render)], label: "New Animation"))
@@ -173,7 +172,7 @@ public struct TimelineWorkspaceView: View {
                     .multilineTextAlignment(.trailing)
                     .frame(width: 52)
                     .accessibilityIdentifier("macpoly.timeline.currentFrameField")
-                Text("of \(String(endF))").foregroundStyle(.secondary)
+                Text(TimelineViewState.rangeText(shown, at: editorState.currentFrame)).foregroundStyle(.secondary)
                 if room == .wide { Text(String(format: "%.2f s", Double(editorState.currentFrame - startF) / max(fps, 0.001)))
                     .foregroundStyle(.tertiary).frame(width: 52, alignment: .leading)
                     .help(editorState.isPlaying ? String(format: "Playing at %.1f of %.3f frames a second", editorState.actualFPS, fps) : "Time from the start") }
@@ -268,14 +267,20 @@ public struct TimelineWorkspaceView: View {
                 if let source { MarkerRuler(editor: editorState, source: source) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-                editorState.timeline.layout(width: $0, clip: self.source?.clip)
+                editorState.timeline.layout(width: $0, clip: self.source?.clip.id, frames: shownFrames)
             }
-            .onChange(of: [source?.clip.startFrame, source?.clip.endFrame]) { layoutTime() }
+            .onChange(of: shownFrames) { layoutTime() }
             .onChange(of: source?.clip.id) { layoutTime() }
+            .onChange(of: editorState.currentFrame) { _, frame in
+                // The ruler of an open strip has a time of its own.
+                if editorState.activeClip?.openStrip == nil { editorState.timeline.follow(frame) }
+            }
         }
     }
 
-    private func layoutTime() { editorState.timeline.layout(width: editorState.timeline.width, clip: source?.clip) }
+    private func layoutTime() { editorState.timeline.layout(width: editorState.timeline.width, clip: source?.clip.id, frames: shownFrames) }
+
+    private var shownFrames: ClosedRange<Int> { source.map { $0.clip.startFrame...max($0.clip.startFrame, $0.clip.endFrame) } ?? editorState.snapshot.shownFrames }
 
     // MARK: - Keys and curves
 

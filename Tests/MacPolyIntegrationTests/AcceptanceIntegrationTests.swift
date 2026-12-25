@@ -740,6 +740,45 @@ final class AcceptanceIntegrationTests: XCTestCase {
                                   "--lods", "0.5,0.2", "--screen", "0.3").code, 0)
     }
 
+    func testCLIRendersWithTheProjectGraphAndTheShutter() throws {
+        guard let cli = locateCLIExecutable() else {
+            throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
+        }
+        let folder = try makeTempDirectory()
+        var document = DocumentSnapshot.makeDefault()
+        let render = CompositeNode(.input(.init("Render"))), darker = CompositeNode(.exposure(stops: -2))
+        var graph = CompositeGraph(canvas: .init(width: 64, height: 48), nodes: [render, darker], links: [render.link(to: darker)], outputs: [.init("Output", node: darker.id)])
+        func picture(_ name: String, _ arguments: String...) throws -> (code: Int32, data: Data?, message: String) {
+            let package = folder.appendingPathComponent("\(name).macpoly"), target = folder.appendingPathComponent("\(name).png")
+            _ = try PackageWriter().write(snapshot: document, to: package)
+            let result = try runCLI(executable: cli, arguments: ["render", package.path, "--frame", "0", "--width", "64", "--height", "48", "--output", target.path] + arguments)
+            return (result.exitCode, try? Data(contentsOf: target), String(decoding: result.stderr, as: UTF8.self))
+        }
+        let plain = try picture("Plain")
+        XCTAssertEqual(plain.code, 0, plain.message)
+        document.compositeGraph = graph
+        XCTAssertEqual(try picture("Off").data, try XCTUnwrap(plain.data))
+        graph.isActive = true
+        document.compositeGraph = graph
+        let graded = try picture("On")
+        XCTAssertEqual(graded.code, 0, graded.message)
+        XCTAssertNotEqual(try XCTUnwrap(graded.data), plain.data)
+
+        let part = try picture("Part", "--region", "0.25,0.25,0.5,0.5")
+        XCTAssertEqual(part.code, 0, part.message)
+        XCTAssertNotEqual(try XCTUnwrap(part.data), graded.data)
+        for wrong in ["0.5,0,0.6,1", "a,0,1,1", "0,0,1", "0,0,0,1"] { XCTAssertNotEqual(try picture("Wrong", "--region", wrong).code, 0, wrong) }
+
+        let quick = try picture("Quick", "--shutter", "0.5")
+        XCTAssertNotEqual(quick.code, 0)
+        XCTAssertTrue(quick.message.contains("Choose Realistic"), quick.message)
+        XCTAssertNotEqual(try picture("Short", "--engine", "pathtracer", "--shutter", "0.05").code, 0)
+        guard MTLCreateSystemDefaultDevice()?.supportsRaytracing == true else { return }
+        let blurred = try picture("Blurred", "--engine", "pathtracer", "--spp", "2", "--shutter", "0.5")
+        XCTAssertEqual(blurred.code, 0, blurred.message)
+        XCTAssertNotNil(blurred.data)
+    }
+
     func testCLIPhysicsArgumentsAndStatus() throws {
         guard let cli = locateCLIExecutable() else {
             throw XCTSkip("macpoly CLI executable not built alongside test bundle.")

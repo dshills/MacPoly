@@ -135,6 +135,7 @@ final class VolumePanelTests: XCTestCase {
 
     // MARK: - What the card says
 
+#if DEBUG // `leaveOffer` is only in debug builds.
     func testTheOfferSaysWhatIsWaitingAndWhatKeepingItDoes() async throws {
         let scene = try scene(.fire), volumes = controller(), host = scene.host
         func text() throws -> VolumeOfferText {
@@ -185,6 +186,7 @@ final class VolumePanelTests: XCTestCase {
         XCTAssertEqual(VolumeLoss(finished: [.init(agent: "Claude", kind: .smoke), .init(agent: "Claude", kind: .fire)], running: nil)?.text,
                        "2 finished bakes are not in the project yet. Closing now loses them.")
     }
+#endif
 
     /// A bake whose gas is at the edge or not, after the first look at it.
     private func edge(_ isReached: Bool, _ change: (inout GasSettings) -> Void = { _ in }) async throws -> (Scene, VolumeController) {

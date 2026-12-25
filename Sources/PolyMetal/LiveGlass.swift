@@ -17,31 +17,6 @@ enum SurfacePart { case solid, clear, blended }
 /// and where it leaves an object, and looks up what lies there in a copy of the picture so far.
 /// Scenes without clear materials never compile or copy anything.
 final class LiveGlass: @unchecked Sendable {
-    /// Objects are drawn from the back in at most this many steps, each with a new copy, so that near glass shows the glass behind it.
-    static let steps = 3
-
-    /// The step of each object, given from the back to the front. Objects side by side in the picture share one.
-    static func order(_ instances: [RenderInstance], packet: RenderPacket) -> [Int] {
-        let camera = packet.activeCamera.cameraRelativeViewProjMatrix
-        var seen: [(low: SIMD2<Float>, high: SIMD2<Float>, step: Int)] = []
-        for instance in instances {
-            let bounds = instance.worldBounds
-            var low = SIMD2<Float>(repeating: .infinity), high = -low
-            for corner in 0..<8 {
-                let place = SIMD3(corner & 1 == 0 ? bounds.min.x : bounds.max.x, corner & 2 == 0 ? bounds.min.y : bounds.max.y,
-                                  corner & 4 == 0 ? bounds.min.z : bounds.max.z) - packet.cameraPositionWorld
-                let clip = camera * SIMD4(SIMD3<Float>(place), 1)
-                guard clip.w > 1e-4 else { (low, high) = (.init(repeating: -.infinity), .init(repeating: .infinity)); break }
-                low = simd_min(low, SIMD2(clip.x, clip.y) / clip.w)
-                high = simd_max(high, SIMD2(clip.x, clip.y) / clip.w)
-            }
-            var step = 0
-            for other in seen where other.step >= step && all(other.low .< high) && all(low .< other.high) { step = other.step + 1 }
-            seen.append((low, high, min(step, steps - 1)))
-        }
-        return seen.map(\.step)
-    }
-
     struct Pictures {
         /// The picture so far, with smaller copies for frosted glass, and its depth.
         let color, depth: any MTLTexture
@@ -143,14 +118,24 @@ final class LiveGlass: @unchecked Sendable {
         return made
     }
 
-    /// Copies the picture so far. Returns false when that is not possible, and glass then shows only the sky.
-    func copy(_ color: any MTLTexture, _ depth: any MTLTexture, to pictures: Pictures, blurred: Bool, on commandBuffer: any MTLCommandBuffer) -> Bool {
+    /// Copies the picture so far, or only what the last round changed. Returns false when that is not possible, and glass then shows only the sky.
+    func copy(_ color: any MTLTexture, _ depth: any MTLTexture, to pictures: Pictures, after last: ClearOrder.Round? = nil, blurred: Bool, on commandBuffer: any MTLCommandBuffer) -> Bool {
         guard let blit = commandBuffer.makeBlitCommandEncoder() else { return false }
         blit.label = "MacPoly.BehindGlass"
-        let size = MTLSize(width: color.width, height: color.height, depth: 1)
+        var origin = MTLOrigin(), size = MTLSize(width: color.width, height: color.height, depth: 1)
+        if let last {
+            let whole = SIMD2(Float(color.width), Float(color.height))
+            func pixels(_ place: SIMD2<Float>) -> SIMD2<Float> { simd_clamp(place * 0.5 + 0.5, .zero, .one) * whole }
+            let a = pixels(SIMD2(last.low.x, -last.high.y)), b = pixels(SIMD2(last.high.x, -last.low.y))
+            let low = simd_max(a.rounded(.down) - 2, .zero), high = simd_min(b.rounded(.up) + 2, whole)
+            if all(low .< high) {
+                origin = MTLOrigin(x: Int(low.x), y: Int(low.y), z: 0)
+                size = MTLSize(width: Int(high.x - low.x), height: Int(high.y - low.y), depth: 1)
+            }
+        }
         for (from, to) in [(color, pictures.color), (depth, pictures.depth)] {
-            blit.copy(from: from, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: size,
-                      to: to, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
+            blit.copy(from: from, sourceSlice: 0, sourceLevel: 0, sourceOrigin: origin, sourceSize: size,
+                      to: to, destinationSlice: 0, destinationLevel: 0, destinationOrigin: origin)
         }
         if blurred, pictures.color.mipmapLevelCount > 1 { blit.generateMipmaps(for: pictures.color) }
         blit.endEncoding()

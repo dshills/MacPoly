@@ -112,7 +112,7 @@ Some bones always stay, and MacPoly says why: those that hold an object, belong 
 
 ## Files
 
-- GLB and FBX store the finished motion as keys. USD stores a single pose, and names the bones it cannot animate without baking.
+- GLB, FBX and USD store the finished motion as keys. Held feet, goals and bones that follow others arrive as plain motion of the bones. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 - `.blend` files name each bone constraint they cannot store.
 - `.blend` files keep bone groups and which of them are hidden, but not their colors. In Blender a bone shows as soon as one of its groups does. GLB, FBX and USD have no bone groups. All bones are written, hidden or not.
 - Projects with colored or hidden bone groups need MacPoly 1.17 or newer.

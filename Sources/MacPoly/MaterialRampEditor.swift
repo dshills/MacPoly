@@ -45,7 +45,7 @@ struct MaterialRampEditor: View {
                     guard value.isFinite, abs(value / 100 - ramp.stops[index].position) > 1e-6 else { return }
                     move(ramp, index, to: value / 100, phase: .done)
                 }), format: .number.precision(.fractionLength(0...1)))
-                    .modifier(MaterialNodeField(width: 42)).help("Position of the chosen stop, from 0 to 100")
+                    .modifier(NodeField(width: 42)).help("Position of the chosen stop, from 0 to 100")
                     .accessibilityIdentifier("macpoly.nodeEditor.ramp.position")
                 Text("%").foregroundStyle(.secondary)
                 Spacer(minLength: 0)

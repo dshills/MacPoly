@@ -146,7 +146,8 @@ public struct VolumeAddition: Sendable {
     public let object: SceneObject
     public let source: Source?
     /// What the artist should read next.
-    public let message: String
+    public private(set) var message: String
+    private var timing: VolumeTiming?
 
     public var id: ObjectID { object.id }
 
@@ -161,8 +162,14 @@ public struct VolumeAddition: Sendable {
         return max(e.x, e.z) > 4 && e.y < 0.02 * max(e.x, e.z)
     }
 
-    /// `bounds` holds every visible mesh of the scene.
+    /// `bounds` holds every visible mesh of the scene. The bake and the timeline fit each other.
     public init(_ kind: SceneVolume.Kind, selected: [ObjectID], bounds: [ObjectID: BoundingBox3d], in snapshot: DocumentSnapshot, name: (String) -> String) {
+        self.init(placing: kind, selected: selected, bounds: bounds, in: snapshot, name: name)
+        timing = object.volume.map { snapshot.timing(of: $0) }
+        if let more = timing?.message { message += " " + more }
+    }
+
+    private init(placing kind: SceneVolume.Kind, selected: [ObjectID], bounds: [ObjectID: BoundingBox3d], in snapshot: DocumentSnapshot, name: (String) -> String) {
         let id = ObjectID(), title = kind.title, collection = snapshot.rootCollectionID
         func object(_ volume: SceneVolume, at place: SIMD3<Double>) -> SceneObject {
             SceneObject(id: id, name: name(title), collectionID: collection, transform: Transform(translation: place), kind: .empty, volume: volume)
@@ -229,9 +236,19 @@ public struct VolumeAddition: Sendable {
         return [.addObject(object: added, mesh: nil), .addObject(object: source.object, mesh: source.mesh), .setVolume(objectID: id, volume)]
     }
 
+    /// The volume as `command` adds it.
+    public var fittedVolume: SceneVolume? { timing?.volume ?? object.volume }
+
+    /// Makes the timeline and the bake as long as a new volume usually is, in one undo step. Nil when nothing was cut short.
+    public var fullLength: (command: DocumentCommand, message: String)? {
+        guard let whole = timing?.whole else { return nil }
+        return (.batch(commands: [whole.timeline, .setVolume(objectID: id, whole.volume)], label: "Use Full Length"),
+                "The timeline and the \(whole.volume.kind.title.lowercased()) now both run to frame \(whole.lastFrame).")
+    }
+
     /// One undo step that also selects it.
     public var command: DocumentCommand {
-        guard let volume = object.volume else { return .batch(commands: [], label: "") }
-        return .batch(commands: commands(with: volume) + [.selectObjects(ids: [id])], label: "Add \(volume.kind.title)")
+        guard let volume = fittedVolume else { return .batch(commands: [], label: "") }
+        return .batch(commands: commands(with: volume) + (timing?.commands ?? []) + [.selectObjects(ids: [id])], label: "Add \(volume.kind.title)")
     }
 }

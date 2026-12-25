@@ -19,7 +19,7 @@ public final class MCPScriptTools: ScriptTools {
     static let fileSettings: Set<String> = ["path", "paths", "outputPath", "inputPath", "stampPath", "profilePath", "picturePath"]
     static let folderSettings: Set<String> = ["outputDirectory", "aovDir", "root", "library"]
     /// Settings that become part of a file name.
-    static let nameSettings: Set<String> = ["baseName", "bundleName", "assetName", "usdzFilename"]
+    static let nameSettings: Set<String> = ["baseName", "bundleName", "assetName", "usdzFilename", "version", "filename"]
 
     private let host = ScriptToolHost()
     private let registry: MCPToolRegistry

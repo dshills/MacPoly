@@ -107,25 +107,48 @@ extension HandModel {
         return p + n * (move * s)
     }
 
-    /// A nail as a thin curved plate on the back of a fingertip: points, quads, and the bone that carries it.
-    func nail(_ finger: Finger, _ fine: Int) -> (points: [V], faces: [[Int]], bone: Int) {
-        let c = self[finger], m = c.frame(2), l = c.length(2), r = c.radii[2] * (finger == .thumb ? 0.92 : 0.95), cols = 2 + 2 * fine, rows = 2 + 2 * fine
-        var points = [V](), faces = [[Int]]()
-        let from = l * 0.40, to = l + c.radii[3] * (0.36 + 0.26 * look.nails), wide = 1.02
-        for layer in 0..<2 {
-            for i in 0...rows {
-                let t = Double(i) / Double(rows), x = from + (to - from) * t
-                // Round at the root and at the free edge.
-                let narrow = (1 - pow(max(0, (t - 0.55) / 0.45), 2.6) * 0.92).squareRoot() * (1 - 0.35 * pow(1 - t, 6))
-                let around = simd_mix(r, c.radii[3] * 0.98, min(1, x / l)) * 0.94, sink = max(0, x - l) * 0.28 + 0.03 * r * pow(max(0, x / l - 0.6), 2)
-                for j in 0...cols {
-                    let a = (Double(j) / Double(cols) * 2 - 1) * wide * narrow, rim = i == 0 || i == rows || j == 0 || j == cols
-                    let h = around * (layer == 0 ? (rim ? 1.0 : 1.065) : 0.86)
-                    points.append(c.points[2] + m.columns.0 * x + m.columns.1 * (cos(a) * h - sink) + m.columns.2 * (sin(a) * h))
-                }
+    /// A nail as a thin curved plate on the back of a fingertip: points, quads, and the bone that carries it. `skin` says how far it is from a place inside
+    /// the finger to the skin, in a direction. The nail lies on that skin, so its outline is its own and not where two surfaces happen to cross.
+    func nail(_ finger: Finger, _ fine: Int, on skin: (_ from: V, _ way: V) -> Double?) -> (points: [V], faces: [[Int]], bone: Int) {
+        let c = self[finger], m = c.frame(2), l = c.length(2), r = c.radii[2] * (finger == .thumb ? 0.92 : 0.95), cols = fine < 2 ? 4 : 4 + 2 * fine, rows = 4 + 2 * fine
+        let from = l * 0.40, to = l + c.radii[3] * (0.36 + 0.26 * look.nails), last = l * 0.86, wide = 0.88
+        // On a short thick finger the round ends take no more than half of the nail's length.
+        let round = r * min(1, (to - from) * 0.5 / (r * 0.85))
+        func way(_ a: Double) -> V { m.columns.1 * cos(a) + m.columns.2 * sin(a) }
+        func height(_ x: Double, _ a: Double) -> Double {
+            let usual = simd_mix(r, c.radii[3] * 0.98, min(1, x / l)) * 0.94
+            return skin(c.points[2] + m.columns.0 * x, way(a)).map { min(max($0, usual * 0.7), usual * 1.35) } ?? usual
+        }
+        var tall = [Double](), place = [(x: Double, a: Double)]()
+        for i in 0...rows {
+            let even = Double(i) / Double(rows), t = even * 0.6 + (1 - cos(even * .pi)) * 0.2
+            for j in 0...cols {
+                // Closer together at the edges, where the outline bends. Round at the root and rounder at the free edge.
+                let s = sin((Double(j) / Double(cols) - 0.5) * .pi), bow = 1 - (1 - 0.93 * s * s).squareRoot()
+                let x = from + round * 0.52 * bow + (to - from - round * (0.52 + 0.64) * bow) * t, a = s * wide * (1 - 0.20 * pow(1 - t, 3) + 0.06 * t * t)
+                place.append((x, a))
+                // Past the pad the nail goes on as it began, a little downward, and never into the finger.
+                let on = height(min(x, last), a), over = max(0, x - last)
+                tall.append(over > 0 ? max(on - over * 0.20, x < l ? height(x, a) : 0) : on)
             }
         }
         let n = cols + 1, all = n * (rows + 1)
+        // The facets of the skin do not show through.
+        for _ in 0..<2 {
+            let old = tall
+            for i in 0...rows { for j in 0...cols {
+                let near = [(i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)].filter { (0...rows).contains($0.0) && (0...cols).contains($0.1) }.map { old[$0.0 * n + $0.1] }
+                tall[i * n + j] = max(old[i * n + j], (old[i * n + j] + near.reduce(0, +) / Double(near.count)) / 2)
+            } }
+        }
+        var points = [V](), faces = [[Int]]()
+        for layer in 0..<2 {
+            for i in 0...rows { for j in 0...cols {
+                let k = i * n + j, (x, a) = place[k], v = Double(i) / Double(rows) * 2 - 1, s = Double(j) / Double(cols) * 2 - 1, inner = (1 - pow(v, 4)) * (1 - pow(s, 4))
+                let h = tall[k] + r * (layer == 0 ? 0.035 + 0.055 * inner : -0.12)
+                points.append(c.points[2] + m.columns.0 * x + way(a) * h)
+            } }
+        }
         for i in 0..<rows { for j in 0..<cols { let a = i * n + j; faces.append([a, a + 1, a + n + 1, a + n]); faces.append([all + a, all + a + n, all + a + n + 1, all + a + 1]) } }
         var rim = (0..<cols).map { $0 }
         rim += (0..<rows).map { $0 * n + cols }

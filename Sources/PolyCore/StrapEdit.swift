@@ -128,7 +128,7 @@ public extension DocumentSnapshot {
             guard set == nil, edit == nil else { throw PolyCoreError.invalidOperation("Remove straps on their own, without a set or settings.") }
             let gone = old == nil ? straps(on: wearer) : [target!]
             guard target == nil || old != nil, !gone.isEmpty else { throw PolyCoreError.invalidOperation("There is no such strap to remove.") }
-            return (.batch(commands: [.deleteObjects(objectIDs: gone, keepChildren: true)], label: gone.count == 1 ? "Remove Strap" : "Remove Straps"), [])
+            return (strapRemovalCommand(gone), [])
         }
         if let set {
             guard edit == nil, target == nil else { throw PolyCoreError.invalidOperation("Add a set on its own. Then change its straps one by one.") }

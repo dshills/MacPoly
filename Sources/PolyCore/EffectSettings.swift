@@ -17,9 +17,9 @@ public protocol EffectSettingsSource: VolumeSettingsSource {
 extension DocumentSnapshot {
     /// What particles are measured by: the frames that play, and how many of them there are in a second.
     public var effectFrames: (range: ClosedRange<Int>, fps: Double) {
-        if let clip = renderSettings.activeClipID.flatMap({ clips[$0] }) { return (clip.startFrame...max(clip.startFrame, clip.endFrame), clip.preciseFPS) }
+        if let clip = shownClip { return (shownFrames, clip.preciseFPS) }
         let world = physics?.world ?? PhysicsWorld()
-        return (world.startFrame...max(world.startFrame, world.endFrame), 24)
+        return (min(world.startFrame, shownFrames.lowerBound)...max(world.startFrame, world.endFrame, shownFrames.upperBound), 24)
     }
 
     /// The particles of an object as they are now, fresh ones, or those of a starter.

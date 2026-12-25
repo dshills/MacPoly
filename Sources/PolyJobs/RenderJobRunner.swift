@@ -116,6 +116,17 @@ public enum RenderJobRunner {
 
     // MARK: - Preflight Validation
 
+    /// Why this project cannot make a picture in tiles. Compositing and regions need the whole picture in memory.
+    public static func largeRefusal(for request: RenderJobRequest) -> String? {
+        guard request.settings.isLarge else { return nil }
+        let most = RenderSettings.maxDimension
+        if request.snapshot.compositeGraph?.isActive == true {
+            return "Compositing works on pictures of up to \(most) pixels a side. Choose a smaller size, or turn off Use in Renders on the compositing canvas."
+        }
+        if request.region != nil { return "A part of a picture can be rendered from up to \(most) pixels a side. Choose a smaller size, or render the whole picture." }
+        return nil
+    }
+
     /// Validates dimensions, sampling, frame range, camera, clip, assets, first-frame evaluation,
     /// output folder access, collisions/resume manifest verification, and free disk space BEFORE writing any output.
     public static func preflight(
@@ -135,6 +146,7 @@ public enum RenderJobRunner {
                 (got \(settings.width) × \(settings.height)).
                 """)
         }
+        if let reason = largeRefusal(for: request) { throw RenderJobError.invalidDimensions(reason) }
         guard (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(settings.width) else {
             throw RenderJobError.invalidDimensions(
                 "Render width \(settings.width) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxLargeDimension)."
@@ -176,6 +188,14 @@ public enum RenderJobRunner {
             }
             startFrame = start
             endFrame = end
+        }
+        if let region = request.region {
+            guard case .singleFrame = request.target else {
+                throw RenderJobError.invalidDimensions("A render region works for single pictures only. Clear the region to render frames or a movie.")
+            }
+            guard region.fits(settings.width, settings.height) else {
+                throw RenderJobError.invalidDimensions("The render region reaches outside the picture. Draw it again, or clear it.")
+            }
         }
         guard endFrame <= Int(Int64.max / TimeClock.ticksPerSecond) else {
             throw RenderJobError.invalidFrameRange("Render frame is outside the supported tick range.")
@@ -446,6 +466,8 @@ public enum RenderJobRunner {
         cancellationToken: RenderCancellationToken = RenderCancellationToken(),
         onProgress: (@Sendable (RenderJobProgress) -> Void)? = nil
     ) -> RenderJobProgress {
+        // Every kind of job goes through here, so every kind uses the project's compositing graph.
+        let backend = backend as? CompositedFrameBackend ?? CompositedFrameBackend(wrapping: backend, source: SceneFilmSource(evaluator: evaluator))
         let startTime = CFAbsoluteTimeGetCurrent()
         let settings = request.settings
         let totalFrames = preflight.totalFrames
@@ -455,6 +477,9 @@ public enum RenderJobRunner {
 
         var manifestFrames = preflight.verifiedFramesToSkip
         var diagnostics = preflight.diagnostics
+        if backend.engineKind == .pathTracer, let note = RenderNotice.leftOut(settings, backend.tracing) {
+            diagnostics.append(DiagnosticItem(code: "RENDER_MOTION_BLUR_LEFT_OUT", severity: .warning, message: note))
+        }
 
         func sortedWrittenURLs() -> [URL] {
             manifestFrames.values
@@ -676,11 +701,11 @@ public enum RenderJobRunner {
                     onProgress?(update)
                 }, {
                     try backend.renderFrame(
+                        request: FrameFilmRequest(snapshot: request.snapshot, clip: preflight.resolvedClipID, tick: packet.evaluatedTick,
+                                                  camera: shotCamera(for: request, frame: frame) ?? preflight.resolvedCameraID, width: settings.width, height: settings.height,
+                                                  region: request.region, isTransparent: settings.transparentBackground),
                         packet: packet,
-                        width: settings.width,
-                        height: settings.height,
                         samplesPerPixel: settings.samplesPerPixel,
-                        transparentBackground: settings.transparentBackground,
                         cancellationToken: cancellationToken,
                         progress: { part in
                             guard shown.withLock({ last in
@@ -913,6 +938,7 @@ public enum RenderJobRunner {
         }
         let settings = request.settings
         try settings.validate()
+        if let reason = largeRefusal(for: request) { throw RenderJobError.invalidDimensions(reason) }
         guard let camera = shotCamera(for: request, frame: frame) ?? firstSceneCamera(in: request.snapshot)?.id else {
             throw RenderJobError.invalidCamera("No active camera exists in document '\(request.documentName)'.")
         }
