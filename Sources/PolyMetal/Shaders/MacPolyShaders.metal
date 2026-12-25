@@ -4050,11 +4050,16 @@ kernel void post_ssao_kernel(
     float2 uv = (float2(gid) + 0.5f) * invSize;
     float3 centerPos = postReconstructViewPos(uv, centerDepth, pp.invProjMatrix);
 
+    // Far away, depth has steps as large as a pixel. Neighbors further apart still give a good normal there.
+    float depthStep = abs(postReconstructViewPos(uv, centerDepth - 1.2e-7f, pp.invProjMatrix).z - centerPos.z);
+    float pixelSize = max(abs(postReconstructViewPos(uv + float2(invSize.x, 0.0f), centerDepth, pp.invProjMatrix).x - centerPos.x), 1e-9f);
+    uint apart = uint(clamp(ceil(depthStep / (0.06f * pixelSize)), 1.0f, 4.0f));
+
     // Reconstruct geometric normal from neighbor depth derivatives
-    uint2 pxR = uint2(min(gid.x + 1u, pp.width - 1u), gid.y);
-    uint2 pxL = uint2(gid.x > 0u ? gid.x - 1u : 0u, gid.y);
-    uint2 pxU = uint2(gid.x, gid.y > 0u ? gid.y - 1u : 0u);
-    uint2 pxD = uint2(gid.x, min(gid.y + 1u, pp.height - 1u));
+    uint2 pxR = uint2(min(gid.x + apart, pp.width - 1u), gid.y);
+    uint2 pxL = uint2(gid.x > apart ? gid.x - apart : 0u, gid.y);
+    uint2 pxU = uint2(gid.x, gid.y > apart ? gid.y - apart : 0u);
+    uint2 pxD = uint2(gid.x, min(gid.y + apart, pp.height - 1u));
 
     float3 posR = postReconstructViewPos((float2(pxR) + 0.5f) * invSize, depthIn.read(pxR).r, pp.invProjMatrix);
     float3 posL = postReconstructViewPos((float2(pxL) + 0.5f) * invSize, depthIn.read(pxL).r, pp.invProjMatrix);
@@ -4072,11 +4077,9 @@ kernel void post_ssao_kernel(
     float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
     float viewDist = max(abs(centerPos.z), 0.1f);
     float trueRadius = (radiusMeters / viewDist) * float(pp.height) * 0.45f;
-    // Far away the effect is smaller than the picture can show, and depth has steps as large as a pixel. Both would draw marks on
+    // Farther still, the effect is smaller than the picture can show, or depth too coarse for it. Both would draw marks on
     // surfaces that are smooth, so the effect fades out before.
-    float depthStep = abs(postReconstructViewPos(uv, centerDepth - 1.2e-7f, pp.invProjMatrix).z - centerPos.z);
-    float pixelSize = max(length(posR.xy - posL.xy) * 0.5f, 1e-9f);
-    float fade = smoothstep(2.0f * pp.params1.z, 4.0f * pp.params1.z, trueRadius) * (1.0f - smoothstep(0.08f, 0.2f, depthStep / pixelSize));
+    float fade = smoothstep(2.0f * pp.params1.z, 4.0f * pp.params1.z, trueRadius) * (1.0f - smoothstep(0.08f, 0.2f, depthStep / (pixelSize * float(apart))));
     if (fade <= 0.0f) {
         hdrOut.write(src, gid);
         return;
@@ -4108,7 +4111,7 @@ kernel void post_ssao_kernel(
         }
         float dist = sqrt(distSq);
         float3 dir = diff / dist;
-        float horizon = max(dot(viewN, dir) - 0.12f, 0.0f);
+        float horizon = max(dot(viewN, dir) - 0.12f - 2.0f * depthStep / dist, 0.0f);
         float rangeFalloff = saturate(1.0f - (dist / (radiusMeters * 1.8f)));
         occluded += horizon * rangeFalloff * rangeFalloff;
     }
