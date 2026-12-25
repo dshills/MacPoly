@@ -479,7 +479,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let hdriRotationRadians = Float(env.hdriRotationDegrees * .pi / 180.0)
         let hdriBackgroundBlur = Float(min(max(env.hdriBackgroundBlur, 0.0), 1.0))
-        let hdriVisibleInBackground: Float = (!effectiveTransparent && env.hdriVisibleInBackground && diagnosticMode == .none) ? 1.0 : 0.0
+        let hdriVisibleInBackground = NightStars.visible(!effectiveTransparent && env.hdriVisibleInBackground && diagnosticMode == .none, env, images: packet.images)
 
         let atmo = env.atmosphere
         let fogDensity: Float = (diagnosticMode == .none && shadingCode >= 2) ? Float(max(0.0, atmo.fogDensity)) : 0.0
