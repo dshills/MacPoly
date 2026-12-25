@@ -170,8 +170,8 @@ public enum ScriptingAPI {
               returns: "id:id! meshID:id! name:text!"),
         .init("mesh.replace", .meshEdit, "Replaces the geometry of an object.", "id:id! " + buffers, returns: meshCounts),
         .init("mesh.positions", .meshEdit, "Moves the points of a mesh without changing its faces.", "id:id! positions:f64x3!"),
-        .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh.",
-              "id:id! operation:text! vertices:integers edges:integers faces:integers target:all|result settings:settings",
+        .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. " + PartWords.help,
+              "id:id! operation:text! part:text vertices:integers edges:integers faces:integers target:all|result settings:settings",
               returns: meshCounts + " resultCount:integer!"),
         .init("mesh.reduce", .meshEdit, "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.",
               "id:id! triangles:integer! protect:texts protection:number symmetric:flag",
@@ -266,7 +266,7 @@ public enum ScriptingAPI {
                   + "print (\(ClothPrint.allCases.map(\.rawValue).joined(separator: ", "))), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.",
               "id:id! skeletonID:id! place:" + choice(Ruffle.Place.self) + " settings:settings", returns: "id:id! triangles:integer!"),
         .init("character.hands", .edit, "Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. "
-                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.",
+                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers.",
               "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id wrist:flag clipID:id frame:integer",
               returns: "touching:records! clips:texts! notes:texts!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
@@ -336,7 +336,7 @@ public enum ScriptingAPI {
         .init("material.slots", .materialRead, "Lists the material in each slot of an object. An empty slot is null.", "id:id!",
               returns: "slots:ids!"),
         .init("material.add", .materialEdit, "Adds a material.", "materialID:id! name:text! settings:settings", returns: "materialID:id! name:text!"),
-        .init("material.set", .materialEdit, "Renames a material or changes its settings.", "materialID:id! name:text settings:settings"),
+        .init("material.set", .materialEdit, "Renames a material or changes its settings. materials.list shows the IDs.", "materialID:id! name:text settings:settings"),
         .init("material.copy", .materialEdit, "Makes a copy of a material.", "materialID:id! newMaterialID:id! name:text", returns: "materialID:id! name:text!"),
         .init("material.remove", .materialEdit, "Deletes a material that no object uses.", "materialID:id!"),
         .init("materials.removeUnused", .materialEdit, "Deletes every material that no object uses.", returns: "materialIDs:ids!"),

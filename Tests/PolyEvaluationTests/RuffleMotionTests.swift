@@ -147,6 +147,8 @@ final class RuffleMotionTests: XCTestCase {
     func testTiersFollowALegOnARealisticBody() throws { try lunge(.realistic, .medium, [(65, -30), (75, -30)]) }
     func testTiersFollowALegOnALowPolyBody() throws { try lunge(.hero, .lowPoly, [(40, -15), (65, -30), (75, -30), (90, -35)]) }
     /// The same with the feet moved by their goals, as in the app and by agents: a step, a lunge and a deep one.
+    /// Light skirts for games cover as well as full ones.
+    func testTiersFollowALegWithFewTriangles() throws { for most in [9000, 6000] { try lunge(.tall, .medium, [(40, -15), (72, -32)], most: most) } }
     /// A fighting stance: both knees forward and far out to the sides.
     func testTiersFollowLegsThatStandWide() throws { try lunge(.tall, .medium, [(30, 15), (45, 30)], wide: 40) }
     func testTiersFollowAFootThatIsMovedByItsGoal() throws { try lunge(.tall, .medium, [(0.5, 0.5), (1, 1), (1.2, 1.2)], byGoals: true) }
@@ -263,11 +265,11 @@ final class RuffleMotionTests: XCTestCase {
         }
     }
 
-    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = [], wide: Double = 0, keyedUntil: Int? = nil) throws {
+    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = [], wide: Double = 0, keyedUntil: Int? = nil, most: Int? = nil) throws {
         let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6).swinging(0.7, 0.35)
         var shown = 0
         do {
-            for (name, ruffle) in [("plain", Ruffle(.waist).swinging(0.7, 0.35)), ("swing", alice)] {
+            for (name, ruffle) in [("plain", Ruffle(.waist).swinging(0.7, 0.35)), ("swing", alice)].map({ name, ruffle in var ruffle = ruffle; if let most { ruffle.triangles = most }; return (name, ruffle) }) {
                 for (wanted, behind) in steps {
                     var ahead = wanted
                     let id = ObjectID()

@@ -3236,10 +3236,11 @@ typedef struct {
     const char *corner; /* How strips meet at a corner (default smooth). One of: smooth, flat, point. */
     mp_integers edge_i_ds; /* Explicit edge IDs to bevel. */
     const char *face_direction; /* Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+    const char *part; /* The part in words, such as "top rim" or "vertical edges". See mesh_select_faces. */
     mp_number profile; /* Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5). */
     mp_integer segments; /* Number of bevel profile segments, 1 to 32 (default 1). */
 } mp_tool_mesh_bevel_settings;
-/* Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+/* Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection). */
 static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bevel_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -3248,6 +3249,7 @@ static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bev
     mp_set_text(&w, "corner", settings.corner);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_text(&w, "faceDirection", settings.face_direction);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "profile", settings.profile);
     mp_set_integer(&w, "segments", settings.segments);
     return mp_tool(scene, "mesh_bevel", mp_end(&w));
@@ -3263,6 +3265,7 @@ typedef struct {
     mp_number distance; /* push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1. */
     mp_integers edge_i_ds; /* Edges for push_pull, shear. Without IDs the current selection is used. */
     mp_integers face_i_ds; /* Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used. */
+    const char *part; /* The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
     mp_number profile; /* bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5. */
     mp_integer segments; /* bevel_vertices: Faces across the curve. From 1 to 32, default 1. */
     mp_number thickness; /* solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05. */
@@ -3281,6 +3284,7 @@ static inline mp_tool_reply mp_tool_mesh_reshape(mp_scene *scene, mp_tool_mesh_r
     mp_set_number(&w, "distance", settings.distance);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "profile", settings.profile);
     mp_set_integer(&w, "segments", settings.segments);
     mp_set_number(&w, "thickness", settings.thickness);
@@ -3298,6 +3302,7 @@ typedef struct {
     mp_integers face_i_ds; /* Faces for intersect. Without IDs the current selection is used. */
     mp_flag fill; /* rip: Close the gap with new faces. Default false. */
     const char *keep; /* intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap. */
+    const char *part; /* The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
     mp_flag separate; /* intersect: Also open the surface along the cut. Works with Cut. Default false. */
     mp_integers vertex_i_ds; /* Vertices for rip. Without IDs the current selection is used. */
     mp_number width; /* offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05. */
@@ -3314,6 +3319,7 @@ static inline mp_tool_reply mp_tool_mesh_open(mp_scene *scene, mp_tool_mesh_open
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "fill", settings.fill);
     mp_set_text(&w, "keep", settings.keep);
+    mp_set_text(&w, "part", settings.part);
     mp_set_flag(&w, "separate", settings.separate);
     mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
     mp_set_number(&w, "width", settings.width);
@@ -3335,6 +3341,7 @@ typedef struct {
     mp_integers face_i_ds; /* Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision. */
     mp_flag keep_borders; /* dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true. */
     mp_integer levels; /* reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1. */
+    const char *part; /* The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
     mp_number shape_angle; /* triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0. */
     mp_integers vertex_i_ds; /* Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
     mp_flag whole; /* delete_loop: Follow each selected edge around its loop. Default true. */
@@ -3355,6 +3362,7 @@ static inline mp_tool_reply mp_tool_mesh_simplify(mp_scene *scene, mp_tool_mesh_
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "keepBorders", settings.keep_borders);
     mp_set_integer(&w, "levels", settings.levels);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "shapeAngle", settings.shape_angle);
     mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
     mp_set_flag(&w, "whole", settings.whole);
@@ -3367,6 +3375,7 @@ typedef struct {
     mp_number crease; /* From 0 to 1. How sharp the edges stay under Subdivide. */
     mp_integers edge_i_ds; /* Edges to change. Without IDs the current edge selection is used. */
     mp_number length; /* Length of every edge in meters. Connected edges stay centered. */
+    const char *part; /* The part in words, such as "top rim" or "vertical edges". See mesh_select_faces. */
 } mp_tool_edge_set_values_settings;
 /* Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round. */
 static inline mp_tool_reply mp_tool_edge_set_values(mp_scene *scene, mp_tool_edge_set_values_settings settings) {
@@ -3376,6 +3385,7 @@ static inline mp_tool_reply mp_tool_edge_set_values(mp_scene *scene, mp_tool_edg
     mp_set_number(&w, "crease", settings.crease);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "edge_set_values", mp_end(&w));
 }
 
@@ -3728,12 +3738,12 @@ typedef struct {
     mp_number curl; /* On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
     mp_integer frame; /* With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
     const char *grip; /* Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
-    const char *pose; /* The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold. */
+    const char *pose; /* The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold. */
     const char *side; /* Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both. */
     mp_number spread; /* -1 presses the fingers together, 1 fans them out. Default 0. */
     mp_number thumb; /* -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
     const char *toward; /* A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold. */
-    mp_flag wrist; /* With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+    mp_flag wrist; /* With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers. */
 } mp_tool_character_hands_settings;
 /* Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
 static inline mp_tool_reply mp_tool_character_hands(mp_scene *scene, mp_tool_character_hands_settings settings) {
@@ -3758,6 +3768,7 @@ typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or something it wears. */
     mp_flag bloomers; /* Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
     const char *color; /* The cloth, such as #f0e6d2. */
+    mp_number creases; /* Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0. */
     mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
     const char *edge; /* plain, a folded hem, or lace with holes. One of: plain, folded, lace. */
     mp_number evenness; /* 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
@@ -3799,6 +3810,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_text(&w, "character", settings.character);
     mp_set_flag(&w, "bloomers", settings.bloomers);
     mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "creases", settings.creases);
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "edge", settings.edge);
     mp_set_number(&w, "evenness", settings.evenness);
@@ -3853,10 +3865,10 @@ typedef struct {
     const char *name; /* Name of a new strap. */
     mp_number overlap; /* How far the end goes on beyond the buckle, in meters. */
     mp_integer panels; /* For a corset: 4 to 32. */
-    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
+    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
     const char *points; /* JSON. Instead of a part: places on the surface that it runs along, in the space of the character. */
     mp_flag remove; /* True takes off the named strap, or all of them when none is named. */
-    const char *set; /* A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots. */
+    const char *set; /* A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, bracers, boots. */
     mp_number span; /* 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
     mp_flag stitched; /* A line of stitches along both edges. */
     const char *strap; /* Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
@@ -3901,6 +3913,26 @@ static inline mp_tool_reply mp_tool_character_strap(mp_scene *scene, mp_tool_cha
     mp_set_number(&w, "turn", settings.turn);
     mp_set_number(&w, "width", settings.width);
     return mp_tool(scene, "character_strap", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh name or UUID. Its children are not included. */
+    mp_integer after; /* Go on behind this vertex ID, for long lists. */
+    mp_integer frame; /* Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it. */
+    mp_integer limit; /* 1 to 5000 points, default 500. */
+    const char *space; /* world (default), or object for its own coordinates. One of: world, object. */
+    mp_integers vertex_i_ds; /* Only these. Default all. */
+} mp_tool_mesh_points_settings;
+/* Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use. */
+static inline mp_tool_reply mp_tool_mesh_points(mp_scene *scene, mp_tool_mesh_points_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "after", settings.after);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "space", settings.space);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "mesh_points", mp_end(&w));
 }
 
 typedef struct {
@@ -4173,16 +4205,20 @@ static inline mp_tool_reply mp_tool_object_apply_transform(mp_scene *scene, mp_t
 }
 
 typedef struct {
-    const char *direction; /* Required. Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_number angle_tolerance_degrees; /* Max angle from target direction in degrees (default 35). */
+    const char *direction; /* Instead of words, all faces that look this way. One of: +X, -X, +Y, -Y, +Z, -Z, all. */
+    const char *kind; /* What to select. By default what the words name. One of: faces, edges, points. */
+    const char *part; /* The part in words. */
 } mp_tool_mesh_select_faces_settings;
-/* Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection. */
+/* Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes. */
 static inline mp_tool_reply mp_tool_mesh_select_faces(mp_scene *scene, mp_tool_mesh_select_faces_settings settings) {
     mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "direction", settings.direction);
     mp_set_text(&w, "object", settings.object);
     mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    mp_set_text(&w, "direction", settings.direction);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_select_faces", mp_end(&w));
 }
 
@@ -4194,8 +4230,9 @@ typedef struct {
     const char *face_direction; /* Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all. */
     mp_integers face_i_ds; /* Explicit face IDs to extrude. */
     mp_flag individual; /* Extrude each face separately along its own normal. Omit customDirection. Default false. */
+    const char *part; /* The part in words, such as "top" or "front and left". See mesh_select_faces. */
 } mp_tool_mesh_extrude_settings;
-/* Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`. */
+/* Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`. */
 static inline mp_tool_reply mp_tool_mesh_extrude(mp_scene *scene, mp_tool_mesh_extrude_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "distance", settings.distance);
@@ -4205,6 +4242,7 @@ static inline mp_tool_reply mp_tool_mesh_extrude(mp_scene *scene, mp_tool_mesh_e
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "individual", settings.individual);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_extrude", mp_end(&w));
 }
 
@@ -4216,8 +4254,9 @@ typedef struct {
     const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
     mp_integers face_i_ds; /* Explicit face IDs to inset. */
     mp_flag individual; /* Give each face its own border, so the faces need not lie in one plane. Default false. */
+    const char *part; /* The part in words, such as "top" or "front and left". See mesh_select_faces. */
 } mp_tool_mesh_inset_settings;
-/* Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
+/* Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`. */
 static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_inset_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -4227,6 +4266,7 @@ static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_ins
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "individual", settings.individual);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_inset", mp_end(&w));
 }
 
@@ -4362,7 +4402,7 @@ typedef struct {
     mp_integer seed; /* Displace: seed (default 421). */
     mp_integer segments; /* Bevel: segment count (default 2). */
     mp_number solidify_offset; /* Solidify: offset in [-1, 1] (default 0). */
-    const char *spacing; /* curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit. */
+    const char *spacing; /* curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit. */
     mp_integer steps; /* Spin (screw): steps, 3 to 128 (default 24). */
     mp_number strength; /* Displace: meters. Shrinkwrap and lattice: 0 to 1. */
     mp_flag stretch; /* curve: scale the mesh to the whole length of the curve (default false). */
@@ -4522,7 +4562,7 @@ typedef struct {
     mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
     mp_vector subsurface_color; /* Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
     const char *surface_pattern; /* Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
-    mp_number tint_depth; /* How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
+    mp_number tint_depth; /* How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0). */
     mp_number transmission; /* Light through glass, 0 to 1. */
 } mp_tool_material_create_settings;
 /* Create a material, from a preset or your own values. */
@@ -4572,9 +4612,9 @@ typedef struct {
     mp_number hdri_rotation_degrees; /* HDRI dome azimuth rotation in degrees. */
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
     const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
-    mp_flag soft_aurora; /* Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
+    mp_flag soft_aurora; /* Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
 } mp_tool_environment_set_settings;
-/* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
+/* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "ambientIntensity", settings.ambient_intensity);
@@ -4801,7 +4841,8 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
 typedef struct {
     const char *output_path; /* Required. Destination .obj file path. */
     mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
-    const char *object; /* Optional single object name or UUID to export. */
+    mp_flag children; /* false writes the named object alone. Default true. */
+    const char *object; /* Name or UUID of the object to export, with its children. Default the whole scene. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
 } mp_tool_export_obj_settings;
 /* Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
@@ -4809,6 +4850,7 @@ static inline mp_tool_reply mp_tool_export_obj(mp_scene *scene, mp_tool_export_o
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "children", settings.children);
     mp_set_text(&w, "object", settings.object);
     mp_set_flag(&w, "overwrite", settings.overwrite);
     return mp_tool(scene, "export_obj", mp_end(&w));
@@ -5823,14 +5865,14 @@ static inline mp_tool_reply mp_tool_scene_align_and_distribute(mp_scene *scene, 
 typedef struct {
     mp_number azimuth_degrees; /* Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32). */
     const char *camera; /* Camera to change, by name or UUID. Without it a new one is made. */
-    mp_number distance_scale; /* Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says. */
+    mp_number distance_scale; /* Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
     mp_number elevation_degrees; /* Angle above the ground in degrees (-60 to 85, default 24). */
     mp_number focal_length_mm; /* Focal length in mm (default 50). */
     const char *name; /* Name of a new camera (default 'HeroCamera'). */
     mp_texts objects; /* Object names or UUIDs (default: all visible meshes except a studio backdrop). */
     mp_flag set_active; /* Render through it (default true). */
 } mp_tool_camera_frame_subject_settings;
-/* Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field. */
+/* Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field. */
 static inline mp_tool_reply mp_tool_camera_frame_subject(mp_scene *scene, mp_tool_camera_frame_subject_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "azimuthDegrees", settings.azimuth_degrees);
@@ -9083,9 +9125,20 @@ static inline mp_tool_reply mp_tool_scene_create_terrace_steps(mp_scene *scene, 
     return mp_tool(scene, "scene_create_terrace_steps", mp_end(&w));
 }
 
-/* Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene. */
-static inline mp_tool_reply mp_tool_scene_inspect_material_usage(mp_scene *scene) {
-    return mp_tool(scene, "scene_inspect_material_usage", NULL);
+typedef struct {
+    mp_integer limit; /* Most materials to list (1-200, default 100). */
+    const char *match; /* Only materials whose name contains this text. */
+    const char *object; /* Name or UUID. Only materials of this object and its children. */
+    mp_integer offset; /* Materials to skip, to read on (default 0). */
+} mp_tool_scene_inspect_material_usage_settings;
+/* List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses. */
+static inline mp_tool_reply mp_tool_scene_inspect_material_usage(mp_scene *scene, mp_tool_scene_inspect_material_usage_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "match", settings.match);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "offset", settings.offset);
+    return mp_tool(scene, "scene_inspect_material_usage", mp_end(&w));
 }
 
 typedef struct {

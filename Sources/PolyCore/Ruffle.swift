@@ -48,6 +48,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var lift: Double, swirl: Double
     /// Fine folds that run down from the seam of a skirt, and large uneven waves in the hems, also when nothing flies.
     public var gathers: Double, waves: Double
+    /// How much of a puffed sleeve is one smooth shape with a few slanted folds, instead of many that run along the arm.
+    public var creases = 0.0
     /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers it is the newer one.
     public var over = 0.0
     /// How far a skirt swings behind the motion of the hips, from 0 to 1, and how springy it is.
@@ -94,7 +96,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, creases, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -107,6 +109,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
                   print: try c.decodeIfPresent(ClothPrint.self, forKey: .print) ?? .none, edge: try c.decode(Edge.self, forKey: .edge), isStitched: try c.decode(Bool.self, forKey: .isStitched), color: try c.decode(SIMD3<Double>.self, forKey: .color),
                   trim: try c.decode(SIMD3<Double>.self, forKey: .trim), seed: try c.decode(UInt64.self, forKey: .seed), triangles: try c.decodeIfPresent(Int.self, forKey: .triangles))
         over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
+        creases = try c.decodeIfPresent(Double.self, forKey: .creases) ?? 0
         (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
         (symbolSize, symbolRows) = (try c.decodeIfPresent(Double.self, forKey: .symbolSize) ?? 1, try c.decodeIfPresent(Double.self, forKey: .symbolRows) ?? 0)
         symbols = try c.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
@@ -132,6 +135,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("lift", "Lift", \.lift, 0...1, "Lets the hems fly up, as in a turn."),
         ("swirl", "Swirl", \.swirl, -1...1, "How far the hems lag behind in a turn. Positive goes to the left of the wearer."),
         ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there."),
+        ("creases", "Diagonal Folds", \.creases, 0...1, "Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm."),
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
         ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
@@ -234,8 +238,9 @@ extension Ruffle {
     /// How finely the cloth is made: corners in one fold, rows in the ruffled part, and whether hems and stitches are shaped.
     struct Detail {
         var sides: Int, rows: [Double], isFine: Bool
-        /// From fine to coarse. Low-poly bodies start at the fourth.
+        /// From fine to coarse. The fourth and fifth are for detailed bodies in games: they save rows before they save the points that keep a hem round.
         static let all = [Detail(sides: 12, rows: [0.24, 0.50, 0.76], isFine: true), Detail(sides: 8, rows: [0.24, 0.50, 0.76], isFine: true), Detail(sides: 6, rows: [0.35, 0.70], isFine: true),
+                          Detail(sides: 6, rows: [0.5], isFine: false), Detail(sides: 6, rows: [], isFine: false),
                           Detail(sides: 4, rows: [0.35, 0.70], isFine: false), Detail(sides: 4, rows: [0.5], isFine: false), Detail(sides: 3, rows: [], isFine: false)]
     }
 
@@ -248,7 +253,7 @@ extension Ruffle {
         }
         func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
         let puffs = place == .sleeves ? self.layers : 1, layers = place == .sleeves ? 1 : self.layers
-        let loose = 1 - evenness, isOpen = opening > 0.001, isFine = detail.isFine, sides = place == .sleeves && isFine && detail.sides >= 6 && gathers > 0.01 ? 20 : detail.sides, reach = (1 - opening) * 2 * .pi, from = facing + opening * .pi, isPuff = place == .sleeves
+        let loose = 1 - evenness, isOpen = opening > 0.001, isFine = detail.isFine, sides = place == .sleeves && isFine && gathers > 0.01 ? (detail.sides >= 12 ? 20 : detail.sides >= 8 ? 15 : 10) : detail.sides, reach = (1 - opening) * 2 * .pi, from = facing + opening * .pi, isPuff = place == .sleeves
         /// How far down a place is, when the front is shorter or the cloth ends in points.
         func scale(_ angle: Double) -> Double {
             let away = abs(atan2(sin(angle - facing), cos(angle - facing))) / .pi
@@ -278,7 +283,7 @@ extension Ruffle {
                 let a = from + Double(k) / 72 * reach, b = from + Double(k + 1) / 72 * reach
                 around += simd_distance(ring.direction(a) * ring.radius(a, end * scale(a)), ring.direction(b) * ring.radius(b, end * scale(b)))
             }
-            let folds = max(isOpen ? 3 : 7, min(90, Int((around * steep / (2 * .pi * half)).rounded()))), columns = folds * sides + (isOpen ? 1 : 0)
+            let slanted = isPuff ? creases : 0, folds = slanted > 0.3 ? 7 : max(isOpen ? 3 : 7, min(90, Int((around * steep / (2 * .pi * half)).rounded()))), columns = folds * sides + (isOpen ? 1 : 0)
             func each(_ size: Double, _ middle: Double = 0) -> [Double] { (0..<folds).map { _ in middle + next() * size } }
             // Folds differ in width, in depth, in how far up they reach, in which way they lean and in how low they hang.
             let widths = each(0.62 * loose, 1), all = widths.reduce(0, +), sizes = widths.map { $0 * (1 + next() * 0.25 * loose) }
@@ -302,10 +307,39 @@ extension Ruffle {
                     // Those that come from below lie elsewhere than those from above.
                     let place = pow(max(0, min(1, t)), puffs > 1 ? 1.25 : 1) * Double(puffs), f = min(place - place.rounded(.down), 1), isLow = f > 0.5, near = (isLow ? 1 - f : f) * long / Double(puffs), own = reaches[isLow ? (i * 7 + 3) % reaches.count : i]
                     let left = max(0, 1 - near / max(1e-9, long / Double(puffs) * 0.5 * own * (0.6 + 0.5 * ripple)))
-                    return (ripple * 0.55 * ease(near / (drop * 0.03)) * pow(left, 0.7), (along - along.rounded(.down)) * 2 * .pi)
+                    return (ripple * 0.55 * ease(near / (drop * 0.03)) * pow(left, 0.7 + 2.3 * slanted), (along - along.rounded(.down)) * 2 * .pi)
                 }
                 let far = t * long / max(1e-9, min(long, drop * 0.5) * reaches[i] * (0.75 + 0.5 * ripple))
                 return (ripple * ease(t * long / (drop * 0.03)) * pow(max(0, 1 - far), 0.55), (along - along.rounded(.down)) * 2 * .pi)
+            }
+            /// Slanted folds of a smooth puff. Each starts at one of its two seams, and gets shallower on its way around the arm.
+            struct Crease { var puff: Int, isLow: Bool, from: Double, turn: Double, run: Double, wide: Double, deep: Double }
+            var creased = [Crease]()
+            if slanted > 0 {
+                for puff in 0..<puffs { for isLow in [false, true] {
+                    let count = puff == 0 ? 7 : 5, first = next() * .pi, way: Double = isLow ? -1 : 1
+                    for n in 0..<count {
+                        creased.append(Crease(puff: puff, isLow: isLow, from: first + (Double(n) + next() * 0.28) / Double(count) * 2 * .pi, turn: way * (0.95 + next() * 0.35) * (n % 4 == 3 ? -0.7 : 1),
+                                              run: n % 2 == 0 ? 0.78 + next() * 0.14 : 0.42 + next() * 0.12, wide: 0.44 + next() * 0.10, deep: n % 2 == 0 ? 1.1 + next() * 0.2 : 0.7 + next() * 0.2))
+                    }
+                } }
+            }
+            /// How far a slanted fold moves the cloth in or out at a place, where 1 is the deepest, and how dark its hollow is.
+            func crease(_ angle: Double, _ t: Double) -> (out: Double, dark: Double) {
+                guard !creased.isEmpty else { return (0, 0) }
+                let place = pow(max(0, min(1, t)), puffs > 1 ? 1.25 : 1) * Double(puffs), now = min(Int(place), puffs - 1), f = place - Double(now)
+                var out = 0.0, dark = 0.0
+                for one in creased where one.puff == now {
+                    let q = (one.isLow ? 1 - f : f) / one.run
+                    guard q > 0, q < 1 else { continue }
+                    let off = angle - one.from - one.turn * q, d = atan2(sin(off), cos(off)) / (one.wide * (1 - 0.72 * q)) * (one.turn > 0 ? 1 : -1), size = one.deep * ease(q / 0.07) * pow(1 - q, 0.5)
+                    // Wide at the seam and running out to a point: a sharp hollow, with a round lip on the side that hangs over it.
+                    let hollow = exp(-abs(d) * (d > 0 ? 3.4 : 1.6))
+                    out += size * (0.7 * exp(-pow((d - 0.95) / 0.6, 2)) - hollow)
+                    // Its shadow has one crisp edge, at the lip.
+                    dark = max(dark, min(1, size * 1.5) * (d > 0 ? exp(-d * 5) : exp(d * 2.4)))
+                }
+                return (out * slanted, min(1, dark) * slanted)
             }
             let turnedLeft = simd_dot(ring.front, simd_cross(ring.side, ring.way)) > 0 ? -1.0 : 1
             /// Around a symbol that was placed, narrow folds join into a broad one, on which it lies whole.
@@ -347,7 +381,7 @@ extension Ruffle {
             func folded(_ k: Int, _ t: Double) -> (size: Double, wave: Double, grown: Double) {
                 let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = max(0, min(t, 1)), at = isOpen ? min(x, Double(folds) - 1e-9) : x
                 let soft = layer == 0 && place == .waist ? 0.34 : 0.06
-                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
+                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) * (1 - 0.94 * slanted) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
                 // Folds of a single layer that flies get flatter toward its end, which is what makes a ribbon of it.
                 let flat = place == .waist && layers == 1 ? 1 - 0.6 * min(1, lift * 1.6) * ease((t0 - 0.45) / 0.55) : 1
                 return (half * between(sizes, at) * grown * flat, wave, grown * flat)
@@ -367,7 +401,7 @@ extension Ruffle {
                 let far = scale(base), down = (start + long * t - raised * t - min(raised, start) * (1 - t) + between(lows, at) * ruffled * 0.09 * t0 - push * 0.40 * cos(wave) * (1 - still.here)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
                 let fine = gather(min(x, Double(folds) - 1e-9), t0)
-                let flat = ring.radius(base, max(0, down)) + height * 0.003 + push * ((1 - cos(wave)) * (1 - still.here) + 1.7 * still.here) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + (isSmooth ? 0 : fine.size * height * 0.0055 * (1 - cos(fine.wave)) * (1 - still.here))
+                let flat = ring.radius(base, max(0, down)) + height * 0.003 + push * ((1 - cos(wave)) * (1 - still.here) + 1.7 * still.here) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + (isSmooth ? 0 : fine.size * height * 0.0055 * (1 - cos(fine.wave)) * (1 - still.here)) + (slanted > 0 ? max(-0.75 * height * 0.062 * flare * pow(Self.puff(t0, puffs), 0.6), crease(base, t0).out * height * 0.017) : 0)
                 // Open ends curl outward and back.
                 let curl = end * end * t0 * t0 * half * 0.5, back = (x < Double(folds) / 2 ? 1.0 : -1) * curl * 0.4
                 let out = flat + curl
@@ -404,7 +438,7 @@ extension Ruffle {
             var rows = [Row(t: 0)]
             if ripple > 0 { rows += [0.03, 0.1, 0.2, 0.32].map { Row(t: $0 * drop / long) }.filter { $0.t < 0.6 } }
             if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
-            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
+            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine, isLight: detail.sides < 8, isSlanted: slanted > 0) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
             if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
             // The trim begins at a line of its own, below the figures.
             if print.hasFigures { rows.append(Row(t: ClothPrint.zone)) }
@@ -493,6 +527,7 @@ extension Ruffle {
             func hollow(_ k: Int, _ t: Double) -> Float {
                 let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? 1 - 0.55 * Self.puff(t, puffs) : max(layer == 0 && place == .waist ? 0.72 * ease(t * 3.5) : 0, ease((t - 1 + ruffled / long) / (ruffled / long)))
                 let fine = gather(min(Double(k) / Double(sides), Double(folds) - 1e-9), t), still = calm(k, t).here
+                if slanted > 0 { return Float((1 - 0.92 * crease(laid(k, t).1, t).dark) * (1 - 0.62 * min(1, fine.size * 2.2) * (1 + cos(fine.wave)) / 2)) }
                 return Float(1 - (1 - still) * (1 - (1 - 0.85 * pow((1 + cos(wave)) / 2, 1.6) * deep * min(1, 0.5 + depth)) * (1 - 0.62 * min(1, fine.size * 2.2) * (1 + cos(fine.wave)) / 2)))
             }
             for (r, row) in rows.enumerated() {
@@ -586,8 +621,8 @@ extension Ruffle {
     }
 
     /// Lines around a sleeve, close together at the bands.
-    private static func puffRows(_ count: Int, isFine: Bool) -> [Double] {
-        let one = isFine ? (count > 2 ? [0.08, 0.3, 0.7, 0.92] : [0.05, 0.13, 0.25, 0.40, 0.55, 0.70, 0.83, 0.93]) : [0.2, 0.5, 0.8]
+    private static func puffRows(_ count: Int, isFine: Bool, isLight: Bool, isSlanted: Bool) -> [Double] {
+        let one = isSlanted && isFine ? (isLight ? [0.08, 0.22, 0.4, 0.6, 0.78, 0.92] : [0.04] + (1...13).map { Double($0) / 14 } + [0.96]) : isFine ? (isLight ? [0.08, 0.28, 0.72, 0.92] : count > 2 ? [0.08, 0.3, 0.7, 0.92] : [0.05, 0.13, 0.25, 0.40, 0.55, 0.70, 0.83, 0.93]) : [0.2, 0.5, 0.8]
         return (0..<count).flatMap { n in ((n > 0 ? [0] : []) + one).map { pow((Double(n) + $0) / Double(count), count > 1 ? 1 / 1.25 : 1) } }
     }
 
@@ -767,6 +802,22 @@ extension Ruffle {
     }
 }
 
+extension FittingBody {
+    /// Points beside covered ones. A strong bend splits four-sided faces, and their weight keeps both halves of a face out of sight that is hidden as a whole.
+    /// No face that is in sight at rest is hidden through them, whole or split.
+    func edge(of covered: Set<UInt64>) -> Set<UInt64> {
+        var edge = Set<UInt64>(), shown = [[UInt64]]()
+        for face in faces {
+            let own = face.map { ids[$0] }, count = own.count { covered.contains($0) }
+            if count > 0, 2 * count >= own.count { edge.formUnion(own) } else if count > 0 { shown.append(own) }
+        }
+        edge.subtract(covered)
+        // One covered corner and two with this weight would be enough for a triangle.
+        for face in shown where face.count(where: edge.contains) > 1 { edge.subtract(face) }
+        return edge
+    }
+}
+
 public extension DocumentSnapshot {
     /// The ruffles that a figure wears, in the order they were put on.
     func ruffles(on id: ObjectID) -> [ObjectID] {
@@ -774,19 +825,22 @@ public extension DocumentSnapshot {
         return objectOrder.filter { objects[$0]?.ruffle != nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
     }
 
-    /// Gathers cloth around a figure. With `replacing`, a ruffle that is there is made again. What lies over it is fitted again, so that it stays on top.
-    func ruffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
-        let made = try oneRuffleCommand(ruffle, on: wearer, id: new, replacing: old), known = ruffles(on: wearer)
+    /// Gathers cloth around a figure. With `replacing`, a ruffle that is there is made again. A new color, print or limit leaves its bones and weights alone.
+    /// Any other change makes them anew, and `newBones` tells how many came that were not there, such as those that somebody took out for a game.
+    /// What lies over it is fitted again, so that it stays on top.
+    func ruffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int, newBones: Int) {
+        let isLook = old.flatMap { objects[$0]?.ruffle }?.differsOnlyInLook(from: ruffle) == true
+        let made = try oneRuffleCommand(ruffle, on: wearer, id: new, replacing: old, isLook: isLook), known = ruffles(on: wearer)
         let above = known.filter { $0 != old && objects[$0]?.ruffle?.place == ruffle.place && Self.lies($0, over: old, ruffle, in: known, scene: self) }.sorted { objects[$0]!.ruffle!.over < objects[$1]!.ruffle!.over }
         guard !above.isEmpty else { return made }
         var scene = try DocumentReducer.apply(command: made.command, to: self, selection: .init()).get().snapshot, commands = [made.command]
         for id in above {
-            let next = try scene.oneRuffleCommand(objects[id]!.ruffle!, on: wearer, replacing: id)
+            let next = try scene.oneRuffleCommand(objects[id]!.ruffle!, on: wearer, replacing: id, isLook: isLook)
             scene = try DocumentReducer.apply(command: next.command, to: scene, selection: .init()).get().snapshot
             commands.append(next.command)
         }
-        if scene.skeletons != skeletons { return (change(to: scene, label: made.command.undoLabel), made.id, made.triangles) }
-        return (.batch(commands: commands, label: made.command.undoLabel), made.id, made.triangles)
+        if scene.skeletons != skeletons { return (change(to: scene, label: made.command.undoLabel), made.id, made.triangles, made.newBones) }
+        return (.batch(commands: commands, label: made.command.undoLabel), made.id, made.triangles, made.newBones)
     }
 
     /// Whether a ruffle that is there lies over another, which is new when it has no ID.
@@ -796,7 +850,7 @@ public extension DocumentSnapshot {
         return other.flatMap { order.firstIndex(of: $0) }.map { order.firstIndex(of: id)! > $0 } ?? false
     }
 
-    private func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
+    private func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil, isLook: Bool) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int, newBones: Int) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, let known = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("Choose a character with bones for the ruffles.")
         }
@@ -819,7 +873,7 @@ public extension DocumentSnapshot {
         }
         let isOver = under.contains { objects[$0]?.ruffle?.place == ruffle.place }, isDetailed = mesh.faceCount > 4000
         var made = Ruffle.Cloth()
-        for detail in Ruffle.Detail.all.dropFirst(isDetailed ? 0 : 3) {
+        for detail in Ruffle.Detail.all.dropFirst(isDetailed ? 0 : 5) {
             made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isOver: isOver, detail: detail)
             if made.garment.triangleCount <= ruffle.triangles ?? .max { break }
         }
@@ -869,8 +923,11 @@ public extension DocumentSnapshot {
         // Skirts that swing have bones of their own, and a change keeps those it can. What lies over such a skirt goes with its bones, so that nothing comes through.
         let used = old.map { ruffleBones(of: $0, on: rig) } ?? [], alone = used.subtracting(others.filter { $0 != old }.flatMap { ruffleBones(of: $0, on: rig) })
         let below = under.lazy.filter { objects[$0]?.ruffle?.place == ruffle.place }.map { self.ruffleBones(of: $0, on: rig) }.first { !$0.isEmpty } ?? []
-        var start = self, after = rig
-        if ruffle.place == .waist, ruffle.moving != nil || !used.isEmpty || !below.isEmpty {
+        var start = self, after = rig, newBones = 0
+        let same = isLook ? old.flatMap { samePulls(of: $0, on: cloth, rig: rig) } : nil
+        if let same {
+            made.garment.pulls = same
+        } else if ruffle.place == .waist, ruffle.moving != nil || !used.isEmpty || !below.isEmpty {
             let mine = below.isEmpty && ruffle.moving != nil ? rig.joints.filter { used.contains($0.id) } : [], kept = Set(mine.map(\.id))
             // Without its own bones, which may get new places.
             var bare = rig
@@ -890,10 +947,20 @@ public extension DocumentSnapshot {
                 fresh = Ruffle.hanging(Array(made.garment.points.prefix(lining)), &layers, on: body, world: world, rig: bare, hips: top, names: names, known: known)
                 made.garment.pulls.replaceSubrange(0..<lining, with: layers)
             }
-            start = try laying(fresh, insteadOf: alone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)
-            after = start.skeletons[rig.id] ?? rig
-            let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) }), order = bare.joints.map(\.id) + fresh.map(\.id)
-            made.garment.pulls = made.garment.pulls.map { moved($0) { numbers[order[$0]] ?? 0 } }
+            let missing = fresh.count { joint in !rig.joints.contains { $0.id == joint.id } }
+            if isLook, missing > 0, let old {
+                // Bones were taken out since. They stay out, and the new cloth hangs on those that are left, as the old one did.
+                let was = layer(of: old, on: rig, world: world, all: true), points = made.garment.points
+                made.garment.pulls = Ruffle.following(Array(points.prefix(lining)), on: was.filter { !$0.isLining }.map { ($0.point, $0.pull) }, reach: body.height * 0.03) ?? Array(made.garment.pulls.prefix(lining))
+                let inner = Array(points.dropFirst(lining)), below = was.filter(\.isLining)
+                made.garment.pulls += Ruffle.following(inner, on: (below.isEmpty ? was : below).map { ($0.point, $0.pull) }, reach: body.height * 0.03) ?? inner.map { _ in made.garment.pulls[0] }
+            } else {
+                if old.flatMap({ objects[$0]?.ruffle?.moving }) != nil { newBones = missing }
+                start = try laying(fresh, insteadOf: alone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)
+                after = start.skeletons[rig.id] ?? rig
+                let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) }), order = bare.joints.map(\.id) + fresh.map(\.id)
+                made.garment.pulls = made.garment.pulls.map { moved($0) { numbers[order[$0]] ?? 0 } }
+            }
         }
         let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.garment.pulls))
         commands.append(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)))
@@ -911,12 +978,14 @@ public extension DocumentSnapshot {
             // With two skirts only what both of them cover goes, so that either can be taken off.
             let shared = others.contains { $0 != old && objects[$0]?.kind.meshData?.hasBloomers == true }
             let covered = shared ? made.covered.intersection(data.coveredPoints(under: MeshObjectData.bloomersTitle)) : made.covered
-            commands += hiding(body.whole(covered), on: wearer, data, title: MeshObjectData.bloomersTitle)
+            commands += hiding(body.whole(covered), beside: body.whole(body.edge(of: covered)), on: wearer, data, title: MeshObjectData.bloomersTitle)
         }
+        // A belt lies on top of a skirt, also when the skirt comes later. It is laid on the figure as it is now, with the bones of a skirt that swings.
+        if ruffle.place == .waist { commands += try start.layingStraps(on: wearer, after: commands, onlyHips: true) }
         let label = before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"
-        guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount) }
+        guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount, newBones) }
         // One change from here to the finished cloth, as for hair with bones.
         let scene = try DocumentReducer.apply(command: .batch(commands: commands, label: label), to: start, selection: .init()).get().snapshot
-        return (change(to: scene, label: label), id, made.garment.triangleCount)
+        return (change(to: scene, label: label), id, made.garment.triangleCount, newBones)
     }
 }

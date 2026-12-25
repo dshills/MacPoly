@@ -1857,13 +1857,21 @@ public final class DocumentEditorState {
         return currentPacket.flatMap { $0.sceneBounds.isValid ? $0.sceneBounds.center : nil } ?? .zero
     }
 
+    /// Opens a project where it was last looked at from, or on its own shot when nothing can be seen from there.
+    func resume(_ view: EditorCameraState) {
+        guard let packet = currentPacket else { editorCamera = view; return reevaluateScene() }
+        guard let view = view.resumed(in: packet) else { return adoptOpeningView() }
+        editorCamera = view
+        reevaluateScene()
+    }
+
     /// Opens a saved project on its own shot, or on everything when it has none, instead of on
     /// wherever another project was last viewed from. The view stays free to move.
     func adoptOpeningView() {
         let shot = snapshot.renderSettings.activeCameraID.flatMap { snapshot.objects[$0] }
         if let shot, let camera = shot.kind.cameraData,
-           let view = EditorCameraState(from: snapshot.worldMatrix(objectID: shot.id), camera: camera,
-                                        subject: openingSubject) {
+           let view = EditorCameraState(from: snapshot.worldMatrix(objectID: shot.id), camera: camera, subject: openingSubject,
+                                        focus: camera.optics.focus?.isEnabled == true ? cameraView.liveDistance(shot.id, in: self) : nil, in: currentPacket) {
             editorCamera = view
         } else if let bounds = currentPacket?.sceneBounds, bounds.isValid {
             editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio)

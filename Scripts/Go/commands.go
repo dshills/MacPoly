@@ -476,6 +476,7 @@ func (s *Scene) MeshPositions(fields MeshPositionsFields) error {
 type MeshEditFields struct {
 	ID        string  `json:"id"`
 	Operation string  `json:"operation"`
+	Part      *string `json:"part,omitempty"`
 	Vertices  []int   `json:"vertices,omitempty"`
 	Edges     []int   `json:"edges,omitempty"`
 	Faces     []int   `json:"faces,omitempty"`
@@ -491,7 +492,7 @@ type MeshEditResult struct {
 	ResultCount int `json:"resultCount"`
 }
 
-// MeshEdit: Runs one mesh operation, such as extrude or bevel, on part of a mesh.
+// MeshEdit: Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
 func (s *Scene) MeshEdit(fields MeshEditFields) (MeshEditResult, error) {
 	var result MeshEditResult
 	err := s.Command("mesh.edit", fields, &result)
@@ -1372,7 +1373,7 @@ type CharacterRuffleResult struct {
 	Triangles int    `json:"triangles"`
 }
 
-// CharacterRuffle: Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
+// CharacterRuffle: Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), creases (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
 func (s *Scene) CharacterRuffle(fields CharacterRuffleFields) (CharacterRuffleResult, error) {
 	var result CharacterRuffleResult
 	err := s.Command("character.ruffle", fields, &result)
@@ -1402,7 +1403,7 @@ type CharacterHandsResult struct {
 	Notes    []string         `json:"notes"`
 }
 
-// CharacterHands: Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.
+// CharacterHands: Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers.
 func (s *Scene) CharacterHands(fields CharacterHandsFields) (CharacterHandsResult, error) {
 	var result CharacterHandsResult
 	err := s.Command("character.hands", fields, &result)
@@ -1441,7 +1442,7 @@ func (s *Scene) CharacterDress(fields CharacterDressFields) (CharacterDressResul
 type CharacterStrapFields struct {
 	SkeletonID string  `json:"skeletonID"`
 	ID         *string `json:"id,omitempty"`
-	StrapSet   *string `json:"strapSet,omitempty"` // corset, shoulders, belt, thigh, cuffs, boots
+	StrapSet   *string `json:"strapSet,omitempty"` // corset, shoulders, belt, thigh, cuffs, bracers, boots
 	Strap      any     `json:"strap,omitempty"`
 	Remove     *bool   `json:"remove,omitempty"`
 }
@@ -1452,7 +1453,7 @@ type CharacterStrapResult struct {
 	Triangles int              `json:"triangles"`
 }
 
-// CharacterStrap: Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks.
+// CharacterStrap: Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks.
 func (s *Scene) CharacterStrap(fields CharacterStrapFields) (CharacterStrapResult, error) {
 	var result CharacterStrapResult
 	err := s.Command("character.strap", fields, &result)
@@ -1893,7 +1894,7 @@ type MaterialSetFields struct {
 	Settings   any     `json:"settings,omitempty"`
 }
 
-// MaterialSet: Renames a material or changes its settings.
+// MaterialSet: Renames a material or changes its settings. materials.list shows the IDs.
 func (s *Scene) MaterialSet(fields MaterialSetFields) error {
 	return s.Command("material.set", fields, nil)
 }

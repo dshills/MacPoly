@@ -104,7 +104,7 @@ struct LiveAgentCaption: View {
 
     private var controlDetail: String {
         switch session.control {
-        case .watching, .together: session.current?.text ?? (session.steps.isEmpty ? "Ready when you ask for something" : showsSteps ? "Waiting for the next step" : session.steps.last!.text)
+        case .watching, .together: session.current?.text ?? (session.steps.isEmpty ? "Ready when you ask for something" : showsSteps ? "Waiting for the next step" : session.steps.last!.line)
         case .paused: agent.isWaiting ? "Waiting to go on" : "Nothing changes until you resume"
         case .yours: agent.isWaiting ? "\(session.name) is waiting for you to hand back" : "Hand back when you're ready"
         }
@@ -156,14 +156,14 @@ private struct AgentStepList: View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(steps.suffix(4)) { step in
                 HStack(spacing: 8) {
-                    Image(systemName: step.isRemark ? "quote.opening" : step.state == .failed ? "exclamationmark.circle" : "checkmark")
+                    Image(systemName: step.isRemark ? "quote.opening" : step.state == .failed ? "exclamationmark.circle" : step.state == .stopped ? "stop.circle" : "checkmark")
                         .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).frame(width: 14)
-                    Text(step.text).font(step.isRemark ? .system(size: 12).italic() : .system(size: 12)).lineLimit(2)
+                    Text(step.line).font(step.isRemark ? .system(size: 12).italic() : .system(size: 12)).lineLimit(2)
                 }
                 .foregroundStyle(step.id == steps.last?.id ? .primary : .secondary)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(step.state == .failed ? "Did not work: \(step.text)" : step.text)
+                .accessibilityLabel(step.state == .failed ? "Did not work: \(step.text)" : step.line)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
