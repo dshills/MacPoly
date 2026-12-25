@@ -309,7 +309,9 @@ extension Ruffle {
                 let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0, size = half * between(sizes, at) * grown
                 // The corners at an opening are round.
                 let end = isOpen ? max(0, 1 - min(x, Double(folds) - x) / 1.1) : 0
-                let far = scale(base), down = (start + long * t - (isOverskirt ? 0 : step * 0.55 * end * end * (layer == 0 ? t : 1)) + between(lows, at) * ruffled * 0.09 * t0 - size * 0.40 * cos(wave)) * far + more
+                // The top of a layer rises along below the one above, but never past the seam.
+                let raised = isOverskirt ? 0 : step * 0.55 * end * end
+                let far = scale(base), down = (start + long * t - raised * t - min(raised, start) * (1 - t) + between(lows, at) * ruffled * 0.09 * t0 - size * 0.40 * cos(wave)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
                 let fine = gather(min(x, Double(folds) - 1e-9), t0)
                 let flat = ring.radius(base, max(0, down)) + height * 0.003 + size * (1 - cos(wave)) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + fine.size * height * 0.0055 * (1 - cos(fine.wave))

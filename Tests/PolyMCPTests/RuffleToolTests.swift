@@ -1,4 +1,5 @@
 import PolyCore
+import PolyEvaluation
 @testable import PolyMCP
 import simd
 import XCTest
@@ -61,6 +62,77 @@ final class RuffleToolTests: XCTestCase {
         _ = try await host.undo()
         let undone = await host.readSnapshot()
         XCTAssertEqual(undone.semanticHash(), before.semanticHash(), "in the same step")
+    }
+
+    /// Whatever is changed on a skirt after the figure was posed in a clip, its top stays at the waist and it covers as much as before.
+    func testAChangeAfterThePoseKeepsASkirtInPlace() async throws { try await change(from: 0.7) }
+    /// The same when the skirts get bones only after the pose.
+    func testSwingAfterThePoseKeepsASkirtInPlace() async throws { try await change(from: 0) }
+
+    private func change(from swing: Double) async throws {
+        try await call("character_add", #"{"name":"Hero","detail":"medium","moves":["idle"]}"#)
+        try await call("character_dress", #"{"character":"Hero","pieces":["boots"]}"#)
+        try await call("character_strap", #"{"character":"Hero","set":"belt"}"#)
+        try await call("character_ruffle", #"{"character":"Hero","action":"add","place":"waist","layers":3,"swing":\#(swing)}"#)
+        try await call("character_ruffle", #"{"character":"Hero","action":"add","place":"waist","layers":1,"length":1.5,"opening":0.3,"swing":\#(swing),"over":1}"#)
+        var scene = await host.readSnapshot()
+        let rig = try XCTUnwrap(scene.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices(), up = simd_normalize(body.up)
+        for (side, bone) in [("L", body.left), ("R", body.right)] {
+            let goal = SceneObject(name: "Grip \(side)", collectionID: scene.rootCollectionID, transform: Transform(translation: rest[bone.hand]!.transformPoint(.zero) + up * 0.2), kind: .empty)
+            _ = try await host.applyCommand(.addObject(object: goal, mesh: nil, meshName: nil), label: nil)
+            try await call("rig_add_ik", #"{"skeleton":"Hero Rig","endEffectorJoint":"\#(bone.hand.uuidString)","targetObject":"Grip \#(side)"}"#)
+        }
+        let down = -up * 0.28, wide = simd_normalize(simd_cross(up, body.forward)) * 0.25
+        func text(_ v: SIMD3<Double>) -> String { "[\(v.x),\(v.y),\(v.z)]" }
+        let names = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.name) }), root = try XCTUnwrap(rig.joints.first { $0.parentJointID == nil }).name
+        print("BONES", root, names[body.hips] ?? "", rig.ikConstraints.map(\.name))
+        try await call("rig_animate", #"{"skeleton":"Hero Rig","clip":"Match","keys":[{"frame":0,"moves":[{"bone":"\#(names[body.hips]!)","offset":\#(text(down))},{"bone":"Foot.L","offset":\#(text(wide))},{"bone":"Foot.R","offset":\#(text(-wide))}]}]}"#)
+        /// The top and the hem of every skirt above the hips, as the clip shows them.
+        func heights() async throws -> [String: SIMD2<Double>] {
+            scene = await host.readSnapshot()
+            let rig = try XCTUnwrap(scene.skeletons[rig.id]), clip = try XCTUnwrap(scene.clips.values.first { $0.name == "Match" }), pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: 0).pose
+            let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose), curves: scene.rigCurves, inOwnSpace: true).jointWorldMatrices
+            let rest = rig.restWorldMatrices(), skin = rig.joints.map { worlds[$0.id]! * rest[$0.id]!.inverse }, hips = simd_dot(worlds[body.hips]!.transformPoint(.zero), up)
+            return try Dictionary(uniqueKeysWithValues: scene.objectOrder.filter { scene.objects[$0]?.ruffle != nil }.map { id in
+                let object = scene.objects[id]!, data = object.kind.meshData!, pulls = try XCTUnwrap(data.skinBinding).vertexWeights, world = scene.matrix(of: id, asSeenBy: rig)
+                let all = scene.meshes[data.meshID]!.vertices.map { vertex -> Double in
+                    let p = world.transformPoint(SIMD3<Double>(pgVec3d: vertex.position)), pull = pulls[vertex.id]!
+                    return simd_dot((0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(pull.jointIndices[$1])].transformPoint(p) * Double(pull.weights[$1]) }, up) - hips
+                }
+                return (object.name, SIMD2(all.max()!, all.min()!))
+            })
+        }
+        let first = try await heights()
+        print("HEIGHTS posed", first)
+        for name in first.keys.sorted() {
+            for change in [#""swing":0"#, #""swing":0.7"#, #""stiffness":0.6"#, #""layers":2"#, #""flare":0.2"#, #""bloomers":false"#, #""bloomers":true"#, #""seed":4"#] {
+                let before = await host.readSnapshot(), old = try await heights()
+                try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"\#(name)",\#(change)}"#)
+                let now = try await heights()
+                print("HEIGHTS", name, change, now)
+                for (piece, height) in now {
+                    XCTAssertEqual(height.x, first[piece]!.x, accuracy: 0.03, "\(change) on \(name): the top of \(piece) stays at the waist")
+                    XCTAssertEqual(height.y, old[piece]!.y, accuracy: 0.2, "\(change) on \(name): \(piece) hangs as before")
+                }
+                _ = try await host.undo()
+                let undone = await host.readSnapshot()
+                XCTAssertEqual(undone.semanticHash(), before.semanticHash(), "\(change) in one step")
+                _ = try await host.redo()
+            }
+        }
+    }
+
+    /// The corners of the layers at an opening are round, and no layer rises past the seam for it.
+    func testOpenSkirtsEndAtTheWaist() async throws {
+        try await call("character_add", #"{"name":"Hero","detail":"medium"}"#)
+        for (layers, opening, length) in [(1, 0.3, 1.5), (2, 0.3, 1.5), (2, 0.1, 1.5), (3, 0.3, 1), (5, 0.3, 1), (5, 0.05, 1)] {
+            try await call("character_ruffle", #"{"character":"Hero","action":"add","place":"waist","layers":\#(layers),"length":\#(length),"opening":\#(opening)}"#)
+            let scene = await host.readSnapshot(), rig = try XCTUnwrap(scene.skeletons.values.first), body = try HumanBones(rig), up = simd_normalize(body.up), hips = rig.restWorldMatrices()[body.hips]!.transformPoint(.zero)
+            let object = try XCTUnwrap(scene.objects.values.first { $0.ruffle != nil }), mesh = try XCTUnwrap(scene.meshes[object.kind.meshData!.meshID]), world = scene.matrix(of: object.id, asSeenBy: rig)
+            let top = mesh.vertices.map { simd_dot(world.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) - hips, up) }.max() ?? 1
+            XCTAssertLessThan(top, 0.1, "\(layers) layers open by \(opening)")
+            _ = try await host.undo()
+        }
     }
 
     func testWrongSettingsAreRefusedAndChangeNothing() async throws {
