@@ -164,8 +164,10 @@ final class AnimeLookTests: XCTestCase {
         }
         func row(_ bytes: [UInt8]) -> [Int] { (0..<size).map { Int(bytes[(120 * size + $0) * 4 + 1]) } }
         for (view, bytes) in zip(["live", "final"], try both(0) { _ in }) { XCTAssertLessThan(row(bytes).min()!, 60, view) }
-        for (view, bytes) in zip(["live", "final"], try both(0.25) { _ in }) {
+        let lone = try both(0.25) { _ in }
+        for (view, bytes) in zip(["live", "final"], lone) {
             print("ANIME haze \(view): darkest \(row(bytes)[30..<210].min()!)")
+            XCTAssertEqual(row(bytes)[0], row(lone[view == "live" ? 1 : 0])[0], accuracy: 4, "Both views put haze over an empty background")
             XCTAssertGreaterThan(row(bytes)[30..<210].min()!, 110, "\(view): haze lies over the line too")
         }
         func spread(_ bytes: [UInt8]) -> Int { let middle = row(bytes)[100..<140]; return middle.max()! - middle.min()! }
@@ -173,6 +175,65 @@ final class AnimeLookTests: XCTestCase {
         for (view, bytes) in zip(["live", "final"], try both(0) { ($0.speckle, $0.speckleSize) = (1, 0.05) }) {
             print("ANIME flecks \(view): \(spread(bytes))")
             XCTAssertGreaterThan(spread(bytes), 25, view)
+        }
+    }
+
+    /// A box on a floor gets soft dark along its foot, and the storybook look quiets colors, alike in both views.
+    func testSoftShadeAndStorybook() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 240
+        func both(_ contact: Double, _ look: ColorGradeLook = .neutral) throws -> [[UInt8]] {
+            let part = drawn("Part", [0.7, 0.2, 0.2], .cloth) {
+                ($0.tones, $0.rim, $0.gradient, $0.paper, $0.foldShade, $0.folds, $0.line, $0.shadowEdge, $0.receivedShadow, $0.bounce) = (2, 0, 0, 0, 0, 0, 0, -1, 0, 0)
+                ($0.contact, $0.contactSize) = (contact, 0.4)
+            }
+            var made = scene([(.cube(size: [6, 0.1, 6]), .identity, part), (.cube(size: [1, 1, 1]), Transform(translation: [0, 0.55, 0]), part)], sun: [1, 6, 4])
+            made.environment.postProcess.colorLook = look
+            let shot = packet(made, from: [0, 2.5, 7], to: [0, 0.3, 0], lens: 60, aspect: 1)
+            return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+        }
+        let plain = try both(0), shaded = try both(1), quiet = try both(0, .storybook)
+        // The front edge of the floor, far away from the box.
+        let open = try XCTUnwrap((0..<size).last { Int(plain[0][($0 * size + 120) * 4]) > Int(plain[0][($0 * size + 120) * 4 + 2]) + 40 }) - 12
+        for (view, k) in [("live", 0), ("final", 1)] {
+            let drops = (0..<size).map { Int(plain[k][($0 * size + 120) * 4]) - Int(shaded[k][($0 * size + 120) * 4]) }
+            print("ANIME soft shade \(view): up to \(drops.max()!), in the foreground \(drops[open])")
+            XCTAssertGreaterThan(drops.max()!, 15, view)
+            XCTAssertLessThan(drops[open], 4, "\(view): open ground stays as it is")
+            let at = (open * size + 120) * 4, was = plain[k], now = quiet[k]
+            XCTAssertLessThan(Int(now[at]) - Int(now[at + 2]), Int(was[at]) - Int(was[at + 2]), "\(view): storybook is quieter")
+        }
+        let apart = zip(shaded[0], shaded[1]).filter { abs(Int($0) - Int($1)) > 12 }.count
+        print("ANIME soft shade: \(apart) of \(size * size * 4) values differ between the views")
+        XCTAssertLessThan(apart, size * size * 4 / 50)
+        let foot = (open * size + 120) * 4
+        for c in 0..<3 { XCTAssertEqual(Int(quiet[0][foot + c]), Int(quiet[1][foot + c]), accuracy: 6) }
+    }
+
+    /// A drawn card shows the color that was picked under every film curve, in both views. A realistic one keeps its curve.
+    /// AgX cannot show the strongest colors at all, so it gets a little more room.
+    func testDrawnColorsStayAsPicked() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 64
+        func shown(_ v: Double) -> Int { Int((255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055)).rounded()) }
+        for color in [SIMD3(0.89, 0.53, 0.37), SIMD3(0.75, 0.42, 0.07), SIMD3(0.45, 0.03, 0.05), SIMD3(0.9, 0.9, 0.9)] {
+            for curve in ToneMapperMode.allCases {
+                for preset in [AnimeLook.Preset.flat, .skin] {
+                    let card = drawn("Card", color, preset) { ($0.gradient, $0.paper, $0.rim, $0.bounce, $0.line) = (0, 0, 0, 0, 0) }
+                    var made = scene([(.cube(size: [6, 6, 0.1]), .identity, card)], sun: [0, 0, 6])
+                    for (id, object) in made.objects {
+                        if case .light(var light) = object.kind { light.color = [1, 1, 1]; made.objects[id]?.kind = .light(light) }
+                    }
+                    made.environment.postProcess.toneMapper = curve
+                    let shot = packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), at = (32 * size + 32) * 4
+                    let pictures = [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+                    for (view, bytes) in zip(["live", "final"], pictures) {
+                        for c in 0..<3 { XCTAssertEqual(Int(bytes[at + c]), shown(color[c]), accuracy: curve == .agx ? 8 : 4, "\(view), \(curve), \(preset), \(color)") }
+                    }
+                }
+            }
         }
     }
 

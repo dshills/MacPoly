@@ -24,7 +24,10 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `borders` | Draw a line where this material meets another one on the same object. Both materials have to allow it. |
 | `seamLines` | Draw an inner line along every edge that is marked as a seam. |
 | `sharpLines` | Draw an inner line along every edge that is marked as sharp. |
+| `bounce` | Warm light from the ground on the shadow side. From 0.0 to 1.0. |
 | `calm` | Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. |
+| `contact` | Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0. |
+| `contactSize` | How far the soft shade reaches, in meters. From 0.001 to 10.0. |
 | `fade` | Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. |
 | `foldShade` | Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. |
 | `foldSize` | How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. |
@@ -32,7 +35,7 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `gradient` | A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. |
 | `inkColor` | The color of the lines. Linear red, green and blue, 0 to 1. |
 | `innerLine` | Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. |
-| `innerTint` | 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0. |
+| `innerTint` | 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. |
 | `lampLight` | How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. |
 | `line` | Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. |
 | `paper` | A quiet, uneven pigment as on paper. From 0.0 to 1.0. |
@@ -49,9 +52,13 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `speckleSize` | How large one fleck is, in meters. From 0.0001 to 10.0. |
 | `tones` | 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. |
 
+**Color.** A drawn surface shows exactly the color you pick on its lit side, whichever film curve the scene uses. Only AgX cannot reach the very strongest colors and comes as close as it can. Realistic objects beside it keep the curve.
+
 **Lights.** One light draws the shadow shape: the first sun with shadows, or else the strongest light. A second sun becomes the rim light. Lamps make stepped pools of light.
 
-**Far away.** Haze softens the lines along with their surfaces. Set it under Atmosphere in the scene's light, in the color of the sky, so that a distant castle lies back and the figure stands out.
+**Far away.** Haze makes lines paler and thinner along with their surfaces. Set it under Atmosphere in the scene's light, in the color of the sky, so that a distant castle lies back and the figure stands out.
+
+**The whole picture.** The film look *Storybook* quiets all colors and lays one warm light over them. Scripts pass `colorLook` as `storybook` to `configure_post_process`, and `filmGrain` for the grain of paper.
 
 **Paint the shadow.** The fourth value of a painted corner color moves the shadow edge and leaves the color alone: 1 is neutral, lower values pull the shadow over that place. Scripts pass four values per corner in `colors`.
 

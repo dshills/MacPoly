@@ -97,7 +97,7 @@ struct AnimeLook {
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
     float innerTint;     // how far inner lines take the color of their surface
-    float speckle, speckleSize, lamps;
+    float speckle, speckleSize, lamps, bounce, contact, contactSize;
     float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
     float3 ink, center, extent;
 };
@@ -135,6 +135,9 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.speckle = as_type<float>(r[17].x);
     a.speckleSize = max(as_type<float>(r[17].y), 1e-5f);
     a.lamps = as_type<float>(r[18].x);
+    a.bounce = as_type<float>(r[18].y);
+    a.contact = as_type<float>(r[19].x);
+    a.contactSize = as_type<float>(r[19].y);
     return a;
 }
 
@@ -248,6 +251,8 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     float inside = mix(mix(0.80f, 1.10f, smoothstep(-1.0f, a.shadowEdge, h)), mix(0.86f, 1.05f, smoothstep(a.shadowEdge, 0.9f, h)), lit);
     inside *= mix(0.90f, 1.03f, 0.5f + 0.5f * n.y) * mix(1.0f, 0.88f, pow(1.0f - saturate(dot(n, V)), 2.0f));
     c *= mix(1.0f, inside, a.gradient);
+    // Light thrown back by the ground warms the shadow side from below.
+    c += base * float3(0.34f, 0.17f, 0.10f) * a.bounce * smoothstep(0.55f, -0.75f, n.y) * (1.0f - 0.75f * lit);
     if (a.shine == 1u) {
         float nh = dot(N, animeUnit(L + V, N)), edge = 1.0f - 0.22f * a.shineSize * a.shineSize - 0.003f;
         float w = max(turn * 0.6f, 0.002f + 0.1f * a.softness);
@@ -4897,7 +4902,7 @@ kernel void pathtrace_resolve_srgb_kernel(
     float3 mapped = applyToneMap ? ptApplySelectedToneMap(linearColor, toneMapperCode) : saturate(linearColor);
 
     // V5.1 Cinema Color Grading Look LUT & 35mm Filmic Grain (zero extra pass)
-    uint colorLookCode = (params.flags >> 5u) & 7u;
+    uint colorLookCode = ((params.flags >> 5u) & 7u) | ((params.width >> 13u) & 8u);
     if (colorLookCode != 0u && applyToneMap) {
         float lum = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
         if (colorLookCode == 1u) {
@@ -4937,6 +4942,11 @@ kernel void pathtrace_resolve_srgb_kernel(
             mapped = saturate(mapped * splitTint);
             float3 sCurve = mapped * mapped * (3.0f - 2.0f * mapped);
             mapped = mix(mapped, sCurve, 0.22f);
+        } else if (colorLookCode == 8u) {
+            // Storybook: quiet colors on cream paper, as if one warm light holds the picture together.
+            float3 calm = mix(float3(lum), mapped, mix(0.76f, 0.92f, smoothstep(0.10f, 0.7f, lum)));
+            float3 tint = mix(float3(1.06f, 0.90f, 0.96f), float3(1.10f, 0.90f, 0.79f), smoothstep(0.02f, 0.55f, lum));
+            mapped = saturate(calm * tint + float3(0.006f, 0.0035f, 0.0045f) * (1.0f - lum));
         } else if (colorLookCode == 7u) {
             // V6.0 Golden Hour editorial film: champagne highlights, honey midtones, soft rose-violet shadows
             float3 splitTint = mix(float3(0.98f, 0.93f, 1.06f), float3(1.11f, 1.03f, 0.86f), smoothstep(0.06f, 0.74f, lum));

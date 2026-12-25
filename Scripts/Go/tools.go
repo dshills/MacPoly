@@ -613,8 +613,14 @@ type MaterialAnimeTool struct {
 	AccentEdge *float64 `json:"accentEdge,omitempty"`
 	// Draw a line where this material meets another one on the same object. Both materials have to allow it.
 	Borders *bool `json:"borders,omitempty"`
+	// Warm light from the ground on the shadow side. From 0.0 to 1.0.
+	Bounce *float64 `json:"bounce,omitempty"`
 	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
 	Calm *float64 `json:"calm,omitempty"`
+	// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0.
+	Contact *float64 `json:"contact,omitempty"`
+	// How far the soft shade reaches, in meters. From 0.001 to 10.0.
+	ContactSize *float64 `json:"contactSize,omitempty"`
 	// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
 	Fade *float64 `json:"fade,omitempty"`
 	// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
@@ -629,7 +635,7 @@ type MaterialAnimeTool struct {
 	InkColor []float64 `json:"inkColor,omitempty"`
 	// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
 	InnerLine *float64 `json:"innerLine,omitempty"`
-	// 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.
+	// 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
 	InnerTint *float64 `json:"innerTint,omitempty"`
 	// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
 	LampLight *float64 `json:"lampLight,omitempty"`
@@ -5204,7 +5210,7 @@ type ConfigurePostProcessTool struct {
 	BloomThreshold *float64 `json:"bloomThreshold,omitempty"`
 	// Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
 	ChromaticAberration *float64 `json:"chromaticAberration,omitempty"`
-	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
+	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook.
 	ColorLook *string `json:"colorLook,omitempty"`
 	// Optional camera exposure compensation in EV stops [-6..6].
 	ExposureStops *float64 `json:"exposureStops,omitempty"`

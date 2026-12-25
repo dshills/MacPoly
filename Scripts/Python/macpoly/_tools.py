@@ -349,7 +349,7 @@ class Tools:
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
-    def material_anime(self, *, action: Literal["set", "remove", "inspect"], materials: Sequence[str], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, borders: bool | None = None, calm: float | None = None, fade: float | None = None, fold_shade: float | None = None, fold_size: float | None = None, folds: float | None = None, gradient: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, inner_tint: float | None = None, lamp_light: float | None = None, line: float | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "hair", "leather", "metal", "scenery", "stone", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, seam_lines: bool | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, sharp_lines: bool | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, speckle: float | None = None, speckle_size: float | None = None, tones: int | None = None) -> Any:
+    def material_anime(self, *, action: Literal["set", "remove", "inspect"], materials: Sequence[str], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, borders: bool | None = None, bounce: float | None = None, calm: float | None = None, contact: float | None = None, contact_size: float | None = None, fade: float | None = None, fold_shade: float | None = None, fold_size: float | None = None, folds: float | None = None, gradient: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, inner_tint: float | None = None, lamp_light: float | None = None, line: float | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "hair", "leather", "metal", "scenery", "stone", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, seam_lines: bool | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, sharp_lines: bool | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, speckle: float | None = None, speckle_size: float | None = None, tones: int | None = None) -> Any:
         """Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
 
         action: Operation
@@ -357,7 +357,10 @@ class Tools:
         accent_color: The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
         accent_edge: Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
         borders: Draw a line where this material meets another one on the same object. Both materials have to allow it.
+        bounce: Warm light from the ground on the shadow side. From 0.0 to 1.0.
         calm: Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
+        contact: Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0.
+        contact_size: How far the soft shade reaches, in meters. From 0.001 to 10.0.
         fade: Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
         fold_shade: Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
         fold_size: How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
@@ -365,7 +368,7 @@ class Tools:
         gradient: A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
         ink_color: The color of the lines. Linear red, green and blue, 0 to 1.
         inner_line: Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
-        inner_tint: 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.
+        inner_tint: 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
         lamp_light: How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
         line: Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
         paper: A quiet, uneven pigment as on paper. From 0.0 to 1.0.
@@ -385,7 +388,7 @@ class Tools:
         speckle_size: How large one fleck is, in meters. From 0.0001 to 10.0.
         tones: 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
         """
-        return self._run('material_anime', {"action": action, "materials": materials, "accentColor": accent_color, "accentEdge": accent_edge, "borders": borders, "calm": calm, "fade": fade, "foldShade": fold_shade, "foldSize": fold_size, "folds": folds, "gradient": gradient, "inkColor": ink_color, "innerLine": inner_line, "innerTint": inner_tint, "lampLight": lamp_light, "line": line, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "seamLines": seam_lines, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "sharpLines": sharp_lines, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "speckle": speckle, "speckleSize": speckle_size, "tones": tones})
+        return self._run('material_anime', {"action": action, "materials": materials, "accentColor": accent_color, "accentEdge": accent_edge, "borders": borders, "bounce": bounce, "calm": calm, "contact": contact, "contactSize": contact_size, "fade": fade, "foldShade": fold_shade, "foldSize": fold_size, "folds": folds, "gradient": gradient, "inkColor": ink_color, "innerLine": inner_line, "innerTint": inner_tint, "lampLight": lamp_light, "line": line, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "seamLines": seam_lines, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "sharpLines": sharp_lines, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "speckle": speckle, "speckleSize": speckle_size, "tones": tones})
 
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
@@ -2566,7 +2569,7 @@ class Tools:
         """
         return self._run('add_area_light', {"castsShadows": casts_shadows, "color": color, "height": height, "intensity": intensity, "name": name, "position": position, "range": range, "target": target, "width": width})
 
-    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
+    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour", "storybook"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
         """Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.
 
         anamorphic_glare: Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
