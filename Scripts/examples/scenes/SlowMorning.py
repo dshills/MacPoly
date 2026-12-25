@@ -76,7 +76,8 @@ def build(s):
     mat("Water", rough=.01, image="Vase Tint", transmission=1.0, ior=1.33, emissive=[1, 1, 1], extra=glass)
     steps(*({"op": "material.texture", "materialID": name, "channel": "emissive", "imageID": "Vase Glints"} for name in ("Vase Glass", "Water")))
     mat("Water Surface", (.92, .98, .96, .50), .01, transmission=1.0, ior=1.33, extra=glass)
-    mat("Honey", (.80, .47, .20, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .5}, **honey_look)
+    # A MacPoly that tints by depth: color (.86, .40, .03), tintDepth .5, transmission .92, ior 1.49. The picture multiplies the color, so make it paler or leave it out then.
+    mat("Honey", (.82, .52, .25, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .12}, **honey_look)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
     mat("Twine", (.50, .34, .17), .9)
     mat("Brushed Steel", rough=.27, metal=.72, image=C, emissive=[.045, .048, .052])
@@ -183,14 +184,14 @@ def build(s):
     # ---- Honey --------------------------------------------------------------
     hy = on_cloth(hx, hz, .40)
     # The honey fills the jar to its outer wall, so that light passes two surfaces and not eight. The glass goes on above it.
-    glass = [(.410, .537), (.431, .537), (.407, .585), (.372, .622), (.358, .655), (.358, .690), (.384, .703), (.396, .725), (.390, .750), (.368, .762),
-             (.346, .752), (.336, .720), (.336, .655), (.350, .615), (.386, .572), (.410, .537)]
+    glass = [(.410, .542), (.431, .542), (.407, .585), (.372, .622), (.358, .655), (.358, .690), (.384, .703), (.396, .725), (.390, .750), (.368, .762),
+             (.346, .752), (.336, .720), (.336, .655), (.350, .615), (.386, .572), (.410, .542)]
     put("Honey Jar", turned(glass, 32, lambda i, j, p: (j / 32, 1 - p[1] / .762), pot_wobble(.006, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
-    rolled, slope = 38 * pi / 180, atan2(.114, .736)
+    rolled, slope = 38 * pi / 180, atan2(.148, .736)
     way = (cos(rolled), 0, -sin(rolled))  # the dipper lies across the mouth of the jar, its handle to the back
     axis = (way[0] * cos(slope), -sin(slope), way[2] * cos(slope))
     lean = (acos(axis[1]) * 180 / pi, atan2(axis[0], axis[2]) * 180 / pi, 0)
-    start = sub(add(mul(way, -.368), (0, .762 + .146, 0)), mul(axis, .20))
+    start = sub(add(mul(way, -.368), (0, .762 + .180, 0)), mul(axis, .20))
     land = add(start, mul(axis, .36))
     honey = [(0, 0), (.36, 0), (.42, .015), (.450, .055), (.458, .13), (.458, .26), (.458, .38), (.450, .46), (.427, .531), (.412, .534), (.388, .519), (.33, .513), (.27, .512), (.21, .512), (.15, .512), (.09, .512), (.04, .512), (0, .512)]
     body = turned(honey, 32, lambda i, j, p: (j / 32, 1 - p[1] / .534 if i < 9 else .15 + .5 * (1 - hypot(p[0], p[2]) / .43)), pot_wobble(.006, 9))
@@ -209,21 +210,23 @@ def build(s):
     dipper = turned(head, 16, turned_wood)
     dipper.slots = [1 if max(dipper.points[i][1] for i in f) < .47 else 0 for f in dipper.faces]
     put("Honey Dipper", dipper, ["Beech Wood", "Honeyed Wood"], add(start, (hx, hy, hz)), lean)
-    # Honey clings to the head, sags below it and leaves in a thread.
-    coat = [(0, -.020), (.075, -.014), (.122, .022)] + [(.108 + .042 * sin(pi * (k + .8) / 13.4) + .0085 * cos(tau * (.012 + .0278 * k) / .062), .057 + .0278 * k) for k in range(14)] + [(.075, .445), (.044, .475), (.0, .478)]
+    # One smooth closed coat of honey round the head. It sags, and draws out to a point where the thread leaves.
+    # Coat, thread, drip, honey and glass keep a hair's breadth apart: light must never meet two surfaces in one place.
+    coat = [(0, -.034), (.070, -.030), (.118, -.004)] + [(.122 + .042 * sin(pi * (k + .9) / 9.8), .036 + .046 * k) for k in range(9)] + [(.092, .452), (.050, .484), (.0, .490)]
     cling = turned(coat, 24, lambda i, j, p: (j / 24, .2 + .5 * i / len(coat)))
     done = []
     for p in cling.points:
-        q, out = rotate(p, lean), rotate((p[0], 0, p[2]), lean)
+        a, out = rotate(p, lean), rotate((p[0], 0, p[2]), lean)
         down = max(0.0, -out[1] / .16)
-        sag = down ** 3 * (.050 * exp(-((p[1] - .36) / .07) ** 2) + .034 * exp(-((p[1] - .07) / .07) ** 2) + .010)
-        done.append((q[0], q[1] - sag + .006 * noise(p[1] * 9, out[0] * 9), q[2]))
+        sag = down ** 3 * (.030 * exp(-((p[1] - .36) / .08) ** 2) + .010) + (.075 * exp(-((a[0] + start[0] - land[0]) ** 2 + (a[2] + start[2] - land[2]) ** 2) / .042 ** 2) if out[1] < 0 else 0)
+        done.append((a[0], a[1] - sag, a[2]))
     cling.points = done
     put("Honey on the Dipper", cling, "Honey", add(start, (hx, hy, hz)), smooth=1)
-    fall = [(land[0], y, land[2]) for y in (land[1] - .13, land[1] - .19, land[1] - .23, .62, .56, .53, .515)]
-    put("Honey Thread", pipe(fall, lambda t: .010 + .034 * smoothstep(.35, 0, t) ** 2 + .020 * smoothstep(.85, 1, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
-    run = curve([(-way[0] * q + .012 * sin(y * 30), y, -way[2] * q) for q, y in ((.392, .775), (.410, .735), (.398, .695), (.386, .655), (.396, .610), (.436, .545), (.466, .440), (.470, .33), (.465, .235))], 4)
-    put("Honey Drip", pipe(run, lambda t: .015 + .010 * smoothstep(.2, 0, t) + .004 * sin(t * 11) + .014 * smoothstep(.82, .97, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
+    top = min(start[1] + p[1] for p in done if hypot(p[0] + start[0] - land[0], p[2] + start[2] - land[2]) < .04)
+    fall = [(land[0], lerp(top + .018, .531, k / 6), land[2]) for k in range(7)]
+    put("Honey Thread", pipe(fall, lambda t: .010 + .008 * smoothstep(.3, 0, t) + .012 * smoothstep(.85, 1, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
+    run = curve([(-way[0] * d + .012 * sin(y * 30), y, -way[2] * d) for d, y in ((.426, .748), (.420, .705), (.412, .655), (.428, .610), (.459, .545), (.480, .455), (.484, .33), (.496, .235))], 4)
+    put("Honey Drip", pipe(run, lambda t: .014 + .006 * smoothstep(.2, 0, t) + .003 * sin(t * 11) + .013 * smoothstep(.82, .97, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
     paper = Sheet()
     paper.rows([[((.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * sin(-.24 + .56 * u), .165 + .275 * v / 5 + .010 * u, (.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * cos(-.24 + .56 * u)) for u in [i / 8 - 1 for i in range(17)]] for v in range(6)],
                lambda i, j, p: (j / 16, 1 - i / 5))

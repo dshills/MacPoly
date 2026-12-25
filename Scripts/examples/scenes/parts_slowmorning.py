@@ -408,7 +408,7 @@ def board_uv(k, along, over):
 
 
 # ---- Honey -----------------------------------------------------------------------
-def honey_maps(folder, name, thin=(255, 206, 104), deep=(236, 160, 58), cloudiness=.4, bubbles=1.0, crystals=.15, foam=1.0, wide=768, high=384, seed=12):
+def honey_maps(folder, name, thin=(255, 220, 146), deep=(240, 182, 92), cloudiness=.4, bubbles=1.0, crystals=.15, foam=1.0, wide=768, high=384, seed=12):
     """Paint honey: name.jpg (color), name-bumps.jpg (normal) and name-shine.jpg (roughness), and return the settings for its material.
     U runs round the jar and repeats, V from the honey's top edge to the bottom. Use it on closed shapes: the renderer deepens the color with the thickness.
     thin, deep: sRGB colors of streaks with less and more density. cloudiness: 0 for clear, 1 for milky honey.
@@ -536,7 +536,7 @@ def crust(folder):
                 glaze = smoothstep(first, first + .17, place) if strip != 9 else 0
                 bark = 1 - glaze
                 step = (q * (15 if strip != 9 else 7) + 1.7 * sw + 1.6 * wa + .8 * l + .3 * a) % 1
-                t = .27 + .05 * n + .06 * p + .03 * a + .03 * f + st[x] * .6 + glaze * (.05 + tint + .13 * top + .11 * n + .22 * ridge * top)
+                t = .27 + .05 * n + .06 * p + .03 * a + .03 * f + st[x] * .6 + glaze * (.08 + tint + .13 * top + .11 * n + .22 * ridge * top)
                 # Thin layers: each ends in a fine ragged line that wanders round the ridge, breaks off and starts again.
                 along = q * 9.5 + 1.2 * wa + 1.0 * sw + .42 * p + .34 * l + .18 * a
                 whole = int(along + 40)
@@ -1102,8 +1102,8 @@ def butter_maps(folder, size=256):
             out = bytearray()
             for x, (w, s, f) in enumerate(zip(next(wavy), next(soft), next(fine))):
                 mark = line[int(x + 9 * w + 16 * (y / size - .5) ** 2 * 4) % size] * clamp(.55 + .8 * s)
-                h[y * size + x] = 1.1 * mark + 1.6 * s + .22 * f
-                out += bytes(int(clamp(c, 0, 255)) for c in mix((246, 212, 142), (255, 233, 180), clamp(.5 + .32 * s + .10 * w + .10 * mark + .05 * f)))
+                h[y * size + x] = 2.0 * mark + 1.6 * s + .22 * f
+                out += bytes(int(clamp(c, 0, 255)) for c in mix((246, 212, 142), (255, 233, 180), clamp(.5 + .32 * s + .10 * w + .20 * mark + .05 * f)))
             yield out
     rows_png(folder / "butter.png", size, size, rows())
     jpeg(folder / "butter.png", 82)
@@ -1140,7 +1140,7 @@ def butter():
     cut((.050, .205, .245), (.205, .101, -.015), (0, 3, 17), .014, 2)
     cut((.050, .200, .240), (.285, .090, .000), (0, -5, 32), .014, 3)
     smear = [[(-.02 + .24 * a + .05 * b * b + .012 * noise(a * 5, b * 3), .004 + .020 * (1 - b * b) * (1 - abs(2 * a - 1) ** 3) * (1 + .5 * noise(a * 7, b * 5, 2)) - .006 * (abs(b) == 1), .19 + .035 * a + .042 * b * (1 - .55 * a) + .010 * noise(a * 6, b, 4)) for a in (i / 7 for i in range(8))] for b in (-1, -.5, 0, .5, 1)]
-    m.rows(smear, lambda i, j, p: (j / 7, i / 16), flip=False)
+    m.rows(smear, lambda i, j, p: (j / 7, i / 16), flip=True)
     return m
 
 
