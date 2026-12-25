@@ -62,6 +62,8 @@ public struct CommandDescriptor: Sendable, Hashable, Codable, Identifiable {
     public let scope: CommandScope
     public let defaultShortcut: KeyShortcut?
     public let menuPath: String?
+    /// Other words that find the command, such as an earlier name.
+    public let searchWords: String?
 
     public init(
         id: String,
@@ -70,7 +72,8 @@ public struct CommandDescriptor: Sendable, Hashable, Codable, Identifiable {
         tooltip: String,
         scope: CommandScope,
         defaultShortcut: KeyShortcut? = nil,
-        menuPath: String? = nil
+        menuPath: String? = nil,
+        searchWords: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -79,6 +82,7 @@ public struct CommandDescriptor: Sendable, Hashable, Codable, Identifiable {
         self.scope = scope
         self.defaultShortcut = defaultShortcut
         self.menuPath = menuPath
+        self.searchWords = searchWords
     }
 }
 
@@ -293,7 +297,7 @@ public final class CommandRegistry: @unchecked Sendable {
         let terms = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
         return allCommands.filter { cmd in
             let shortcut = if let keymap { keymap.shortcut(for: cmd.id) } else { cmd.defaultShortcut }
-            let haystack = "\(cmd.title) \(cmd.category) \(cmd.id) \(cmd.tooltip) \(shortcut?.displayString ?? "")".lowercased()
+            let haystack = "\(cmd.title) \(cmd.category) \(cmd.id) \(cmd.tooltip) \(cmd.searchWords ?? "") \(shortcut?.displayString ?? "")".lowercased()
             return terms.allSatisfy { haystack.contains($0) }
         }
     }
@@ -774,6 +778,9 @@ public final class CommandRegistry: @unchecked Sendable {
             ("rig.copyPose", "Copy Pose", "Copy the pose of the selected bones, or of all bones."),
             ("rig.pastePose", "Paste Pose", "Paste the copied pose."),
             ("rig.pasteMirroredPose", "Paste Mirrored Pose", "Paste the copied pose with left and right swapped."),
+            ("rig.relaxPose", "Relax Pose", "Settle the keyed pose a quarter of the way toward the keys around it."),
+            ("rig.pushPose", "Push Pose", "Make the keyed pose a quarter stronger."),
+            ("rig.carryForward", "Carry Pose Forward", "Give the next key the pose of this frame."),
             ("rig.resetPose", "Reset Pose", "Put the selected bones, or all bones, back to rest."),
             ("animate.motionTrails", "Motion Trails", "Show or hide the path of the selection.")
         ] {
@@ -970,6 +977,11 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        for (id, title, choice) in [("position", "Key Position", KeyChoice.position), ("rotation", "Key Rotation", .rotation), ("scale", "Key Scale", .scale),
+                                    ("wholePose", "Key Whole Pose", .wholePose), ("face", "Key Face", .face), ("onlyKeyed", "Key Only What Has Keys", .onlyKeyed)] {
+            reg.register(CommandDescriptor(id: "animate.key.\(id)", title: title, category: "Animation", tooltip: choice.explanation, scope: .viewport), availability: requireEditable)
+        }
+
         reg.registerCurveCommands(requireEditable: requireEditable)
         reg.registerSceneFiles()
         reg.registerPhysics()
@@ -989,6 +1001,18 @@ public final class CommandRegistry: @unchecked Sendable {
             menuPath: "Render > Render Frame"
         )) { ctx in
             ctx.hasMetalDevice ? .enabled : .disabled(reason: "Rendering is disabled until a valid Metal device exists.")
+        }
+        reg.register(CommandDescriptor(
+            id: "render.compositing",
+            title: "Compositing",
+            category: "Render",
+            tooltip: "Give the render a finished look with color, glow, blur, masks and blending.",
+            scope: .global,
+            menuPath: "View > Compositing",
+            searchWords: "compositor combine render layers aov passes grade look post"
+        )) { ctx in
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            return ctx.hasMetalDevice ? .enabled : .disabled(reason: "Rendering is disabled until a valid Metal device exists.")
         }
 
         return reg

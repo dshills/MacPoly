@@ -19,6 +19,12 @@ public:
     mp_scene *raw;
     explicit Tools(const Scene &scene) : raw(scene.raw) {}
 
+    /// Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+    mp_tool_reply rig_pose_shape(mp_tool_rig_pose_shape_settings settings) const { auto reply = mp_tool_rig_pose_shape(raw, settings); check(raw); return reply; }
+    /// Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+    mp_tool_reply key_set(mp_tool_key_set_settings settings) const { auto reply = mp_tool_key_set(raw, settings); check(raw); return reply; }
+    /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+    mp_tool_reply rig_reduce_bones(mp_tool_rig_reduce_bones_settings settings) const { auto reply = mp_tool_rig_reduce_bones(raw, settings); check(raw); return reply; }
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
     mp_tool_reply cad_link_load(mp_tool_cad_link_load_settings settings) const { auto reply = mp_tool_cad_link_load(raw, settings); check(raw); return reply; }
     /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
@@ -267,8 +273,18 @@ public:
     mp_tool_reply modifier_copy(mp_tool_modifier_copy_settings settings) const { auto reply = mp_tool_modifier_copy(raw, settings); check(raw); return reply; }
     /// List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
+    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    mp_tool_reply composite_graph(mp_tool_composite_graph_settings settings) const { auto reply = mp_tool_composite_graph(raw, settings); check(raw); return reply; }
+    /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+    mp_tool_reply deliver_shots(mp_tool_deliver_shots_settings settings) const { auto reply = mp_tool_deliver_shots(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
+    /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+    mp_tool_reply character_hands(mp_tool_character_hands_settings settings) const { auto reply = mp_tool_character_hands(raw, settings); check(raw); return reply; }
+    /// Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+    mp_tool_reply character_ruffle(mp_tool_character_ruffle_settings settings) const { auto reply = mp_tool_character_ruffle(raw, settings); check(raw); return reply; }
+    /// Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+    mp_tool_reply character_strap(mp_tool_character_strap_settings settings) const { auto reply = mp_tool_character_strap(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
@@ -335,7 +351,7 @@ public:
     mp_tool_reply keyframe_insert(mp_tool_keyframe_insert_settings settings) const { auto reply = mp_tool_keyframe_insert(raw, settings); check(raw); return reply; }
     /// Return evaluated world position, matrix and bounds at a clip frame. rawWorldPosition is the pre-constraint origin.
     mp_tool_reply pose_evaluate(mp_tool_pose_evaluate_settings settings = {}) const { auto reply = mp_tool_pose_evaluate(raw, settings); check(raw); return reply; }
-    /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+    /// Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
     mp_tool_reply render_frame(mp_tool_render_frame_settings settings = {}) const { auto reply = mp_tool_render_frame(raw, settings); check(raw); return reply; }
     /// Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
     mp_tool_reply render_multiview_contact_sheet(mp_tool_render_multiview_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_multiview_contact_sheet(raw, settings); check(raw); return reply; }
@@ -345,7 +361,7 @@ public:
     mp_tool_reply export_glb(mp_tool_export_glb_settings settings) const { auto reply = mp_tool_export_glb(raw, settings); check(raw); return reply; }
     /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
-    /// Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+    /// Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
     mp_tool_reply export_usdz(mp_tool_export_usdz_settings settings) const { auto reply = mp_tool_export_usdz(raw, settings); check(raw); return reply; }
     /// Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
     mp_tool_reply mesh_boolean(mp_tool_mesh_boolean_settings settings) const { auto reply = mp_tool_mesh_boolean(raw, settings); check(raw); return reply; }
@@ -817,9 +833,9 @@ public:
     mp_tool_reply mesh_sculpt_filter(mp_tool_mesh_sculpt_filter_settings settings) const { auto reply = mp_tool_mesh_sculpt_filter(raw, settings); check(raw); return reply; }
     /// Apply an N-fold Radial Symmetry sculpted stroke pattern using the earlier 14 sculpt brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).
     mp_tool_reply sculpt_radial_mandala(mp_tool_sculpt_radial_mandala_settings settings) const { auto reply = mp_tool_sculpt_radial_mandala(raw, settings); check(raw); return reply; }
-    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.
+    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.
     mp_tool_reply render_aov_passes(mp_tool_render_aov_passes_settings settings) const { auto reply = mp_tool_render_aov_passes(raw, settings); check(raw); return reply; }
-    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.
+    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.
     mp_tool_reply compositor_apply_graph(mp_tool_compositor_apply_graph_settings settings) const { auto reply = mp_tool_compositor_apply_graph(raw, settings); check(raw); return reply; }
     /// Attach a V9.5 Blender-parity procedural Geometry Node graph using new V9.5 nodes (helixSpline, spikedTorus, grassyGrid) onto an object.
     mp_tool_reply geonodes_add_v95_preset(mp_tool_geonodes_add_v95_preset_settings settings) const { auto reply = mp_tool_geonodes_add_v95_preset(raw, settings); check(raw); return reply; }

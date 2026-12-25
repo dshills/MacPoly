@@ -48,7 +48,12 @@ enum AutomationEffects {
             guard let id = CollectionID(uuidString: name), scene.collections[id] != nil else { throw EffectRefusal("'lookCollection' must be the ID of an existing collection.") }
             return id
         })
-        return Outcome(command: .setParticles(settings: [id: next]))
+        var after = scene
+        after.objects[id]?.particles = next
+        let shown = after.shownFrames
+        var output = ["timeline": "\(shown.lowerBound) to \(shown.upperBound)"]
+        output["note"] = after.timelineNote(particles: id)
+        return Outcome(output: output, command: .setParticles(settings: [id: next]))
     }
 
     // MARK: Forces

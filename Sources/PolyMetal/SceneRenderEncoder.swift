@@ -2384,8 +2384,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         for skeleton in skeletons {
             let bones = context.hiddenBones.isEmpty ? skeleton.bones : skeleton.bones.filter { !context.hiddenBones.contains($0.jointID) }
             if context.quietSkeletons.contains(skeleton.id) {
-                // One thin, pale line for each bone.
-                for bone in bones {
+                // One thin, pale line for each bone. Those of hair show only while someone works on the armature.
+                for bone in bones where !HairSwing.isHairBone(bone.name) {
                     for end in [bone.headWorld, bone.tailWorld] { lines.append(OverlayVertex(position: relPos(end, cameraPos), color: SIMD4(boneCyanCore.x, boneCyanCore.y, boneCyanCore.z, 0.3))) }
                 }
                 continue

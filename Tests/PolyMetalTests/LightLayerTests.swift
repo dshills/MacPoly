@@ -59,6 +59,17 @@ final class LightLayerTests: XCTestCase {
         XCTAssertTrue(made.values.joined().allSatisfy { $0.min() >= 0 })
     }
 
+    /// The compositing canvas offers every layer, under the same name.
+    func testTheCanvasKnowsEveryLayer() throws {
+        let passes = CompositeRenderPass.all(custom: [])
+        for layer in LightLayer.allCases {
+            let pass = try XCTUnwrap(passes.first { $0.pass == layer.pass }, layer.rawValue)
+            XCTAssertEqual(pass.title, layer.title)
+            XCTAssertEqual(pass.socket, .color)
+            XCTAssertTrue(pass.needsRealistic)
+        }
+    }
+
     func testNamesAreThoseOfTheTracer() {
         XCTAssertTrue(Set(LightLayer.allCases.map(\.pass)).isSubset(of: PTTransportPasses.names))
         XCTAssertEqual(Set(LightLayer.allCases.map(\.pass)).count, LightLayer.allCases.count)

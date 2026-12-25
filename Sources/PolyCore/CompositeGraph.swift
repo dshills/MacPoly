@@ -84,6 +84,8 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
     case legacyGrade(CompositorPipeline)
     case fromDisplay8
     case denoise(radius: Int, strength: Float, guidance: CompositeGuidance)
+    /// Every operation added with the compositing canvas. See `CompositeEffects.swift`.
+    case effect(CompositeEffect)
 
     public var ports: [(name: String, socket: CompositeSocket)] {
         switch self {
@@ -106,6 +108,7 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
         case .vectorBlur: [("Image", .color), ("Vector", .motion)]
         case .straightGrade, .premultiply: [("Image", .straight)]
         case .legacyGrade, .fromDisplay8: [("Image", .display8)]
+        case .effect(let effect): effect.ports.map { ($0.name, $0.socket) }
         default: [("Image", .color)]
         }
     }
@@ -116,6 +119,7 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
         case .alpha, .ellipse, .matte, .crypto, .invert: .mask
         case .straightGrade, .unpremultiply: .straight
         case .legacyGrade, .toDisplay8: .display8
+        case .effect(let effect): effect.kind.output
         default: .color
         }
     }
@@ -124,6 +128,7 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
         switch self {
         case .blur(let r, _), .glare(let r, _, _), .defocus(_, _, let r), .vectorBlur(_, _, let r),
              .denoise(let r, _, _): r
+        case .effect(let effect): effect.halo
         default: 0
         }
     }
@@ -140,6 +145,7 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
     public var requiresFullFrame: Bool {
         switch self {
         case .transform, .distortion, .track, .legacyGrade, .group: true
+        case .effect(let effect): effect.requiresFullFrame
         default: false
         }
     }
@@ -181,6 +187,50 @@ public struct CompositeGraph: Codable, Hashable, Sendable {
     public var links: [NodeLink]
     public var outputs: [CompositeOutput]
 
+    // The compositing canvas. All of these are left out of files that do not use them.
+    /// "Use in renders". Nil and false leave every render as it is.
+    public var isActive: Bool?
+    /// Places of cards on the canvas. Kept outside the nodes, whose bytes are the key of the result cache.
+    public var layout: [NodeID: SIMD2<Double>]?
+    /// Nodes that let their picture through unchanged.
+    public var muted: Set<NodeID>?
+    /// What the source names of input nodes and masks stand for.
+    public var sources: [String: CompositeSource]?
+    /// How the finished picture turns into screen colors. Nil decides by what the graph reads, see `displayTone`.
+    public var tone: CompositeTone?
+
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, canvas, nodes, links, outputs, isActive, layout, muted, sources, tone
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        formatVersion = try c.decode(Int.self, forKey: .formatVersion)
+        canvas = try c.decode(CompositeCanvas.self, forKey: .canvas)
+        nodes = try c.decode([CompositeNode].self, forKey: .nodes)
+        links = try c.decode([NodeLink].self, forKey: .links)
+        outputs = try c.decode([CompositeOutput].self, forKey: .outputs)
+        isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive)
+        layout = try c.decodeIfPresent([NodeID: SIMD2<Double>].self, forKey: .layout)
+        muted = try c.decodeIfPresent([NodeID].self, forKey: .muted).map(Set.init)
+        sources = try c.decodeIfPresent([String: CompositeSource].self, forKey: .sources)
+        tone = try c.decodeIfPresent(CompositeTone.self, forKey: .tone)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(formatVersion, forKey: .formatVersion)
+        try c.encode(canvas, forKey: .canvas)
+        try c.encode(nodes, forKey: .nodes)
+        try c.encode(links, forKey: .links)
+        try c.encode(outputs, forKey: .outputs)
+        try c.encodeIfPresent(isActive, forKey: .isActive)
+        try c.encodeIfPresent(layout, forKey: .layout)
+        try c.encodeIfPresent(muted?.sorted(), forKey: .muted)
+        try c.encodeIfPresent(sources, forKey: .sources)
+        try c.encodeIfPresent(tone, forKey: .tone)
+    }
+
     public init(canvas: CompositeCanvas, nodes: [CompositeNode], links: [NodeLink], outputs: [CompositeOutput]) {
         self.canvas = canvas
         self.nodes = nodes
@@ -202,7 +252,7 @@ public struct CompositeGraph: Codable, Hashable, Sendable {
     }
 
     public func encoded() throws -> Data {
-        try validate()
+        try validateStructure()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)

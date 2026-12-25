@@ -1,6 +1,57 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface RigPoseShapeTool {
+  /** relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. */
+  readonly action: "relax" | "push" | "carry";
+  /** Frame of the pose. */
+  readonly frame: number;
+  /** Armature name or ID. */
+  readonly skeleton: string;
+  /** relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5. */
+  readonly amount?: number;
+  /** Bones to work on. Default all. */
+  readonly bones?: readonly string[];
+  /** Animation name or ID. Default the active one. */
+  readonly clip?: string;
+  /** carry to frame: the last frame whose keys change. */
+  readonly lastFrame?: number;
+  /** Say how many keys would change and change nothing. Default false. */
+  readonly preview?: boolean;
+  /** carry: which later keys change. Default next_key. */
+  readonly to?: "next_key" | "all_later" | "frame";
+}
+
+export interface KeySetTool {
+  /** list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. */
+  readonly action: "list" | "key" | "save" | "remove";
+  /** Bones of the armature. Default all. */
+  readonly bones?: readonly string[];
+  /** Animation name or ID. Default the active one. */
+  readonly clip?: string;
+  /** key: the frame. */
+  readonly frame?: number;
+  /** save: the name of the own set. A set of that name is replaced. */
+  readonly name?: string;
+  /** Objects that the set is about. */
+  readonly objects?: readonly string[];
+  /** selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection. */
+  readonly set?: string;
+  /** Armature name or ID, to work on bones instead of objects. */
+  readonly skeleton?: string;
+}
+
+export interface RigReduceBonesTool {
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** MacPoly picks the bones that show the least until each group is small enough. */
+  readonly limits?: readonly ({ readonly atMost: number; readonly bones: readonly string[]; })[];
+  /** Only say what would happen. Default false. */
+  readonly preview?: boolean;
+  /** Exactly these bones go. */
+  readonly remove?: readonly string[];
+}
+
 export interface CadLinkLoadTool {
   /** Local .cadlink file from MacCad. */
   readonly path: string;
@@ -1278,7 +1329,7 @@ export interface CharacterAddTool {
   readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly nails?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
   /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
@@ -1287,6 +1338,7 @@ export interface CharacterAddTool {
   readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
+  readonly hands?: { readonly fingerLength?: number; readonly fingerThickness?: number; readonly kind?: "full" | "simple"; readonly knuckles?: number; readonly nailLength?: number; readonly size?: number; };
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
   readonly head?: number;
   /** Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1361,16 +1413,27 @@ export interface CharacterHairTool {
   readonly density?: number;
   /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
   readonly finish?: "locks" | "cards" | "strands";
+  /** Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
+  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly roundness?: number; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
   /** 0.3 to 3, where 1 is usual for the style. */
   readonly length?: number;
   /** 0 tidy to 1 wild. */
   readonly mess?: number;
+  /** For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
+  readonly overEyes?: number;
   /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
   readonly part?: number;
+  readonly picture?: { readonly center: readonly [number, number]; readonly size: number; readonly lean?: number; readonly nod?: number; readonly turn?: number; };
+  /** For drawn styles: the color of the ribbons, such as #8c0f1e. */
+  readonly ribbonColor?: string;
   /** Another number lays the locks a little differently. */
   readonly seed?: number;
-  /** The cut. Default short. Another style brings its own curl, mess and part. */
-  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  /** For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
+  readonly stiffness?: number;
+  /** The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail";
+  /** For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
+  readonly swing?: number;
   /** 0.3 to 2.5, where 1 is usual for the style. */
   readonly volume?: number;
 }
@@ -1380,20 +1443,20 @@ export interface CharacterDressTool {
   readonly character: string;
   /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
   readonly color?: string;
-  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */
   readonly length?: number;
   /** 0 close to the body to 1 wide. */
   readonly looseness?: number;
-  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. */
+  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. */
   readonly outfit?: "everyday" | "explorer" | "rider" | "winter";
   /** Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
-  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** True takes off everything that is not named here. Default false. */
   readonly replace?: boolean;
-  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands. */
   readonly sleeves?: number;
   /** Pieces to take off. */
-  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** A limit for all clothes together. If it is too small, the reply names the smallest that works. */
   readonly triangles?: number;
   /** The color of collars, cuffs, soles and hat bands. */
@@ -2387,8 +2450,8 @@ export interface ObjectAttachToBoneTool {
   readonly frame?: number;
   /** Name or ID of the object to attach. Required except for list. */
   readonly object?: string;
-  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
-  readonly place?: "keep" | "bone";
+  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. */
+  readonly place?: "keep" | "bone" | "hand";
 }
 
 export interface ObjectRuleSetTool {
@@ -2835,6 +2898,122 @@ export interface GroupEditTool {
   readonly width?: number;
 }
 
+export interface CompositeGraphTool {
+  /** What to do */
+  readonly action: "operations" | "inspect" | "look" | "build" | "add" | "insert" | "set" | "pick" | "connect" | "disconnect" | "remove" | "duplicate" | "mute" | "output" | "source" | "tidy" | "activate" | "render" | "clear";
+  /** Path tracer maximum bounces for render (1-16, default 6). */
+  readonly bounces?: number;
+  /** For source: camera object name or UUID. */
+  readonly camera?: string;
+  /** For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. */
+  readonly colors?: "scene" | "file";
+  /** Remove path tracer noise for render (default true). */
+  readonly denoise?: boolean;
+  /** For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture. */
+  readonly distance?: number;
+  /** For render: coarser surfaces, as the canvas shows while something is dragged. Default false. */
+  readonly draft?: boolean;
+  /** For render: raster is Quick, pathtracer is Realistic. Default pathtracer. */
+  readonly engine?: "raster" | "pathtracer";
+  /** For render, pick and look. Default 0. */
+  readonly frame?: number;
+  /** Node whose result goes in, for connect. For insert: connect only this node to the new one. */
+  readonly from?: string;
+  /** For render. Default follows the width. */
+  readonly height?: number;
+  /** Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs. */
+  readonly input?: string;
+  readonly inputs?: Json;
+  /** For source: view layer name or UUID. */
+  readonly layer?: string;
+  /** Ready look */
+  readonly look?: "studio" | "softGlow" | "cinema" | "crisp" | "noir" | "dreamy" | "depthHaze" | "shallowFocus" | "objectInColor";
+  /** Materials of a materialMask. */
+  readonly materials?: readonly string[];
+  /** Name of a new node, a new name for set, or the name of a source. */
+  readonly name?: string;
+  /** Several nodes for remove, duplicate and mute, instead of node. */
+  readonly names?: readonly string[];
+  /** Node name or UUID. */
+  readonly node?: string;
+  /** For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere. */
+  readonly nodes?: readonly ({ readonly name: string; readonly operation: string; readonly inputs?: Json; readonly materials?: readonly string[]; readonly muted?: boolean; readonly objects?: readonly string[]; readonly settings?: Json; })[];
+  /** Objects of an objectMask, or what the look objectInColor keeps. */
+  readonly objects?: readonly string[];
+  /** For activate and mute. Default true. */
+  readonly on?: boolean;
+  /** Operation type from the operations action, such as glare or colorBalance. */
+  readonly operation?: string;
+  /** PNG file to write, for render. */
+  readonly path?: string;
+  /** For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
+  readonly picture?: string;
+  /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
+  readonly region?: readonly number[];
+  /** For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
+  readonly samples?: number;
+  /** For source: scene name or UUID. */
+  readonly scene?: string;
+  readonly settings?: Json;
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  readonly shutter?: number;
+  /** For render: see-through background. Default false. */
+  readonly transparent?: boolean;
+  /** For render. Default is the render width of the project. */
+  readonly width?: number;
+  /** Place of the card. For pick: place in the picture, 0 at the left to 1. */
+  readonly x?: number;
+  /** Place of the card. For pick: place in the picture, 0 at the top to 1. */
+  readonly y?: number;
+}
+
+export interface DeliverShotsTool {
+  /** What to do */
+  readonly action: "create" | "run";
+  /** Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+  readonly apertureFStop?: number;
+  /** Path tracer maximum bounces (1-16, default 6). */
+  readonly bounces?: number;
+  /** false leaves the compositing graph out. true also applies it to EXR files. */
+  readonly compositing?: boolean;
+  /** Remove path tracer noise (default true). */
+  readonly denoise?: boolean;
+  /** Render engine (default raster). */
+  readonly engine?: "raster" | "pathtracer";
+  /** File names with {shot} and {frame}. Default {shot}-{frame}. */
+  readonly filename?: string;
+  /** Focus distance in meters. Defaults to the camera's own, then the project's. */
+  readonly focusDistance?: number;
+  /** Frames per second, or its numerator. Default 24. */
+  readonly fps?: number;
+  /** Such as 1001. Default 1. */
+  readonly fpsDenominator?: number;
+  /** Default is the render height of the project. */
+  readonly height?: number;
+  /** For create: the folder in which the new folder is made. */
+  readonly outputDirectory?: string;
+  /** For run: path to the job.json file. */
+  readonly path?: string;
+  /** Path tracer quality. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
+  /** For run: continue earlier work. Default false. */
+  readonly resume?: boolean;
+  /** Raster samples: 1 or 4. */
+  readonly samples?: number;
+  /** For create. */
+  readonly shots?: readonly ({ readonly end: number; readonly start: number; readonly camera?: string; readonly clip?: string; readonly cuts?: readonly ({ readonly camera: string; readonly frame: number; })[]; readonly drawing?: boolean; readonly image?: "png" | "exr"; readonly layer?: string; readonly movie?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444"; readonly name?: string; readonly passes?: boolean; readonly scene?: string; })[];
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  readonly shutter?: number;
+  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+  readonly spp?: number;
+  /** Transparent background. Default is the setting of the project. */
+  readonly transparent?: boolean;
+  /** Name of the output folder. Default Review-01. */
+  readonly version?: string;
+  /** Default is the render width of the project. */
+  readonly width?: number;
+}
+
 export interface MeshBudgetTool {
   /** Mesh object name or UUID. */
   readonly object: string;
@@ -2848,6 +3027,173 @@ export interface MeshBudgetTool {
   readonly protection?: number;
   /** Keep left and right alike when they are (default true). */
   readonly symmetric?: boolean;
+}
+
+export interface CharacterHandsTool {
+  /** Name or UUID of the character or its armature. */
+  readonly character: string;
+  /** How far to go toward it, 0 to 1. Default 0.5. */
+  readonly amount?: number;
+  /** Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
+  readonly clip?: string;
+  /** On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
+  readonly curl?: number;
+  /** With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
+  readonly frame?: number;
+  /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
+  readonly grip?: string;
+  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
+  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
+  readonly side?: "left" | "right" | "both";
+  /** -1 presses the fingers together, 1 fans them out. Default 0. */
+  readonly spread?: number;
+  /** -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
+  readonly thumb?: number;
+  /** A second pose to blend with. */
+  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+  readonly wrist?: boolean;
+}
+
+export interface CharacterRuffleTool {
+  /** add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. */
+  readonly action: "add" | "change" | "remove" | "list";
+  /** Name or UUID of the character, its armature or something it wears. */
+  readonly character: string;
+  /** Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
+  readonly bloomers?: boolean;
+  /** The cloth, such as #f0e6d2. */
+  readonly color?: string;
+  /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
+  readonly depth?: number;
+  /** plain, a folded hem, or lace with holes. */
+  readonly edge?: "plain" | "folded" | "lace";
+  /** 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
+  readonly evenness?: number;
+  /** Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
+  readonly facing?: number;
+  /** 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
+  readonly flare?: number;
+  /** How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+  readonly fullness?: number;
+  /** Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
+  readonly gathers?: number;
+  /** Tiers above each other, 1 to 8. */
+  readonly layers?: number;
+  /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+  readonly length?: number;
+  /** Lets the hems fly up, as in a turn. 0.0 to 1.0. */
+  readonly lift?: number;
+  /** How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
+  readonly opening?: number;
+  /** Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0. */
+  readonly over?: number;
+  /** For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. */
+  readonly place?: "waist" | "neck" | "sleeves" | "wrists";
+  /** How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+  readonly points?: number;
+  /** A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. */
+  readonly print?: "none" | "cardSuits" | "trim" | "dots" | "stripes" | "checks";
+  /** How much shorter it is in front than behind. 0.0 to 0.8. */
+  readonly rise?: number;
+  /** Name or UUID of the ruffle to change or remove. */
+  readonly ruffle?: string;
+  /** Another number gives other folds, 0 to 1000000. */
+  readonly seed?: number;
+  /** Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
+  readonly slit?: number;
+  /** How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
+  readonly spread?: number;
+  /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
+  readonly start?: number;
+  /** For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
+  readonly stiffness?: number;
+  /** A line of stitches above the edge. */
+  readonly stitches?: boolean;
+  /** Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. */
+  readonly style?: "layeredSkirt" | "cardSkirt" | "overskirt" | "heavyCloth" | "collar" | "sleeves" | "cuffs";
+  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
+  readonly swing?: number;
+  /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
+  readonly swirl?: number;
+  /** 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
+  readonly symbolRows?: number;
+  /** How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
+  readonly symbolSize?: number;
+  /** Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
+  readonly symbols?: readonly string[];
+  /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
+  readonly top?: number;
+  /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
+  readonly triangles?: number;
+  /** Lace and stitches, such as #fff8e8. */
+  readonly trim?: string;
+  /** Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0. */
+  readonly waves?: number;
+}
+
+export interface CharacterStrapTool {
+  /** Name or UUID of the character, its armature or something it wears. Dress it first. */
+  readonly character: string;
+  /** For a lacing: ends in a bow. */
+  readonly bow?: boolean;
+  /** For points: true goes back to the first point. */
+  readonly closed?: boolean;
+  /** 0.5 is light for games, 1 is usual, 2 is for close-ups. */
+  readonly detail?: number;
+  /** For a corset: how far its lower edge comes to a point in front, in meters. */
+  readonly dip?: number;
+  /** 0 square to 1 round. */
+  readonly edge?: number;
+  /** For a lacing: 2 to 40 pairs. */
+  readonly eyelets?: number;
+  /** Everything on the strap. This list takes the place of the old one. */
+  readonly fittings?: readonly ({ readonly kind: "buckle" | "loop" | "rivet" | "ring" | "pouch" | "vial" | "key" | "watch" | "tail"; readonly count?: number; readonly place?: number; readonly size?: number; readonly spacing?: number; })[];
+  /** Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. */
+  readonly form?: "strap" | "lacing" | "corset" | "sole";
+  /** How far up the part: 0 at its lower end to 1 at its upper end. */
+  readonly height?: number;
+  /** 0 to 24. */
+  readonly holes?: number;
+  /** Degrees that it leans to the front, -60 to 60. */
+  readonly lean?: number;
+  /** Such as #6b4a2f. */
+  readonly leather?: string;
+  /** The color of buckles and hooks. */
+  readonly metal?: string;
+  /** Name of a new strap. */
+  readonly name?: string;
+  /** How far the end goes on beyond the buckle, in meters. */
+  readonly overlap?: number;
+  /** For a corset: 4 to 32. */
+  readonly panels?: number;
+  /** The part of the body it goes around, or up along with span. */
+  readonly part?: "neck" | "chest" | "waist" | "hips" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
+  /** Instead of a part: places on the surface that it runs along, in the space of the character. */
+  readonly points?: readonly (readonly number[])[];
+  /** True takes off the named strap, or all of them when none is named. */
+  readonly remove?: boolean;
+  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. */
+  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
+  readonly span?: number;
+  /** A line of stitches along both edges. */
+  readonly stitched?: boolean;
+  /** Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
+  readonly strap?: string;
+  /** Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle. */
+  readonly sweep?: number;
+  /** Meters. For a lacing, of the cord. */
+  readonly thickness?: number;
+  /** The color of stitches and cords. */
+  readonly thread?: string;
+  /** Degrees that it leans to the side, -60 to 60. */
+  readonly tilt?: number;
+  /** Where it closes: degrees from the front of the body toward its left. 0 is the front. */
+  readonly turn?: number;
+  /** Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
+  readonly width?: number;
 }
 
 export interface CollectionExportAllTool {
@@ -3400,7 +3746,7 @@ export interface ClipActionTool {
 export interface ClipCreateTool {
   /** Clip name. */
   readonly name: string;
-  /** End frame inclusive (default 47). */
+  /** End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer. */
   readonly endFrame?: number;
   /** Frames per second (1-120, default 24). */
   readonly fps?: number;
@@ -3435,11 +3781,11 @@ export interface PoseEvaluateTool {
 }
 
 export interface RenderFrameTool {
-  /** Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+  /** Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff. */
   readonly aovDir?: string;
-  /** f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's. */
+  /** Depth of field (0 = all sharp). Default from the camera, then the project. */
   readonly apertureFStop?: number;
-  /** Path tracer bounces (1-16, default 6). */
+  /** Path tracer: 1-16, default 6. */
   readonly bounces?: number;
   /** Camera name or UUID. */
   readonly camera?: string;
@@ -3447,35 +3793,39 @@ export interface RenderFrameTool {
   readonly clip?: string;
   /** Path tracer: remove noise (default true). */
   readonly denoise?: boolean;
-  /** Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). */
+  /** raster (default, fast) or pathtracer (realistic). */
   readonly engine?: "raster" | "pathtracer";
-  /** Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
+  /** Only tell the time and memory for a picture above 4096 pixels. Ask before a large one. */
   readonly estimateOnly?: boolean;
-  /** Focus distance in meters. Defaults to the camera's, then the project's. */
+  /** Meters. Default as for apertureFStop. */
   readonly focusDistance?: number;
-  /** Animation frame to render (default 0). */
+  /** Default 0. */
   readonly frame?: number;
-  /** Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+  /** Pixels, like width. */
   readonly height?: number;
   /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
-  /** Optional file path to save the rendered PNG. */
+  /** File path for the PNG. */
   readonly outputPath?: string;
-  /** Path tracer quality for this picture. spp, bounces and denoise still win. */
+  /** Path tracer quality. spp, bounces and denoise still win. */
   readonly quality?: "draft" | "good" | "final";
-  /** Raster samples: 1 or 4 (default 1). */
+  /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
+  readonly region?: readonly number[];
+  /** For raster: 1 or 4 (default 1). */
   readonly samples?: number;
-  /** Shading mode (default sceneLit). */
+  /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
-  /** Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. */
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  readonly shutter?: number;
+  /** Instead of width and height. */
   readonly size?: "HD" | "4K" | "8K" | "16K";
-  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+  /** Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
   readonly spp?: number;
-  /** Transparent background (default false). */
+  /** Transparent background. */
   readonly transparent?: boolean;
-  /** Light a scene that has no lights or sky of its own with one of the app's looks. */
+  /** A look of the app that lights a scene without lights or sky of its own. */
   readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
-  /** Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+  /** Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath. */
   readonly width?: number;
 }
 
@@ -3501,22 +3851,38 @@ export interface RenderMultiviewContactSheetTool {
 export interface RenderMovieTool {
   /** Destination movie file path (.mp4 or .mov). */
   readonly outputPath: string;
+  /** Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+  readonly apertureFStop?: number;
+  /** Path tracer maximum bounces (1-16, default 6). */
+  readonly bounces?: number;
   /** Optional camera object name or UUID. */
   readonly camera?: string;
   /** Clip name or UUID (defaults to active clip). */
   readonly clip?: string;
+  /** Remove path tracer noise (default true). */
+  readonly denoise?: boolean;
   /** End frame inclusive (defaults to clip endFrame or 23). */
   readonly endFrame?: number;
+  /** Render engine (default raster). */
+  readonly engine?: "raster" | "pathtracer";
+  /** Focus distance in meters. Defaults to the camera's own, then the project's. */
+  readonly focusDistance?: number;
   /** Output movie format (default mp4H264). */
   readonly format?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444";
   /** Movie height in pixels (default 360, even for H.264/HEVC). */
   readonly height?: number;
   /** Overwrite existing output file (default true). */
   readonly overwrite?: boolean;
+  /** Path tracer quality. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
   /** Samples per pixel: 1 or 4 (default 1). */
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  readonly shutter?: number;
+  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+  readonly spp?: number;
   /** Start frame (defaults to clip startFrame or 0). */
   readonly startFrame?: number;
   /** Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
@@ -7743,6 +8109,21 @@ export class Tools {
     this.session = session;
   }
 
+  /** Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step. */
+  rigPoseShape(settings: RigPoseShapeTool): Promise<ToolReply> {
+    return this.session.tool("rig_pose_shape", settings);
+  }
+
+  /** Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step. */
+  keySet(settings: KeySetTool): Promise<ToolReply> {
+    return this.session.tool("key_set", settings);
+  }
+
+  /** Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones. */
+  rigReduceBones(settings: RigReduceBonesTool): Promise<ToolReply> {
+    return this.session.tool("rig_reduce_bones", settings);
+  }
+
   /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
   cadLinkLoad(settings: CadLinkLoadTool): Promise<ToolReply> {
     return this.session.tool("cad_link_load", settings);
@@ -8363,9 +8744,34 @@ export class Tools {
     return this.session.tool("group_edit", settings);
   }
 
+  /** Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
+  compositeGraph(settings: CompositeGraphTool): Promise<ToolReply> {
+    return this.session.tool("composite_graph", settings);
+  }
+
+  /** Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders. */
+  deliverShots(settings: DeliverShotsTool): Promise<ToolReply> {
+    return this.session.tool("deliver_shots", settings);
+  }
+
   /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
   meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
     return this.session.tool("mesh_budget", settings);
+  }
+
+  /** Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
+  characterHands(settings: CharacterHandsTool): Promise<ToolReply> {
+    return this.session.tool("character_hands", settings);
+  }
+
+  /** Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+  characterRuffle(settings: CharacterRuffleTool): Promise<ToolReply> {
+    return this.session.tool("character_ruffle", settings);
+  }
+
+  /** Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step. */
+  characterStrap(settings: CharacterStrapTool): Promise<ToolReply> {
+    return this.session.tool("character_strap", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
@@ -8533,7 +8939,7 @@ export class Tools {
     return this.session.tool("pose_evaluate", settings);
   }
 
-  /** Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
+  /** Render a picture of the scene, quickly or realistically, and return it with its details for you to look at. */
   renderFrame(settings: RenderFrameTool = {}): Promise<ToolReply> {
     return this.session.tool("render_frame", settings);
   }
@@ -8558,7 +8964,7 @@ export class Tools {
     return this.session.tool("export_obj", settings);
   }
 
-  /** Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
+  /** Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
   exportUsdz(settings: ExportUsdzTool): Promise<ToolReply> {
     return this.session.tool("export_usdz", settings);
   }
@@ -9738,12 +10144,12 @@ export class Tools {
     return this.session.tool("sculpt_radial_mandala", settings);
   }
 
-  /** Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. */
+  /** Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph. */
   renderAovPasses(settings: RenderAovPassesTool): Promise<ToolReply> {
     return this.session.tool("render_aov_passes", settings);
   }
 
-  /** Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. */
+  /** Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph. */
   compositorApplyGraph(settings: CompositorApplyGraphTool): Promise<ToolReply> {
     return this.session.tool("compositor_apply_graph", settings);
   }

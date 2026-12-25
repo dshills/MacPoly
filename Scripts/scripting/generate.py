@@ -366,6 +366,10 @@ def c_take(field):
         return f"    result.{name} = mp_take_texts(scene, {value});"
     if kind in ("record", "records"):
         return f"    result.{name} = {value};"
+    if kind in C_PLAIN and not field["required"]:
+        # What the reply may leave out says whether it came.
+        read = f"{value}->flag" if kind == "flag" else f"({C_PLAIN[kind].strip()})mp_value({value})"
+        return f"    if ({value}) {{ result.{name}.value = {read}; result.{name}.set = true; }}"
     if kind == "flag":
         return f"    result.{name} = {value} && {value}->flag;"
     if kind in ("number", "integer"):
@@ -537,7 +541,7 @@ def cpp():
 RUST = {"id": "&'a str", "ids": "&'a [&'a str]", "text": "&'a str", "texts": "&'a [&'a str]", "choice": "&'a str", "number": "f64", "integer": "i64",
         "integers": "&'a [usize]", "flag": "bool", "vector3": "Vector", "quaternion": "Quaternion", "color": "Color", "points": "&'a [f64]",
         "settings": "&'a dyn Fields", "records": "&'a [Json]", "f64x3": "Buffer<'a>", "f32x2": "&'a [f32]", "f32x4": "&'a [f32]", "u32": "&'a [u32]", "u32x2": "&'a [u32]"}
-RUST_RESULT = {"id": "String", "ids": "Vec<String>", "text": "String", "texts": "Vec<String>", "number": "f64", "integer": "i64", "flag": "bool",
+RUST_RESULT = {"id": "String", "ids": "Vec<String>", "text": "String", "choice": "String", "texts": "Vec<String>", "number": "f64", "integer": "i64", "flag": "bool",
                "vector3": "Vector", "quaternion": "Quaternion", "record": "Json", "records": "Vec<Json>", "f64x3": "Vec<f64>", "f32x2": "Vec<f32>",
                "f32x4": "Vec<f32>", "u32": "Vec<u32>", "u32x2": "Vec<u32>"}
 

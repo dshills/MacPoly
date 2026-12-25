@@ -329,7 +329,9 @@ private extension DocumentCommand {
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle: return "Edit Hair"
+        case .setRuffle: return "Edit Ruffle"
         case .setGarment: return "Edit Clothes"
+        case .setStrap: return "Edit Strap"
         case .setFigure: return "Shape Face"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
@@ -350,6 +352,7 @@ private extension DocumentCommand {
         case .updateSkeleton: return "Update Armature"
         case .deleteSkeleton: return "Delete Armature"
         case .bindMeshToSkeleton: return "Bind Mesh to Armature"
+        case .removeBones: return "Use Fewer Bones"
         case .setVertexGroups(_, _, let label): return label
         case .poseJoint: return "Pose Joint"
         case .setIKConstraint: return "Set IK Constraint"

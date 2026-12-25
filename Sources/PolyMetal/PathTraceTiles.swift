@@ -10,6 +10,8 @@ public struct PathTraceTile: Sendable {
     public let rgba8: [UInt8]
     public let shaderAOVs: [ShaderAOV]
     public let passes: [String: [SIMD4<Float>]]
+    /// About half of a shutter's moments and their share of all of them, when the caller cleans the whole picture itself.
+    var firstHalf: (film: FilmHalf, share: Float)?
 
     public init(x: Int, y: Int, width: Int, height: Int, beauty: [SIMD4<Float>],
                 albedo: [SIMD4<Float>], normal: [SIMD4<Float>], depth: [Float],

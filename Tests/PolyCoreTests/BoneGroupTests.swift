@@ -26,17 +26,48 @@ final class BoneGroupTests: XCTestCase {
             let made = try empty.characterCommand(CharacterBody(build, detail: detail), name: "Figure", moves: .init(moves: []))
             let doc = try DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot
             let rig = try XCTUnwrap(doc.skeletons[made.skeletonID]), groups = names(rig), list = rig.rigAuthoring?.collections ?? []
-            XCTAssertEqual(list.map(\.name), ["Body", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Fingers"])
-            XCTAssertEqual(list.map(\.color), [.blue, .teal, .teal, .violet, .violet, .yellow])
+            // Detailed figures have full hands, and a bone that turns the forearm with the hand. Nobody poses that one, so it starts hidden.
+            let isFull = detail != .lowPoly
+            XCTAssertEqual(list.map(\.name), ["Body", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Fingers"] + (isFull ? ["Helpers"] : []))
+            XCTAssertEqual(list.map(\.color), [.blue, .teal, .teal, .violet, .violet, .yellow] + (isFull ? [.gray] : []))
             XCTAssertEqual(groups["Body"], ["Hips", "Spine", "Chest", "Neck", "Head"])
             XCTAssertEqual(groups["Left Arm"], ["Shoulder.L", "Upper Arm.L", "Forearm.L", "Hand.L"])
             XCTAssertEqual(groups["Right Leg"], ["Thigh.R", "Shin.R", "Foot.R", "Toes.R"])
-            let thumbs: Set<String> = detail == .lowPoly ? [] : ["Thumb.L", "Thumb.R", "Thumb Tip.L", "Thumb Tip.R"]
-            XCTAssertEqual(groups["Fingers"], thumbs.union(["Fingers.L", "Fingers.R", "Fingertips.L", "Fingertips.R"]))
+            let whole = ["Fingers", "Fingertips"], single = ["Thumb", "Thumb Tip", "Thumb 3"] + ["Index", "Middle", "Ring", "Little"].flatMap { finger in (1...3).map { "\(finger) \($0)" } }
+            XCTAssertEqual(groups["Fingers"], Set((isFull ? whole + single : whole).flatMap { [$0 + ".L", $0 + ".R"] }))
+            let twists: Set<String> = isFull ? ["Forearm Twist.L", "Forearm Twist.R"] : []
+            XCTAssertEqual(groups["Helpers"], isFull ? twists : nil)
             XCTAssertEqual(list.flatMap(\.joints).count, rig.joints.count, "Every bone is in exactly one group.")
             XCTAssertEqual(Set(list.flatMap(\.joints)), Set(rig.joints.map(\.id)))
-            XCTAssertTrue(rig.hiddenBones.isEmpty)
+            let hidden = rig.joints.filter { rig.hiddenBones.contains($0.id) }
+            XCTAssertEqual(Set(hidden.map(\.name)), twists)
+            for bone in hidden {
+                let hand = rig.joints.first { $0.name == bone.name.replacingOccurrences(of: "Forearm Twist", with: "Hand") }?.id
+                XCTAssertTrue(rig.relations.contains { rule in
+                    if case .copyRotation(let source, _) = rule.kind { return rule.jointID == bone.id && source == hand }
+                    return false
+                }, "\(bone.name) turns with the hand by itself.")
+            }
         } }
+    }
+
+    func testNothingThatAPersonPosesIsHidden() throws {
+        let base = imported, known = Dictionary(uniqueKeysWithValues: base.joints.map { ($0.id, $0.name) })
+        var bones: [(String, String?, SIMD3<Double>)] = base.joints.map { ($0.name, $0.parentJointID.flatMap { known[$0] }, $0.restLocalTransform.translation) }
+        bones += ["hand_ik.L", "elbow_pole.R", "knee_target.L", "index_ctrl.R", "eye_target.L", "root_ctrl", "MCH-foot_ik.L", "ORG-hand.R", "Head_end"].map { ($0, nil, [0, 0.5, 0]) }
+        var rig = chain(bones)
+        try rig.addReadyGroups()
+        let groups = names(rig)
+        XCTAssertTrue(groups["Left Arm"]?.contains("hand_ik.L") == true)
+        XCTAssertTrue(groups["Right Arm"]?.contains("elbow_pole.R") == true)
+        XCTAssertTrue(groups["Left Leg"]?.isSuperset(of: ["knee_target.L", "LeftFoot_IK"]) == true)
+        XCTAssertTrue(groups["Fingers"]?.contains("index_ctrl.R") == true)
+        XCTAssertTrue(groups["Face"]?.contains("eye_target.L") == true)
+        XCTAssertTrue(groups["Body"]?.contains("root_ctrl") == true)
+        XCTAssertEqual(groups["Helpers"], ["LeftForeArmTwist", "RightForeArmTwist", "MCH-foot_ik.L", "ORG-hand.R", "Head_end"])
+        let all = rig.rigAuthoring?.collections.flatMap(\.joints) ?? []
+        XCTAssertEqual(all.count, rig.joints.count, "Every bone is in exactly one group.")
+        XCTAssertEqual(Set(all), Set(rig.joints.map(\.id)))
     }
 
     private var imported: SkeletonResource {
@@ -61,8 +92,9 @@ final class BoneGroupTests: XCTestCase {
         XCTAssertEqual(groups["Body 2"], ["Hips", "Spine", "Spine2", "Neck", "Head"])
         XCTAssertEqual(groups["Fingers"], ["LeftHandIndex1", "RightHandIndex1"])
         XCTAssertEqual(groups["Face"], ["Jaw", "LeftEye"])
-        XCTAssertEqual(groups["Helpers"], ["LeftForeArmTwist", "RightForeArmTwist", "LeftFoot_IK", "RightFoot_IK"])
-        XCTAssertEqual(rig.hiddenBones.count, 4, "Only the helpers start hidden.")
+        XCTAssertEqual(groups["Helpers"], ["LeftForeArmTwist", "RightForeArmTwist"])
+        XCTAssertEqual(groups["Left Leg"], ["LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "LeftFoot_IK"], "A goal stays in sight, with its leg.")
+        XCTAssertEqual(rig.hiddenBones.count, 2, "Only the helpers start hidden.")
         XCTAssertNoThrow(try rig.validateRig())
     }
 

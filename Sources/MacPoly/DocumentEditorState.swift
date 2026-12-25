@@ -296,7 +296,8 @@ public final class DocumentEditorState {
     /// Where the objects of the current move started.
     @ObservationIgnored private var moveStart: DocumentSnapshot?
     /// Recording adds this clip to a scene without one. It stays the same while a drag is previewed.
-    @ObservationIgnored let firstClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+    var firstClip: AnimationClip { committedSnapshot.newClip(id: firstClipID) }
+    @ObservationIgnored private let firstClipID = ClipID()
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
@@ -358,6 +359,7 @@ public final class DocumentEditorState {
     let shapes = ShapeKeyTool()
     @ObservationIgnored private var showedShapeStage = false
     let boneAttach = BoneAttachTool()
+    let hairDraw = HairDrawTool(), hairShape = HairShapeTool()
     let areas = ModifierAreas()
     let curve = CurveTool()
     let curves = CurveDesk()
@@ -396,6 +398,9 @@ public final class DocumentEditorState {
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
+    let compositing = CompositeSession()
+    /// The part of the picture that stills and the preview render, from 0 to 1 across and down. Nil renders all of it.
+    var renderRegion: CGRect?
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
@@ -433,11 +438,15 @@ public final class DocumentEditorState {
     // Health, repair, migration, Metal & recovery banners
     public var isMetalAvailable: Bool = true
     public var metalFailureMessage: String?
+    /// The canvas has no picture yet, because macOS still prepares the shaders of a new version.
+    public var viewIsGettingReady = false
     public var wasMigratedFromVersion: String?
     public var recoveryProtectionWarning: String?
     public private(set) var diagnostics: [DiagnosticItem] = []
     public var selectedDiagnostic: DiagnosticItem?
     public var statusBannerMessage: String?
+    /// A button beside one message. It goes when another message takes its place.
+    var statusBannerOffer: StatusOffer?
     public var highlightedModifierID: ModifierID?
 
     // Sheets / overlays driven by document state
@@ -450,6 +459,7 @@ public final class DocumentEditorState {
     var assetEditing: AssetEditing?
     /// Opens the Library on the artist's own assets. The window sets it.
     @ObservationIgnored var onBrowseAssets: (@MainActor () -> Void)?
+    @ObservationIgnored var onShowCompositing: (@MainActor () -> Void)?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.
@@ -541,6 +551,7 @@ public final class DocumentEditorState {
         }
 
         materialNodes.editor = self
+        compositing.host = self
         particleUpdates = NotificationCenter.default.publisher(for: ParticleStore.didChange).sink { [weak self] _ in
             // Always posted on the main queue.
             MainActor.assumeIsolated { self?.showSolvedParticles() }
@@ -551,7 +562,7 @@ public final class DocumentEditorState {
     // MARK: - Computed Properties
 
     public var isDirty: Bool { history.isDirty }
-    public var canUndo: Bool { (history.canUndo || materialNodes.hasDrafts) && !hasActivePreview }
+    public var canUndo: Bool { (history.canUndo || materialNodes.hasDrafts || compositing.hasDraft) && !hasActivePreview }
     public var canRedo: Bool { history.canRedo && !hasActivePreview }
     public var undoLabel: String? { history.undoLabel }
     public var redoLabel: String? { history.redoLabel }
@@ -602,13 +613,7 @@ public final class DocumentEditorState {
         return snapshot.meshInstanceCount(meshID: mData.meshID)
     }
 
-    public var activeClip: AnimationClip? {
-        if let id = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[id] {
-            return clip
-        }
-        let sorted = snapshot.clips.values.sorted { $0.id < $1.id }
-        return sorted.first
-    }
+    public var activeClip: AnimationClip? { snapshot.shownClip }
 
     public var activeMeshNeedsTriangulationForSculpt: Bool {
         if let id = activeMeshObjectData?.meshID, snapshot.sculpts[id] != nil || dynamicSculptID == id { return false }
@@ -737,6 +742,7 @@ public final class DocumentEditorState {
         effects.close()
         volumes.close()
         materialNodes.close()
+        compositing.close()
         rig.close()
         paint.close()
         colorPaint.release()
@@ -971,7 +977,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !hairDraw.owns(self) && !hairShape.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -1084,7 +1090,7 @@ public final class DocumentEditorState {
         }
         context.selectedBones = rig.owns(self) ? rig.bones : []
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
+            ?? hairDraw.marks(editor: self) ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
         context.hidesFaceDots = modalSession != nil
         rig.trails.add(to: &context.sketch, editor: self)
@@ -1191,7 +1197,7 @@ public final class DocumentEditorState {
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         try execute(label: label, author: author, joiningPrevious: joiningPrevious, action: LastAction(command),
                     shapesMeshes: isGeometryEditingCommand(command)) {
-            history.commit(command: releasing(command), policy: .warn)
+            history.commit(command: HairMotion.settling(releasing(command), in: history.committedSnapshot), policy: .warn)
         }
     }
 
@@ -1411,7 +1417,7 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
         }
-        if materialNodes.stepBack() { return }
+        if materialNodes.stepBack() || compositing.stepBack() { return }
         if let um = undoManager, um.canUndo {
             um.undo()
             return
@@ -1450,7 +1456,7 @@ public final class DocumentEditorState {
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before undoing.")
         }
-        if materialNodes.stepBack() { return (snapshot: history.committedSnapshot, selection: history.currentSelection) }
+        if materialNodes.stepBack() || compositing.stepBack() { return (snapshot: history.committedSnapshot, selection: history.currentSelection) }
         guard history.canUndo else {
             throw PolyCoreError.invalidOperation("Nothing to undo.")
         }
@@ -4177,7 +4183,7 @@ public final class DocumentEditorState {
         if let existing = activeClip {
             clip = existing
         } else {
-            let newClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+            let newClip = committedSnapshot.newClip()
             guard commit(.createClip(clip: newClip)) else { return }
             clip = newClip
         }
@@ -4462,12 +4468,16 @@ public final class DocumentEditorState {
 
     public func stepFrame(by delta: Int) {
         stopPlayback()
-        let minF = activeClip?.startFrame ?? snapshot.framesWithoutClip.lowerBound
-        let maxF = activeClip?.endFrame ?? 240
-        currentFrame = min(max(currentFrame + delta, minF), maxF)
+        let shown = snapshot.shownFrames
+        currentFrame = min(max(currentFrame + delta, shown.lowerBound), shown.upperBound)
     }
 
-    public func insertKeyframeForActiveSelection() {
+    /// What Insert Keyframe records, as picked beside Add Key.
+    var pickedKeyChoice = KeyChoice.standard
+
+    public func insertKeyframeForActiveSelection(as wanted: KeyChoice? = nil) {
+        let choice = wanted ?? keyChoice
+        guard choice == .standard else { insertKeys(choice); return }
         if rig.isPosing(self) { rig.addKeys(editor: self); return }
         guard !selection.selectedObjectIDs.isEmpty else {
             reportTransientError("Select an object to insert a keyframe.")
@@ -4495,7 +4505,7 @@ public final class DocumentEditorState {
     @ObservationIgnored private var unkeyedMoves: (frame: Int, places: [ObjectID: Transform]) = (0, [:])
 
     /// Whether the object was moved at this frame and still waits for a key. The question about it goes with the warning, an undo and the playhead.
-    private func isUnkeyedMove(_ id: ObjectID) -> Bool {
+    func isUnkeyedMove(_ id: ObjectID) -> Bool {
         guard pendingTemporaryPoseWarning != nil, unkeyedMoves.frame == currentFrame, let place = unkeyedMoves.places[id] else { return false }
         return history.committedSnapshot.objects[id]?.transform == place
     }
@@ -4707,6 +4717,7 @@ public final class DocumentEditorState {
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
+        case let id where Self.keyCommands[id] != nil: insertKeyframeForActiveSelection(as: Self.keyCommands[id])
         case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)
@@ -4715,6 +4726,9 @@ public final class DocumentEditorState {
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
+        case "render.compositing":
+            setWorkspace(.render)
+            if workspace == .render { onShowCompositing?() }
         case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
         case _ where id.hasPrefix("palette."): PaletteActions.command(String(id.dropFirst(8)), self)

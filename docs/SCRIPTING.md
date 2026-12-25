@@ -71,7 +71,7 @@ camera = scene.add_camera("Picture", position=(0, 2, 6), look_at=(0, 1, 0), foca
 
 ## All of MacPoly's tools
 
-Commands cover objects, lights, cameras, meshes, materials, modifiers, smoke, fire and fog, particles, forces, shattering, and the keys, curves and markers of animation. For everything else, such as animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
+Commands cover objects, lights, cameras, meshes, materials, modifiers, smoke, fire and fog, compositing, particles, forces, shattering, and the keys, curves and markers of animation. For everything else, such as animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
 
 ```python
 with macpoly.script("Light the room", needs=["tools.run"]) as scene:
