@@ -140,10 +140,11 @@ final class OverlappingSurfacesTests: XCTestCase {
         let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
 
         /// The mean color of the picture. Sheets are given from the bottom up.
-        func mean(_ sheets: [(MaterialResource, Double)]) throws -> SIMD3<Double> {
+        func mean(_ sheets: [(MaterialResource, Double)], realistic: Bool) throws -> SIMD3<Double> {
             var doc = DocumentSnapshot.makeDefault()
             for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
             doc.environment.ambientIntensity = 0
+            doc.realisticSurfaces = realistic
             func add(_ mesh: MeshHandle, _ material: MaterialResource, y: Double) throws {
                 let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, y, 0]),
                                          kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
@@ -163,12 +164,15 @@ final class OverlappingSurfacesTests: XCTestCase {
             return sum / count
         }
 
-        let none = try mean([]), one = try mean([(yellow, 30)]), apart = try mean([(yellow, 30), (pink, 30.1)])
-        XCTAssertGreaterThan(none.z, one.z * 1.2, "the first sheet has to matter")
-        XCTAssertGreaterThan(one.y, apart.y * 1.2, "the second sheet has to matter")
-        for (name, sheets) in [("yellow first", [(yellow, 30.0), (pink, 30.0)]), ("pink first", [(pink, 30.0), (yellow, 30.0)])] {
-            let together = try mean(sheets), off = simd_reduce_max(abs(together - apart) / apart)
-            XCTAssertLessThan(off, 0.03, "\(name): \(together), apart \(apart), one sheet \(one), none \(none)")
+        // Realistic surfaces, which every new scene has, change reflections and never which glass lets a lamp through.
+        for realistic in [false, true] {
+            let none = try mean([], realistic: realistic), one = try mean([(yellow, 30)], realistic: realistic), apart = try mean([(yellow, 30), (pink, 30.1)], realistic: realistic)
+            XCTAssertGreaterThan(none.z, one.z * 1.2, "the first sheet has to matter")
+            XCTAssertGreaterThan(one.y, apart.y * 1.2, "the second sheet has to matter")
+            for (name, sheets) in [("yellow first", [(yellow, 30.0), (pink, 30.0)]), ("pink first", [(pink, 30.0), (yellow, 30.0)])] {
+                let together = try mean(sheets, realistic: realistic), off = simd_reduce_max(abs(together - apart) / apart)
+                XCTAssertLessThan(off, 0.03, "\(name), realistic surfaces \(realistic ? "on" : "off"): \(together), apart \(apart), one sheet \(one), none \(none)")
+            }
         }
     }
 }
