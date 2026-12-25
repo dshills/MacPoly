@@ -86,13 +86,14 @@ enum DetailedBody {
             d = smin(d, Egg(c: [h * 0.042 * w, hip - h * 0.012, -h * 0.034 * b], r: [h * 0.047, h * 0.052, h * 0.042]).d(p), h * 0.03) // seat
             d = smin(d, Egg(c: [s.half * 0.46, hip + t * 0.76, h * 0.042 * b], r: [s.half * 0.50, t * 0.135, h * 0.030]).d(p), h * 0.022) // chest
             d = smin(d, Egg(c: [s.half * 0.50, hip + t * 0.76, -h * 0.040 * b], r: [s.half * 0.44, t * 0.20, h * 0.026]).d(p), h * 0.03)  // shoulder blade
-            d = smin(d, Limb(a: [s.sx * 0.05, s.neck - h * 0.004, -h * 0.014], b: [s.sx * 0.98, s.sy + s.armR * 0.32, -h * 0.004], ra: h * 0.030 * b, rb: s.armR * 0.80).d(p), h * 0.030) // trapezius
+            let slim = face.isAnime
+            d = smin(d, Limb(a: [s.sx * 0.05, s.neck - h * (slim ? 0.022 : 0.004), -h * 0.014], b: [s.sx * 0.98, s.sy + s.armR * 0.32, -h * 0.004], ra: h * (slim ? 0.023 : 0.030) * b, rb: s.armR * 0.80).d(p), h * 0.030) // trapezius
             // A groove down the middle of the chest and of the back.
             d += h * 0.0035 * exp(-pow(p.x / (h * 0.010), 2)) * (ease(hip + t * 0.25, hip + t * 0.5, p.y) * (1 - ease(hip + t * 0.85, hip + t * 0.95, p.y)))
             return d
         }
         func throat(_ p: V) -> Double {
-            let r = min(s.h * 0.0285 * s.bulk, s.hh * 0.22) * (face.isAnime ? 0.80 : 1)
+            let r = min(s.h * 0.0285 * s.bulk, s.hh * 0.22) * (face.isAnime ? 0.70 : 1)
             var d = Limb(a: [0, s.neck - s.h * 0.03, -s.h * 0.008], b: [0, s.chin + s.hh * 0.22, s.hh * -0.02], ra: r * 1.12, rb: r).d(p)
             let q = V(abs(p.x), p.y, p.z)
             d = smin(d, Limb(a: [r * 0.22, s.neck - s.h * 0.018, r * 0.75], b: [r * 0.95, s.chin + s.hh * 0.18, -r * 0.45], ra: r * 0.20, rb: r * 0.22).d(q), r * 0.35)

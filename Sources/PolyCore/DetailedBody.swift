@@ -47,6 +47,7 @@ extension CharacterBody {
             figure.add(DetailedBody.brow(shape, sign, levels), bone: skull)
             brows.append(first..<figure.points.count)
         }
+        if shape.face.isAnime { figure.add(DetailedBody.noseLine(shape, levels), bone: skull) }
         let u = shape.s.hh, form = FaceExpressions(u: u, chin: shape.s.chin, front: { x, y in
             DetailedBody.hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u * 0.6).z / u
         }, isLowPoly: false, face: shape.face)
