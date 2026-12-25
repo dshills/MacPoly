@@ -88,6 +88,7 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
 | `rig.getWeights` | `id`. Gives back `skeletonID`, `bones`, `joints` and `weights`: four bone numbers and four shares for each point. |
 | `rig.setWeights` | `id`, `skeletonID`, `bones`, `joints` (u32), `weights` (f32), [`indices`: only these points, counted from 0] |
+| `rig.reduceBones` | `skeletonID`, `bones`, [`count`]. Without `count` these bones go. With it, at most that many of them stay. Gives back `before`, `after`, `points`, `removed` with the bones that took over, `notes`, `summary` and `shift`: how far the surface moves at `most`, in meters, with the clip, frame and object. |
 | `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`] |
 | `character.blink` | `id`, [`enabled`]. Lets a face blink by itself, or stops it. |
 | `character.dress` | `skeletonID`, [`outfit` (`everyday`, `explorer`, `rider`, `winter`), `pieces`, `takeOff`, `looseness`, `length`, `sleeves`, `color`, `trim`, `triangles`, `replace`] |

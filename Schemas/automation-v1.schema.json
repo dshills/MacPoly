@@ -121,6 +121,7 @@
         {"properties": {"op": {"const": "rig.lockBone"}, "skeletonID": {"$ref": "#/$defs/id"}, "boneID": {"$ref": "#/$defs/id"}, "locked": {"type": "boolean"}}, "required": ["skeletonID", "boneID", "locked"]},
         {"properties": {"op": {"const": "rig.getWeights"}, "id": {"$ref": "#/$defs/id"}}, "required": ["id"]},
         {"properties": {"op": {"const": "rig.setWeights"}, "id": {"$ref": "#/$defs/id"}, "skeletonID": {"$ref": "#/$defs/id"}, "bones": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "uniqueItems": true}, "joints": {"$ref": "#/$defs/blob"}, "weights": {"$ref": "#/$defs/blob"}, "indices": {"$ref": "#/$defs/blob"}}, "required": ["id", "skeletonID", "bones", "joints", "weights"]},
+        {"properties": {"op": {"const": "rig.reduceBones"}, "skeletonID": {"$ref": "#/$defs/id"}, "bones": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1}, "count": {"type": "integer", "minimum": 0}}, "required": ["op", "skeletonID", "bones"]},
         {"properties": {"op": {"const": "rig.parentBone"}, "skeletonID": {"$ref": "#/$defs/id"}, "boneID": {"$ref": "#/$defs/id"}, "parentBoneID": {"$ref": "#/$defs/id"}}, "required": ["skeletonID", "boneID"]},
         {"properties": {"op": {"const": "rig.mirrorBone"}, "skeletonID": {"$ref": "#/$defs/id"}, "boneID": {"$ref": "#/$defs/id"}}, "required": ["skeletonID", "boneID"]},
         {"properties": {"op": {"const": "rig.removePose"}, "skeletonID": {"$ref": "#/$defs/id"}, "poseID": {"$ref": "#/$defs/id"}}, "required": ["skeletonID", "poseID"]},
