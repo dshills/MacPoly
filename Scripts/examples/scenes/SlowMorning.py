@@ -79,6 +79,9 @@ def build(s):
     mat("Light on the Table", rough=.9, image="Light through Water", extra={"alphaMode": "blend"})
     # The way through the honey gives its color: pale in the thread, amber in the jar (needs tint-depth.v1).
     mat("Honey", (.86, .40, .03), bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={**clear, "normalScale": .12, **HONEY_DEPTH}, transmission=.92, ior=1.49)
+    # Glass hides clear things inside or on it in the live view. So the thread is solid, and the drip on the jar is drawn last.
+    strand = dict(rough=.10, clearcoat=1, clearcoatRoughness=.04, emissive=[.16, .062, .004])
+    mat("Honey Thread", (.90, .43, .035), **strand); mat("Honey Drip", (.86, .38, .028), extra={"alphaMode": "blend"}, **strand)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
     mat("Twine", (.50, .34, .17), .9)
     mat("Brushed Steel", rough=.27, metal=.72, image=C, emissive=[.045, .048, .052])
@@ -225,9 +228,9 @@ def build(s):
     put("Honey on the Dipper", cling, "Honey", add(start, (hx, hy, hz)), smooth=1)
     top = min(start[1] + p[1] for p in done if hypot(p[0] + start[0] - land[0], p[2] + start[2] - land[2]) < .04)
     fall = [(land[0], lerp(top + .018, .531, k / 6), land[2]) for k in range(7)]
-    put("Honey Thread", pipe(fall, lambda t: .010 + .008 * smoothstep(.3, 0, t) + .012 * smoothstep(.85, 1, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
+    put("Honey Thread", pipe(fall, lambda t: .010 + .008 * smoothstep(.3, 0, t) + .012 * smoothstep(.85, 1, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey Thread", (hx, hy, hz), smooth=1)
     run = curve([(-way[0] * d + .012 * sin(y * 30), y, -way[2] * d) for d, y in ((.426, .748), (.420, .705), (.412, .655), (.428, .610), (.459, .545), (.480, .455), (.484, .33), (.496, .235))], 4)
-    put("Honey Drip", pipe(run, lambda t: .014 + .006 * smoothstep(.2, 0, t) + .003 * sin(t * 11) + .013 * smoothstep(.82, .97, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
+    put("Honey Drip", pipe(run, lambda t: .014 + .006 * smoothstep(.2, 0, t) + .003 * sin(t * 11) + .013 * smoothstep(.82, .97, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey Drip", (hx, hy, hz), smooth=1)
     paper = Sheet()
     paper.rows([[((.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * sin(-.24 + .56 * u), .165 + .275 * v / 5 + .010 * u, (.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * cos(-.24 + .56 * u)) for u in [i / 8 - 1 for i in range(17)]] for v in range(6)],
                lambda i, j, p: (j / 16, 1 - i / 5))
