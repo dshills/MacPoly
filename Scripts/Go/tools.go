@@ -2839,8 +2839,14 @@ type ImportSceneTool struct {
 	Paths []string `json:"paths"`
 	// Default import. inspect reads the files and changes nothing. One of: import, inspect.
 	Action *string `json:"action,omitempty"`
+	// With earlier replace, also add objects that only the file has now (default true).
+	AddNew *bool `json:"addNew,omitempty"`
 	// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
 	AlembicUnit *string `json:"alembicUnit,omitempty"`
+	// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none, and does not cover characters. One of: add, replace.
+	Earlier *string `json:"earlier,omitempty"`
+	// With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace.
+	EditedHere *string `json:"editedHere,omitempty"`
 	// Replace the current document instead of adding to it (default false).
 	ReplaceScene *bool `json:"replaceScene,omitempty"`
 	// Folder that linked images and layers may be read from.
@@ -2851,7 +2857,7 @@ type ImportSceneTool struct {
 	Versions map[string]any `json:"versions,omitempty"`
 }
 
-// ImportScene: Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+// ImportScene: Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 func (t Tools) ImportScene(settings ImportSceneTool) (*ToolReply, error) {
 	return t.scene.Tool("import_scene", settings)
 }

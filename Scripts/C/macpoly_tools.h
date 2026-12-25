@@ -2515,18 +2515,24 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
 typedef struct {
     mp_texts paths; /* Required. Files to read, at most 64. */
     const char *action; /* Default import. inspect reads the files and changes nothing. One of: import, inspect. */
+    mp_flag add_new; /* With earlier replace, also add objects that only the file has now (default true). */
     const char *alembic_unit; /* What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters. */
+    const char *earlier; /* What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none, and does not cover characters. One of: add, replace. */
+    const char *edited_here; /* With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace. */
     mp_flag replace_scene; /* Replace the current document instead of adding to it (default false). */
     const char *root; /* Folder that linked images and layers may be read from. */
     mp_flag static_only; /* Leave out skeletons, shape keys and all motion (default false). */
     const char *versions; /* JSON. Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}. */
 } mp_tool_import_scene_settings;
-/* Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+/* Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene. */
 static inline mp_tool_reply mp_tool_import_scene(mp_scene *scene, mp_tool_import_scene_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "paths", settings.paths);
     mp_set_text(&w, "action", settings.action);
+    mp_set_flag(&w, "addNew", settings.add_new);
     mp_set_text(&w, "alembicUnit", settings.alembic_unit);
+    mp_set_text(&w, "earlier", settings.earlier);
+    mp_set_text(&w, "editedHere", settings.edited_here);
     mp_set_flag(&w, "replaceScene", settings.replace_scene);
     mp_set_text(&w, "root", settings.root);
     mp_set_flag(&w, "staticOnly", settings.static_only);
