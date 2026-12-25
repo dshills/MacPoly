@@ -267,6 +267,17 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         window.beginSheet(sheet)
     }
 
+    @objc public func fewerBonesAction(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow()
+        sheet.title = "Fewer Bones for a Game"
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: FewerBonesView(model: FewerBonesModel(state)) { [weak sheet, weak window] in
+            if let sheet { window?.endSheet(sheet) }
+        })
+        window.beginSheet(sheet)
+    }
+
     @objc public func exchangeProfilesAction(_ sender: Any?) {
         macPolyDocument.afterMaterialEdits { [weak self] in self?.presentExchangeProfiles() }
     }
