@@ -9,7 +9,7 @@ extension MCPToolRegistry {
         "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
         "bounces": MCPSchemaBuilder.integer("Path tracer maximum bounces (1-16, default 6)."),
         "denoise": MCPSchemaBuilder.boolean("Remove path tracer noise (default true)."),
-        "sceneGlow": MCPSchemaBuilder.boolean("Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true."),
+        "sceneGlow": MCPSchemaBuilder.boolean("Path tracer: the scene's glow, as in the live view. Default from the project, or true."),
         "apertureFStop": MCPSchemaBuilder.number("Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's."),
         "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's own, then the project's."),
         "shutter": shutterProperty
