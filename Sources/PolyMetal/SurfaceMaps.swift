@@ -4,6 +4,7 @@ import os
 import simd
 import PolyCore
 import PolyEvaluation
+import PolyGeometry
 
 /// Shared shader ABI for raster, picking, shadow and path tracing. Each map
 /// stores the per-vertex UV offset, the first tile index, the tile count and
@@ -20,7 +21,7 @@ struct SurfaceMapUniforms: Sendable {
     var light = empty
     /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
-    /// x: where the corner colors start. z: zero, or one more than the index of an anime record in the tile table.
+    /// x: where the corner colors start. y: where the painted line weights start. z: zero, or one more than the index of an anime record in the tile table.
     var pointColor = empty
 }
 
@@ -64,6 +65,9 @@ final class SurfaceMaps: @unchecked Sendable {
     let hasBlend: Bool
     /// Whether some material is drawn with ink lines.
     let hasInk: Bool
+    /// Marked edges that get an ink line: corners, two for each edge, and which of them belong to a material on a mesh.
+    let markedEdges: (any MTLBuffer)?
+    let marks: [SurfaceKey: Range<Int>]
     let supportsStudioLighting: Bool
     /// Where the corner colors of each mesh start. See `PointColors`.
     let pointColors: [String: UInt32]
@@ -209,7 +213,26 @@ final class SurfaceMaps: @unchecked Sendable {
             pointColors[mesh.renderCacheKey] = UInt32(packed.count)
             packed.append(contentsOf: stream)
         }
-        for key in layouts.keys { layouts[key]?.pointColor.x = pointColors[key.hash] ?? .max }
+        // Painted line weights, one entry for each corner.
+        var pens = [String: UInt32](), marks: [SurfaceKey: Range<Int>] = [:], marked = [UInt32]()
+        for (key, mesh) in used {
+            guard let look = resolved[key.material]?.anime, look.line > 0 else { continue }
+            if pens[key.hash] == nil, let stream = PointColors.pens(mesh), packed.count + stream.count < Int(UInt32.max) - 2 {
+                pens[key.hash] = UInt32(packed.count)
+                packed.append(contentsOf: stream)
+            }
+            let edges = Self.marked(on: mesh.meshHandle, slots: slotsOf[key] ?? [], seams: look.seamLines, sharp: look.sharpLines)
+            if !edges.isEmpty {
+                marks[key] = marked.count..<marked.count + edges.count
+                marked += edges
+            }
+        }
+        for key in layouts.keys {
+            layouts[key]?.pointColor.x = pointColors[key.hash] ?? .max
+            layouts[key]?.pointColor.y = pens[key.hash] ?? .max
+        }
+        self.marks = marks
+        markedEdges = try cache.makeMapBuffer(marked, label: "MacPoly.MarkedEdges")
         self.pointColors = pointColors
         self.layouts = layouts
         self.materials = resolved
@@ -281,6 +304,22 @@ final class SurfaceMaps: @unchecked Sendable {
                 cache.recordPaintUpload(bytes: update.bytes.count)
             }
         }
+    }
+
+    /// Pairs of corners along the marked edges of a material, for drawing them as lines.
+    private static func marked(on mesh: MeshHandle, slots: Set<UInt32>, seams: Bool, sharp: Bool) -> [UInt32] {
+        let mask = (seams ? UInt32(PG_EDGE_SEAM.rawValue) : 0) | (sharp ? UInt32(PG_EDGE_SHARP.rawValue) : 0)
+        guard mask != 0 else { return [] }
+        var wanted = Set(mesh.edges.lazy.filter { $0.flags & mask != 0 }.map(\.id))
+        guard !wanted.isEmpty else { return [] }
+        let corners = mesh.corners
+        var pairs = [UInt32]()
+        for face in mesh.faces where slots.contains(face.materialSlot) {
+            for k in 0..<face.cornerCount where wanted.remove(corners[Int(face.cornerStart + k)].edgeID) != nil {
+                pairs += [face.cornerStart + k, face.cornerStart + (k + 1) % face.cornerCount]
+            }
+        }
+        return pairs
     }
 
     /// The part of a mesh that has one material. A calm face is shaded around the middle of it, not of the whole body.

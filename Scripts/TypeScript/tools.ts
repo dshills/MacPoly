@@ -479,22 +479,30 @@ export interface MaterialAnimeTool {
   readonly inkColor?: readonly number[];
   /** Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
   readonly innerLine?: number;
+  /** 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0. */
+  readonly innerTint?: number;
+  /** How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
+  readonly lampLight?: number;
   /** Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
   readonly line?: number;
   /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
   readonly paper?: number;
-  /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. */
-  readonly preset?: "cloth" | "skin" | "face" | "hair" | "leather" | "metal" | "scenery" | "flat";
+  /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. */
+  readonly preset?: "cloth" | "skin" | "face" | "hair" | "leather" | "metal" | "scenery" | "stone" | "flat";
   /** How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
   readonly receivedShadow?: number;
   /** A bright edge on the side away from the main light. From 0.0 to 1.0. */
   readonly rim?: number;
   /** How far the rim light reaches in. From 0.0 to 1.0. */
   readonly rimWidth?: number;
+  /** Draw an inner line along every edge that is marked as a seam. */
+  readonly seamLines?: boolean;
   /** The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
   readonly shadowColor?: readonly number[];
   /** Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. */
   readonly shadowEdge?: number;
+  /** Draw an inner line along every edge that is marked as sharp. */
+  readonly sharpLines?: boolean;
   /** Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. */
   readonly shine?: "none" | "spot" | "band" | "metal";
   /** How large the spot or how wide the band is. From 0.0 to 1.0. */
@@ -503,6 +511,10 @@ export interface MaterialAnimeTool {
   readonly shineStrength?: number;
   /** 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. */
   readonly softness?: number;
+  /** Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. */
+  readonly speckle?: number;
+  /** How large one fleck is, in meters. From 0.0001 to 10.0. */
+  readonly speckleSize?: number;
   /** 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
   readonly tones?: number;
 }
@@ -1959,6 +1971,8 @@ export interface MeshPaintColorsTool {
   readonly faceIDs?: readonly number[];
   /** For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
   readonly hardness?: number;
+  /** 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color. */
+  readonly lineWeight?: number;
   /** For stroke: paint the other side too, across the object's X axis (default false). */
   readonly mirror?: boolean;
   /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */

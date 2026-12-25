@@ -16,7 +16,7 @@ final class AnimeLookToolTests: XCTestCase {
         let refusals: [(String, [String: JSONValue])] = [
             ("paint", [:]), ("set", ["materials": .array([])]), ("set", ["preset": .string("marble")]), ("set", ["tones": .int(4)]), ("set", ["tones": .double(1.5)]),
             ("set", ["line": .double(9)]), ("set", ["line": .string("thick")]), ("set", ["shadowColor": .array([.double(1), .double(2), .double(0)])]),
-            ("set", ["inkColor": .array([.double(0)])]), ("set", ["borders": .string("yes")]), ("set", ["shine": .string("glitter")])
+            ("set", ["inkColor": .array([.double(0)])]), ("set", ["borders": .string("yes")]), ("set", ["seamLines": .int(3)]), ("set", ["shine": .string("glitter")])
         ]
         for (action, more) in refusals {
             let refused = await call(action, more)
@@ -25,10 +25,10 @@ final class AnimeLookToolTests: XCTestCase {
         let untouched = await host.readSnapshot()
         XCTAssertEqual(untouched.semanticHash(), scene.semanticHash())
 
-        let done = await call("set", ["preset": .string("leather"), "line": .double(2), "inkColor": .array([.double(0.1), .double(0), .double(0)])])
+        let done = await call("set", ["preset": .string("leather"), "line": .double(2), "seamLines": .bool(true), "inkColor": .array([.double(0.1), .double(0), .double(0)])])
         XCTAssertFalse(done.isError)
         var wanted = AnimeLook(.leather)
-        (wanted.line, wanted.ink) = (2, [0.1, 0, 0])
+        (wanted.line, wanted.ink, wanted.seamLines) = (2, [0.1, 0, 0], true)
         var now = await looks()
         XCTAssertEqual(now, [wanted, wanted])
         let more = await call("set", ["tones": .int(2)])

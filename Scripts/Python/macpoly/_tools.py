@@ -349,7 +349,7 @@ class Tools:
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
-    def material_anime(self, *, action: Literal["set", "remove", "inspect"], materials: Sequence[str], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, borders: bool | None = None, calm: float | None = None, fade: float | None = None, fold_shade: float | None = None, fold_size: float | None = None, folds: float | None = None, gradient: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, line: float | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "hair", "leather", "metal", "scenery", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, tones: int | None = None) -> Any:
+    def material_anime(self, *, action: Literal["set", "remove", "inspect"], materials: Sequence[str], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, borders: bool | None = None, calm: float | None = None, fade: float | None = None, fold_shade: float | None = None, fold_size: float | None = None, folds: float | None = None, gradient: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, inner_tint: float | None = None, lamp_light: float | None = None, line: float | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "hair", "leather", "metal", "scenery", "stone", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, seam_lines: bool | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, sharp_lines: bool | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, speckle: float | None = None, speckle_size: float | None = None, tones: int | None = None) -> Any:
         """Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
 
         action: Operation
@@ -365,21 +365,27 @@ class Tools:
         gradient: A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
         ink_color: The color of the lines. Linear red, green and blue, 0 to 1.
         inner_line: Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
+        inner_tint: 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.
+        lamp_light: How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
         line: Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
         paper: A quiet, uneven pigment as on paper. From 0.0 to 1.0.
-        preset: Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it.
+        preset: Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights.
         received_shadow: How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
         rim: A bright edge on the side away from the main light. From 0.0 to 1.0.
         rim_width: How far the rim light reaches in. From 0.0 to 1.0.
+        seam_lines: Draw an inner line along every edge that is marked as a seam.
         shadow_color: The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
         shadow_edge: Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
+        sharp_lines: Draw an inner line along every edge that is marked as sharp.
         shine: Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.
         shine_size: How large the spot or how wide the band is. From 0.0 to 1.0.
         shine_strength: How bright the stepped shine is. From 0.0 to 1.0.
         softness: 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
+        speckle: Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+        speckle_size: How large one fleck is, in meters. From 0.0001 to 10.0.
         tones: 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
         """
-        return self._run('material_anime', {"action": action, "materials": materials, "accentColor": accent_color, "accentEdge": accent_edge, "borders": borders, "calm": calm, "fade": fade, "foldShade": fold_shade, "foldSize": fold_size, "folds": folds, "gradient": gradient, "inkColor": ink_color, "innerLine": inner_line, "line": line, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "tones": tones})
+        return self._run('material_anime', {"action": action, "materials": materials, "accentColor": accent_color, "accentEdge": accent_edge, "borders": borders, "calm": calm, "fade": fade, "foldShade": fold_shade, "foldSize": fold_size, "folds": folds, "gradient": gradient, "inkColor": ink_color, "innerLine": inner_line, "innerTint": inner_tint, "lampLight": lamp_light, "line": line, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "seamLines": seam_lines, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "sharpLines": sharp_lines, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "speckle": speckle, "speckleSize": speckle_size, "tones": tones})
 
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
@@ -1366,7 +1372,7 @@ class Tools:
         """
         return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "on": on, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
 
-    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
+    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, line_weight: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 
         action: fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.
@@ -1374,6 +1380,7 @@ class Tools:
         color: sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.
         face_i_ds: Color only these faces. Works with one object.
         hardness: For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
+        line_weight: 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
         mirror: For stroke: paint the other side too, across the object's X axis (default false).
         mode: For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint).
         palette_color: Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
@@ -1382,7 +1389,7 @@ class Tools:
         strength: For stroke: 0 to 1 (default 1).
         whole_faces: For stroke: give each face one flat color, the usual low-poly look (default false).
         """
-        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
+        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "lineWeight": line_weight, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
