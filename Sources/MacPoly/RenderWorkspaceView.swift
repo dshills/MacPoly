@@ -22,6 +22,7 @@ struct RenderWorkspaceView: View {
     @State private var showTimeline = false
     @State private var showingShaderPasses = false
     @State private var showingCompositorStudio: Bool = false
+    @State private var showingLightMix = false
 
     private var settings: RenderSettings { editorState.snapshot.renderSettings }
 
@@ -74,6 +75,7 @@ struct RenderWorkspaceView: View {
             if let clip = editorState.activeClip { configureSequence(for: clip) }
         }
         .sheet(isPresented: $showingShaderPasses) { ShaderAOVPanel(editor: editorState) }
+        .sheet(isPresented: $showingLightMix) { LightMixSheet(editor: editorState) }
         .sheet(isPresented: $showingCompositorStudio) { CompositorStudioSheetView(editorState: editorState) }
         .sheet(isPresented: $showTracking) { TrackingWorkspaceView(editor: editorState) }
         .sheet(isPresented: $showTimeline) { SequenceSheet(editorState: editorState) }
@@ -375,6 +377,9 @@ struct RenderWorkspaceView: View {
     private var finishingControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             if editorState.renderEngine == .pathTracer {
+                Button("Mix Lights…") { showingLightMix = true }
+                    .help("Change the strength and color of lights in a finished picture")
+                    .accessibilityIdentifier("macpoly.render.mixLights")
                 Button("Combine Render Layers…") { showingCompositorStudio = true }
                     .accessibilityIdentifier("macpoly.render.openCompositorButton")
             }

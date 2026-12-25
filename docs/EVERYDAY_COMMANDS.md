@@ -21,6 +21,8 @@ A note on the canvas counts what is hidden, with lights and cameras named apart.
 
 `⌘C`, `⌘X` and `⌘V` work on objects, within a project or between two open projects. Materials, meshes, modifiers, children and rigs come along. Paste in Place keeps the exact position. When the pasted objects are not fully in view, the view goes to them.
 
+A character comes with everything it wears and holds: hair, clothes, and what is attached to its bones or hangs from it. That goes for **Duplicate** too. The copy has bones and moves of its own. To copy only a sword or a jacket, select just that. **Delete** still leaves a sword where it is.
+
 ## Adjust, repeat and go back
 
 After you add something, move objects or use a mesh tool, a small card shows its values. Type a new value and the last step changes. It stays one undo step.

@@ -6,6 +6,11 @@ indirect enum ValueTree: Codable, Hashable, Sendable {
 
     init<T: Encodable>(_ value: T) throws {
         self = try JSONDecoder().decode(ValueTree.self, from: JSONEncoder().encode(value))
+        // Standard settings of a light are not stored. Spelled out, two lights can be compared setting by setting.
+        if value is LightData, case .fields(var all) = self, all["shaping"] == nil {
+            all["shaping"] = try ValueTree(LightShaping.standard)
+            self = .fields(all)
+        }
     }
 
     func value<T: Decodable>(_ type: T.Type) throws -> T { try JSONDecoder().decode(type, from: JSONEncoder().encode(self)) }
@@ -240,9 +245,17 @@ public extension DocumentSnapshot {
         switch command {
         case .updateLight(let id, let light):
             guard case .light(let before)? = objects[id]?.kind else { break }
-            let old = try ValueTree(before), new = try ValueTree(light)
+            // What a light falls on and its pattern go over whole. Half of one lamp file and half of another is no lamp.
+            let reach = light.shaping.reach == before.shaping.reach ? nil : light.shaping.reach
+            let newPattern = light.shaping.pattern != before.shaping.pattern
+            var rest = light
+            rest.shaping.reach = before.shaping.reach
+            rest.shaping.pattern = before.shaping.pattern
+            let old = try ValueTree(before), new = try ValueTree(rest)
             try each(id) { other, object in
-                guard case .light(let mine) = object.kind, let next = try carry(old, new, mine, owner: other) else { return nil }
+                guard case .light(let mine) = object.kind, var next = try carry(old, new, mine, owner: other) else { return nil }
+                if let reach { next.shaping.reach = reach }
+                if newPattern { next.shaping.pattern = light.shaping.pattern }
                 return .updateLight(objectID: other, light: next)
             }
         case .updateCamera(let id, let camera):

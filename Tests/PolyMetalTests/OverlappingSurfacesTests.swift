@@ -152,12 +152,23 @@ final class OverlappingSurfacesTests: XCTestCase {
         let pink = MaterialResource(name: "Pink", baseColorFactor: [1, 0.2, 1, 1], roughnessFactor: 0.05, transmissionFactor: 1)
         let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
 
+        // Shared textures and many glTF files keep the metal in an image, and leave the number at one.
+        let notMetal = ImageResource(name: "Not metal", format: .png, width: 8, height: 8, encodedBytes: try MeshHandle.encodeRGBA8ToPNG(
+            rgba8: Data((0..<64).flatMap { _ in [255, 13, 0, 255] as [UInt8] }), width: 8, height: 8, isSRGB: false).get())
+        func fromImage(_ glass: MaterialResource) -> MaterialResource {
+            var made = MaterialResource(name: glass.name + " from an image", baseColorFactor: glass.baseColorFactor, metallicFactor: 1, roughnessFactor: 1,
+                                        metallicRoughnessTexture: TextureBinding(imageID: notMetal.id))
+            made.transmissionFactor = glass.transmissionFactor
+            return made
+        }
+
         /// The mean color of the picture. Sheets are given from the bottom up.
         func mean(_ sheets: [(MaterialResource, Double)], realistic: Bool) throws -> SIMD3<Double> {
             var doc = DocumentSnapshot.makeDefault()
             for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
             doc.environment.ambientIntensity = 0
             doc.realisticSurfaces = realistic
+            doc.images[notMetal.id] = notMetal
             func add(_ mesh: MeshHandle, _ material: MaterialResource, y: Double) throws {
                 let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, y, 0]),
                                          kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
@@ -185,6 +196,10 @@ final class OverlappingSurfacesTests: XCTestCase {
             for (name, sheets) in [("yellow first", [(yellow, 30.0), (pink, 30.0)]), ("pink first", [(pink, 30.0), (yellow, 30.0)])] {
                 let together = try mean(sheets, realistic: realistic), off = simd_reduce_max(abs(together - apart) / apart)
                 XCTAssertLessThan(off, 0.03, "\(name), realistic surfaces \(realistic ? "on" : "off"): \(together), apart \(apart), one sheet \(one), none \(none)")
+            }
+            for (name, sheets, plain) in [("one", [(fromImage(yellow), 30.0)], one), ("two", [(fromImage(yellow), 30.0), (fromImage(pink), 30.0)], apart)] {
+                let read = try mean(sheets, realistic: realistic), off = simd_reduce_max(abs(read - plain) / plain)
+                XCTAssertLessThan(off, 0.03, "\(name) from images, realistic surfaces \(realistic ? "on" : "off"): \(read), by number \(plain)")
             }
         }
     }

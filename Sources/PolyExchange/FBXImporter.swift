@@ -75,6 +75,7 @@ public struct FBXImporter {
     private var imageHashes = [String: ImageID]()
     /// Pictures in an engine's order that a picture in ours replaced.
     private var unpacked = Set<ImageID>()
+    private var relief = ReliefTurner()
     private var imageBytes: UInt64 = 0
     private var names = UniqueNameAllocator()
     var clipNames = UniqueNameAllocator()
@@ -162,6 +163,8 @@ public struct FBXImporter {
         try addObjects(skipped)
         for armature in armatures { try addSkeletons(armature) }
         for motion in motions { try addClip(motion) }
+        relief.finish(snapshot.materials.values, in: &snapshot.images)
+        for name in relief.unreadable { note(ReliefTurner.unreadable(name)) }
         for id in unpacked where !snapshot.materials.values.contains(where: { $0.allTextureBindings.contains { $0.imageID == id } }) { snapshot.images[id] = nil }
         reportOmissions()
         guard !snapshot.objects.isEmpty || !snapshot.skeletons.isEmpty else { throw ExchangeError.unsupportedFeature("The FBX file contains nothing MacPoly can open.") }
@@ -605,7 +608,7 @@ public struct FBXImporter {
                 result.baseColorTexture = binding
                 // FBX replaces the color with the texture. MacPoly multiplies them.
                 if !paired { result.baseColorFactor = SIMD4(1, 1, 1, opacity) }
-            case .normal: result.normalTexture = binding
+            case .normal: result.normalTexture = pointsUp(source, picture: image) ? relief.turned(binding, in: &snapshot.images) : binding
             case .emission:
                 result.emissiveTexture = binding
                 if result.emissiveFactor == .zero { result.emissiveFactor = .one }
@@ -626,6 +629,12 @@ public struct FBXImporter {
         materials[key] = result.id
         snapshot.materials[result.id] = result
         return result.id
+    }
+
+    /// FBX has no rule for the green of a relief picture. Our own files say it, and the picture itself often shows it.
+    private func pointsUp(_ material: FBXDocument.Object, picture: ImageID) -> Bool {
+        if isOwn { return material.text(FBXScene.reliefNote) == "up" }
+        return snapshot.images[picture].flatMap(ReliefDirection.shown) != .down
     }
 
     private mutating func image(_ texture: FBXDocument.Object, material: String) throws -> ImageID? {

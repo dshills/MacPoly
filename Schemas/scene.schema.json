@@ -1720,6 +1720,8 @@
           }
         },
         "cullCoverage": { "description": "Fraction of screen height below which nothing is drawn. Zero never culls.", "type": "number", "minimum": 0, "exclusiveMaximum": 1 },
+        "hullsFittedTo": { "description": "Fingerprint of the mesh that the fitted hulls belong to. A different one marks them as out of date.", "type": "string" },
+        "screenPixels": { "description": "How many pixels the longest side of the object covers on screen at its closest, which decides how large its images need to be. Omitted for 1080. Requires the screen-size.v1 package feature.", "type": "integer", "minimum": 16, "maximum": 8192 },
         "collisions": {
           "type": "array", "maxItems": 64,
           "items": {
@@ -1729,6 +1731,7 @@
               "id": { "$ref": "#/$defs/uuid" },
               "translation": { "$ref": "#/$defs/vec3" },
               "rotation": { "$ref": "#/$defs/quaternionXYZW" },
+              "followsMesh": { "description": "A box, sphere or capsule that is fitted to the mesh again whenever it is used, so the stored size and place are those of the last fit. Requires the following-collision.v1 package feature. Omitted when false.", "type": "boolean" },
               "geometry": { "oneOf": [
                 { "type": "object", "required": ["type", "size"], "properties": { "type": { "const": "box" }, "size": { "$ref": "#/$defs/vec3" } } },
                 { "type": "object", "required": ["type", "radius"], "properties": { "type": { "const": "sphere" }, "radius": { "type": "number", "exclusiveMinimum": 0 } } },
@@ -2641,6 +2644,32 @@
         "castsShadow": {
           "type": "boolean",
           "default": true
+        },
+        "shaping": {
+          "description": "Size, warmth, exposure, reach, group and pattern of the light. Requires light-shaping.v1.",
+          "type": "object",
+          "required": ["sourceRadius", "sunAngleDegrees", "outline", "exposureStops", "reach", "reachObjectIDs"],
+          "properties": {
+            "sourceRadius": { "type": "number", "minimum": 0, "maximum": 1000 },
+            "sunAngleDegrees": { "type": "number", "minimum": 0, "maximum": 90 },
+            "outline": { "enum": ["rectangle", "ellipse"] },
+            "temperatureKelvin": { "type": ["number", "null"], "minimum": 1700, "maximum": 20000 },
+            "exposureStops": { "type": "number", "minimum": -20, "maximum": 20 },
+            "reach": { "enum": ["everything", "only", "except"] },
+            "reachObjectIDs": { "type": "array", "items": { "$ref": "#/$defs/uuid" } },
+            "group": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
+            "pattern": {
+              "description": "A picture of the project, or a measured lamp with 181 rows of 1 or 36 columns.",
+              "oneOf": [
+                { "type": "null" },
+                { "type": "object", "required": ["pictureID"], "properties": { "pictureID": { "$ref": "#/$defs/uuid" } } },
+                {
+                  "type": "object", "required": ["name", "columns", "levels"],
+                  "properties": { "name": { "type": "string" }, "columns": { "enum": [1, 36] }, "levels": { "type": "string", "contentEncoding": "base64" } }
+                }
+              ]
+            }
+          }
         }
       },
       "allOf": [
@@ -2705,6 +2734,19 @@
           "description": "Photographic exposure adjustment in EV stops applied in linear light before tone mapping.",
           "type": "number",
           "default": 0.0
+        },
+        "atmosphere": {
+          "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",
+          "type": "object",
+          "required": ["fogDensity", "fogColor", "fogHeightFalloff", "fogBaseHeight", "fogStartDistance", "fogMaxOpacity"],
+          "properties": {
+            "fogDensity": { "description": "How much light the air takes away per meter. 0 is clear air.", "type": "number", "minimum": 0 },
+            "fogColor": { "description": "Linear red, green and blue.", "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "fogHeightFalloff": { "description": "How fast it thins with height, per meter.", "type": "number", "minimum": 0 },
+            "fogBaseHeight": { "description": "Height in meters where it is thickest.", "type": "number" },
+            "fogStartDistance": { "description": "Meters in front of the camera that stay clear.", "type": "number", "minimum": 0 },
+            "fogMaxOpacity": { "description": "The most it can cover.", "type": "number", "minimum": 0, "maximum": 1 }
+          }
         }
       },
       "additionalProperties": true

@@ -42,6 +42,7 @@ struct USDSceneBuilder {
     private var warnings: [String]
     private var said: Set<String>
     private var omitted = [String: [String]]()
+    private var relief = ReliefTurner()
     private var materials = [String: MaterialID](), textures = [String: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
     private var maps = [MaterialID: String]()
     private var shapes = [String: Shape?]()
@@ -692,7 +693,12 @@ struct USDSceneBuilder {
                 if let rough { made.roughnessFactor = min(1, max(0, rough.scale.y)) }
             } else { omit("Separate roughness and metal images were left out", node.prim.name) }
         }
-        if let normal = picture("normal"), let binding = texture(normal.node, material: made.id) { made.normalTexture = binding }
+        if let normal = picture("normal"), let binding = texture(normal.node, material: made.id) {
+            // Green points up in USD, unless a negative scale turns it around.
+            made.normalTexture = normal.scale.y < 0 ? binding : relief.turned(binding, in: &snapshot.images)
+            let strength = abs(normal.scale.x / normal.scale.z)
+            if strength.isFinite { made.normalScale = min(100, strength) }
+        }
         if let shade = picture("occlusion") {
             if shade.channel == "r", let binding = texture(shade.node, material: made.id) { made.occlusionTexture = binding } else { omit("Occlusion images were left out", node.prim.name) }
         }
@@ -749,6 +755,8 @@ struct USDSceneBuilder {
     // MARK: - Report
 
     private mutating func report() {
+        relief.finish(snapshot.materials.values, in: &snapshot.images)
+        for name in relief.unreadable { warn(ReliefTurner.unreadable(name)) }
         for (what, names) in omitted.sorted(by: { $0.key < $1.key }) { warn("\(what): \(FBXImporter.list(Set(names))).") }
     }
 }
