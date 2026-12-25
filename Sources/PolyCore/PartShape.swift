@@ -90,9 +90,9 @@ extension PartWords {
             return found
         }
 
-        /// Faces whose corners carry at least half of the weight.
+        /// Faces whose corners carry more than half of the weight. The sides of a box do not belong to a group of its upper corners.
         func faces(where weight: (UInt64) -> Double) -> Set<UInt64> {
-            Set(around.points.compactMap { face, points in !points.isEmpty && points.reduce(0) { $0 + weight($1) } >= 0.5 * Double(points.count) ? face : nil })
+            Set(around.points.compactMap { face, points in !points.isEmpty && points.reduce(0) { $0 + weight($1) } > 0.5 * Double(points.count) + 1e-6 ? face : nil })
         }
 
         /// Faces that hang together over their edges.

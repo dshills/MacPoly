@@ -118,7 +118,7 @@ final class PartWordsTests: XCTestCase {
             func edit(_ operation: String, _ settings: [String: Any], part: String? = nil) -> [String: Any] {
                 ["op": "mesh.edit", "id": id, "operation": operation, "settings": settings].merging(part.map { ["part": $0] } ?? ["target": "result"]) { a, _ in a }
             }
-            let commands: [[String: Any]] = [["op": "object.add", "id": id, "name": "Crate", "primitive": "cube"]] + before
+            let commands: [[String: Any]] = [["op": "object.add", "id": id, "name": "Crate", "primitive": "cube", "meshID": UUID().uuidString]] + before
                 + [edit("inset", ["thickness": 0.1], part: "top"), edit("extrude", ["distance": 0.5]), edit("bevel", ["width": 0.05], part: "top rim")]
             let scene = DocumentSnapshot.makeEmpty()
             let plan = try AutomationRegistry.prepare(JSONSerialization.data(withJSONObject: ["version": 1, "commands": commands] as [String: Any]), snapshot: scene)

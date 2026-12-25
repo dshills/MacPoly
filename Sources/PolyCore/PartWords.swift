@@ -48,8 +48,10 @@ public struct PartWords {
         guard text.count <= 500 else { throw Unclear(message: "The words for a part are too long.", candidates: []) }
         var reader = Reader(Self.split(text))
         guard !reader.isDone else { throw Unclear(message: "Say which part.", candidates: usual(wanted)) }
-        let found = try list(&reader, wanted: wanted)
+        var found = try list(&reader, wanted: wanted)
         guard reader.isDone else { throw unknown(reader.rest, wanted) }
+        // "vertical edges" where faces are needed.
+        if let wanted, found.domain != wanted, !found.isEmpty { found = try turned(found, into: wanted, called: text, all: false) }
         guard !found.isEmpty else { throw Unclear(message: "Nothing on this mesh is '\(text)'.", candidates: usual(wanted)) }
         return Part(domain: found.domain, ids: found.ids.sorted())
     }
