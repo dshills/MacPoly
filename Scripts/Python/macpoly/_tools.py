@@ -750,7 +750,7 @@ class Tools:
         return self._run('scene_reference_picture', {"action": action, "depth": depth, "distance": distance, "facing": facing, "flipHorizontal": flip_horizontal, "flipVertical": flip_vertical, "from": from_, "height": height, "locked": locked, "name": name, "onlyStraightOn": only_straight_on, "opacity": opacity, "path": path, "picture": picture, "position": position, "rotationEuler": rotation_euler, "to": to, "visible": visible, "width": width})
 
     def rig_shape_weights(self, *, object: str, skeleton: str, use_dual_quaternion: bool | None = None) -> Any:
-        """Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+        """Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
 
         object: Mesh object name or UUID.
         skeleton: Armature name or UUID.
@@ -772,7 +772,7 @@ class Tools:
         start: gradient: world position with full weight.
         strength: smooth and sharpen: 0 to 1, default 0.5.
         threshold: clean: remove weights below this, default 0.01.
-        vertex_i_ds: Only these vertices. Default all.
+        vertex_i_ds: Only these vertices. IDs start at 1. Default all.
         """
         return self._run('rig_weight_tool', {"object": object, "tool": tool, "bone": bone, "bones": bones, "end": end, "from": from_, "radial": radial, "repeats": repeats, "start": start, "strength": strength, "threshold": threshold, "vertexIDs": vertex_i_ds})
 
@@ -854,6 +854,26 @@ class Tools:
         start_frame: Default the clip start.
         """
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
+
+    def rig_get_weights(self, *, object: str, after: int | None = None, bone: str | None = None, limit: int | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+
+        object: Bound mesh name or UUID.
+        after: Go on behind this vertex ID, for long lists.
+        bone: Only points that this bone moves. Name or UUID.
+        limit: 1 to 5000 points, default 500.
+        vertex_i_ds: Only these. Default all.
+        """
+        return self._run('rig_get_weights', {"object": object, "after": after, "bone": bone, "limit": limit, "vertexIDs": vertex_i_ds})
+
+    def rig_set_weights(self, *, object: str, weights: Sequence[Mapping[str, Any]], skeleton: str | None = None) -> Any:
+        """Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+
+        object: Mesh name or UUID.
+        weights: Groups of points. A later group wins.
+        skeleton: Armature name or UUID. Default: the one the mesh follows.
+        """
+        return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
     def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
