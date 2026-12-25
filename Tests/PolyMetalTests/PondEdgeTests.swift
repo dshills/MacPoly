@@ -39,6 +39,9 @@ final class PondEdgeTests: XCTestCase {
             let spread = (blue.max() ?? 0) - (blue.min() ?? 0)
             print("POND lower edge, column \(column): stripes differ by \(spread)")
             XCTAssertGreaterThan(spread, 40, "Column \(column) is one streak")
+            let last = (size - size / 48..<size).map { Int(picture.rgba8SRGBBytes[($0 * size + column) * 4 + 2]) }.max() ?? 0
+            print("POND lower edge, column \(column): brightest of the last rows \(last)")
+            XCTAssertGreaterThan(last, 200, "Column \(column) ends in the color of the floor")
         }
     }
 
@@ -61,7 +64,8 @@ final class PondEdgeTests: XCTestCase {
         let green = SIMD4<Double>(0.03, 0.5, 0.03, 1)
         put("Near Bank", [6, 0.6, 1], green, [0, -0.3, 1.5])
         put("Far Bank", [6, 0.6, 1], green, [0, -0.3, -1.5])
-        put("Floor", [6, 0.1, 4], [0.6, 0.02, 0.02, 1], [0, -0.5, 0])
+        // A little shorter than the banks, or the two flicker where they end together.
+        put("Floor", [6, 0.1, 3.8], [0.6, 0.02, 0.02, 1], [0, -0.5, 0])
         for n in 0..<10 { put("Stripe \(n)", [6, 0.02, 0.1], [0.9, 0.9, 0.9, 1], [0, -0.45, -0.9 + Double(n) * 0.2]) }
         put("Water", [2.4, 0.35, 2], [1, 1, 1, 1], [0, -0.225, 0], clear: true)
         scene.environment.ambientIntensity = 1
@@ -79,9 +83,9 @@ final class PondEdgeTests: XCTestCase {
             // Up over the near bank, then a few rows into the water.
             let first = try XCTUnwrap((0..<size).reversed().first(where: isBank), "No bank in column \(column)")
             let water = try XCTUnwrap((0..<first).reversed().first { !isBank($0) }, "No water in column \(column)")
-            // Ten stripes lie there. More of them would mean that some show twice.
+            // Through the water even the red floor has some blue. Ten stripes lie there. More of them would mean that some show twice.
             let far = (0..<water).reversed().first(where: isBank) ?? 0
-            let bright = (far + 1..<water).map { let p = pixel($0); return p.z > 90 }
+            let bright = (far + 1..<water).map { pixel($0).z > 200 }
             let stripes = zip(bright, bright.dropFirst()).count { !$0 && $1 }
             print("POND column \(column): \(stripes) stripes")
             XCTAssertLessThanOrEqual(stripes, 10, "Column \(column) shows some twice")
@@ -90,6 +94,9 @@ final class PondEdgeTests: XCTestCase {
             let blue = band.map(\.z), spread = (blue.max() ?? 0) - (blue.min() ?? 0)
             print("POND column \(column): stripes differ by \(spread) in \(band.count) rows at the near bank")
             XCTAssertGreaterThan(spread, 40, "Column \(column) is one streak")
+            let green = band.map { $0.y - $0.x }.max() ?? 0
+            print("POND column \(column): green over red by \(green) at the near bank")
+            XCTAssertLessThan(green, 8, "Column \(column) shows the bank in the water")
         }
     }
 }
