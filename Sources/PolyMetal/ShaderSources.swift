@@ -66,6 +66,8 @@ struct FrameUniforms {
     uint shadingMode;
     uint diagnosticMode;
     uint flags;
+    float4 shadowWindows[2];   // sharper shadow pictures: xy = corner in the first one, z = how much sharper (0 = none), w = pixel in meters
+    float4 shadowUse;          // x = shadow depth per meter, y = pixel of the first picture in meters, z = 1 when some surfaces let light pass
 };
 
 struct InstanceUniforms {
@@ -744,36 +746,72 @@ inline float interleavedGradientNoise(float2 pos) {
 constant bool kStage [[function_constant(1)]];
 constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
 
-// 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
-inline float sampleShadowPCF(
+// Where a place lies in the first shadow picture, and its depth there. The light is parallel, so there is no perspective.
+inline float3 shadowPlace(constant FrameUniforms& frame, float3 place) {
+    float3 clip = (frame.lightViewProjMatrix * float4(place, 1.0f)).xyz;
+    return float3(clip.x * 0.5f + 0.5f, 0.5f - clip.y * 0.5f, clip.z);
+}
+
+// How much light clear surfaces let pass on its way to a place in a shadow picture. Blended between pixels.
+inline float3 clearShadow(texture2d_array<float> light, texture2d_array<float> depth, float2 uv, float here, uint layer) {
+    float size = float(light.get_width());
+    float2 at = uv * size - 0.5f, corner = floor(at), part = at - corner;
+    float3 sum = float3(0.0f);
+    for (uint k = 0u; k < 4u; ++k) {
+        float2 next = float2(float(k & 1u), float(k >> 1u));
+        uint2 pixel = uint2(clamp(corner + next, 0.0f, size - 1.0f));
+        float2 weight = mix(1.0f - part, part, next);
+        sum += (depth.read(pixel, layer).x < here ? light.read(pixel, layer).rgb : float3(1.0f)) * (weight.x * weight.y);
+    }
+    return sum;
+}
+
+// 16-tap Vogel-disk rotated soft PCF. All margins are counted in pixels of the picture that is used, so they stay small
+// next to the shapes on screen, however large the scene is.
+inline float3 sampleShadowPCF(
     float3 worldPos,
     float3 geomNormal,
     float3 lightDirToLight,
     float2 fragCoord,
     constant FrameUniforms& frame,
-    depth2d<float> shadowMap,
+    depth2d_array<float> shadowMap,
+    texture2d_array<float> clearLight,
+    texture2d_array<float> clearDepth,
     sampler shadowSampler
 ) {
     if (frame.shadowParams.x < 0.5f) {
-        return 1.0f;
+        return float3(1.0f);
     }
-    float3 biasedPos = worldPos + geomNormal * frame.shadowParams.w;
-    float4 shadowClip = frame.lightViewProjMatrix * float4(biasedPos, 1.0f);
-    if (abs(shadowClip.w) < 1e-6f) {
-        return 1.0f;
+    float3 whole = shadowPlace(frame, worldPos);
+    if (any(whole < 0.0f) || any(whole > 1.0f)) {
+        return float3(1.0f);
     }
-    float3 ndc = shadowClip.xyz / shadowClip.w;
-    float2 uv = float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
-    if (uv.x < 0.0f || uv.x > 1.0f || uv.y < 0.0f || uv.y > 1.0f || ndc.z < 0.0f || ndc.z > 1.0f) {
-        return 1.0f;
+    // The sharpest picture that holds this place and all its samples.
+    float4 window = float4(0.0f, 0.0f, 1.0f, frame.shadowUse.y);
+    uint layer = 0u;
+    for (uint i = 0u; i < 2u; ++i) {
+        float4 one = frame.shadowWindows[i];
+        float margin = max(frame.shadowParams.y * 8.0f, kStage ? frame.hdriParams.y * 0.25f * one.z : 0.0f);
+        float2 inside = abs((whole.xy - one.xy) * one.z - 0.5f);
+        if (one.z > 0.0f && all(inside < 0.5f - margin)) {
+            window = one;
+            layer = i + 1u;
+            break;
+        }
     }
 
+    // Lifting the place off its surface by the width of the samples keeps the surface from shading itself.
     float NdotL = max(dot(geomNormal, lightDirToLight), 0.0f);
-    float tanSlope = sqrt(max(1.0f - NdotL * NdotL, 0.0f)) / max(NdotL, 0.15f);
-    float bias = clamp(frame.shadowParams.z * (1.0f + 0.85f * tanSlope), frame.shadowParams.z, frame.shadowParams.z * 8.0f);
-    float compareDepth = ndc.z - bias;
+    float lift = window.w * (0.75f + 3.25f * sqrt(max(1.0f - NdotL * NdotL, 0.0f)));
+    float3 place = shadowPlace(frame, worldPos + geomNormal * lift);
+    float2 uv = (place.xy - window.xy) * window.z;
+    float compareDepth = place.z - frame.shadowUse.x * (window.w * 0.5f + 0.0005f);
     float filterRadius = frame.shadowParams.y * 2.25f;
     float2 slope = float2(0.0f);
+    float3 passes = float3(1.0f);
+    if (frame.shadowUse.z > 0.5f) {
+        passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
+    }
     // The stage asks for fewer samples while its view turns.
     const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
     const int looks = 12, taps = fewer ? 8 : 16;
@@ -781,7 +819,7 @@ inline float sampleShadowPCF(
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
     if (kStage) {
         constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
-        float softness = frame.hdriParams.y, search = max(softness * 0.25f, filterRadius);
+        float softness = frame.hdriParams.y * window.z, search = max(softness * 0.25f, filterRadius);
         float turn = (interleavedGradientNoise(fragCoord) + frame.shadowParams.x) * (2.0f * kPI), blockers = 0.0f, found = 0.0f;
         // Depth change of the surface's own plane across the map. A wide search on a slanted face would find the face itself.
         float4x4 m = frame.lightViewProjMatrix;
@@ -790,17 +828,17 @@ inline float sampleShadowPCF(
         if (abs(facing) > 1e-6f) {
             slope = -float2(2.0f * dot(geomNormal, ax) / dot(ax, ax), -2.0f * dot(geomNormal, ay) / dot(ay, ay)) / facing;
             // At a grazing angle the plane would run through the whole map.
-            slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
+            slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f)) / window.z;
         }
         // Fewer looks would miss thin shapes, and their shadow would turn grainy and too light. Unrolled, this loop is slower.
         #pragma clang loop unroll(disable)
         for (int k = 0; k < looks; ++k) {
             float r = sqrt((float(k) + 0.5f) / float(looks)), a = float(k) * 2.39996323f + turn;
             float2 offset = float2(cos(a), sin(a)) * (r * search);
-            float depth = shadowMap.sample(plain, uv + offset);
+            float depth = shadowMap.sample(plain, uv + offset, layer);
             if (depth < compareDepth + dot(slope, offset)) { blockers += depth; found += 1.0f; }
         }
-        if (found < 0.5f) { return 1.0f; }
+        if (found < 0.5f) { return passes; }
         filterRadius = clamp(max(compareDepth - blockers / found, 0.0f) * softness, filterRadius, search);
     }
 
@@ -813,9 +851,9 @@ inline float sampleShadowPCF(
         float r = sqrt((float(k) + 0.5f) / float(taps));
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
-        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
+        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, layer, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
-    return visibility / float(taps);
+    return passes * (visibility / float(taps));
 }
 
 inline float3 acesFilmicToneMap(float3 x) {
@@ -912,7 +950,7 @@ inline float3 linearToSRGB(float3 c) {
 // ============================================================================
 
 struct ShadowVaryings {
-    float opacity [[flat]];
+    float4 color [[flat]];
     float4 position [[position]];
     float2 uv;
 };
@@ -931,7 +969,7 @@ vertex ShadowVaryings shadow_vertex(
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos = inst.modelMatrix * float4(float3(v.position), 1.0f);
     ShadowVaryings out;
-    out.opacity = placementColor(inst).a;
+    out.color = placementColor(inst);
     out.position = frame.lightViewProjMatrix * worldPos;
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     return out;
@@ -946,7 +984,7 @@ fragment void shadow_fragment(
     sampler baseColorSampler [[sampler(0)]]
 ) {
     if ((mat.flags & (kMatFlagAlphaMask | kMatBlend)) != 0u) {
-        float alpha = mat.baseColorFactor.a * in.opacity;
+        float alpha = mat.baseColorFactor.a * in.color.a;
         if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
             alpha *= sampleSurfaceMap(baseColorTex, baseColorSampler, in.uv, maps.base, tiles).a;
         }
@@ -954,6 +992,38 @@ fragment void shadow_fragment(
             discard_fragment();
         }
     }
+}
+
+// Glass, water and see-through surfaces take some of the light instead of all of it. The rule is the one of `MacPolyPathTracer`:
+// each surface takes its part, so a pane with two sides takes both. Drawn with `ClearShadows.pipeline`, which multiplies.
+struct ClearShadow {
+    float4 light [[color(0)]];
+    float4 depth [[color(1)]];
+};
+
+fragment ClearShadow clear_shadow_fragment(
+    ShadowVaryings in [[stage_in]],
+    constant MaterialUniforms& mat [[buffer(3)]],
+    device const uint2* tiles [[buffer(6)]],
+    constant SurfaceMapUniforms& maps [[buffer(7)]],
+    texture2d_array<float> baseColorTex [[texture(0)]],
+    sampler baseColorSampler [[sampler(0)]]
+) {
+    float4 color = mat.baseColorFactor * in.color;
+    if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
+        color *= sampleSurfaceMap(baseColorTex, baseColorSampler, in.uv, maps.base, tiles);
+    }
+    float3 passes;
+    if ((mat.flags & kMatBlend) != 0u) {
+        passes = float3(1.0f - saturate(color.a));
+    } else {
+        if ((mat.flags & kMatFlagAlphaMask) != 0u && color.a < mat.emissiveFactor.w) discard_fragment();
+        float clear = saturate(mat.clearcoatTransmissionParams.z) * (1.0f - saturate(mat.pbrParams.x));
+        float3 slab = saturate(mix(float3(1.0f), color.rgb * 1.25f, 0.92f) * (0.28f + 0.72f * clear));
+        bool dark = clear <= 0.05f || dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f;
+        passes = dark ? float3(0.0f) : sqrt(max(slab, float3(0.005f)));
+    }
+    return { float4(passes, 1.0f), float4(in.position.z) };
 }
 
 // ============================================================================
@@ -3391,7 +3461,9 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> normalTex [[texture(2)]],
     texture2d_array<float> occlusionTex [[texture(3)]],
     texture2d_array<float> emissiveTex [[texture(4)]],
-    depth2d<float> shadowMapTex [[texture(5)]],
+    depth2d_array<float> shadowMapTex [[texture(5)]],
+    texture2d_array<float> clearShadowLight [[texture(14)]],
+    texture2d_array<float> clearShadowDepth [[texture(15)]],
     texture2d<float> hdriTex [[texture(6)]],
     texture2d_array<float> skyLightTex [[texture(8)]],
     texture2d_array<float> bakedLightTex [[texture(9)]],
@@ -3616,7 +3688,11 @@ fragment float4 pbr_fragment_instanced(
                 // Directional light (intensity in lux)
                 L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 if (!shadowUsed && light.spotParams.z > 0.5f) {
-                    shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+                    float3 arrives = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex,
+                                                     clearShadowLight, clearShadowDepth, shadowSampler);
+                    // Colored glass colors the light. The brightest part stays in the shadow, which other parts of this loop use.
+                    shadowFactor = max(arrives.r, max(arrives.g, arrives.b));
+                    if (shadowFactor > 1e-4f) lightColor *= arrives / shadowFactor;
 #if MACPOLY_VOLUMES
                     shadowFactor *= smokeShade(smokeLight, smokeMap, in.worldPos);
 #endif

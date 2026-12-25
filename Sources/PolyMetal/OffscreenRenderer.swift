@@ -225,14 +225,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let shadowMap: (any MTLTexture)?
         if baseSetup.hasShadowLight {
-            shadowMap = try makeTexture(
-                pixelFormat: .depth32Float,
-                width: ShaderConstants.shadowMapSize,
-                height: ShaderConstants.shadowMapSize,
-                usage: [.renderTarget, .shaderRead],
-                storage: .private,
-                label: "MacPoly.Offscreen.ShadowMap"
-            )
+            shadowMap = try makeTexture(.shadows(baseSetup.frame), label: "MacPoly.Offscreen.ShadowMap")
         } else {
             shadowMap = nil
         }
@@ -493,14 +486,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let shadowMap: (any MTLTexture)?
         if setup.hasShadowLight && mode == .none {
-            shadowMap = try makeTexture(
-                pixelFormat: .depth32Float,
-                width: ShaderConstants.shadowMapSize,
-                height: ShaderConstants.shadowMapSize,
-                usage: [.renderTarget, .shaderRead],
-                storage: .private,
-                label: "MacPoly.Diagnostic.ShadowMap"
-            )
+            shadowMap = try makeTexture(.shadows(setup.frame), label: "MacPoly.Diagnostic.ShadowMap")
         } else {
             shadowMap = nil
         }
@@ -725,8 +711,12 @@ public final class OffscreenRenderer: @unchecked Sendable {
         )
         desc.usage = usage
         desc.storageMode = storage
+        return try makeTexture(desc, label: label)
+    }
+
+    private func makeTexture(_ desc: MTLTextureDescriptor, label: String) throws -> any MTLTexture {
         guard let tex = device.makeTexture(descriptor: desc) else {
-            throw PolyMetalError.textureAllocationFailed(width: width, height: height)
+            throw PolyMetalError.textureAllocationFailed(width: desc.width, height: desc.height)
         }
         tex.label = label
         return tex

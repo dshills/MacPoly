@@ -239,7 +239,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         xRay: Bool = false,
         jitterPixels: SIMD2<Float> = .zero,
         forRender: Bool = false,
-        highContrast: Bool = false
+        highContrast: Bool = false,
+        keptShadows: [SIMD4<Float>] = []
     ) -> (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool) {
         let env = packet.environment
         let useStudioRig = (shadingMode == .materialPreview) || env.studioPreviewOverride
@@ -434,19 +435,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let jitterNdcX = (jitterPixels.x * 2.0) / Float(max(width, 1))
         let jitterNdcY = (-jitterPixels.y * 2.0) / Float(max(height, 1))
 
-        // Directional shadow matrix in camera-relative coordinates
         let enableShadows = (shadingMode == .sceneLit || shadingMode == .pathTraced) && (diagnosticMode == .none) && (shadowLightDir != nil)
-        let lightViewProj: simd_float4x4
-        if let dir = shadowLightDir, enableShadows {
-            lightViewProj = Self.computeDirectionalShadowMatrix(
-                lightDirection: dir,
-                sceneBounds: packet.sceneBounds,
-                cameraPositionWorld: packet.cameraPositionWorld
-            )
-        } else {
-            lightViewProj = matrix_identity_float4x4
-        }
-
         let shadingCode: UInt32
         switch shadingMode {
         case .wireframe: shadingCode = 0
@@ -496,11 +485,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             Float(min(max(atmo.fogMaxOpacity, 0.0), 1.0))
         )
 
-        let frame = FrameUniforms(
+        var frame = FrameUniforms(
             viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
             viewMatrix: packet.activeCamera.cameraRelativeViewMatrix,
             invViewProjMatrix: invViewProjFloat,
-            lightViewProjMatrix: lightViewProj,
             backgroundColor: SIMD4<Float>(bgRGB, effectiveTransparent ? 1.0 : 0.0),
             envSkyColor: SIMD4<Float>(skyRGB, ambientIntensity),
             envGroundColor: SIMD4<Float>(groundRGB, exposureLinear),
@@ -523,35 +511,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             flags: frameFlags
         )
 
+        if let dir = shadowLightDir, enableShadows {
+            frame.placeShadows(ShadowSpace(direction: dir, bounds: packet.sceneBounds), packet: packet, forRender: forRender, kept: keptShadows)
+        }
+        frame.shadowUse.z = packet.materials.values.contains(where: ClearShadows.lets) ? 1 : 0
+
         return (frame, gpuLights, enableShadows)
-    }
-
-    static func computeDirectionalShadowMatrix(
-        lightDirection: SIMD3<Double>,
-        sceneBounds: BoundingBox3d,
-        cameraPositionWorld: SIMD3<Double>
-    ) -> simd_float4x4 {
-        let dir = lightDirection.normalized() ?? SIMD3<Double>(0, -1, 0)
-        let centerWorld = sceneBounds.isValid ? sceneBounds.center : .zero
-        let radius = sceneBounds.isValid ? max(sceneBounds.diagonal * 0.55, 2.5) : 5.0
-
-        let centerRel = centerWorld - cameraPositionWorld
-        let eyeRel = centerRel - dir * (radius * 2.0 + 1.0)
-        let up: SIMD3<Double> = abs(dir.y) < 0.95 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-        let view = CameraMath.lookAt(eye: eyeRel, target: centerRel, up: up)
-        let proj = CameraMath.orthographic(
-            width: radius * 2.4,
-            aspectRatio: 1.0,
-            near: 0.1,
-            far: radius * 5.0 + 2.0
-        )
-        let vp = proj * view
-        return simd_float4x4(columns: (
-            SIMD4<Float>(Float(vp.columns.0.x), Float(vp.columns.0.y), Float(vp.columns.0.z), Float(vp.columns.0.w)),
-            SIMD4<Float>(Float(vp.columns.1.x), Float(vp.columns.1.y), Float(vp.columns.1.z), Float(vp.columns.1.w)),
-            SIMD4<Float>(Float(vp.columns.2.x), Float(vp.columns.2.y), Float(vp.columns.2.z), Float(vp.columns.2.w)),
-            SIMD4<Float>(Float(vp.columns.3.x), Float(vp.columns.3.y), Float(vp.columns.3.z), Float(vp.columns.3.w))
-        ))
     }
 
     // MSL also accepts ordinary instance pages. Bind a dummy resource for
@@ -576,7 +541,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         _ pass: BatchPass, _ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, table: ViewportDrawTable?,
         forRender: Bool = false, includeSelectionTint: Bool = false, xRay: Bool = false,
         skipLocked: Bool = false, only: ObjectID? = nil, outlinesOnly: Bool = false,
-        part: SurfacePart = .solid, glassApart: Bool = false, exits: Bool = false, binder: MaterialBinder? = nil
+        part: SurfacePart = .solid, glassApart: Bool = false, exits: Bool = false, clearShadow: Bool = false, binder: MaterialBinder? = nil
     ) -> PassMetrics {
         guard !packet.instanceBatches.isEmpty else { return PassMetrics() }
         let wire = pass == .wire || pass == .overlay
@@ -629,8 +594,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 for range in gpu.submeshes where range.indexCount > 0 {
                     let surface = binder.surface(host, slot: range.materialSlot, hash: mesh.renderCacheKey)
                     if pass == .shaded && surface.part(glassApart: glassApart) != part { continue }
+                    if pass == .shadow && surface.letsLight != clearShadow { continue }
                     binder.bind(surface)
-                    encoder.setCullMode(exits ? .front : xRay || showsBacks(surface, gpu, range.materialSlot) ? .none : .back)
+                    encoder.setCullMode(exits ? .front : clearShadow || xRay || showsBacks(surface, gpu, range.materialSlot) ? .none : .back)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.indexCount, indexType: .uint32,
                                                   indexBuffer: indexBuffer,
                                                   indexBufferOffset: range.indexOffset * MemoryLayout<UInt32>.stride,
@@ -646,6 +612,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     // MARK: - Pass 1: Directional Shadow Map Pass
 
     /// Returns false when something could not be drawn, such as a mesh still waiting for memory.
+    /// `layers` limits the work to some of the pictures: 0 is the whole scene, 1 and 2 are the sharper ones of `ShadowWindows`.
     @discardableResult
     public func encodeShadowPass(
         commandBuffer: any MTLCommandBuffer,
@@ -653,33 +620,72 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         frameUniforms: FrameUniforms,
         shadowMap: any MTLTexture,
         forRender: Bool,
-        viewportTable: ViewportDrawTable? = nil
+        viewportTable: ViewportDrawTable? = nil,
+        layers: [Int]? = nil
     ) -> Bool {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return false }
-        let passDesc = MTLRenderPassDescriptor()
-        passDesc.depthAttachment.texture = shadowMap
-        passDesc.depthAttachment.loadAction = .clear
-        passDesc.depthAttachment.storeAction = .store
-        passDesc.depthAttachment.clearDepth = 1.0
-
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return false }
-        encoder.label = "MacPoly.ShadowPass"
-        var complete = true
-        encoder.setRenderPipelineState(pipelines.shadowPipeline)
-        Self.bindOrdinary(encoder)
-        encoder.setDepthStencilState(pipelines.depthLessWrite)
-        encoder.setDepthBias(1.5, slopeScale: 2.0, clamp: 0.02)
-
-        var frame = frameUniforms
-        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
-        binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
+        let windows = frameUniforms.shadowWindows.prefix(shadowMap.arrayLength - 1)
+        let clear = frameUniforms.shadowUse.z > 0.5 ? pipelines.clearShadows : nil
+        let clearPipeline = try? clear?.pipeline(), clearPictures = clearPipeline == nil ? nil : clear?.pictures(layers: 1 + windows.count)
         var meshes: [String: PassMesh] = [:]
+        var complete = clear == nil || clearPictures != nil
+        for layer in layers ?? Array(0...windows.count) where layer <= windows.count {
+            var frame = frameUniforms
+            if layer > 0 { frame.lightViewProjMatrix = ShadowWindows.matrix(windows[layer - 1], frameUniforms.lightViewProjMatrix) }
+            let passDesc = MTLRenderPassDescriptor()
+            passDesc.depthAttachment.texture = shadowMap
+            passDesc.depthAttachment.slice = layer
+            passDesc.depthAttachment.loadAction = .clear
+            passDesc.depthAttachment.storeAction = .store
+            passDesc.depthAttachment.clearDepth = 1.0
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return false }
+            encoder.label = "MacPoly.ShadowPass"
+            encoder.setRenderPipelineState(pipelines.shadowPipeline)
+            encoder.setDepthStencilState(pipelines.depthLessWrite)
+            // The lookup lifts each place off its surface, so casters need only a little.
+            let pixel = layer == 0 ? frame.shadowUse.y : windows[layer - 1].w
+            encoder.setDepthBias(1.5, slopeScale: 0.5, clamp: 2 * pixel * frame.shadowUse.x)
+            let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+            binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
+            complete = drawCasters(encoder, packet: packet, frame: frame, clear: false, windowed: layer > 0, forRender: forRender, table: table,
+                                   binder: binder, meshes: &meshes) && complete
+            encoder.endEncoding()
 
+            guard let clear, let clearPipeline, let clearPictures,
+                  let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: clear.pass(clearPictures, layer: layer)) else { continue }
+            encoder.label = "MacPoly.ClearShadowPass"
+            encoder.setRenderPipelineState(clearPipeline)
+            let clearBinder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+            clearBinder.pipelines = (clearPipeline, clearPipeline, clearPipeline)
+            complete = drawCasters(encoder, packet: packet, frame: frame, clear: true, windowed: layer > 0, forRender: forRender, table: table,
+                                   binder: clearBinder, meshes: &meshes) && complete
+            encoder.endEncoding()
+        }
+        for batch in packet.instanceBatches where forRender ? batch.prototype.renderVisible : batch.prototype.viewportVisible {
+            if passMesh(batch.prototype.contentKey, object: batch.prototype.objectID, packet: packet, table: table,
+                        known: &meshes)?.gpu.indexBuffer == nil
+                || cache.placementPage(batch, documentID: packet.documentID) == nil { complete = false }
+        }
+        return complete
+    }
+
+    /// Draws everything that stops light, or with `clear` everything that takes only some of it.
+    private func drawCasters(_ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, frame: FrameUniforms, clear: Bool, windowed: Bool,
+                             forRender: Bool, table: ViewportDrawTable?, binder: MaterialBinder, meshes: inout [String: PassMesh]) -> Bool {
+        var complete = true, frame = frame
+        Self.bindOrdinary(encoder)
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        let light = frame.lightViewProjMatrix
+        let reach = simd_length(SIMD3(light[0][0], light[1][0], light[2][0]))
         for instance in packet.instances {
-            let visible = forRender ? instance.renderVisible : instance.viewportVisible
-            guard visible else { continue }
+            guard forRender ? instance.renderVisible : instance.viewportVisible else { continue }
+            if windowed {
+                // A sharper picture needs only what throws a shadow into it.
+                let at = light * SIMD4(SIMD3<Float>(instance.worldBounds.center - packet.cameraPositionWorld), 1)
+                let edge = 1 + Float(instance.worldBounds.diagonal / 2) * reach
+                if abs(at.x) > edge || abs(at.y) > edge { continue }
+            }
             guard let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes),
                   let indexBuffer = mesh.gpu.indexBuffer else {
                 complete = false
@@ -694,8 +700,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
             for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
                 let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
+                guard surface.letsLight == clear else { continue }
                 binder.bind(surface)
-                encoder.setCullMode(showsBacks(surface, gpuMesh, submesh.materialSlot) ? .none : .back)
+                encoder.setCullMode(clear || showsBacks(surface, gpuMesh, submesh.materialSlot) ? .none : .back)
 
                 encoder.drawIndexedPrimitives(
                     type: .triangle,
@@ -706,14 +713,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 )
             }
         }
-
-        drawBatches(.shadow, encoder, packet: packet, table: table, forRender: forRender, binder: binder)
-        encoder.endEncoding()
-        for batch in packet.instanceBatches where forRender ? batch.prototype.renderVisible : batch.prototype.viewportVisible {
-            if passMesh(batch.prototype.contentKey, object: batch.prototype.objectID, packet: packet, table: table,
-                        known: &meshes)?.gpu.indexBuffer == nil
-                || cache.placementPage(batch, documentID: packet.documentID) == nil { complete = false }
-        }
+        drawBatches(.shadow, encoder, packet: packet, table: table, forRender: forRender, clearShadow: clear, binder: binder)
         return complete
     }
 
@@ -779,11 +779,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let prepared = !forRender && includeSelectionTint && table?.xRay == xRay ? table : nil
         let visibleInstances = prepared?.visible ?? packet.frustumCulledInstances(forRender: forRender)
         var frame = frameUniforms
-        let boundShadow = shadowMap ?? fallbackShadowTexture
+        let boundShadow = (shadowMap ?? fallbackShadowTexture).asShadows(layered: true)
+        let clearShadows = shadowMap != nil && frame.shadowUse.z > 0.5
 
         // Optional fullscreen HDRI skybox background (sceneLit / materialPreview, non-transparent, non-diagnostic)
         if let stage {
-            stage.drawBackground(encoder, pipelines: pipelines, shadow: boundShadow)
+            stage.drawBackground(encoder, pipelines: pipelines, shadow: boundShadow, clear: pipelines.clearShadows)
         } else if !transparentBg &&
             frame.hdriVisibleInBackground > 0.5 &&
             frame.diagnosticMode == 0 &&
@@ -867,6 +868,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
             encoder.setFragmentTexture(light ?? fallbackSkyLight, index: ShaderTextureIndex.skyLight)
+            pipelines.clearShadows.bind(clearShadows, to: encoder, light: ShaderTextureIndex.clearShadow, depth: ShaderTextureIndex.clearShadowDepth)
             encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
             lights.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -1034,7 +1036,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                        sky: (any MTLTexture)? = nil, forRender: Bool, picture: Int? = nil, rest: VolumeRest? = nil, rows: Range<Int>? = nil) {
         volumes.encode(scene, commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, color: colorTarget,
                        depth: depthTarget, sky: sky ?? cache.hdriTexture(for: packet.environment, images: packet.images),
-                       shadowMap: shadowMap ?? fallbackShadowTexture, shadowSampler: pipelines.shadowCompareSampler,
+                       shadowMap: (shadowMap ?? fallbackShadowTexture).asShadows(layered: false), shadowSampler: pipelines.shadowCompareSampler,
                        forRender: forRender, picture: picture, rest: rest, rows: rows)
     }
 

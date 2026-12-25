@@ -843,13 +843,15 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             xRay: xRay,
             jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,
             forRender: isShotPreview,
-            highContrast: !isShotPreview && overlayContext.highContrast
+            highContrast: !isShotPreview && overlayContext.highContrast,
+            keptShadows: keptShadows(packet, light: nil)
         )
 
         let stageFrame = shown.flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples, setup: &setup)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples,
+                                    keptShadows: keptShadows(packet, light: renderer.light(for: shown).toKey), setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
@@ -897,10 +899,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         } else {
             drawing?.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
             // 1. Directional Shadow Map
-            // The map covers the whole scene from the light's side, so moving only the camera cannot change it.
-            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey)
-            if setup.hasShadowLight, let shadowTex = ensureShadowMap(),
+            // The first picture covers the whole scene from the light's side, so moving only the camera cannot change it.
+            // The sharper ones are drawn again when the view has left them.
+            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey,
+                                          windows: setup.frame.shadowWindows)
+            if setup.hasShadowLight, let shadowTex = ensureShadowMap(setup.frame),
                drawnShadow != shadowScene || drawing?.paintMaps != nil {
+                let old = drawing?.paintMaps == nil ? drawnShadow : nil
                 drawnShadow = nil
                 shadowPassCount += 1
                 let complete = encoder.encodeShadowPass(
@@ -909,7 +914,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     frameUniforms: setup.frame,
                     shadowMap: shadowTex,
                     forRender: isShotPreview,
-                    viewportTable: drawing
+                    viewportTable: drawing,
+                    layers: shadowScene.outdated(since: old)
                 )
                 shadowUpdate = complete && drawing?.paintMaps == nil ? shadowScene : nil
             }
@@ -1459,7 +1465,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             forRender: true
         )
 
-        if setup.hasShadowLight, let shadowTex = ensureShadowMap() {
+        if setup.hasShadowLight, let shadowTex = ensureShadowMap(setup.frame) {
+            drawnShadow = nil
             encoder.encodeShadowPass(commandBuffer: cmdBuf, packet: packet, frameUniforms: setup.frame, shadowMap: shadowTex, forRender: true)
         }
         encoder.encodeScenePass(
@@ -1617,18 +1624,24 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let forRender: Bool
         /// The stage's key light, or nil for the project's own.
         let light: SIMD3<Float>?
+        let windows: [SIMD4<Float>]
+
+        /// The layers to draw again. 0 is the whole scene.
+        func outdated(since old: ShadowScene?) -> [Int] {
+            guard let old, old.scene == scene, old.forRender == forRender, old.light == light else { return Array(0...windows.count) }
+            return windows.indices.filter { $0 >= old.windows.count || old.windows[$0] != windows[$0] }.map { $0 + 1 }
+        }
     }
 
-    private func ensureShadowMap() -> (any MTLTexture)? {
-        if let existing = shadowMapTexture { return existing }
-        let desc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .depth32Float,
-            width: ShaderConstants.shadowMapSize,
-            height: ShaderConstants.shadowMapSize,
-            mipmapped: false
-        )
-        desc.usage = [.renderTarget, .shaderRead]
-        desc.storageMode = .private
+    /// The sharper shadow pictures that already show this scene in this light.
+    private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?) -> [SIMD4<Float>] {
+        guard let drawnShadow, drawnShadow.scene == packet.sceneIdentity, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return [] }
+        return drawnShadow.windows
+    }
+
+    private func ensureShadowMap(_ frame: FrameUniforms) -> (any MTLTexture)? {
+        let desc = MTLTextureDescriptor.shadows(frame)
+        if let existing = shadowMapTexture, existing.arrayLength >= desc.arrayLength { return existing }
         guard let tex = resourceCache?.makeResidentTexture(desc) else { return nil }
         tex.label = "MacPoly.Viewport.ShadowMap"
         drawnShadow = nil
