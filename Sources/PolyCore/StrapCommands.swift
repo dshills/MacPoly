@@ -43,6 +43,22 @@ public extension DocumentSnapshot {
         return StrapSurface(body: body, layers: layers, meter: size > 0 ? 1 / size : 1)
     }
 
+    /// Lays the straps of a figure again on what it wears after these commands. Lacing and a corset come first, because straps go over them.
+    internal func layingStraps(on wearer: ObjectID, after commands: [DocumentCommand]) throws -> [DocumentCommand] {
+        let worn = straps(on: wearer)
+        guard !worn.isEmpty else { return [] }
+        var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: "Dress"), to: self, selection: .init()).get().snapshot, laid = [DocumentCommand]()
+        for form in [Strap.Form.corset, .lacing, .sole, .strap] {
+            for id in worn {
+                // A strap that finds no place any more stays as it is, so that nothing gets lost.
+                guard let strap = scene.objects[id]?.strap, strap.form == form, let again = try? scene.strapCommand(strap, on: wearer, replacing: id) else { continue }
+                scene = try DocumentReducer.apply(command: again.command, to: scene, selection: .init()).get().snapshot
+                laid.append(again.command)
+            }
+        }
+        return laid
+    }
+
     /// Where something that hangs on a bone is at rest, if it is worn: it goes around the bone, as a blouse or a boot does. What a hand holds is not worn, nor is a bag at the side.
     private func worn(_ id: ObjectID, by rig: SkeletonResource, back: simd_double4x4, body: FittingBody) throws -> (place: simd_double4x4, bone: Int)? {
         // It may be part of a group that hangs on the bone.
@@ -101,7 +117,7 @@ public extension DocumentSnapshot {
             if keeps, let own = present[i], materials[own] != nil { slots.append(own); continue }
             let look = stuff.look(strap), tint = SIMD4(look.color, 1)
             if let same = known.first(where: { $0.baseColorFactor == tint && $0.metallicFactor == look.metal && $0.roughnessFactor == look.rough }) { slots.append(same.id); continue }
-            let new = MaterialResource(name: free(look.name), baseColorFactor: tint, metallicFactor: look.metal, roughnessFactor: look.rough)
+            let new = MaterialResource(name: free(look.name), baseColorFactor: tint, metallicFactor: look.metal, roughnessFactor: look.rough, transmissionFactor: stuff == .clear ? 0.9 : stuff == .glass ? 0.25 : 0)
             commands.append(.createMaterial(material: new))
             slots.append(new.id)
         }
@@ -132,6 +148,7 @@ extension StrapMesh.Stuff {
         case .thread: ("Thread", strap.thread, 0, 0.85)
         case .glass: ("Vial", [0.42, 0.012, 0.02], 0, 0.08)
         case .dial: ("Watch Face", [0.80, 0.74, 0.60], 0, 0.4)
+        case .clear: ("Glass", [0.80, 0.86, 0.88], 0, 0.04)
         }
     }
 }

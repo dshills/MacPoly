@@ -164,6 +164,26 @@ final class StrapTests: XCTestCase {
         } } }
     }
 
+    func testStrapsAreLaidAgainWhenTheClothesChange() throws {
+        let (bare, id) = try figure()
+        var strapped = bare
+        for set in [StrapSet.corset, .belt] { strapped = try apply(strapped.strapSetCommand(set, on: id).command, strapped) }
+        let dress = try strapped.dressCommand([Garment(.shirt), Garment(.jacket, looseness: 0.8)], on: id).command, dressed = try apply(dress, strapped)
+        XCTAssertEqual(dressed.straps(on: id), strapped.straps(on: id))
+        // The same as putting the gear on after the clothes.
+        var other = try apply(bare.dressCommand([Garment(.shirt), Garment(.jacket, looseness: 0.8)], on: id).command, bare)
+        for set in [StrapSet.corset, .belt] { other = try apply(other.strapSetCommand(set, on: id).command, other) }
+        for (a, b) in zip(dressed.straps(on: id), other.straps(on: id)) {
+            let one = try mesh(a, dressed).vertices, two = try mesh(b, other).vertices, old = try mesh(a, strapped).vertices
+            XCTAssertEqual(one.count, two.count)
+            XCTAssertLessThan(zip(one, two).map { simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) }.max() ?? 0, 1e-6)
+            XCTAssertGreaterThan(zip(one, old).map { simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) }.max() ?? 0, 0.005)
+        }
+        // Undressing brings them back to the skin.
+        let again = try apply(dressed.dressCommand([], on: id).command, dressed)
+        XCTAssertEqual(again.straps(on: id).count, strapped.straps(on: id).count)
+    }
+
     func testClothesPushAStrapOutward() throws {
         func girth(_ clothes: [Garment]) throws -> Double {
             let (scene, id) = try figure(wearing: clothes), spots = try scene.strapSurface(of: id).around(.init(around: .waist), part: .waist, width: 0.04, count: 40)

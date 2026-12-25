@@ -7,7 +7,7 @@ struct StrapMesh {
     typealias Spot = StrapSurface.Spot
 
     /// What a face is made of. Only those in use become materials.
-    enum Stuff: UInt32, CaseIterable { case leather, edge, metal, thread, glass, dial }
+    enum Stuff: UInt32, CaseIterable { case leather, edge, metal, thread, glass, dial, clear }
 
     private(set) var points: [V] = [], pulls: [VertexSkinInfluence] = [], faces: [[Int]] = [], uvs: [[SIMD2<Float>]] = [], stuffs: [Stuff] = [], isSoft: [Bool] = []
 
@@ -356,13 +356,26 @@ struct StrapMesh {
             if isLight { levels = [(0, full * 0.96), (w * 0.85, full)] }
             levels.append((w, full * (isLight ? 0.93 : 0.86)))
             stack(body, levels, g, .leather, soft: true)
-            // The flap bends over the top and comes down in front.
-            let cover = g.moved([0, hy * 0.42, 0])
-            if !isLight { stack(Self.rounded(0.24, 0.40), [(w * 0.70, [hx * 1.08, hy * 0.695]), (w * 1.05, [hx * 1.08, hy * 0.695])], cover, .edge) }
-            stack(isLight ? Self.plate([0.18, 0.28]) : Self.rounded(0.24, 0.40), [(w * 0.80, [hx * 1.05, hy * 0.66]), (w * 1.06, [hx * 1.05, hy * 0.66]), (w * 1.12, [hx * 1.0, hy * 0.61])], cover, .leather)
-            stack(Self.plate([0.2, 0.05]), [(w * 1.05, [w * 0.17, hy * 0.62]), (w * 1.18, [w * 0.16, hy * 0.61])], g.moved([0, -hy * 0.05, 0]), .edge, bottom: false)
-            let lock = g.moved([0, -hy * 0.22, w * 1.18])
-            bar([[w * 0.22, -w * 0.16, 0], [w * 0.22, w * 0.16, 0], [-w * 0.22, w * 0.16, 0], [-w * 0.22, -w * 0.16, 0]], w * 0.045, lock, .metal, sides: 4, closed: true)
+            // The flap comes from behind, bends over the top and lies down in front, with round corners: how high, how far out and how wide.
+            let whole: [(y: Double, z: Double, wide: Double)] = [(0.80, 0, 1), (1.03, 0.06, 1), (1.10, 0.30, 1), (1.10, 0.72, 1), (1.02, 0.98, 1), (0.84, 1.10, 1), (0.40, 1.16, 1), (0.02, 1.14, 1), (-0.14, 1.12, 0.95), (-0.22, 1.10, 0.80)]
+            let path = isLight ? [whole[0], whole[2], whole[4], whole[6], whole[8]] : whole, thick = w * 0.07
+            let across = path.indices.map { i -> V in
+                let a = path[max(0, i - 1)], b = path[min(path.count - 1, i + 1)], way = simd_normalize(SIMD2((b.y - a.y) * hy, (b.z - a.z) * w))
+                return V(0, way.y, -way.x)
+            }
+            let rows = path.map { V(0, $0.y * hy, $0.z * w) }, half = path.map { $0.wide * hx * 1.05 }
+            let rings = path.indices.map { i in
+                [(1.0, 0.0), (1, 0.7), (0.93, 1), (-0.93, 1), (-1, 0.7), (-1, 0)].map { x, lift in add(g.at(rows[i] + V(x * half[i], 0, 0) + across[i] * thick * lift), g.pull) }
+            }
+            skin(rings, .leather, soft: true)
+            face(rings[0].reversed(), .edge, soft: false)
+            face(rings[rings.count - 1], .edge, soft: false)
+            // Piping along its border.
+            let border = path.indices.dropFirst(isLight ? 1 : 3), rim = { (i: Int, side: Double) in rows[i] + V(side * half[i] * 0.985, 0, 0) + across[i] * thick * 0.8 }
+            bar(border.map { rim($0, 1) } + border.reversed().map { rim($0, -1) }, w * 0.05, g, .edge, sides: isLight ? 3 : 5)
+            stack(Self.plate([0.2, 0.05]), [(w * 1.12, [w * 0.18, hy * 0.46]), (w * 1.30, [w * 0.17, hy * 0.45])], g.moved([0, -hy * 0.10, 0]), .edge, bottom: false)
+            let lock = g.moved([0, -hy * 0.12, w * 1.31])
+            bar([[w * 0.26, -w * 0.20, 0], [w * 0.26, w * 0.20, 0], [-w * 0.26, w * 0.20, 0], [-w * 0.26, -w * 0.20, 0]], w * 0.055, lock, .metal, sides: 4, closed: true)
             for side in [-1.0, 1] {
                 stack(Self.plate([0.2, 0.05]), [(-t, [w * 0.16, w * 0.66]), (t * 2.2, [w * 0.15, w * 0.65])], f.moved([side * hx * 0.62, 0, 0]), .edge, bottom: false)
             }
@@ -391,7 +404,7 @@ struct StrapMesh {
             let g = Frame(origin: f.at([0, -w * 0.62, w * 0.30]), x: x, y: z, z: -y, pull: s.pull), round = Self.round(sides + 2)
             func part(_ from: Double, _ to: Double, _ r: Double, _ stuff: Stuff) { stack(round, [(from * w, SIMD2(repeating: r * w * 0.9)), ((from + 0.05) * w, SIMD2(repeating: r * w)), ((to - 0.05) * w, SIMD2(repeating: r * w)), (to * w, SIMD2(repeating: r * w * 0.9))], g, stuff, soft: true) }
             // A cap, clear glass, and what is left in it.
-            part(0, 0.24, 0.20, .metal); part(0.22, 0.62, 0.24, .dial); part(0.60, 1.50, 0.25, .glass)
+            part(0, 0.24, 0.20, .metal); part(0.22, 0.62, 0.24, .clear); part(0.60, 1.50, 0.25, .glass)
         case .key:
             hook()
             ring([0, -w * 0.82, w * 0.05], [w * 0.26, w * 0.26], w * 0.07)
