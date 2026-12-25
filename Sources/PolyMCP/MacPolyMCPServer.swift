@@ -28,7 +28,7 @@ public final class MacPolyMCPServer: Sendable {
         if let url = initialFileURL, FileManager.default.fileExists(atPath: url.path) {
             do {
                 let loaded = try PackageReader().read(at: url)
-                let host = InMemoryMCPDocumentHost(initialSnapshot: loaded.snapshot, fileURL: url)
+                let host = InMemoryMCPDocumentHost(initialSnapshot: loaded.snapshot.carryingFigures(), fileURL: url)
                 self.init(host: host, listsAllTools: listsAllTools)
                 return
             } catch {

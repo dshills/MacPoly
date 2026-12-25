@@ -216,3 +216,39 @@ extension CADLinkMotionTests {
         XCTAssertLessThan(CADBinding.largestSize, 64 * 1024 * 1024)
     }
 }
+
+extension CADLinkMotionTests {
+    /// The made-up pair of the panel test, and files that are no snapshots.
+    func testReadsTheBoxPairAndRefusesBrokenFilesInPlainWords() throws {
+        let pair = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/Parity/cad")
+        let before = try CADLink.read(from: pair.appending(path: "Before.cadlink"))
+        let teal = try CADLink.read(from: pair.appending(path: "Teal.cadlink"))
+        XCTAssertEqual(before.parts.map(\.name), ["Dial", "Box", "Pad"])
+        XCTAssertEqual(before.linkID, teal.linkID)
+        XCTAssertNotEqual(before.revision, teal.revision)
+        let empty = DocumentSnapshot.makeEmpty()
+        let linked = try DocumentReducer.apply(command: empty.cadLinkCommand(before), to: empty, selection: .init()).get().snapshot
+        let newer = try DocumentReducer.apply(command: linked.cadLinkCommand(teal), to: linked, selection: .init()).get().snapshot
+        XCTAssertEqual(try newer.cadFinish(id: teal.parts[1].id).metallic, 0.67)
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let whole = try Data(contentsOf: pair.appending(path: "Before.cadlink")), file = folder.appending(path: "Broken.cadlink")
+        for data in [Data(), Data("not json".utf8), Data("{}".utf8), Data([0xff, 0, 1]), whole.prefix(whole.count / 2)] {
+            try data.write(to: file)
+            XCTAssertThrowsError(try CADLink.read(from: file)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("“Broken.cadlink” isn’t a MacCad snapshot"), error.localizedDescription)
+            }
+        }
+        // Whole, but one part moves to two places at once.
+        var text = try XCTUnwrap(JSONSerialization.jsonObject(with: whole) as? [String: Any])
+        var frames = try XCTUnwrap(text["frames"] as? [[String: Any]])
+        let poses = try XCTUnwrap(frames[0]["poses"] as? [Any])
+        frames[0]["poses"] = poses + poses
+        text["frames"] = frames
+        try JSONSerialization.data(withJSONObject: text).write(to: file)
+        XCTAssertThrowsError(try CADLink.read(from: file))
+    }
+}

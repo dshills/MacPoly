@@ -171,7 +171,8 @@ public final class MacPolyDocument: NSDocument {
                 } else { self.editorState.adoptOpeningView() }
             }
             self.replaceEditorState(
-                with: loadResult.snapshot,
+                // Characters imported before 2026-12-25 left their skeleton behind when they were moved.
+                with: loadResult.snapshot.carryingFigures(),
                 generation: loadResult.manifest.generation,
                 fileIdentity: loadResult.fileIdentity,
                 wasMigratedFrom: loadResult.wasMigrated ? (loadResult.migratedFromVersion ?? "0.9") : nil,

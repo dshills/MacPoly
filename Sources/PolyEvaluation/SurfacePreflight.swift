@@ -6,6 +6,14 @@ import PolyCore
 /// Validate the original surface, before selecting a rendering backend. Repeated
 /// placements reference the same evaluated triangles and never enter this loop.
 public enum SurfacePreflight {
+    /// Marks what the live view or an export can only show roughly. The scene itself is fine.
+    public static let limitCode = "MATERIAL_APPROXIMATION"
+
+    /// Warnings that are about the artist's scene. Reports still list the limits, but nobody has to act on them.
+    public static func sceneWarnings(_ items: [DiagnosticItem]) -> [DiagnosticItem] {
+        items.filter { $0.severity == .warning && $0.code != limitCode }
+    }
+
     public static func tileNumber(_ uv: SIMD2<Float>) -> Int? {
         guard uv.x >= 0, uv.x < 10, uv.y >= 0, uv.y < 100 else { return nil }
         return 1001 + Int(uv.x) + 10 * Int(uv.y)
@@ -25,17 +33,17 @@ public enum SurfacePreflight {
             do {
                 let ir = try MaterialIR.compile(material: mat)
                 mat = ir.resolvedMaterial(from: mat)
-                for message in ir.approximations { note("MATERIAL_APPROXIMATION", message) }
+                for message in ir.approximations { note(limitCode, message) }
             } catch {
                 note("MATERIAL_INVALID_GRAPH", error.localizedDescription, severity: .error)
                 return diagnostics
             }
         }
         if case .blend = mat.alphaMode {
-            note("MATERIAL_APPROXIMATION", "Raster transparency uses object depth order, unsorted placement batches and binary shadow cutoffs.")
+            note(limitCode, "The live view can draw see-through surfaces in the wrong order where they overlap, and their shadows are simpler. Realistic pictures show them right.")
         }
         if mat.hairRoughness > 0 || mat.volumeDensity > 0 {
-            note("MATERIAL_APPROXIMATION", "Hair and volume use surface shading approximations without strand scattering or volume integration.")
+            note(limitCode, "Hair and fog in this material are shaded like a plain surface, so light does not travel through them.")
         }
         let bindings = [mat.baseColorTexture, mat.normalTexture, mat.metallicRoughnessTexture,
                         mat.emissiveTexture, mat.occlusionTexture]

@@ -71,7 +71,7 @@ struct VolumeShapes {
         for id in snapshot.objects.keys where snapshot.objects[id]?.volume != nil { bentScene.objects[id]?.volume = nil }
         if snapshot.propertyAnimation?.isEmpty != false {
             // Leave out meshes that nothing here needs.
-            let needed = setup.scene.closure(bent, following: setup.scene.shapers)
+            let needed = setup.scene.closure(bent + snapshot.standingShapes, following: setup.scene.shapers)
             for (id, object) in snapshot.objects where object.kind.meshData != nil && !needed.contains(id) && snapshot.curveSource(for: id) == nil {
                 bentScene.objects[id]?.kind = .empty
             }

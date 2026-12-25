@@ -48,7 +48,7 @@ final class BoneRelationTests: XCTestCase {
         // The object is gone: this bone has no effect, the others keep their pose, and the rig says so.
         let lost = try solve(rig)
         XCTAssertEqual(lost.missing.map(\.severity), [.warning])
-        XCTAssertEqual(lost.missing.first?.message.contains("Damped Track"), true)
+        XCTAssertEqual(lost.missing.first?.message.contains("Aim At"), true)
         try rig.setRelations([])
         XCTAssertEqual(lost.jointWorldMatrices, try solve(rig).jointWorldMatrices)
     }

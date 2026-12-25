@@ -80,10 +80,59 @@ final class NightStarsTests: XCTestCase {
         XCTAssertLessThan(missing.count, max(1, a.count / 10) + 1, "\(missing.count) of \(a.count) stars are not in the final picture")
     }
 
+    private func night(_ elevation: Double, starry: Bool = true, moonInView: Bool = false) -> DocumentSnapshot {
+        sky(.studio) { scene in
+            // The camera looks 36 degrees up and 17 degrees east of north. A full moon stands across from the sun.
+            scene.environment.sunSky = SunSky(placement: .angles(elevation: elevation, azimuth: moonInView ? 197 : 17), starryNight: starry)
+        }
+    }
+
+    func testACalculatedNightHasStarsThatComeOutThroughDusk() throws {
+        let numbers = [30.0, -3, -4, -6, -8, -10, -12, -40].map { NightStars.number(of: SunSky(placement: .angles(elevation: $0, azimuth: 40))) }
+        XCTAssertEqual(Array(numbers.prefix(3)), [0, 0, 0])
+        let strength = numbers.dropFirst(3).map { ($0 >> 17) & 31 }
+        XCTAssertEqual(strength, strength.sorted())
+        XCTAssertLessThan(strength[0], 10)
+        XCTAssertEqual(strength.last, 31)
+        for number in numbers.dropFirst(3) {
+            // The shaders read it back from a Float with one half taken off.
+            XCTAssertEqual(UInt32(1 + Float(number) - 0.5), number)
+        }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device), width = 640, height = 400
+        func draw(_ scene: DocumentSnapshot) throws -> [Int] {
+            brightness(try renderer.renderRGBA8SRGB(packet: packet(scene, width, height), width: width, height: height, samplesPerPixel: 1, shadingMode: .sceneLit))
+        }
+        let old = try draw(night(-32, starry: false)), new = try draw(night(-32))
+        XCTAssertEqual(stars(old, width: width, height: height, over: 40).count, 0, "an older project got stars")
+        XCTAssertGreaterThan(stars(new, width: width, height: height, over: 60).count, 20)
+        XCTAssertGreaterThan(new.reduce(0, +), old.reduce(0, +) * 3 / 2, "the night is not brighter")
+    }
+
+    func testTheMoonStandsWhereItsLightComesFromInBothPictures() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let scene = night(-36, moonInView: true), width = 480, height = 300, packet = packet(scene, width, height)
+        let way = try XCTUnwrap(scene.environment.sunSky).directionToMoon
+        let projected = NightStarsTests.project(way, packet)
+        let live = brightness(try OffscreenRenderer(device: device).renderRGBA8SRGB(packet: packet, width: width, height: height, samplesPerPixel: 1, shadingMode: .sceneLit))
+        let final = brightness(try MetalPathTracer(device: device).renderFrame(packet: packet, width: width, height: height, settings: PathTracerSettings(samplesPerPixel: 16)).rgba8SRGBBytes)
+        for (name, light) in [("live", live), ("final", final)] {
+            let x = Int(projected.x * Double(width)), y = Int(projected.y * Double(height))
+            XCTAssertGreaterThan(light[y * width + x], 450, name)
+            XCTAssertLessThan(light[y * width + x + 40], 300, name)
+        }
+    }
+
+    /// The place of a far direction in the picture, from the top left corner.
+    private static func project(_ way: SIMD3<Double>, _ packet: RenderPacket) -> SIMD2<Double> {
+        let eye = packet.activeCamera.viewMatrix.transformDirection(way), clip = packet.activeCamera.projMatrix.transformPoint(eye * 100)
+        return SIMD2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
+    }
+
     func testOnlyNightSkiesHaveStars() {
         XCTAssertEqual(EnvironmentPreset.allCases.filter { NightStars.number(of: $0) > 0 }.count, 5)
         var dusk = sky(.studio).environment
-        dusk.sunSky = SunSky(placement: .angles(elevation: -10, azimuth: 270))
+        dusk.sunSky = SunSky(placement: .angles(elevation: -10, azimuth: 270), starryNight: false)
         XCTAssertEqual(dusk.forRendering.preset, .imperialTwilight)
         XCTAssertEqual(NightStars.visible(true, dusk.forRendering, images: [:]), 1)
         XCTAssertEqual(NightStars.visible(false, sky(.auroraNight).environment, images: [:]), 0)

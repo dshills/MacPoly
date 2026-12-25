@@ -138,6 +138,13 @@ extension SkinningEvaluator {
             if points.count == 3 { next.ikConstraints[i].poleTargetPosition = points[1] }
         }
         next.ikConstraints[i].weight = weight
+        // The solved foot is tilted already. Kept as a pose, it has to leave that part to the goal, or it would tilt twice.
+        let back = skeleton.place(in: objectWorldMatrices)?.inverse ?? matrix_identity_double4x4
+        if weight > 0, points.count > 1, let tilt = tilt(constraint, objects: objectWorldMatrices.mapValues { back * $0 }), let foot = worlds[constraint.endEffectorJointID],
+           let shin = skeleton.joints.first(where: { $0.id == constraint.endEffectorJointID })?.parentJointID.flatMap({ worlds[$0] }) {
+            let flat = Quatd.slerp(.identity, tilt, t: weight).inverse * extractRotation(foot)
+            next.poseOverrides[constraint.endEffectorJointID]?.rotation = (extractRotation(shin).inverse * flat).normalized() ?? .identity
+        }
         let after = try checkedSkeleton(next, pose: .init(), objectWorldMatrices: objectWorldMatrices, curves: curves, inOwnSpace: true)
         for (id, world) in worlds {
             guard let newWorld = after.jointWorldMatrices[id] else { throw PolyCoreError.invalidOperation("Lost joint.") }

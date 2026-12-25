@@ -17,9 +17,10 @@ public struct SceneImportReplace: Sendable, Equatable {
 
 public extension ExchangeImportResult {
     /// The same result, with every object knowing which file it came from. A changed file can then replace it.
+    /// Figures take their skeletons along from here on.
     func remembering(_ file: URL) -> ExchangeImportResult {
         guard !isPartialPreview else { return self }
-        return ExchangeImportResult(snapshot: snapshot.rememberingImport(of: file), bounds: bounds, report: report, isPartialPreview: isPartialPreview, variants: variants)
+        return ExchangeImportResult(snapshot: snapshot.rememberingImport(of: file).carryingFigures(fromFile: true), bounds: bounds, report: report, isPartialPreview: isPartialPreview, variants: variants)
     }
 
     /// What would happen if this file took the place of its earlier import. Nil when the scene has none.
@@ -68,7 +69,7 @@ public extension ImportReplacement {
         if !figure.newBones.isEmpty { bones += ". New: " + names(figure.newBones) }
         if !figure.goneBones.isEmpty { bones += ". Not in the file, but kept: " + names(figure.goneBones) }
         var result = [SceneImportSummary.Line(symbol: "figure.walk", text: bones + ".")]
-        if figure.hasNewRest { result.append(.init(symbol: "figure.arms.open", text: "Its proportions or rest pose changed. Your own moves are fitted to it.")) }
+        if figure.hasNewRest { result.append(.init(symbol: "figure.arms.open", text: "Its proportions or its starting pose changed. Your own moves are fitted to it.")) }
         if !figure.refitted.isEmpty { result.append(.init(symbol: "tshirt", text: "Fitted to the new body: " + names(figure.refitted))) }
         if !figure.movedAlong.isEmpty { result.append(.init(symbol: "hand.raised", text: "Moved along with the bones, so look how it sits: " + names(figure.movedAlong))) }
         func moves(_ list: [String], _ one: String, _ many: String) -> String { (list.count == 1 ? "1 move " + one : "\(list.count) moves " + many) + ": " + names(list) }
@@ -77,6 +78,13 @@ public extension ImportReplacement {
         if !figure.keptMoves.isEmpty { result.append(.init(symbol: "hand.raised", text: moves(figure.keptMoves, "changed here too and stays yours", "changed here too and stay yours"))) }
         if !figure.goneMoves.isEmpty { result.append(.init(symbol: "tray", text: "No longer in the file, but kept: " + names(figure.goneMoves))) }
         return result
+    }
+
+    /// What has to be answered first, for beside a button that waits for it.
+    var request: String? {
+        let names = edited.compactMap { snapshot.objects[$0]?.name }
+        guard let first = names.first else { return nil }
+        return names.count == 1 ? "Choose which “\(first)” stays." : "Choose which versions stay."
     }
 
     /// The question about shapes that were changed on both sides. Nil when there is none.

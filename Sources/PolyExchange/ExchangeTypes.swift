@@ -791,7 +791,7 @@ extension ExchangeImportResult {
             throw ExchangeError.unsupportedFeature("Partial imports can only open in a separate read-only document.")
         }
         let plan = try LibraryService.prepare(.append, source: snapshot, path: snapshot.name,
-                                              destination: destination)
+                                              destination: destination, isFile: true)
         try Task.checkCancellation()
         let command = try plan.command()
         try Task.checkCancellation()

@@ -647,6 +647,7 @@ export interface RigGetFields {
 export interface RigGetResult {
   name: string;
   bones: Json[];
+  groups: Json[];
   poses: Json[];
   ik: Json[];
   shapes: Json[];
@@ -710,6 +711,22 @@ export interface RigMirrorBoneResult {
   bones: Json[];
 }
 
+/** The fields of rig.group. */
+export interface RigGroupFields {
+  skeletonID: string;
+  operation?: "add" | "update" | "remove" | "ready" | "colors" | "showAll";
+  groupID?: string;
+  name?: string;
+  bones?: readonly string[];
+  groupColor?: "blue" | "teal" | "violet" | "yellow" | "red" | "gray" | "none";
+  visible?: boolean;
+}
+
+/** What rig.group returns. */
+export interface RigGroupResult {
+  groups: Json[];
+}
+
 /** The fields of rig.removePose. */
 export interface RigRemovePoseFields {
   skeletonID: string;
@@ -752,6 +769,7 @@ export interface CharacterAddFields {
   legs?: number;
   width?: number;
   detail?: "lowPoly" | "medium" | "high" | "highest";
+  faceStyle?: "natural" | "anime";
   skin?: Color;
   hair?: Color;
   top?: Color;
@@ -805,6 +823,23 @@ export interface CharacterHairFields {
 export interface CharacterHairResult {
   id: string;
   triangles: number;
+}
+
+/** The fields of character.face. */
+export interface CharacterFaceFields {
+  id: string;
+  preset?: "classic" | "fighter" | "gentle";
+  settings?: object;
+  look?: "calm" | "smirk" | "fierce";
+  amount?: number;
+  reset?: boolean;
+}
+
+/** What character.face returns. */
+export interface CharacterFaceResult {
+  id: string;
+  look: string;
+  settings: Json;
 }
 
 /** The fields of character.blink. */
@@ -2087,7 +2122,7 @@ export class Commands extends Session {
     return (await this.command("object.detachFromBone", fields)) as unknown as ObjectDetachFromBoneResult;
   }
 
-  /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+  /** Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature. */
   async rigGet(fields: RigGetFields): Promise<RigGetResult> {
     return (await this.command("rig.get", fields)) as unknown as RigGetResult;
   }
@@ -2127,6 +2162,11 @@ export class Commands extends Session {
     return (await this.command("rig.mirrorBone", fields)) as unknown as RigMirrorBoneResult;
   }
 
+  /** Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working. */
+  async rigGroup(fields: RigGroupFields): Promise<RigGroupResult> {
+    return (await this.command("rig.group", fields)) as unknown as RigGroupResult;
+  }
+
   /** Deletes a saved pose. */
   async rigRemovePose(fields: RigRemovePoseFields): Promise<void> {
     await this.command("rig.removePose", fields);
@@ -2147,7 +2187,7 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
@@ -2155,6 +2195,11 @@ export class Commands extends Session {
   /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
   async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
+  }
+
+  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
+  async characterFace(fields: CharacterFaceFields): Promise<CharacterFaceResult> {
+    return (await this.command("character.face", fields)) as unknown as CharacterFaceResult;
   }
 
   /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */

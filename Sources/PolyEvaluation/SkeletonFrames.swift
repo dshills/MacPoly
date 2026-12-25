@@ -40,13 +40,16 @@ public enum BoneFrame {
         var carriers: [simd_double4x4] = []
         /// The bones that constraints use in place of an object.
         var targets: [UUID: simd_double4x4] = [:]
+        /// The bones of a mix, in the order of its parts.
+        var mixes: [UUID: [simd_double4x4]] = [:]
     }
 
     /// `bones` come from `active`. A bone that holds the object takes the place of the parent, so that is taken out again.
     static func roles(_ bones: [simd_double4x4], of object: SceneObject, parent: simd_double4x4?) -> Roles {
         var result = Roles()
         let undo = parent.map(\.inverse)
-        for (constraint, bone) in zip(object.constraints.filter { $0.enabled && $0.influence > 0 && $0.bone != nil }, bones) {
+        for (constraint, bone) in zip(object.constraints.filter { $0.enabled && $0.influence > 0 }.flatMap { rule in rule.links.map { _ in rule } }, bones) {
+            if constraint.bone == nil { result.mixes[constraint.id, default: []].append(bone); continue }
             guard let attachment = constraint.kind.attachment else { result.targets[constraint.id] = bone; continue }
             let carrier = bone * attachment.offset.matrix
             result.carriers.append(undo.map { carrier * $0 } ?? carrier)
@@ -55,12 +58,17 @@ public enum BoneFrame {
     }
 
     /// The bones that a stack follows now, in stack order. Only asked for objects that follow one.
-    static func active(of object: SceneObject, in plan: TransformPlan) throws -> [simd_double4x4] {
+    static func active(of object: SceneObject, in plan: TransformPlan, rigs: [SkeletonID: SkeletonResource]) throws -> [simd_double4x4] {
         var result = [simd_double4x4]()
         for constraint in object.constraints where constraint.enabled && constraint.influence > 0 {
-            guard let link = constraint.bone else { continue }
-            do { result.append(try matrix(link, skeletons: plan.skeletons, objects: plan.matrices)) } catch {
-                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", object.id, "‘\(object.name)’ cannot follow its bone. \(error.localizedDescription)")
+            for link in constraint.links {
+                do {
+                    if case .rule(.move) = constraint.kind, let rig = rigs[link.skeletonID], let solved = plan.skeletons[link.skeletonID] {
+                        result.append(try ObjectRuleEvaluation.motion(of: link, in: rig, solved))
+                    } else { result.append(try matrix(link, skeletons: plan.skeletons, objects: plan.matrices)) }
+                } catch {
+                    throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", object.id, "‘\(object.name)’ cannot follow its bone. \(error.localizedDescription)")
+                }
             }
         }
         return result

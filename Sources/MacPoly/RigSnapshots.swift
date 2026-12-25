@@ -578,6 +578,48 @@ extension InterfacePicture {
         state.setActiveGizmoTool(.rotate)
     }
 
+    /// A new hero with the colors it comes with, one selected bone and the open list of groups. `hides` puts one arm away.
+    private static func groups(_ controller: StudioWindowController, light: Bool, hides: Bool, size: NSSize) async throws {
+        let state = controller.macPolyDocument.editorState, tool = state.rig
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.addCharacter(.hero, detail: .medium)
+        try await wait("the hero") { !state.snapshot.skeletons.isEmpty }
+        state.stopPlayback()
+        guard let rig = state.snapshot.skeletons.values.first, let arm = rig.rigAuthoring?.collections.first(where: { $0.name == "Right Arm" }) else {
+            return try expect(false, "a new character has groups")
+        }
+        try expect(rig.boneColors.count == rig.joints.count, "every bone has a color")
+        _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+        state.alignCamera(to: .front)
+        state.frameSelection()
+        tool.startPosing(rig.id, editor: state)
+        try expect(tool.isPosing(state), "the pose tool is open")
+        if hides {
+            // The window's undo manager joins everything that happens between two events, and here there are none.
+            let before = state.snapshot.skeletons[rig.id], manager = state.undoManager
+            state.undoManager = nil
+            defer { state.undoManager = manager }
+            tool.selectAll(editor: state)
+            tool.changeGroups("Hide Bone Group", editor: state) { try $0.editBoneGroup(arm.id) { $0.isHidden = true } }
+            try expect(tool.bones == Set(rig.joints.map(\.id)).subtracting(arm.joints), "hidden bones are no longer selected, the others are")
+            try expect(state.buildOverlayContext().hiddenBones == Set(arm.joints), "the canvas leaves them out")
+            tool.clearBones(editor: state)
+            tool.selectAll(editor: state)
+            try expect(tool.bones.isDisjoint(with: arm.joints), "Select All leaves them alone")
+            state.performUndo()
+            try expect(state.snapshot.skeletons[rig.id] == before && state.buildOverlayContext().hiddenBones.isEmpty, "one undo shows them again")
+            tool.changeGroups("Hide Bone Group", editor: state) { try $0.editBoneGroup(arm.id) { $0.isHidden = true } }
+            tool.changeGroups("Show All Bones", editor: state) { $0.showAllBones() }
+            try expect(state.snapshot.skeletons[rig.id]?.hiddenBones.isEmpty == true, "Show All shows them")
+            state.performUndo()
+            try expect(state.snapshot.skeletons[rig.id]?.hiddenGroupCount == 1, "one group is hidden")
+        }
+        tool.choose(try bone("Shin.R", state).jointID, toggle: false, editor: state)
+        // Beside the button that opens it.
+        show(.groups, state, light: light, at: size.width < 1100 ? NSPoint(x: 626, y: 80) : NSPoint(x: 836, y: 30), hangs: size.height)
+    }
+
     private static func animate(_ state: DocumentEditorState) throws {
         state.autoKeyEnabled = true
         let rig = state.snapshot.skeletons[state.rig.skeletonID!]!, goal = rig.ikConstraints.first { $0.name == "Hand IK.L" }!
@@ -763,16 +805,33 @@ extension InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
             let (state, _) = try await rigged(controller)
             try prepare(state)
-            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
-            let host = NSHostingController(rootView: RigPanel(kind: kind, editor: state).environment(\.studioColors, colors).background(colors.sidebar))
-            let window = NSWindow(contentViewController: host)
-            window.styleMask = [.borderless]
-            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-            let size = host.sizeThatFits(in: NSSize(width: 400, height: 700))
-            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: size.width, height: size.height), display: true)
-            window.isReleasedWhenClosed = false
-            window.orderFront(nil)
+            show(kind, state, light: light, at: NSPoint(x: 30, y: 20))
         }
+    }
+
+    /// What a button of the bar opens, as a window of its own. `y` counts from the bottom, or from the top with `hangs`.
+    private static func show(_ kind: RigHUD.Panel, _ state: DocumentEditorState, light: Bool, at place: NSPoint, hangs height: CGFloat? = nil) {
+        let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+        let host = NSHostingController(rootView: RigPanel(kind: kind, editor: state).environment(\.studioColors, colors).background(colors.sidebar))
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        let size = host.sizeThatFits(in: NSSize(width: 400, height: 700)), y = height.map { $0 - place.y - size.height } ?? place.y
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + place.x, y: InterfaceSnapshots.origin.y + y, width: size.width, height: size.height), display: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+    }
+
+    static var boneGroups: [InterfacePicture] {
+        [InterfacePicture("bone-groups-golden", size: NSSize(width: 1280, height: 800), settle: 1500) { controller in
+            BeautifulView.shared.look = .goldenHour
+            controller.macPolyDocument.editorState.startBeautiful()
+            try await groups(controller, light: false, hides: false, size: NSSize(width: 1280, height: 800))
+        }] + [false, true].flatMap { light in [false, true].flatMap { hides in [NSSize(width: 1280, height: 800), NSSize(width: 1024, height: 700)].map { size in
+            InterfacePicture("bone-groups" + (hides ? "-hidden" : "") + (size.width < 1100 ? "-small" : "") + (light ? "-light" : ""), size: size, appearance: light ? .light : .dark, settle: 1500) {
+                try await groups($0, light: light, hides: hides, size: size)
+            }
+        } } }
     }
 
     static var rigs: [InterfacePicture] {
@@ -826,6 +885,15 @@ extension InterfacePicture {
                     state.alignCamera(to: .front)
                     _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
                     state.frameSelection()
+                },
+                InterfacePicture("character-drawn" + end, size: size, appearance: look, settle: 2500) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    state.addCharacter(.hero)
+                    state.stopPlayback()
+                    state.frameSelection()
+                    state.drawChosenFigure()
+                    try expect(state.snapshot.materials.values.contains { $0.anime?.shine == .band }, "the hair is drawn")
+                    try expect(state.statusBannerMessage?.hasPrefix("Drew ") == true, "a line says what was drawn")
                 },
                 InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
                     try firstCharacter(controller, light: light)

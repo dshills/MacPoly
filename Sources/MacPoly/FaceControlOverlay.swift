@@ -11,7 +11,7 @@ struct FaceControlOverlay: View {
         GeometryReader { geo in
             if let camera = editor.currentPacket?.activeCamera {
                 let size = SIMD2(Double(geo.size.width), Double(geo.size.height)), seen = Self.seen(shown, editor, camera.viewProjMatrix, size)
-                let places = Self.places(seen, editor, in: geo.frame(in: .global))
+                let places = Self.places(seen, editor, camera.viewProjMatrix, in: geo.frame(in: .global))
                 ZStack {
                     ForEach(Array(seen.enumerated()), id: \.element.item.id) { i, slider in
                         FaceSlider(editor: editor, item: slider.item, matrix: camera.viewProjMatrix, depth: slider.point.z, canvas: size)
@@ -47,9 +47,12 @@ struct FaceControlOverlay: View {
 
     private static func boxes(_ seen: [Seen]) -> [FaceSliderLayout.Box] { seen.map { .init(center: [$0.point.x, $0.point.y], size: FaceSlider.size($0.item.control)) } }
 
-    private static func places(_ seen: [Seen], _ editor: DocumentEditorState, in area: CGRect) -> [SIMD2<Double>] {
-        FaceSliderLayout(canvas: [Double(area.width), Double(area.height)], panels: panels(editor, in: area))
-            .places(boxes(seen), arranging: editor.shapes.arrangesSliders)
+    private static func places(_ seen: [Seen], _ editor: DocumentEditorState, _ matrix: simd_double4x4, in area: CGRect) -> [SIMD2<Double>] {
+        let size = SIMD2(Double(area.width), Double(area.height)), layout = FaceSliderLayout(canvas: size, panels: panels(editor, in: area)), boxes = boxes(seen)
+        guard !editor.shapes.arrangesSliders, let figure = editor.shapes.figure(seen.map(\.item), matrix: matrix, size: size, editor: editor) else {
+            return layout.places(boxes, arranging: editor.shapes.arrangesSliders)
+        }
+        return layout.places(boxes, beside: figure)
     }
 
     #if DEBUG
@@ -59,13 +62,17 @@ struct FaceControlOverlay: View {
         guard let camera = editor.currentPacket?.activeCamera else { return ["There is no camera."] }
         let size = SIMD2(Double(area.width), Double(area.height)), shown = editor.shapes.shown(editor), seen = seen(shown, editor, camera.viewProjMatrix, size)
         let panels = panels(editor, in: area), names = seen.map(\.item.control.name)
-        let placed = zip(boxes(seen), places(seen, editor, in: area)).map { FaceSliderLayout.Box(center: $1, size: $0.size) }
+        let placed = zip(boxes(seen), places(seen, editor, camera.viewProjMatrix, in: area)).map { FaceSliderLayout.Box(center: $1, size: $0.size) }
         var found = seen.count == shown.count ? [] : ["\(shown.count - seen.count) sliders are out of sight."]
         if panels.count < 3 { found.append("Only \(panels.count) panels are known.") }
         for (i, box) in placed.enumerated() {
             if panels.contains(where: box.meets) { found.append("\(names[i]) is under a panel.") }
             if box.low.x < 0 || box.low.y < 0 || box.high.x > size.x || box.high.y > size.y { found.append("\(names[i]) is cut off.") }
             for other in placed.indices where other > i && box.meets(placed[other]) { found.append("\(names[i]) touches \(names[other]).") }
+        }
+        // With the whole figure in view its face stays free.
+        if let face = editor.shapes.figure(shown, matrix: camera.viewProjMatrix, size: size, editor: editor)?.face, face.size.y < 150 {
+            for (i, box) in placed.enumerated() where box.meets(face) { found.append("\(names[i]) covers the face.") }
         }
         return found
     }
@@ -117,6 +124,7 @@ private struct FaceSlider: View {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(tool.arrangesSliders ? AnyShapeStyle(colors.accent) : AnyShapeStyle(Color.primary.opacity(hovering ? 0.4 : 0.2)),
                                   style: StrokeStyle(lineWidth: 1, dash: tool.arrangesSliders ? [4, 3] : []))
+                arrows(reach, width + 18, height + 18, rest)
                 Path { path in path.move(to: rest); path.addLine(to: knob) }.stroke(colors.accent.opacity(0.7), lineWidth: 3)
                 Circle().fill(Color.primary.opacity(0.3)).frame(width: 4, height: 4).position(rest)
                 Circle().fill(moved ? AnyShapeStyle(colors.accent) : AnyShapeStyle(Color.white))
@@ -150,7 +158,7 @@ private struct FaceSlider: View {
             Button(tool.arrangesSliders ? "Done Arranging" : "Arrange Sliders") { tool.arrangesSliders.toggle() }
             Button("Hide Face Sliders") { tool.showsSliders = false }
         }
-        .help(tool.arrangesSliders ? "Drag to another place" : "Drag to move the face. Double-click to reset")
+        .help(tool.arrangesSliders ? "Drag to another place" : "\(hint) Double-click to reset")
         .accessibilityElement(children: .contain)
         .accessibilityRepresentation {
             VStack {
@@ -159,6 +167,27 @@ private struct FaceSlider: View {
                 Button("Key \(item.control.name)") { tool.move(item, to: value, key: true, editor: editor) }
             }
         }
+    }
+
+    /// Small arrows at the ends show which ways the knob goes.
+    private func arrows(_ reach: (x: ClosedRange<Double>, y: ClosedRange<Double>), _ width: Double, _ height: Double, _ rest: CGPoint) -> some View {
+        let ends: [(way: String, isThere: Bool, x: Double, y: Double)] = [
+            ("up", reach.y.upperBound > 0, rest.x, 6), ("down", reach.y.lowerBound < 0, rest.x, height - 6),
+            ("left", reach.x.lowerBound < 0, 6, rest.y), ("right", reach.x.upperBound > 0, width - 6, rest.y)
+        ]
+        return ForEach(ends.filter(\.isThere), id: \.way) { end in
+            Image(systemName: "chevron.\(end.way)").font(.system(size: 6.5, weight: .bold)).foregroundStyle(Color.primary.opacity(hovering ? 0.75 : 0.45))
+                .position(x: end.x, y: end.y)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var hint: String {
+        func keys(_ way: FaceControl.Direction) -> Set<ShapeKeyID> { Set(item.control.links.filter { $0.direction == way }.map(\.shapeKeyID)) }
+        let ways = FaceControl.Direction.allCases.filter { !keys($0).isEmpty }.map(\.rawValue), up = keys(.up), left = keys(.left), right = keys(.right)
+        // A pad for both sides of a face: up moves both, sideways one of them.
+        if ways.count == 3, up.count > 1, !left.isEmpty, !right.isEmpty, left.isDisjoint(with: right), left.union(right) == up { return "Drag up for both sides, or left or right for one side." }
+        return "Drag \(ways.formatted(.list(type: .or))) to move the face."
     }
 
     private func axis(_ name: String, _ range: ClosedRange<Double>, _ value: Double, _ change: @escaping (Double) -> SIMD2<Double>) -> some View {

@@ -70,10 +70,10 @@ def pictures(s):
     here = folder(head, light, folds)
     jobs += [("Brain Coral Colors", here, lambda p: paint(p, 1024, 320, brain_color, quality=80)), ("Brain Coral Relief", here, lambda p: paint(p, 1024, 320, bumps(brain_height, 1.9, .64), plain=True, quality=80))]
     here = folder(head, light[:light.index("# ---- Sunlight")], source[c:])
-    jobs += [(name, here, lambda p, name=name: paint(p, PANES[name][4], PANES[name][5], pane_color(name), quality=90)) for name in PANES]
-    jobs += [("Sunbeam", here, lambda p: paint(p, 256, 384, beam_alpha, 4))]
+    jobs += [(name, here, lambda p, name=name: paint(p, *pane_size(name), pane_color(name), quality=86)) for name in PANES]
+    jobs += [("Sunbeam", here, lambda p: paint(p, 256, 384, beam_alpha, 4)), ("Surface Opening", here, lambda p: paint(p, 320, 320, opening, 4))]
     for name, where, make in jobs:
-        path = where / (name.replace(" ", "") + (".png" if name == "Sunbeam" else ".jpg"))
+        path = where / (name.replace(" ", "") + (".png" if name in ("Sunbeam", "Surface Opening") else ".jpg"))
         if not path.exists(): make(path)
         s.tool("image_add", name=name, path=str(path))
 
@@ -100,6 +100,7 @@ def materials(s):
     s.material("Fish Scales", white, .32, metallic=0, clearcoat=.3) if False else s.material("Fish Scales", white, .32, .15, clearcoat=.3)
     for name in PANES:
         s.material(name, (0, 0, 0), 1.0, emissive=[GLOW] * 3); texture(s, name, "emissive", name)
+    texture(s, "Sunlit Surface", "baseColor", "Surface Opening")
     s.material("Sunbeam", (0, 0, 0), 1.0, emissive=[.55, 1.05, 1.0]); texture(s, "Sunbeam", "baseColor", "Sunbeam")
     s.material("Drifting Dust", (.5, .6, .6), .9, emissive=[.35, .55, .55])
     s.material("Air", (.97, 1, 1), .02, transmission=1.0, ior=1.33)
@@ -133,7 +134,8 @@ def blade_spot(plan, k, side):
 
 SIDES = ((1, "Right"), (-1, "Left"))
 def swim(s):
-    """Slow strokes of the front flippers: the shoulder leads, the tip follows a little later."""
+    """Slow strokes of the front flippers: the shoulder leads, the tip follows a little later. The stroke lifts the body
+    and its nose, in the glide it sinks again, and the head eases against that a little later. Frame 0 is the resting pose."""
     def spot(p, side=1): return add(TURTLE, pose((p[0], p[1], p[2] * side)))
     bones = [("Body", None, spot((0, 0, 0))), ("Neck", "Body", spot((.44, -.03, 0))), ("Head", "Neck", spot(head_place((-.09, -.01, 0)))), ("Snout", "Head", spot(head_place((.12, -.01, 0))))]
     for side, label in SIDES:
@@ -146,11 +148,11 @@ def swim(s):
     for name in ["Head"] + [f"{label} {part} Flipper" for _, label in SIDES for part in ("Front", "Hind")]: s.tool("rig_shape_weights", object=name, skeleton="Turtle Bones")
     forward, up = pose((1, 0, 0)), pose((0, 1, 0))
     keys = []
-    for f in range(0, FRAMES, 12):
-        a = tau * f / 96; b = tau * f / FRAMES
+    for f in range(0, FRAMES, 4):
+        a = tau * f / 96; b = tau * f / FRAMES              # the flippers press down fastest at a = 0, two strokes in the clip
         def late(x, delay): return sin(x - delay) + sin(delay)
-        moves = [{"bone": "Body", "offset": [.020 * sin(b), .030 * late(a, 1.0) - .012 * sin(b), .015 * sin(b)]}, {"bone": "Body", "axis": list(forward), "degrees": 3.2 * sin(b)},
-                 {"bone": "Body", "axis": list(pose((0, 0, 1))), "degrees": 1.8 * late(a, .5)}, {"bone": "Neck", "axis": list(up), "degrees": 3.0 * sin(b)}, {"bone": "Head", "axis": list(pose((0, 0, 1))), "degrees": -1.6 * late(a, .5)}]
+        moves = [{"bone": "Body", "offset": [.020 * sin(b), .046 * late(a, .6) - .006 * sin(b), .015 * sin(b)]}, {"bone": "Body", "axis": list(forward), "degrees": 3.2 * sin(b)},
+                 {"bone": "Body", "axis": list(pose((0, 0, 1))), "degrees": 2.5 * late(a, -.52)}, {"bone": "Neck", "axis": list(up), "degrees": 3.0 * sin(b)}, {"bone": "Head", "axis": list(pose((0, 0, 1))), "degrees": -1.3 * late(a, .08)}]
         for side, label in SIDES:
             span = unit(sub(at[f"{label} Tip"], at[f"{label} Shoulder"]))
             moves += [{"bone": f"{label} Shoulder", "axis": list(forward), "degrees": side * 15 * sin(a)}, {"bone": f"{label} Shoulder", "axis": list(up), "degrees": -side * 7 * late(a, .8)},
@@ -337,8 +339,8 @@ def build(s):
     pictures(s); materials(s)
     water(s); reef(s); schools(s); turtle(s); swim(s)
 
-    s.tool("environment_set", preset="tropicalLagoon", backgroundColor=[.10, .55, .62], exposureStops=0, ambientIntensity=.40, hdriRotationDegrees=0, hdriVisibleInBackground=False)
-    s.tool("object_add_light", name="Sun", kind="directional", position=list(mul(SUN, 12)), target=[0, 0, 0], color=[1, .97, .84], intensity=7.0, castsShadows=True)
+    s.tool("environment_set", preset="tropicalLagoon", backgroundColor=list(FOG), exposureStops=0, ambientIntensity=.40, hdriRotationDegrees=0, hdriVisibleInBackground=False)
+    s.tool("object_add_light", name="Sun", kind="directional", position=list(mul(SUN, 12)), target=[0, 0, 0], color=[1, .97, .84], intensity=3.5, castsShadows=True)
     s.tool("object_add_light", name="Camera Strobe", kind="area", position=[-1.3, 1.9, 3.4], target=[.1, 1.2, -.4], color=[1, .92, .82], intensity=6, width=1.4, height=1.0, castsShadows=False)
     s.tool("configure_atmosphere", fogColor=list(FOG), fogDensity=HAZE, fogHeightFalloff=0, fogBaseHeight=0, fogStartDistance=.5, fogMaxOpacity=.88)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, anamorphicGlare=0, chromaticAberration=0, vignetteIntensity=.18, bloomIntensity=.22, bloomThreshold=1.1,

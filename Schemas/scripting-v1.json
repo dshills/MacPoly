@@ -3766,6 +3766,11 @@
           "type" : "records"
         },
         {
+          "name" : "groups",
+          "required" : true,
+          "type" : "records"
+        },
+        {
           "name" : "poses",
           "required" : true,
           "type" : "records"
@@ -3781,7 +3786,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Lists the bones, saved poses, IK chains and driven shapes of an armature."
+      "summary" : "Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature."
     },
     {
       "changes" : true,
@@ -4094,6 +4099,127 @@
           "type" : "id"
         },
         {
+          "name" : "operation",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "add",
+            "update",
+            "remove",
+            "ready",
+            "colors",
+            "showAll"
+          ]
+        },
+        {
+          "name" : "groupID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "bones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "groupColor",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "blue",
+            "teal",
+            "violet",
+            "yellow",
+            "red",
+            "gray",
+            "none"
+          ]
+        },
+        {
+          "name" : "visible",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "groupColor" : {
+            "enum" : [
+              "blue",
+              "teal",
+              "violet",
+              "yellow",
+              "red",
+              "gray",
+              "none"
+            ],
+            "type" : "string"
+          },
+          "groupID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "operation" : {
+            "enum" : [
+              "add",
+              "update",
+              "remove",
+              "ready",
+              "colors",
+              "showAll"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "visible" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.group",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "groups",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
           "name" : "poseID",
           "required" : true,
           "type" : "id"
@@ -4367,6 +4493,15 @@
           ]
         },
         {
+          "name" : "faceStyle",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "anime"
+          ]
+        },
+        {
           "name" : "skin",
           "required" : false,
           "type" : "color"
@@ -4540,6 +4675,13 @@
             "minItems" : 4,
             "type" : "array"
           },
+          "faceStyle" : {
+            "enum" : [
+              "natural",
+              "anime"
+            ],
+            "type" : "string"
+          },
           "fps" : {
             "type" : "integer"
           },
@@ -4697,7 +4839,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear."
     },
     {
       "changes" : true,
@@ -4863,6 +5005,109 @@
         }
       ],
       "summary" : "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "preset",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "classic",
+            "fighter",
+            "gentle"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "calm",
+            "smirk",
+            "fierce"
+          ]
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "reset",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "amount" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "look" : {
+            "enum" : [
+              "calm",
+              "smirk",
+              "fierce"
+            ],
+            "type" : "string"
+          },
+          "preset" : {
+            "enum" : [
+              "classic",
+              "fighter",
+              "gentle"
+            ],
+            "type" : "string"
+          },
+          "reset" : {
+            "type" : "boolean"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.face",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "look",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : true,
+          "type" : "record"
+        }
+      ],
+      "summary" : "Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1."
     },
     {
       "changes" : true,
@@ -10051,6 +10296,7 @@
       "character.add",
       "character.blink",
       "character.dress",
+      "character.face",
       "character.gun",
       "character.hair",
       "character.moves",
@@ -10095,6 +10341,7 @@
       "rig.driveShape",
       "rig.get",
       "rig.getWeights",
+      "rig.group",
       "rig.lockBone",
       "rig.matchIK",
       "rig.mirrorBone",

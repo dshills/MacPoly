@@ -245,7 +245,7 @@ struct ExchangeStudioView: View {
             defer { busy = false }
             do {
                 let result = try await Task.detached {
-                    try curves ? SVGCurveImport.read(url) : ExchangeRegistry.read(target, from: url, authorizedRoot: folder)
+                    try curves ? SVGCurveImport.read(url) : ExchangeRegistry.read(target, from: url, authorizedRoot: folder).remembering(url)
                 }.value
                 imported = result
                 check = result.report

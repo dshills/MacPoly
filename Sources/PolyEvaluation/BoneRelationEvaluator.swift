@@ -10,6 +10,7 @@ extension SkinningEvaluator {
     struct RelationInputs {
         let objects: [ObjectID: simd_double4x4]
         let curves: [ObjectID: CurveSource]
+        var pose = EvaluatedPose()
     }
 
     static func solveRelations(_ skeleton: SkeletonResource, jointByID: [JointID: JointNode], inputs: RelationInputs,
@@ -36,6 +37,8 @@ extension SkinningEvaluator {
         }
         var worlds = [JointID: simd_double4x4]()
         worlds.reserveCapacity(order.count)
+        // Feet that tilt with their goals. They turn when their own turn comes, because the leg above them can still change.
+        var feet = [JointID: (turn: Quatd, share: Double)]()
         for index in order {
             let bone = skeleton.joints[index]
             let parent = bone.parentJointID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
@@ -48,9 +51,12 @@ extension SkinningEvaluator {
             }
             for item in reaches[bone.id] ?? [] {
                 refresh(buildIKChain(endEffectorID: item.endEffectorJointID, chainLength: item.chainLength, jointByID: jointByID))
+                let foot = wantedFoot(item, skeleton, jointByID: jointByID, pose: inputs.pose, objects: inputs.objects, locals: locals, worlds: worlds)
+                if let foot { feet[item.endEffectorJointID] = (foot, item.weight) }
                 try solveIK(item, skeleton: skeleton, jointByID: jointByID, objectWorldMatrices: inputs.objects,
                             localTransforms: &locals, worldByID: worlds)
             }
+            if let foot = feet[bone.id] { locals[bone.id]?.turn(to: foot.turn, below: parent, share: foot.share) }
             for item in splines[bone.id] ?? [] {
                 try solveSpline(item, skeleton: skeleton, parent: parent, inputs: inputs, locals: &locals)
             }
@@ -60,7 +66,7 @@ extension SkinningEvaluator {
                     jointByID[id].flatMap { source in locals[id].map { source.restLocalTransform.rotation.inverse * $0.rotation } }
                 }
                 try follow(item, bone: bone, parent: parent, worlds: worlds, inputs: inputs, sourceTurn: turned, local: &local)
-                guard local.isValid else { throw invalid(bone.id, "'\(item.name)' made '\(bone.name)' singular.") }
+                guard local.isValid else { throw invalid(bone.id, "'\(item.shownName)' made '\(bone.name)' singular.") }
             }
             locals[bone.id] = local
             worlds[bone.id] = parent * local.matrix
@@ -77,7 +83,7 @@ extension SkinningEvaluator {
         case .point(let value): point = value
         }
         guard let point, point.isFinite else {
-            throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", item.jointID, "'\(item.name)' has lost its target.")
+            throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", item.jointID, "'\(item.shownName)' has lost its target.")
         }
         return point
     }
@@ -112,7 +118,7 @@ extension SkinningEvaluator {
             }
         case .copyRotation(let source, let fromRest):
             guard let matrix = worlds[source] else {
-                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", item.jointID, "'\(item.name)' has lost its source bone.")
+                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", item.jointID, "'\(item.shownName)' has lost its source bone.")
             }
             if fromRest { local.rotation = Quatd.slerp(local.rotation, bone.restLocalTransform.rotation * (sourceTurn ?? .identity), t: share) }
             else { setWorldRotation(extractRotation(matrix)) }
@@ -144,9 +150,9 @@ extension SkinningEvaluator {
         guard case .splineIK(let id, let count, let stretch, let twist) = item.kind else { return }
         let chain = skeleton.chain(endingAt: item.jointID, length: count)
         guard let curve = inputs.curves[id], let placement = inputs.objects[id] else {
-            throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", item.jointID, "'\(item.name)' has lost its curve.")
+            throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", item.jointID, "'\(item.shownName)' has lost its curve.")
         }
-        func invalid(_ text: String) -> WorldEvaluationError { .init("EVAL_INVALID_RIG", item.jointID, "'\(item.name)': \(text)") }
+        func invalid(_ text: String) -> WorldEvaluationError { .init("EVAL_INVALID_RIG", item.jointID, "'\(item.shownName)': \(text)") }
         let path: CurvePath
         do { path = try CurvePath(curve, transform: placement) } catch { throw invalid(error.localizedDescription) }
 

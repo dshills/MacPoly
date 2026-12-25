@@ -40,7 +40,7 @@ final class MissingTargetCLITests: XCTestCase {
         XCTAssertTrue(read.snapshot.repairIssues.isEmpty)
 
         func warnings(_ reply: [String: Any]) -> [String] {
-            (reply["warnings"] as? [[String: Any]] ?? []).compactMap { $0["message"] as? String }.filter { $0.contains("‘Track To’") }
+            (reply["warnings"] as? [[String: Any]] ?? []).compactMap { $0["message"] as? String }.filter { $0.contains("‘Aim At’") }
         }
         XCTAssertEqual(warnings(try run(["validate", dangling.path])).count, 1)
         var pictures = [Data]()
