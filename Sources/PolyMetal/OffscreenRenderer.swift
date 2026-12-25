@@ -270,6 +270,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 forRender: forRender
             )
         }
+        var closeShadow: CloseShadow?
+        if shadowMap != nil, let maps = sceneEncoder.cache.maps(packet),
+           let area = CloseShadow.area(packet: packet, maps: maps, light: baseSetup.frame.lightViewProjMatrix, forRender: forRender) {
+            let texture = try makeTexture(pixelFormat: .depth32Float, width: ShaderConstants.shadowMapSize, height: ShaderConstants.shadowMapSize,
+                                          usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.CloseShadow")
+            sceneEncoder.encodeCloseShadow(area, commandBuffer: cmdBuf, packet: packet, frameUniforms: baseSetup.frame, texture: texture, forRender: forRender)
+            closeShadow = CloseShadow(texture: texture, area: area)
+        }
 
         // Volumes take the longest, so each band of them has a command buffer of its own.
         let smoke = sceneEncoder.volumes.prepare(commandBuffer: cmdBuf, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, forRender: forRender, shadingMode: shadingMode)
@@ -312,7 +320,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     xRay: false,
                     forRender: forRender,
                     includeSelectionTint: false,
-                    volumes: smoke
+                    volumes: smoke, closeShadow: closeShadow
                 )
                 try drawVolumes(sampleSetup.frame, sampleSetup.lights)
                 sceneEncoder.encodeAccumulatePass(
@@ -342,7 +350,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 xRay: false,
                 forRender: forRender,
                 includeSelectionTint: false,
-                volumes: smoke
+                volumes: smoke, closeShadow: closeShadow
             )
             try drawVolumes(baseSetup.frame, baseSetup.lights)
             resolveSource = hdrTex

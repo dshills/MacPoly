@@ -14,13 +14,16 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `leather` | A small, stepped spot in the color of the leather |
 | `metal` | Dark, middle and bright steps |
 | `scenery` | Quiet lines that get thinner with distance |
-| `flat` | The plain color with lines, for eyes, glowing things and clouds |
+| `stone` | Scenery with flecks and violet shadows, for walls, columns and floors |
+| `flat` | The plain color without lines, for clouds, glowing things and painted highlights |
 
 | Setting | What it does |
 |---|---|
 | `accentColor` | The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. |
 | `accentEdge` | Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. |
 | `borders` | Draw a line where this material meets another one on the same object. Both materials have to allow it. |
+| `seamLines` | Draw an inner line along every edge that is marked as a seam. |
+| `sharpLines` | Draw an inner line along every edge that is marked as sharp. |
 | `calm` | Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. |
 | `fade` | Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. |
 | `foldShade` | Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. |
@@ -29,6 +32,8 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `gradient` | A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. |
 | `inkColor` | The color of the lines. Linear red, green and blue, 0 to 1. |
 | `innerLine` | Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. |
+| `innerTint` | 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0. |
+| `lampLight` | How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. |
 | `line` | Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. |
 | `paper` | A quiet, uneven pigment as on paper. From 0.0 to 1.0. |
 | `receivedShadow` | How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. |
@@ -40,10 +45,26 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `shineSize` | How large the spot or how wide the band is. From 0.0 to 1.0. |
 | `shineStrength` | How bright the stepped shine is. From 0.0 to 1.0. |
 | `softness` | 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. |
+| `speckle` | Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. |
+| `speckleSize` | How large one fleck is, in meters. From 0.0001 to 10.0. |
 | `tones` | 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. |
 
 **Lights.** One light draws the shadow shape: the first sun with shadows, or else the strongest light. A second sun becomes the rim light. Lamps make stepped pools of light.
 
+**Far away.** Haze softens the lines along with their surfaces. Set it under Atmosphere in the scene's light, in the color of the sky, so that a distant castle lies back and the figure stands out.
+
 **Paint the shadow.** The fourth value of a painted corner color moves the shadow edge and leaves the color alone: 1 is neutral, lower values pull the shadow over that place. Scripts pass four values per corner in `colors`.
 
 **Limits.** Exported game files carry the plain material, and the export report says so. Drawn surfaces do not appear with lines in reflections or behind glass, and pictures for 360° or stereo have no lines.
+
+## Your own lines
+
+Mark edges as seams or as sharp in the mesh, then switch on `seamLines` or `sharpLines`. Every marked edge gets an inner line, also on a flat surface.
+
+Paint how heavy the lines are with **On Points and Faces** on the Paint page: switch from Color to Line Weight and drag over the shape. 0% takes the lines away. Scripts and agents use `lineWeight` of `mesh_paint_colors`. The surface keeps its color. Narrow things such as single locks of hair get thinner lines on their own.
+
+The preset `flat` draws no lines. Set `line` to 1 after it for a flat shape with an outline, such as an eye. A material without lines also gets none where it lies on another one.
+
+## Cutout pictures
+
+Lines go around everything that is at least half as opaque as the cutoff of the material. Draw the holes of lace a third opaque and only the outer edge of the lace gets a line. Give cutouts a crisp edge: around a wide, blurry one, the line sits slightly outside the visible shape.

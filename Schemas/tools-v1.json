@@ -1539,6 +1539,14 @@
             "description" : "Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.",
             "type" : "number"
           },
+          "innerTint" : {
+            "description" : "0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "lampLight" : {
+            "description" : "How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.",
+            "type" : "number"
+          },
           "line" : {
             "description" : "Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.",
             "type" : "number"
@@ -1556,7 +1564,7 @@
             "type" : "number"
           },
           "preset" : {
-            "description" : "Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it.",
+            "description" : "Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights.",
             "enum" : [
               "cloth",
               "skin",
@@ -1565,6 +1573,7 @@
               "leather",
               "metal",
               "scenery",
+              "stone",
               "flat"
             ],
             "type" : "string"
@@ -1581,6 +1590,10 @@
             "description" : "How far the rim light reaches in. From 0.0 to 1.0.",
             "type" : "number"
           },
+          "seamLines" : {
+            "description" : "Draw an inner line along every edge that is marked as a seam.",
+            "type" : "boolean"
+          },
           "shadowColor" : {
             "description" : "The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.",
             "items" : {
@@ -1592,6 +1605,10 @@
           "shadowEdge" : {
             "description" : "Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.",
             "type" : "number"
+          },
+          "sharpLines" : {
+            "description" : "Draw an inner line along every edge that is marked as sharp.",
+            "type" : "boolean"
           },
           "shine" : {
             "description" : "Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.",
@@ -1613,6 +1630,14 @@
           },
           "softness" : {
             "description" : "0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "speckle" : {
+            "description" : "Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "speckleSize" : {
+            "description" : "How large one fleck is, in meters. From 0.0001 to 10.0.",
             "type" : "number"
           },
           "tones" : {
@@ -7152,6 +7177,10 @@
           },
           "hardness" : {
             "description" : "For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).",
+            "type" : "number"
+          },
+          "lineWeight" : {
+            "description" : "0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.",
             "type" : "number"
           },
           "mirror" : {

@@ -1,6 +1,7 @@
 import Metal
 import PolyCore
 import PolyEvaluation
+import PolyGeometry
 @testable import PolyMetal
 import simd
 import XCTest
@@ -103,6 +104,76 @@ final class AnimeLookTests: XCTestCase {
         }
         print("ANIME tiles differ by \(worst)")
         XCTAssertLessThanOrEqual(worst, 40, "Lines run on across tiles")
+    }
+
+    /// Lines follow marked edges, painted line weight takes lines away, and a narrow bar throws a shadow as clear as in the final picture
+    /// although the scene around it is large.
+    func testMarkedEdgesLineWeightAndNarrowShadows() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        func card(_ edit: (inout AnimeLook) -> Void) -> MaterialResource {
+            drawn("Card", [0.6, 0.6, 0.6], .cloth) { ($0.tones, $0.rim, $0.gradient, $0.paper, $0.foldShade, $0.shadow, $0.ink) = (2, 0, 0, 0, 0, [0.1, 0.1, 1], [1, 0, 0])
+                ($0.line, $0.innerTint) = (2, 0); edit(&$0) }
+        }
+        func red(_ mesh: MeshHandle, _ material: MaterialResource) throws -> Int {
+            let shot = packet(scene([(mesh, .identity, material)], sun: [1, 1, 6]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            let bytes = try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            return (0..<size).filter { let at = (100 * size + $0) * 4; return Int(bytes[at]) > Int(bytes[at + 1]) + 50 && Int(bytes[at]) > Int(bytes[at + 2]) + 50 }.count
+        }
+        let ball = MeshHandle.uvSphere(radius: 1, segments: 24, rings: 12)
+        let marked = try ball.setEdgeFlags(edgeIDs: ball.edges.map(\.id), setFlags: UInt32(PG_EDGE_SEAM.rawValue), clearFlags: 0).get().mesh
+        let outer = try red(ball, card { $0.folds = 0 })
+        XCTAssertGreaterThanOrEqual(outer, 2)
+        XCTAssertEqual(try red(marked, card { $0.folds = 0 }), outer, "Marks show only when a material asks for them")
+        XCTAssertEqual(try red(marked, card { ($0.folds, $0.sharpLines) = (0, true) }), outer, "A seam is no sharp edge")
+        XCTAssertGreaterThan(try red(marked, card { ($0.folds, $0.seamLines) = (0, true) }), outer + 8)
+        let gray = try red(marked, card { ($0.folds, $0.seamLines, $0.innerTint) = (0, true, 1) })
+        XCTAssertLessThanOrEqual(gray, outer + 1, "Inner lines take the color of the surface, the outer one stays ink")
+        let light = try ball.settingLineWeights(Array(repeating: 0, count: ball.cornerCount))
+        XCTAssertNil(light.renderColorLayerID, "Line weight never tints the surface")
+        XCTAssertEqual(try red(light, card { $0.folds = 0 }), 0, "Black takes the lines away")
+
+        // A bar of 3 cm in a scene 40 m wide, where one pixel of the large shadow map is wider than the bar.
+        let quiet = card { ($0.line, $0.innerLine) = (0, 0) }, far = MaterialResource(name: "Far")
+        let shot = packet(scene([(.cube(size: [2, 2, 0.1]), .identity, quiet), (.cube(size: [0.03, 1, 0.03]), Transform(translation: [0.4, 0, 0.5]), quiet),
+                                 (.cube(size: [1, 1, 1]), Transform(translation: [20, 0, -20]), far), (.cube(size: [1, 1, 1]), Transform(translation: [-20, 0, 20]), far)],
+                                sun: [3, 0, 6]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+        let near = try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+        let traced = try MetalPathTracer(device: device).renderFrame(packet: shot, width: size, height: size,
+            settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes
+        func blue(_ bytes: [UInt8]) -> Int { (0..<size).filter { let at = (120 * size + $0) * 4; return Int(bytes[at + 2]) > Int(bytes[at]) + 60 }.count }
+        print("ANIME narrow shadow: working view \(blue(near)) pixels, final \(blue(traced))")
+        XCTAssertGreaterThanOrEqual(blue(traced), 2)
+        XCTAssertEqual(blue(near), blue(traced), accuracy: 2)
+    }
+
+    /// Haze hides lines as it hides surfaces, and flecks break up a flat color, alike in both views.
+    func testHazeAndFlecks() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 240
+        func both(_ haze: Double, _ edit: (inout AnimeLook) -> Void) throws -> [[UInt8]] {
+            let ball = drawn("Ball", [0.5, 0.5, 0.5], .cloth) {
+                ($0.tones, $0.rim, $0.gradient, $0.paper, $0.foldShade, $0.folds, $0.shadowEdge, $0.line, $0.ink) = (2, 0, 0, 0, 0, 0, -1, 3, [0, 0, 0]); edit(&$0)
+            }
+            var made = scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, ball)], sun: [0, 0, 6])
+            made.environment.atmosphere = AtmosphereSettings(fogDensity: haze, fogColor: [0.5, 0.5, 0.5], fogHeightFalloff: 0, fogBaseHeight: 0,
+                                                                  fogStartDistance: 0, fogMaxOpacity: 1)
+            let shot = packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 16, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+        }
+        func row(_ bytes: [UInt8]) -> [Int] { (0..<size).map { Int(bytes[(120 * size + $0) * 4 + 1]) } }
+        for (view, bytes) in zip(["live", "final"], try both(0) { _ in }) { XCTAssertLessThan(row(bytes).min()!, 60, view) }
+        for (view, bytes) in zip(["live", "final"], try both(0.25) { _ in }) {
+            print("ANIME haze \(view): darkest \(row(bytes)[30..<210].min()!)")
+            XCTAssertGreaterThan(row(bytes)[30..<210].min()!, 110, "\(view): haze lies over the line too")
+        }
+        func spread(_ bytes: [UInt8]) -> Int { let middle = row(bytes)[100..<140]; return middle.max()! - middle.min()! }
+        for (view, bytes) in zip(["live", "final"], try both(0) { _ in }) { XCTAssertLessThan(spread(bytes), 6, view) }
+        for (view, bytes) in zip(["live", "final"], try both(0) { ($0.speckle, $0.speckleSize) = (1, 0.05) }) {
+            print("ANIME flecks \(view): \(spread(bytes))")
+            XCTAssertGreaterThan(spread(bytes), 25, view)
+        }
     }
 
     /// A tiny face with a nose: calm shading leaves no shadow beside the nose.

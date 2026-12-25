@@ -80,7 +80,10 @@ public extension MeshHandle {
     }
 
     func addingColorLayer(name: String, colors: [SIMD4<Float>]? = nil) throws -> MeshHandle {
-        try editLayer(PG_LAYER_ADD, color: true, name: name, colors: colors ?? groundColors)
+        let made = try editLayer(PG_LAYER_ADD, color: true, name: name, colors: colors ?? groundColors)
+        // Painted line weights may have been there first. They never tint the surface.
+        guard made.renderColorLayerID == nil, let id = made.colorLayers.last(where: { $0.name == name })?.id else { return made }
+        return try made.settingRenderColorLayer(id)
     }
 
     /// Corners that get another color no longer follow a palette.

@@ -123,6 +123,8 @@ struct AnimeLook {
     bool borders;
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
+    float innerTint;     // how far inner lines take the color of their surface
+    float speckle, speckleSize, lamps;
     float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
     float3 ink, center, extent;
 };
@@ -133,6 +135,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.tones = r[0].x & 0xFu;
     a.shine = (r[0].x >> 4u) & 0xFu;
     a.borders = (r[0].x & 0x100u) != 0u;
+    a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
     a.material = r[0].y;
     a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
     a.accent = float3(as_type<float>(r[2].y), as_type<float>(r[3].x), as_type<float>(r[3].y));
@@ -156,6 +159,9 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.gradient = as_type<float>(r[15].y);
     a.foldShade = as_type<float>(r[16].x);
     a.foldSize = as_type<float>(r[16].y);
+    a.speckle = as_type<float>(r[17].x);
+    a.speckleSize = max(as_type<float>(r[17].y), 1e-5f);
+    a.lamps = as_type<float>(r[18].x);
     return a;
 }
 
@@ -217,12 +223,23 @@ inline float3 animeNormal(AnimeLook a, float3 N, float3 local, float3x3 normals)
 // Shadows from closer than this are left out on a calm part, so that a nose throws none and a fringe still does.
 inline float animeReach(AnimeLook a, float3 scale) { return a.calm * 0.16f * min(a.extent.x * scale.x, a.extent.z * scale.z); }
 
+// Flecks as in stone, bark and rough plaster: some darker, some lighter, in patches. They melt away once they are smaller than a pixel.
+inline float3 animeSpeckle(AnimeLook a, float3 base, float3 grain, float seen) {
+    if (a.speckle <= 0.0f) return base;
+    float3 at = grain / a.speckleSize;
+    float clear = smoothstep(1.2f, 0.4f, seen / a.speckleSize), broad = smoothstep(1.2f, 0.4f, seen / (a.speckleSize * 9.0f));
+    float fine = animeNoise(at) * 0.65f + animeNoise(at * 2.3f + 11.0f) * 0.35f, patch = animeNoise(at / 9.0f + 5.0f);
+    float dark = smoothstep(0.12f, 0.34f, fine + 0.18f * patch), light = smoothstep(0.16f, 0.42f, -fine);
+    return base * max(1.0f + a.speckle * ((0.35f * light - 0.55f * dark) * clear + 0.22f * patch * broad), 0.05f);
+}
+
 // `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
 // `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
 template <typename Lights>
 inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
                            Lights lights, uint count, int key, uint linked, float cast, float painted) {
+    base = animeSpeckle(a, base, grain, seen);
     if (a.tones <= 1u) return base;
     float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f);
     if (key >= 0) {
@@ -244,7 +261,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         if (kind > 2.5f) glow *= lights[i].spotParams.x * lights[i].spotParams.y * max(dot(-d, lights[i].directionAndRange.xyz), 0.0f);
         else if (kind > 1.5f) glow *= smoothstep(lights[i].spotParams.y, max(lights[i].spotParams.x, lights[i].spotParams.y + 1e-3f), dot(-d, lights[i].directionAndRange.xyz));
         float3 c = lights[i].colorAndIntensity.xyz;
-        lamps += c / max(max(c.x, max(c.y, c.z)), 1e-4f) * 0.17f * (smoothstep(0.25f, 0.45f, glow) + smoothstep(1.2f, 1.6f, glow));
+        lamps += c / max(max(c.x, max(c.y, c.z)), 1e-4f) * 0.17f * a.lamps * (smoothstep(0.25f, 0.45f, glow) + smoothstep(1.2f, 1.6f, glow));
     }
     float width = max(max(turn, a.softness * 0.6f), 0.003f);
     float grey = a.paper > 0.0f ? animeNoise(grain * 60.0f) * 0.5f * smoothstep(0.012f, 0.004f, seen)
@@ -981,6 +998,30 @@ inline float sampleShadowPCF(
         visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
     return visibility / float(taps);
+}
+
+// A second shadow map lies close around the drawn figure, so narrow things such as lace throw their own shadow.
+// It is a cutout of the large one: the same light and the same depth, with more pixels.
+struct CloseShadow {
+    float4 place; // how a place in the large map moves into this one: xy + offset by zw
+    float4 fit;   // depth bias, distance along the normal in meters, size of a pixel in the map, 1 when there is one
+};
+
+inline float closeShadowCast(float3 at, float3 n, float3 L, constant FrameUniforms& frame, constant CloseShadow& close,
+                             depth2d<float> map, sampler compare, thread bool& known) {
+    known = false;
+    if (close.fit.w < 0.5f) return 1.0f;
+    float4 clip = frame.lightViewProjMatrix * float4(at + n * close.fit.y, 1.0f);
+    float2 p = clip.xy * close.place.xy + close.place.zw;
+    if (any(abs(p) > 0.99f) || clip.z < 0.0f || clip.z > 1.0f) return 1.0f;
+    known = true;
+    float facing = max(dot(n, L), 0.15f), depth = clip.z - close.fit.x * (1.0f + sqrt(max(1.0f - facing * facing, 0.0f)) / facing);
+    float2 uv = float2(p.x, -p.y) * 0.5f + 0.5f;
+    float seen = 0.0f;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) seen += map.sample_compare(compare, uv + float2(x, y) * close.fit.z, depth);
+    }
+    return seen / 9.0f;
 }
 
 inline float3 acesFilmicToneMap(float3 x) {
@@ -3321,6 +3362,8 @@ constant bool kAlphaCutout [[function_constant(0)]];
 // in every pixel, even where no material uses them. SurfaceBinding.isPlain decides, and must know every part that is left out here.
 constant bool kPlain [[function_constant(4)]];
 constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
+constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
+constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
 
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
@@ -3345,6 +3388,8 @@ fragment float4 pbr_fragment_instanced(
     constant SmokeLight& smokeLight [[buffer(8)]],
     texture3d<float> smokeMap [[texture(7)]],
 #endif
+    constant CloseShadow& closeShadow [[buffer(18), function_constant(kDrawnSurface)]],
+    depth2d<float> closeShadowTex [[texture(12), function_constant(kDrawnSurface)]],
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -3492,7 +3537,7 @@ fragment float4 pbr_fragment_instanced(
     }
 
     // 5b. Drawn as in a hand-drawn film
-    if (!kPlainSurface && maps.pointColor.z != 0u) {
+    if (kDrawnSurface && maps.pointColor.z != 0u) {
         const AnimeLook look = animeLook(maps.pointColor.z, tiles);
         const uint count = min(frame.lightCount, kMaxLights);
         const int key = animeKey(lights, count);
@@ -3502,7 +3547,10 @@ fragment float4 pbr_fragment_instanced(
         float cast = 1.0f;
         if (look.tones > 1u && look.received > 0.0f && key >= 0 && lights[key].positionAndKind.w < 0.5f && lights[key].spotParams.z > 0.5f) {
             float3 L = animeToLight(lights, key, in.worldPos, V);
-            cast = sampleShadowPCF(in.worldPos + L * animeReach(look, scale), geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+            float3 from = in.worldPos + L * animeReach(look, scale);
+            bool known;
+            cast = closeShadowCast(from, geomN, L, frame, closeShadow, closeShadowTex, shadowSampler, known);
+            if (!known) cast = sampleShadowPCF(from, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
         }
         float3 color = animeSurface(look, baseColor.rgb, n, N, V, in.worldPos, in.localPos, length(fwidth(in.localPos)), length(fwidth(n)),
                                     lights, count, key, 0xffffffffu, cast,
@@ -4244,7 +4292,7 @@ kernel void post_ssao_kernel(
 
     float4 src = hdrIn.read(gid);
     // Drawn surfaces have their own shadows.
-    if (kDrawnParts && guide.read(uint2((float2(gid) + 0.5f) / float2(pp.width, pp.height) * float2(guide.get_width(), guide.get_height()))).w != 0u) {
+    if (kDrawnParts && guide.read(uint2((float2(gid) + 0.5f) / float2(pp.width, pp.height) * float2(guide.get_width(), guide.get_height()))).w % 0x800000u != 0u) {
         hdrOut.write(src, gid);
         return;
     }
@@ -4344,6 +4392,9 @@ struct InkUniforms {
     float4 more;     // P30, P31, 1 for perspective, pixels of the guide per unit of line weight
     uint4 size;      // guide width and height, guide pixels per picture pixel, reach
     float4 paper;    // where this part of the picture starts, and grains of paper per picture pixel
+    float4 up;       // the way up in the world, as the camera sees it
+    float4 fog;      // color and density of the air
+    float4 fogHeight;
 };
 
 struct InkVaryings {
@@ -4352,6 +4403,7 @@ struct InkVaryings {
     float away;
     float2 uv;
     float opacity;
+    float pen;
     uint object [[flat]];
 };
 
@@ -4375,7 +4427,8 @@ vertex InkVaryings ink_guide_vertex(
     constant InstanceUniforms* instances [[buffer(2)]],
     device const Placement* placements [[buffer(5)]],
     device const float2* coordinates [[buffer(6)]],
-    constant SurfaceMapUniforms& maps [[buffer(7)]]
+    constant SurfaceMapUniforms& maps [[buffer(7)]],
+    constant float& lift [[buffer(9)]]
 ) {
     InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
@@ -4384,11 +4437,24 @@ vertex InkVaryings ink_guide_vertex(
     out.position = frame.viewProjMatrix * world;
     out.normal = (frame.viewMatrix * float4(safeNormalize(extractNormalMatrix(inst) * float3(v.normal), float3(0.0f, 1.0f, 0.0f)), 0.0f)).xyz;
     out.away = -(frame.viewMatrix * world).z;
+    out.pen = maps.pointColor.y < 0xfffffffeu ? coordinates[maps.pointColor.y + vid].x : 1.0f;
+    // Marked edges lie a hair in front of their own surface.
+    if (lift > 0.0f) {
+        const bool perspective = abs(frame.viewProjMatrix[0][3]) + abs(frame.viewProjMatrix[1][3]) + abs(frame.viewProjMatrix[2][3]) > 0.5f;
+        float4 near = perspective ? float4(world.xyz * (1.0f - lift), 1.0f)
+            : world + lift * out.away * float4(frame.viewMatrix[0][2], frame.viewMatrix[1][2], frame.viewMatrix[2][2], 0.0f);
+        out.position = frame.viewProjMatrix * near;
+    }
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     out.opacity = placementColor(inst).a;
     out.object = inst.pickID * 0x9E3779B1u ^ (iid + 1u) * 0x85EBCA77u;
     return out;
 }
+
+// The last value holds the look, whether the place is a marked edge, and the painted weight of lines.
+constant bool kMark [[function_constant(7)]];
+constant bool kInkMark = is_function_constant_defined(kMark) && kMark;
+inline uint inkLook(uint packed) { return packed & 0x7fffffu; }
 
 fragment uint4 ink_guide_fragment(
     InkVaryings in [[stage_in]],
@@ -4406,14 +4472,15 @@ fragment uint4 ink_guide_fragment(
         if (alpha < ((mat.flags & kMatBlend) != 0u ? 0.5f : 0.5f * mat.emissiveFactor.w)) discard_fragment();
     }
     float3 n = safeNormalize(in.normal, float3(0.0f, 0.0f, 1.0f));
-    return uint4(as_type<uint>(in.away), pack_float_to_snorm2x16(inkFold(front ? n : -n)), in.object, maps.pointColor.z);
+    return uint4(as_type<uint>(in.away), pack_float_to_snorm2x16(inkFold(front ? n : -n)), in.object,
+                 (maps.pointColor.z & 0x7fffffu) | (kInkMark ? 0x800000u : 0u) | uint(round(saturate(in.pen) * 255.0f)) << 24);
 }
 
 struct InkPlace {
     float3 at, normal;
-    float away;
+    float away, pen;
     uint object, look;
-    bool empty;
+    bool empty, marked;
 };
 
 inline InkPlace inkPlace(texture2d<uint, access::read> guide, int2 pixel, constant InkUniforms& ink) {
@@ -4424,7 +4491,9 @@ inline InkPlace inkPlace(texture2d<uint, access::read> guide, int2 pixel, consta
     p.empty = raw.z == 0u;
     p.normal = inkUnfold(raw.y);
     p.object = raw.z;
-    p.look = raw.w;
+    p.look = inkLook(raw.w);
+    p.marked = (raw.w & 0x800000u) != 0u;
+    p.pen = float(raw.w >> 24) / 255.0f;
     float2 ndc = (float2(pixel) + 0.5f) / float2(size) * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
     float w = ink.more.z > 0.5f ? p.away : 1.0f;
     p.at = float3((ndc * w + ink.view.zw * p.away - ink.more.xy) / ink.view.xy, -p.away);
@@ -4435,10 +4504,10 @@ inline InkPlace inkPlace(texture2d<uint, access::read> guide, int2 pixel, consta
 inline float inkFar(AnimeLook a, float away) { return a.fade > 0.0f ? min(1.0f, a.fade / max(away, 1e-3f)) : 1.0f; }
 
 // How strong a line between two neighbors is, and whose line it is. 1 is a full outer line.
-inline float inkBetween(InkPlace p, InkPlace q, device const uint2* tiles, thread uint& owner) {
+inline float inkBetween(InkPlace p, InkPlace q, device const uint2* tiles, thread uint& owner, thread bool& mine) {
     owner = 0u;
     if (p.empty && q.empty) return 0.0f;
-    bool mine = q.empty || (!p.empty && p.away <= q.away);
+    mine = q.empty || (!p.empty && p.away <= q.away);
     InkPlace near = p, far = q;
     if (!mine) { near = q; far = p; }
     bool same = !far.empty && near.object == far.object;
@@ -4452,9 +4521,12 @@ inline float inkBetween(InkPlace p, InkPlace q, device const uint2* tiles, threa
         // A plain thing in front of a drawn one keeps its own edge. Side by side, the drawn one brings the line.
         if (far.look == 0u || gap > 0.002f) return 0.0f;
         near = far;
+        mine = !mine;
     }
     AnimeLook a = animeLook(near.look, tiles);
     if (a.line <= 0.0f) return 0.0f;
+    // Neither has a material without lines that lies on this one, such as a painted highlight.
+    if (far.look != 0u && gap < 0.004f && animeLook(far.look, tiles).line <= 0.0f) return 0.0f;
     owner = near.look;
     // Lines grow out of nothing where one part starts to stand off from another, which gives them pointed ends.
     float weight = mix(a.inner * smoothstep(0.0007f, 0.004f, gap), 1.0f, smoothstep(0.012f, 0.045f, gap));
@@ -4476,6 +4548,32 @@ inline float inkBetween(InkPlace p, InkPlace q, device const uint2* tiles, threa
     return weight;
 }
 
+// How far the part that owns a line goes on from its edge, in pixels of the guide. A pen presses less on narrow things.
+inline float inkBreadth(texture2d<uint, access::read> guide, int2 at, int2 way, float reach, constant InkUniforms& ink) {
+    InkPlace last = inkPlace(guide, at, ink);
+    float went = 0.0f;
+    for (uint k = 1u; k <= 7u; ++k) {
+        float next = max(float(k), float(k) * reach * 1.2f);
+        int2 place = at + way * int(round(next));
+        if (any(place < 0) || any(place >= int2(ink.size.xy))) return 1e9f;
+        InkPlace p = inkPlace(guide, place, ink);
+        if (p.empty || p.object != last.object || p.look != last.look) return went + 1.0f;
+        float3 step = p.at - last.at;
+        // The part ends where the next one lies farther back. A round one only comes closer from its rim on.
+        if (step.z < 0.0f && min(abs(dot(p.normal, step)), abs(dot(last.normal, step))) > max(0.0015f * last.away, length(step.xy))) return went + 1.0f;
+        last = p;
+        went = next;
+    }
+    return 1e9f;
+}
+
+// How much of a place the air hides, the same as on its surface.
+inline float inkAir(InkPlace p, constant InkUniforms& ink) {
+    if (ink.fog.w <= 1e-6f || p.empty) return 0.0f;
+    float away = max(length(p.at), 1e-5f);
+    return computeHeightFogFactor(float3(0.0f), float3(0.0f, dot(p.at, ink.up.xyz) / away, 0.0f), away, ink.fog, ink.fogHeight);
+}
+
 kernel void ink_edges_kernel(
     uint2 gid [[thread_position_in_grid]],
     constant InkUniforms& ink [[buffer(0)]],
@@ -4489,27 +4587,39 @@ kernel void ink_edges_kernel(
     float most = 0.0f;
     uint look = 0u;
     float3 normal = here.normal;
-    float away = here.away;
+    float away = here.away, pen = here.pen;
+    int2 from = int2(gid), inward = int2(0);
     for (uint k = 0u; k < 4u; ++k) {
         int2 next = int2(gid) + steps[k];
         if (any(next < 0) || any(next >= int2(ink.size.xy))) continue;
         InkPlace other = inkPlace(guide, next, ink);
         uint owner;
-        float weight = inkBetween(here, other, tiles, owner);
+        bool mine = true;
+        float weight = inkBetween(here, other, tiles, owner, mine);
         if (weight > most) {
             most = weight;
             look = owner;
             normal = here.look == owner ? here.normal : other.normal;
             away = other.away;
+            pen = mine ? here.pen : other.pen;
+            from = mine ? int2(gid) : next;
+            inward = mine ? -steps[k] : steps[k];
         }
     }
     float reach = 0.0f;
+    if (here.marked && here.look != 0u) {
+        AnimeLook a = animeLook(here.look, tiles);
+        if (a.line > 0.0f && a.inner > most) { most = a.inner; look = here.look; pen = here.pen; inward = int2(0); }
+    }
     if (most > 0.0f) {
         // A pen presses harder on the underside.
         AnimeLook a = animeLook(look, tiles);
-        reach = most * a.line * inkFar(a, here.look == look ? here.away : away) * ink.more.w * mix(1.18f, 0.82f, saturate(0.5f + 0.5f * normal.y));
+        reach = most * a.line * inkFar(a, here.look == look ? here.away : away) * ink.more.w * mix(1.18f, 0.82f, saturate(0.5f + 0.5f * normal.y)) * pen;
+        // Outlines against the background keep a thin line even on the narrowest leaf.
+        if (reach > 0.0f && any(inward != 0)) reach *= mix(0.45f * smoothstep(0.6f, 1.0f, most), 1.0f, smoothstep(1.0f, 6.0f, inkBreadth(guide, from, inward, reach, ink) / reach));
     }
-    edges.write(uint4(as_type<uint>(reach), look, 0u, 0u), gid);
+    float air = reach > 0.0f && ink.fog.w > 1e-6f ? inkAir(inkPlace(guide, from, ink), ink) : 0.0f;
+    edges.write(uint4(uint(as_type<ushort>(half(reach))) | uint(round(saturate(air) * 65535.0f)) << 16, look | uint(round(saturate(most) * 255.0f)) << 24, 0u, 0u), gid);
 }
 
 // Tight folds have no step in depth. There the surface turns toward itself within the width of a few lines.
@@ -4531,7 +4641,7 @@ inline float inkValley(texture2d<uint, access::read> guide, int2 at, constant In
         most = max(most, dot(p.normal - q.normal, way / max(size, 1e-9f)));
     }
     float least = mix(1.3f, 0.35f, a.folds);
-    return smoothstep(least, least + 0.35f, most) * a.inner * inkFar(a, here.away);
+    return smoothstep(least, least + 0.35f, most) * a.inner * inkFar(a, here.away) * here.pen;
 }
 
 // Narrow shadows inside folds: how far the surface closes over the width of a fold, 0 to 1. The strokes end in points by themselves.
@@ -4577,7 +4687,7 @@ kernel void ink_lines_kernel(
     uint folded = 0u;
     float shade = inkFoldShade(guide, clamp(near, int2(0), size - 1), ink, tiles, folded);
     if (shade > 0.0f) color.rgb *= mix(float3(1.0f), animeLook(folded, tiles).shadow, shade);
-    float cover = 0.0f;
+    float cover = 0.0f, outer = 1.0f, air = 0.0f;
     uint look = 0u;
     for (int y = -reach; y <= reach; ++y) {
         for (int x = -reach; x <= reach; ++x) {
@@ -4585,8 +4695,8 @@ kernel void ink_lines_kernel(
             if (any(at < 0) || any(at >= size)) continue;
             uint2 edge = edges.read(uint2(at)).xy;
             if (edge.y == 0u) continue;
-            float over = (as_type<float>(edge.x) - length(float2(at) - middle)) / scale + 0.5f - 0.5f / scale;
-            if (over > cover) { cover = over; look = edge.y; }
+            float over = (float(as_type<half>(ushort(edge.x & 0xffffu))) - length(float2(at) - middle)) / scale + 0.5f - 0.5f / scale;
+            if (over > cover) { cover = over; look = inkLook(edge.y); outer = float(edge.y >> 24) / 255.0f; air = float(edge.x >> 16) / 65535.0f; }
         }
     }
     float valley = 0.0f;
@@ -4595,13 +4705,16 @@ kernel void ink_lines_kernel(
         valley += inkValley(guide, int2(gid * ink.size.z) + int2(int(k)), ink, tiles, other) / scale;
         own = max(own, other);
     }
-    if (valley > cover) { cover = valley; look = own; }
+    if (valley > cover) { cover = valley; look = own; outer = 0.5f; air = inkAir(inkPlace(guide, clamp(near, int2(0), size - 1), ink), ink); }
     if (look != 0u) {
         cover = saturate(cover);
-        color = float4(mix(color.rgb, animeLook(look, tiles).ink, cover), max(color.a, cover));
+        // Lines inside a shape are a darker shade of its own color, the outer one is all ink.
+        AnimeLook a = animeLook(look, tiles);
+        float3 stroke = mix(mix(a.ink, ink.fog.rgb, air), max(color.rgb, 0.0f) * a.accent, a.innerTint * (1.0f - smoothstep(0.6f, 0.95f, outer)));
+        color = float4(mix(color.rgb, stroke, cover), max(color.a, cover));
     }
     // Quiet paper under the whole drawing.
-    uint own2 = look != 0u ? look : guide.read(uint2(clamp(near, int2(0), size - 1))).w;
+    uint own2 = look != 0u ? look : inkLook(guide.read(uint2(clamp(near, int2(0), size - 1))).w);
     if (own2 != 0u) {
         float2 on = (float2(gid) + ink.paper.xy) * ink.paper.z;
         float grain = animeNoise(float3(on, 0.5f)) * 0.6f + animeNoise(float3(on * 0.31f, 7.5f)) * 0.4f;
