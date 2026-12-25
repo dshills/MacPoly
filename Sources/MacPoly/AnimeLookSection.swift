@@ -61,7 +61,12 @@ struct AnimeLookSection: View {
                     }
                 }
                 .padding(.top, 6)
-            } label: { Text(group.title).font(.system(size: 12, weight: .medium)) }
+            } label: {
+                Button { if open.contains(group.title) { open.remove(group.title) } else { open.insert(group.title) } } label: {
+                    Text(group.title).font(.system(size: 12, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
                 .help(group.help)
                 .accessibilityIdentifier("macpoly.materials.anime.group.\(group.title)")
         }

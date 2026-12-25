@@ -875,8 +875,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
         encoder.setFragmentTexture(light ?? fallbackSkyLight, index: ShaderTextureIndex.skyLight)
         var close = closeShadow?.area.uniforms(light: frame.lightViewProjMatrix) ?? CloseShadowUniforms()
-        encoder.setFragmentBytes(&close, length: MemoryLayout<CloseShadowUniforms>.stride, index: 18)
-        encoder.setFragmentTexture(closeShadow?.texture ?? fallbackShadowTexture, index: 12)
+        encoder.setFragmentBytes(&close, length: MemoryLayout<CloseShadowUniforms>.stride, index: 19)
+        encoder.setFragmentTexture(closeShadow?.texture ?? fallbackShadowTexture, index: 18)
         encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
         lights.withUnsafeBytes { raw in
             if let base = raw.baseAddress {

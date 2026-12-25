@@ -32,6 +32,8 @@ In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine a
 | `accentEdge` | Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. |
 | `borders` | Draw a line where this material meets another one on the same object. Both materials have to allow it. |
 | `seamLines` | Draw an inner line along every edge that is marked as a seam. |
+| `backLight` | A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light. On for new looks, off in projects from before. |
+| `roundFaces` | Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is. On for cloth, skin, face, hair and leather. With `sharpLines` only edges that somebody marked as sharp stay hard. |
 | `sharpLines` | Draw an inner line along every edge that is marked as sharp. |
 | `bounce` | Warm light from the ground on the shadow side. From 0.0 to 1.0. |
 | `calm` | Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. |

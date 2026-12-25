@@ -55,6 +55,10 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public var ink = SIMD3(0.014, 0.006, 0.008)
     /// Draw a line where this material meets another one on the same object. Both materials have to agree.
     public var borders = true
+    /// Flat faces of a low-poly shape take shadow as one round shape.
+    public var roundFaces = false
+    /// A light behind the figure gives the rim its color, side and strength.
+    public var backLight = false
     /// Lines along edges that are marked as seams, or as sharp.
     public var seamLines = false
     public var sharpLines = false
@@ -83,6 +87,9 @@ public struct AnimeLook: Sendable, Hashable, Codable {
 
     public init(_ preset: Preset) {
         self.init()
+        // Soft and grown things. Stone, wood and metal keep their facets.
+        roundFaces = [.cloth, .skin, .face, .hair, .leather].contains(preset)
+        backLight = true
         switch preset {
         case .cloth: (foldShade, softness, gradient) = (0.8, 0.06, 0.85)
         case .skin, .face:
@@ -248,10 +255,10 @@ public struct AnimeLook: Sendable, Hashable, Codable {
 
     public static let groups: [Group] = [
         .init(title: "Shadow", help: "Colors of the shadow and where it starts",
-              keys: ["shadowColor", "accentColor", "ownHue", "shadowEdge", "accentEdge", "softness", "gradient", "receivedShadow", "calm"]),
+              keys: ["shadowColor", "accentColor", "ownHue", "shadowEdge", "accentEdge", "softness", "gradient", "receivedShadow", "calm", "roundFaces"]),
         .init(title: "Folds and Gaps", help: "Shade inside folds and where parts meet", keys: ["foldShade", "foldSize", "contact", "contactSize"]),
         .init(title: "Shine and Light", help: "Shine, rim light, lamps and glow",
-              keys: ["shineStrength", "shineSize", "rim", "rimWidth", "bounce", "lampLight", "glow"]),
+              keys: ["shineStrength", "shineSize", "rim", "rimWidth", "backLight", "bounce", "lampLight", "glow"]),
         .init(title: "Ink Lines", help: "Outlines and lines inside the shape",
               keys: ["inkColor", "line", "innerLine", "innerTint", "folds", "frame", "fade", "borders", "seamLines", "sharpLines"]),
         .init(title: "Paint and Wear", help: "Paper grain, flecks and worn edges", keys: ["paper", "speckle", "speckleSize", "wear", "wearSize"]),
@@ -264,7 +271,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         case "accentEdge": tones == 3
         case "foldSize": foldShade > 0
         case "contactSize": contact > 0
-        case "rimWidth": rim > 0
+        case "rimWidth", "backLight": rim > 0
         case "speckleSize": speckle > 0
         case "wearSize": wear > 0
         case "innerLine", "innerTint", "folds", "frame", "fade": line > 0
@@ -295,6 +302,10 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public static var switches: [Switch] { [
         .init(key: "borders", path: \.borders, title: "Lines between materials",
               help: "Draw a line where this material meets another one on the same object. Both materials have to allow it."),
+        .init(key: "backLight", path: \.backLight, title: "Rim from back light",
+              help: "A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light."),
+        .init(key: "roundFaces", path: \.roundFaces, title: "Round flat faces",
+              help: "Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is."),
         .init(key: "seamLines", path: \.seamLines, title: "Lines along seams", help: "Draw an inner line along every edge that is marked as a seam."),
         .init(key: "sharpLines", path: \.sharpLines, title: "Lines along sharp edges", help: "Draw an inner line along every edge that is marked as sharp."),
     ] }
@@ -318,7 +329,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
             | UInt32((min(max(glow, 0), 4) / 4 * 255).rounded()) << 24
         let values = [shadow.x, shadow.y, shadow.z, accent.x, accent.y, accent.z, shadowEdge, accentEdge, softness, receivedShadow,
                       shineStrength, shineSize, rim, rimWidth, calm, paper, line, innerLine, folds, ink.x, ink.y, ink.z,
-                      center.x, center.y, center.z, half.x, half.y, half.z, fade, gradient, foldShade, foldSize, speckle, speckleSize, lampLight, bounce, contact, contactSize, wear, wearSize, ownHue, 0]
+                      center.x, center.y, center.z, half.x, half.y, half.z, fade, gradient, foldShade, foldSize, speckle, speckleSize, lampLight, bounce, contact, contactSize, wear, wearSize, ownHue, backLight ? 1 : 0]
         let words = [flags, material] + values.map { Float($0).bitPattern }
         return stride(from: 0, to: words.count, by: 2).map { SIMD2(words[$0], words[$0 + 1]) }
     }

@@ -93,7 +93,7 @@ inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, floa
 // pictures. The record sits in the tile table and pointColor.z holds its index plus one, so other materials never come here.
 struct AnimeLook {
     uint tones, shine;   // shine: 0 none, 1 spot, 2 band, 3 metal
-    bool borders;
+    bool borders, behind;   // behind: the bright edge belongs to a light behind the figure
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
     float ownHue;        // how far shadows deepen the color they fall on
@@ -146,6 +146,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.wear = as_type<float>(r[20].x);
     a.wearSize = max(as_type<float>(r[20].y), 1e-5f);
     a.ownHue = as_type<float>(r[21].x);
+    a.behind = r[21].y != 0u;
     return a;
 }
 
@@ -224,6 +225,17 @@ inline float3 animeSpeckle(AnimeLook a, float3 base, float3 grain, float seen) {
     return base * max(1.0f + a.speckle * ((0.35f * light - 0.55f * dark) * clear + 0.22f * patch * broad), 0.05f);
 }
 
+// The bright edge belongs to the light that stands behind the figure: its color, its side and, next to the main light, its strength.
+// Of several the strongest one makes it. Without one the edge stays as it is.
+inline void animeBehind(float3 color, float3 d, float3 V, float power, thread float& most, thread float3& back, thread float3& rim) {
+    float peak = max(max(color.x, max(color.y, color.z)), 1e-4f), there = smoothstep(0.1f, 0.6f, -dot(d, V)) * saturate(2.0f * power * peak);
+    if (there <= most) return;
+    most = there;
+    rim = mix(rim, color / peak * clamp(power * peak, 0.6f, 1.8f), there);
+    // Straight behind, it shines around the whole outline.
+    back = animeUnit(mix(back, animeUnit(d + V * 1.2f, d), there), back);
+}
+
 // `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
 // `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
@@ -232,26 +244,34 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
                            Lights lights, uint count, int key, uint linked, float cast, float painted) {
     base = animeSpeckle(a, base, grain, seen);
     if (a.tones <= 1u) return base * (1.0f + a.glow);
-    float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f);
+    float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f), rim = float3(1.0f);
+    float power = 1.0f, behind = 0.0f;
     if (key >= 0) {
         float3 c = lights[key].colorAndIntensity.xyz;
-        sun = mix(float3(1.0f), c / max(max(c.x, max(c.y, c.z)), 1e-4f), 0.6f);
+        float peak = max(max(c.x, max(c.y, c.z)), 1e-4f);
+        sun = mix(float3(1.0f), c / peak, 0.6f);
+        power = max(lights[key].colorAndIntensity.w * peak, 1e-4f);
+        // A main light that stands behind the figure makes the bright edge itself, in its full color.
+        rim = mix(mix(float3(1.0f), sun, 0.5f), c / peak, a.behind ? smoothstep(0.1f, 0.6f, -dot(L, V)) : 0.0f);
     }
     for (uint i = 0u; i < count; ++i) {
         if (int(i) == key || lights[i].colorAndIntensity.w <= 0.0f || (linked & (1u << i)) == 0u) continue;
         float kind = lights[i].positionAndKind.w;
         if (kind < 0.5f) {
             float3 l = animeUnit(-lights[i].directionAndRange.xyz, back);
-            if (dot(l, L) < 0.3f) back = l;
+            if (dot(l, L) < 0.3f && behind <= 0.0f) back = l;
+            if (a.behind) animeBehind(lights[i].colorAndIntensity.xyz, l, V, lights[i].colorAndIntensity.w / power, behind, back, rim);
             continue;
         }
         float3 d = lights[i].positionAndKind.xyz - at;
         float far = max(dot(d, d), 1e-3f);
         d /= sqrt(far);
-        float glow = lights[i].colorAndIntensity.w / far * smoothstep(0.0f, 0.12f, dot(n, d));
-        if (kind > 2.5f) glow *= lights[i].spotParams.x * lights[i].spotParams.y * max(dot(-d, lights[i].directionAndRange.xyz), 0.0f);
-        else if (kind > 1.5f) glow *= smoothstep(lights[i].spotParams.y, max(lights[i].spotParams.x, lights[i].spotParams.y + 1e-3f), dot(-d, lights[i].directionAndRange.xyz));
+        float reach = lights[i].colorAndIntensity.w / far;
+        if (kind > 2.5f) reach *= lights[i].spotParams.x * lights[i].spotParams.y * max(dot(-d, lights[i].directionAndRange.xyz), 0.0f);
+        else if (kind > 1.5f) reach *= smoothstep(lights[i].spotParams.y, max(lights[i].spotParams.x, lights[i].spotParams.y + 1e-3f), dot(-d, lights[i].directionAndRange.xyz));
         float3 c = lights[i].colorAndIntensity.xyz;
+        float glow = reach * smoothstep(0.0f, 0.12f, dot(n, d));
+        if (a.behind) animeBehind(c, d, V, reach / power, behind, back, rim);
         lamps += c / max(max(c.x, max(c.y, c.z)), 1e-4f) * 0.17f * a.lamps * (smoothstep(0.25f, 0.45f, glow) + smoothstep(1.2f, 1.6f, glow));
     }
     float width = max(max(turn, a.softness * 0.6f), 0.003f);
@@ -290,7 +310,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     }
     if (a.rim > 0.0f) {
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
-        c += (base * 0.8f + 0.06f) * mix(float3(1.0f), sun, 0.5f) * a.rim * animeStep(0.90f - 0.45f * a.rimWidth, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
+        c += (base * 0.8f + 0.06f) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
     }
     return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
 }

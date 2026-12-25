@@ -335,6 +335,83 @@ final class AnimeLookTests: XCTestCase {
         XCTAssertLessThan(wide, 6)
     }
 
+    /// A golden light behind the figure gives a golden edge, a sun as well as a lamp. A light in front leaves the edge as it was.
+    func testTheEdgeTakesTheColorOfTheLightBehind() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 200
+        func ball(_ own: Bool) -> MaterialResource { drawn("Ball", [0.3, 0.3, 0.3], .cloth) {
+            $0.backLight = own
+            ($0.paper, $0.folds, $0.gradient, $0.bounce, $0.contact, $0.line, $0.foldShade, $0.receivedShadow, $0.rim, $0.rimWidth, $0.lampLight) = (0, 0, 0, 0, 0, 0, 0, 0, 1, 0.6, 0)
+        } }
+        func edge(_ light: LightData?, at place: SIMD3<Double>, own: Bool = true, final: Bool) throws -> SIMD3<Double> {
+            var doc = scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, ball(own))], sun: [-3, 2, 6])
+            for id in doc.objectOrder where doc.objects[id]?.name == "Sun" { doc.objects[id]?.kind = .light(LightData(kind: .directional, intensity: 3)) }
+            if let light {
+                let object = SceneObject(name: "Back", collectionID: doc.rootCollectionID, transform: CameraMath.cameraWorldTransform(eye: place, target: .zero), kind: .light(light))
+                doc.objects[object.id] = object
+                doc.objectOrder.append(object.id)
+                doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            }
+            let shot = packet(doc, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            let bytes = final ? try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes
+                : try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            // The brightest place of the right half, a few pixels inside the outline.
+            let start = size / 2 * size
+            let row: [SIMD3<Double>] = (size / 2..<size).map { x in SIMD3((0..<3).map { Double(bytes[(start + x) * 4 + $0]) }) }
+            guard let last = row.lastIndex(where: { ($0 - row[size / 2 - 3]).max() > 8 || ($0 - row[size / 2 - 3]).min() < -8 }), last > 12 else { XCTFail("No ball"); return .zero }
+            return row[(last - 10)...(last - 2)].max { $0.sum() < $1.sum() } ?? .zero
+        }
+        let gold = SIMD3(1.0, 0.7, 0.2)
+        for final in [false, true] {
+            let name = final ? "final" : "live"
+            let alone = try edge(nil, at: .zero, final: final)
+            let sun = try edge(LightData(kind: .directional, color: gold, intensity: 3), at: [3, 1, -6], final: final)
+            let lamp = try edge(LightData(kind: .point, color: gold, intensity: 150), at: [3, 1, -6], final: final)
+            let front = try edge(LightData(kind: .directional, color: gold, intensity: 1), at: [1, 1, 6], final: final)
+            let old = try edge(LightData(kind: .directional, color: gold, intensity: 3), at: [3, 1, -6], own: false, final: final)
+            XCTAssertEqual(old.x, old.z, accuracy: 3, "\(name): switched off, the edge stays white")
+            print("ANIME edge, \(name): alone \(alone), sun \(sun), lamp \(lamp), front \(front)")
+            for (what, color) in [("sun", sun), ("lamp", lamp)] {
+                XCTAssertLessThan(color.z, color.x * 0.75, "\(name), \(what): golden")
+                XCTAssertGreaterThan(color.x, 100, "\(name), \(what): bright")
+            }
+            XCTAssertLessThan((alone - front).max(), 3, "\(name): a light in front changes nothing")
+            XCTAssertGreaterThan((alone - front).min(), -3, "\(name): a light in front changes nothing")
+        }
+    }
+
+    /// A sleeve with eight flat sides takes shadow as one round shape. A box keeps its edges.
+    func testFlatFacesTakeShadowAsOneShape() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 240
+        func tiles(_ mesh: MeshHandle, round: Bool, turn: Double, final: Bool) throws -> Int {
+            let part = drawn("Sleeve", [0.2, 0.5, 0.5], .cloth) {
+                ($0.roundFaces, $0.paper, $0.folds, $0.gradient, $0.rim, $0.bounce, $0.contact, $0.line, $0.foldShade, $0.softness, $0.receivedShadow, $0.tones) = (round, 0, 0, 1, 0, 0, 0, 0, 0, 0.3, 0, 2)
+            }
+            let place = Transform(rotation: Quatd(x: 0, y: sin(turn / 2), z: 0, w: cos(turn / 2)))
+            let shot = packet(scene([(mesh, place, part)], sun: [6, 1, 2]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            let bytes = final ? try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes
+                : try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            // The largest step between neighbors inside the shape. Tiles give a jump, a round shape a slope.
+            let start = size / 2 * size
+            let row: [Int] = (0..<size).map { x in Int(bytes[(start + x) * 4 + 1]) }
+            let inside = row.indices.filter { abs(row[$0] - row[2]) > 12 }
+            guard let low = inside.first, let high = inside.last, high - low > 40 else { XCTFail("The sleeve is not in the picture"); return 0 }
+            let steps: [Int] = ((low + 4)..<(high - 4)).map { x in abs(row[x + 1] - row[x]) }
+            return steps.max() ?? 0
+        }
+        func flat(_ mesh: MeshHandle) throws -> MeshHandle { try mesh.setFaceAttributes(faceIDs: mesh.faces.map(\.id), smooth: false).get().mesh }
+        let sleeve = try flat(.cylinder(radius: 1, height: 3, segments: 8)), box = try flat(.cube(size: [1.6, 3, 1.6]))
+        for final in [false, true] {
+            let before = try tiles(sleeve, round: false, turn: 0.2, final: final), after = try tiles(sleeve, round: true, turn: 0.2, final: final)
+            let edge = try tiles(box, round: true, turn: 0.6, final: final), plain = try tiles(box, round: false, turn: 0.6, final: final)
+            print("ANIME tiles, \(final ? "final" : "live"): sleeve \(before) to \(after), box \(plain) to \(edge)")
+            XCTAssertGreaterThan(before, 12)
+            XCTAssertLessThan(after, before / 2)
+            XCTAssertEqual(edge, plain, "Steep edges stay hard")
+        }
+    }
+
     /// Hair of any color gets a shadow of its own hue: blue stays blue and red stays red, and white turns neither yellow nor brown.
     func testHairShadowsKeepTheirHue() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
