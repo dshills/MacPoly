@@ -641,7 +641,8 @@ extension InterfacePicture {
             (state.shadingMode, BeautifulView.shared.look) = (mode, stage)
             state.clearSelection()
             try await ready()
-            try require(state.showsStage == (stage != nil), "the canvas shows \(name)")
+            // `showsStage` alone is also true in Material without a stage look.
+            try require(state.shadingMode == mode && (state.showsStage && BeautifulView.shared.look != nil) == (stage != nil), "the canvas shows \(name)")
             let line = try aim(corner)
             try send(.leftMouseDown, line)
             try send(.leftMouseUp, line)
