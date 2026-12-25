@@ -131,7 +131,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
                                       room: (isBraid ? layer.width * 0.5 : layer.thickness * 0.5) * simd_length(place.transformDirection([0, 1, 0])))
                     if isBraid, layer.tuft > 0.05 {
                         let from = place.transformPoint(at(1)), way = simd_normalize(points[count] - from), long = simd_distance(points[count], from)
-                        for (i, off) in HairLayerMesh.loose(at: curve.at(1), way: curve.way(1)).enumerated() {
+                        for (i, off) in HairLayerMesh.loose(at: curve.at(1), way: curve.way(1), turn: layer.twist * flip).enumerated() {
                             let name = "\(title) End \(i + 1)\(side)", id = known[name] ?? JointID()
                             let own = (arc(turn.act([0, 1, 0]), way) * turn).normalized, rest = Transform(translation: above.inverse.transformPoint(from), rotation: Quatd((turn.inverse * own).normalized), scale: [1, 1, 1])
                             let world = above * rest.matrix, scale = simd_length(world.transformDirection([0, 1, 0]))

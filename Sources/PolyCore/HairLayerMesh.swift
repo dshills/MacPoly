@@ -72,16 +72,16 @@ struct HairLayerMesh {
         return points.count - 1
     }
 
-    /// Around a braid: the way to its side and the way out from the body.
-    static func sides(at: SIMD3<Double>, way: SIMD3<Double>) -> (side: SIMD3<Double>, out: SIMD3<Double>) {
-        let raw = simd_normalize(SIMD3(at.x, 0, at.z + 0.25)), out = simd_normalize(raw - way * simd_dot(raw, way))
+    /// Around a braid: the way to its side and the way out from the body, more to the front than to the side, so that both rows of strands show there. `turn` turns that front to one side, in turns.
+    static func sides(at: SIMD3<Double>, way: SIMD3<Double>, turn: Double = 0) -> (side: SIMD3<Double>, out: SIMD3<Double>) {
+        let raw = simd_normalize(SIMD3(at.x * 0.5, 0, at.z + 0.3)), flat = simd_normalize(raw - way * simd_dot(raw, way)), out = turn == 0 ? flat : simd_quatd(angle: turn * 2 * .pi, axis: way).act(flat)
         return (simd_cross(way, out), out)
     }
 
     /// Where the loose ends of a braid stand around its middle.
     static let looseTurns = [0.3, 2.4, 4.4]
-    static func loose(at: SIMD3<Double>, way: SIMD3<Double>) -> [SIMD3<Double>] {
-        let (side, out) = sides(at: at, way: way)
+    static func loose(at: SIMD3<Double>, way: SIMD3<Double>, turn: Double = 0) -> [SIMD3<Double>] {
+        let (side, out) = sides(at: at, way: way, turn: turn)
         return looseTurns.map { side * sin($0) + out * cos($0) }
     }
 
@@ -279,9 +279,9 @@ struct HairLayerGrowth {
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 18), wide = layer.width
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 22), wide = layer.width, turn = mesh.span.isFlipped ? -layer.twist : layer.twist
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
-            let at = curve.at(t), way = curve.way(t), (side, out) = HairLayerMesh.sides(at: at, way: way)
+            let at = curve.at(t), way = curve.way(t), (side, out) = HairLayerMesh.sides(at: at, way: way, turn: turn)
             return (at, side, out)
         }
         // It begins slim below the hair that runs into it.
@@ -290,9 +290,9 @@ struct HairLayerGrowth {
             var line: [SIMD3<Double>] = [], outs = line, sizes: [SIMD2<Double>] = [], fronts: [Double] = []
             for i in 0...steps {
                 let t = Double(i) / Double(steps), q = 2 * .pi * (t * around + Double(k) / 3), (at, side, out) = frame(t), s = size(t)
-                // In front a strand comes from the edge to the middle, and it is plump there.
-                let front = -sin(2 * q), plump = 0.56 + 0.48 * pow(max(0, front), 0.7)
-                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.52 * s * front))
+                // In front and behind a strand comes from the edge to the middle, and it is plump there.
+                let front = -sin(2 * q), plump = 0.40 + 0.64 * pow(abs(front), 0.7)
+                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.7 * s * front))
                 outs.append(out + side * (0.55 * sin(q)))
                 sizes.append([wide * 0.60 * s * plump, layer.thickness * 0.85 * s * plump])
                 fronts.append(front)
@@ -339,7 +339,8 @@ struct HairLayerGrowth {
         for i in 0...last {
             let way = simd_normalize(line[min(i + 1, last)] - line[max(i - 1, 0)]), out = simd_normalize(outs[i] - way * simd_dot(outs[i], way)), side = simd_cross(way, out)
             let glow = 0.6 + 15 * layer.shine * open(fronts[i], 0.72)
-            let angles = layer.shine > 0 ? [-90, -46, -8 - glow, -8 + glow, 40, 90, 180] : [-105, -72, -38, 0, 38, 72, 105]
+            // Both edges are narrow and dark, which draws a line between the strands.
+            let angles = layer.shine > 0 ? [-105, -56, -8 - glow, -8 + glow, 56, 105, 180] : [-105, -56, -24, 14, 56, 105, 180]
             let row = angles.map { angle -> (Int, SIMD3<Double>, SIMD2<Float>) in
                 let a = angle * .pi / 180
                 return (mesh.put(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)), at: Double(i) / Double(last)), simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), mesh.mark((angle + 105) / 210, Double(i) / Double(last) * layer.plaits * 2 + phase))
@@ -348,7 +349,9 @@ struct HairLayerGrowth {
                 let front = max(fronts[i], prior)
                 for j in angles.indices {
                     let n = (j + 1) % angles.count, isLit = layer.shine > 0 && j == 2 && front > 0.72
-                    mesh.quad([before[j], before[n], row[n], row[j]], (layer.shine > 0 ? j >= angles.count - 2 : j == angles.count - 1) && layer.depth > 0 ? HairLayerMesh.shade : isLit ? HairLayerMesh.shine : HairLayerMesh.hair)
+                    // Edges are dark where the strand lies on top, in front or behind, and what faces into the braid is dark too.
+                    let isDark = j == 0 || j == 4 ? abs(front) > 0.6 : j > 4 ? front > 0 : front < -0.3
+                    mesh.quad([before[j], before[n], row[n], row[j]], isDark && layer.depth > 0 ? HairLayerMesh.shade : isLit ? HairLayerMesh.shine : HairLayerMesh.hair)
                 }
             } else { mesh.quad(row.reversed(), HairLayerMesh.shade) }
             (before, prior) = (row, fronts[i])

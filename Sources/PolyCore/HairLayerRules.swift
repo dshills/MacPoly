@@ -41,7 +41,7 @@ public struct HairLayerSetting: Sendable, Identifiable {
         .init("thickness", "Thickness", 0.004...0.2, \.thickness, "How thick a lock or a braid is. 1 is the height of the head."),
         .init("taper", "Taper", 0...1, \.taper, "0 stays wide and closes in a short point, 1 narrows all the way."),
         .init("bend", "Bend", 0...1, \.bend, for: [.locks], "How far a lock swings to one side and back on its way."),
-        .init("twist", "Twist", -3...3, \.twist, for: [.locks], "How often a lock turns around itself, to one side or the other."),
+        .init("twist", "Twist", -3...3, \.twist, "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn."),
         .init("curl", "Curl", 0...1, \.curl, for: [.locks], "0 is straight, 1 winds in ringlets."),
         .init("split", "Split Tips", count: 1...6, \.split, for: [.locks], "Into how many points the tip of a lock divides."),
         .init("strays", "Loose Strands", count: 0...12, \.strays, "Fine strands that leave each guide and go their own way."),

@@ -31,7 +31,7 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 | Locks | How many locks follow each guide |
 | Width, Thickness | The size of a lock or a whole braid |
 | Taper | From a wide lock with a short point to one that narrows all the way |
-| Bend, Twist, Curl | A swing to one side and back, turns of the lock around itself, and ringlets |
+| Bend, Twist, Curl | A swing to one side and back, turns of the lock around itself, and ringlets. On a braid, Twist turns its front to one side |
 | Split Tips | Into how many points the tip of a lock divides |
 | Loose Strands | Fine strands that go their own way |
 | Spread, Bunch | How far locks lie apart at the root, and how far they come together at the tip |
