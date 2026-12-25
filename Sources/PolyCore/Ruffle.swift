@@ -930,6 +930,8 @@ public extension DocumentSnapshot {
             let covered = shared ? made.covered.intersection(data.coveredPoints(under: MeshObjectData.bloomersTitle)) : made.covered
             commands += hiding(body.whole(covered), on: wearer, data, title: MeshObjectData.bloomersTitle)
         }
+        // A belt lies on top of a skirt, also when the skirt comes later. It is laid on the figure as it is now, with the bones of a skirt that swings.
+        if ruffle.place == .waist { commands += try start.layingStraps(on: wearer, after: commands, onlyHips: true) }
         let label = before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"
         guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount, newBones) }
         // One change from here to the finished cloth, as for hair with bones.

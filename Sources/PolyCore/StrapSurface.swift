@@ -6,8 +6,10 @@ struct StrapSurface {
     typealias V = SIMD3<Double>
     struct Layer {
         var points: [V], faces: [[Int]]
-        /// How much each point follows an arm, and a leg.
-        var arm: [Double], leg: [Double]
+        /// How much each point follows an arm, a leg and the head.
+        var arm: [Double], leg: [Double], head: [Double]
+        /// A gathered skirt. A belt goes over it, but follows the body, and lets cloth that flies go its own way.
+        var isSkirt = false
         var index: MeshSurfaceIndex
         /// What moves the point at each corner of a face, by the ID of the corner, because that is what a search finds.
         var pulls: [UInt64: VertexSkinInfluence]
@@ -17,6 +19,8 @@ struct StrapSurface {
     var layers: [Layer]
     /// From meters to the space of the body.
     let meter: Double
+    /// The corset that the figure wears, for straps that count their height along it.
+    var corset: Strap?
 
     /// One place of a strap: on the surface, with the way along the strap, across it and out of the surface.
     struct Spot {
@@ -44,6 +48,11 @@ struct StrapSurface {
         case .hips: return trunk(0.02, 0.32)
         case .waist: return trunk(0.28, 0.58)
         case .chest: return trunk(0.55, 0.86)
+        case .corset:
+            guard let corset, let part = corset.route.part, part != .corset else { return trunk(0.28, 0.58) }
+            var made = limb(part, corset.route.height)
+            made.middle += up * (height - 0.5) * corset.width * meter
+            return made
         // These two have ways of their own.
         case .leftShoulder, .rightShoulder, .leftFoot, .rightFoot: return trunk(0, 1)
         case .neck: return (body.neck + up * body.height * (0.01 + 0.035 * height), up, body.height * 0.08, { _, arm in arm < 0.3 })
@@ -69,7 +78,9 @@ struct StrapSurface {
         let hull: (Double) -> [SIMD2<Double>]
         let center: SIMD2<Double>
 
-        func reach(_ hull: [SIMD2<Double>], _ angle: Double) -> Double {
+        func reach(_ hull: [SIMD2<Double>], _ angle: Double) -> Double { Self.reach(hull, from: center, angle) }
+
+        static func reach(_ hull: [SIMD2<Double>], from center: SIMD2<Double>, _ angle: Double) -> Double {
             let way = SIMD2(cos(angle), sin(angle))
             var far = 0.0
             for k in hull.indices {
@@ -87,6 +98,7 @@ struct StrapSurface {
     }
 
     func slicer(_ route: Strap.Route, part: Strap.Part) throws -> Slicer {
+        if part == .corset, corset == nil { throw PolyCoreError.invalidOperation("The figure wears no corset. Put one on first, or choose the waist.") }
         let limb = limb(part, route.height)
         func turned(_ v: V, _ degrees: Double, _ axis: V) -> V { simd_quatd(angle: degrees * .pi / 180, axis: axis).act(v) }
         let ahead = (body.forward - limb.up * simd_dot(body.forward, limb.up)).normalized() ?? body.across, side = simd_normalize(simd_cross(limb.up, ahead))
@@ -94,7 +106,7 @@ struct StrapSurface {
         let front = simd_normalize(ahead - up * simd_dot(ahead, up)), left = simd_cross(up, front)
         let isLeg = [.leftThigh, .rightThigh, .leftShin, .rightShin].contains(part)
         func outline(_ lift: Double) -> [SIMD2<Double>] {
-            var cut = [SIMD2<Double>]()
+            var cut = [SIMD2<Double>](), loose = [SIMD2<Double>]()
             let level = limb.middle + up * lift
             for layer in layers {
                 let heights = layer.points.map { simd_dot($0 - level, up) }
@@ -107,13 +119,25 @@ struct StrapSurface {
                             let arm = layer.arm[before] + (layer.arm[now] - layer.arm[before]) * share
                             // A shirt that hangs over the thigh does not belong under a strap around the thigh.
                             let follows = !isLeg || layer.leg[before] + (layer.leg[now] - layer.leg[before]) * share > 0.6
-                            if follows, simd_distance(p, level) < limb.limit, limb.keeps(p, arm) { cut.append([simd_dot(p - level, front), simd_dot(p - level, left)]) }
+                            if follows, simd_distance(p, level) < limb.limit, limb.keeps(p, arm) {
+                                let q = SIMD2(simd_dot(p - level, front), simd_dot(p - level, left))
+                                if layer.isSkirt { loose.append(q) } else { cut.append(q) }
+                            }
                         }
                         before = now
                     }
                 }
             }
-            return Self.hull(cut)
+            let tight = Self.hull(cut)
+            guard !loose.isEmpty, tight.count >= 3 else { return tight.isEmpty ? Self.hull(loose) : tight }
+            // Gathers lie under a belt. What stands out further, as cloth that flies, does not carry it away.
+            let center = tight.reduce(.zero, +) / Double(tight.count), most = body.height * 0.032
+            return Self.hull(tight + loose.map { p in
+                let away = p - center, far = simd_length(away)
+                guard far > 1e-9 else { return p }
+                let least = Slicer.reach(tight, from: center, atan2(away.y, away.x)) + most
+                return far > least ? center + away / far * least : p
+            })
         }
         let middle = outline(0)
         guard middle.count >= 3 else { throw PolyCoreError.invalidOperation("There is nothing to go around at this height of the \(part.title.lowercased()). Choose another height.") }
@@ -125,7 +149,12 @@ struct StrapSurface {
 
     func around(_ route: Strap.Route, part: Strap.Part, width: Double, count: Int) throws -> [Spot] {
         let sweep = route.sweep / 180 * .pi
-        return laid(try slicer(route, part: part), from: route.turn / 180 * .pi - (route.sweep >= 360 ? 0 : sweep / 2), sweep: sweep, width: width, count: count)
+        var made = laid(try slicer(route, part: part), from: route.turn / 180 * .pi - (route.sweep >= 360 ? 0 : sweep / 2), sweep: sweep, width: width, count: count)
+        if [.leftThigh, .rightThigh, .leftShin, .rightShin].contains(part) {
+            // Legs may touch. A little further in lies only the leg that the strap is on.
+            for i in made.indices { made[i].pull = pull(near: made[i].place - made[i].out * body.height * 0.014) }
+        }
+        return made
     }
 
     /// A strap through angles of a cut, pulled tight over everything between its edges.
@@ -279,9 +308,10 @@ struct StrapSurface {
     }
 
     /// What moves the outermost thing at a place, which may be a jacket and not the skin below it.
-    func layerPull(near p: V) -> VertexSkinInfluence? {
+    /// Without `skirts`, gathered cloth does not count, so that a belt follows the body below it.
+    func layerPull(near p: V, skirts: Bool = true) -> VertexSkinInfluence? {
         var best: (away: Double, hit: SurfaceHit, layer: Int)?
-        for (i, layer) in layers.enumerated() {
+        for (i, layer) in layers.enumerated() where skirts || !layer.isSkirt {
             guard let hit = layer.index.nearest(to: p, maxDistance: body.height * 0.12) else { continue }
             let away = simd_distance(hit.point, p)
             if best.map({ away < $0.away }) ?? true { best = (away, hit, i) }
@@ -295,16 +325,49 @@ struct StrapSurface {
         return pull.influence
     }
 
+    /// Which leg a part belongs to, left before right.
+    func legSide(_ part: Strap.Part) -> Int? {
+        switch part {
+        case .leftThigh, .leftShin, .leftFoot: 0
+        case .rightThigh, .rightShin, .rightFoot: 1
+        default: nil
+        }
+    }
+
+    /// The same pull without the bones of the other leg, which may touch this one at rest and walk away from it later.
+    func own(_ pull: VertexSkinInfluence, side: Int, near p: V, among faces: @autoclosure () -> [Int]) -> VertexSkinInfluence {
+        let other = body.legSides[1 - side]
+        func without(_ pull: VertexSkinInfluence) -> VertexSkinInfluence? {
+            var kept = DetailedBody.Pull(), share = 0.0
+            for k in 0..<4 where pull.weights[k] > 0 && !other.contains(Int(pull.jointIndices[k])) {
+                kept.add(.init(bones: [Int(pull.jointIndices[k])], shares: [Double(pull.weights[k])]), 1)
+                share += Double(pull.weights[k])
+            }
+            return share > 0.5 ? kept.influence : nil
+        }
+        guard (0..<4).contains(where: { pull.weights[$0] > 0 && other.contains(Int(pull.jointIndices[$0])) }) else { return pull }
+        if let kept = without(pull) { return kept }
+        return body.pull(near: p, among: faces()) ?? pull
+    }
+
+    /// The faces of the body that only this leg moves.
+    func legFaces(_ side: Int) -> [Int] {
+        let other = body.legSides[1 - side], isOwn = body.pulls.indices.map { i in
+            body.leg[i] > 0.5 && (0..<4).allSatisfy { body.pulls[i].weights[$0] <= 0 || !other.contains(Int(body.pulls[i].jointIndices[$0])) }
+        }
+        return body.faces.indices.filter { body.faces[$0].allSatisfy { isOwn[$0] } }
+    }
+
     func pull(near p: V) -> VertexSkinInfluence { layerPull(near: p) ?? body.pull(near: p, among: Array(body.faces.indices)) ?? body.pulls[0] }
 
-    private func spots(_ line: [V], low: [V], high: [V], isClosed: Bool) -> [Spot] {
+    func spots(_ line: [V], low: [V], high: [V], isClosed: Bool) -> [Spot] {
         var way = 0.0, made = [Spot]()
         let near = body.faces(around: line)
         for i in line.indices {
             if i > 0 { way += simd_distance(line[i], line[i - 1]) }
             let along = tangent(line, i, isClosed), across = (high[i] - low[i]).normalized() ?? body.up
             let facing = (simd_cross(along, across)).normalized() ?? body.forward
-            let pull = layerPull(near: line[i]) ?? body.pull(near: line[i], among: near) ?? body.pull(near: line[i], among: Array(body.faces.indices)) ?? body.pulls[0]
+            let pull = layerPull(near: line[i], skirts: false) ?? body.pull(near: line[i], among: near) ?? body.pull(near: line[i], among: Array(body.faces.indices)) ?? body.pulls[0]
             made.append(Spot(place: line[i], along: along, across: across, out: facing, low: low[i], high: high[i], pull: pull, way: way))
         }
         return made
