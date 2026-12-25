@@ -254,6 +254,10 @@ private struct Surface: Sendable {
     var texture: TextureBinding?
     /// Metal in blue and roughness in green, on top of the two numbers.
     var finish: TextureBinding?
+    /// Painted shade in red. It holds back light from the surroundings and from other surfaces, never lamps or the surface's own glow.
+    var shade: TextureBinding?
+    var shadeStrength: Float = 0
+    var surroundings: Float = 1
     var alpha = AlphaMode.opaque
     var code: UInt32 = 0
     init() {}
@@ -267,6 +271,9 @@ private struct Surface: Sendable {
         alpha = m.alphaMode
         texture = m.baseColorTexture
         finish = m.metallicRoughnessTexture
+        shadeStrength = min(1,max(0,Float(m.occlusionStrength)))
+        // Under wear the same place holds the picture of the wear.
+        if m.realSize?.covered != true, shadeStrength > 0 { shade = m.occlusionTexture }
         code = id
     }
 }
@@ -353,7 +360,7 @@ private struct CPUIntegrator: Sendable {
             return false
         }
         inverse = simd_inverse(packet.activeCamera.viewProjMatrix)
-        let layers = packet.materials.values.flatMap { [$0.baseColorTexture?.uvLayerID, $0.metallicRoughnessTexture?.uvLayerID].compactMap { $0 } }
+        let layers = packet.materials.values.flatMap { [$0.baseColorTexture?.uvLayerID, $0.metallicRoughnessTexture?.uvLayerID, $0.occlusionTexture?.uvLayerID].compactMap { $0 } }
         scene = try CPURayScene(packet:packet,layers:Set(layers),isCancelled:isCancelled)
         var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas](), finishes = [ImageID:SurfaceDataMap]()
         for (index,id) in packet.materials.keys.sorted().enumerated() {
@@ -365,7 +372,7 @@ private struct CPUIntegrator: Sendable {
                     if let image = packet.images[key] { images[key] = try .init(decoding:image) }
                 }
             }
-            if let texture = material.metallicRoughnessTexture {
+            for texture in [material.metallicRoughnessTexture, table[id]?.shade].compactMap({ $0 }) {
                 for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where finishes[key] == nil {
                     if isCancelled() { throw CancellationError() }
                     // Color works without a lost image, and so do these.
@@ -396,6 +403,9 @@ private struct CPUIntegrator: Sendable {
             m.metal *= value.z
         }
         m.glass *= 1-m.metal
+        if let binding = m.shade, let (key,uv) = place(binding,hit), let image = finishes[key] {
+            m.surroundings = 1 + (image.value(at:uv,tile:binding.udimTiles != nil).x - 1)*m.shadeStrength
+        }
     }
 
     private func texel(_ binding: TextureBinding, _ hit: CPURayHit) -> Pixel {
@@ -881,6 +891,7 @@ private struct CPUIntegrator: Sendable {
                 // Light inside a clear object goes on past the chosen number of bounces, as in the ray tracer (kPTMaxClearBounces).
                 clearStep = bounce + 1 < 16 && (inside || simd_dot(d,ng) < 0)
             } else if calibrated ? decision.x < m.glass + (1-m.glass)*pr : rng.unit() < pr {
+                throughput *= m.surroundings
                 if calibrated {
                     let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
                     let vh = min(1,max(0,simd_dot(-d,h)))
@@ -903,6 +914,7 @@ private struct CPUIntegrator: Sendable {
                 throughput *= color * (RGB.one-fresnel) * ((1-m.metal)/(1-pr))
                 if bounce == 0 { firstLobe = .transmission }
             } else {
+                throughput *= m.surroundings
                 d = rng.hemisphere(n)
                 // A diffuse bounce has a broad PDF. Broaden subsequent
                 // narrow lobes to suppress high-variance indirect caustics.
@@ -974,11 +986,12 @@ private struct CPUIntegrator: Sendable {
         depth.reserveCapacity(n)
         rgba.reserveCapacity(n*4)
         let exposure = exp2(Float(packet.environment.exposureStops))
-        func encode(_ linear: Float) -> UInt8 {
+        let dither = FineDither(width: work.width, left: work.filmX, top: work.filmY)
+        func encode(_ linear: Float, _ shift: Float) -> UInt8 {
             guard linear.isFinite else { return 0 }
             let v = min(1,max(0,linear*exposure))
             let out = v <= 0.0031308 ? 12.92*v : 1.055*pow(v,1/2.4)-0.055
-            return UInt8(clamping:Int((out*255).rounded()))
+            return UInt8(clamping:Int((out*255+shift).rounded()))
         }
         for y in 0..<work.height {
             if cancelled() { throw CancellationError() }
@@ -1007,9 +1020,10 @@ private struct CPUIntegrator: Sendable {
                     color /= weight
                 }
                 if alpha > 0 { color /= alpha }
-                rgba.append(encode(color.x))
-                rgba.append(encode(color.y))
-                rgba.append(encode(color.z))
+                let shift = dither.shift(y*work.width+x)
+                rgba.append(encode(color.x, shift))
+                rgba.append(encode(color.y, shift))
+                rgba.append(encode(color.z, shift))
                 rgba.append(UInt8(clamping:Int((alpha*255).rounded())))
                 if settings.enableAOVExport {
                     for i in shaderPasses.outputs.indices {
@@ -1061,7 +1075,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1") + (integrator.finishes.isEmpty ? "" : "-finish-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1") + (integrator.finishes.isEmpty ? "" : "-finish-v1") + (integrator.surfaces.values.contains { $0.shade != nil } ? "-shade-v1" : ""),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * (integrator.shaderPasses.outputs.count + integrator.lightGroups.names.count)

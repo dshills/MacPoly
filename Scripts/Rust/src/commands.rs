@@ -1563,6 +1563,7 @@ impl Fields for RigGetFields<'_> {
 pub struct RigGetResult {
     pub name: String,
     pub bones: Vec<Json>,
+    pub groups: Vec<Json>,
     pub poses: Vec<Json>,
     pub ik: Vec<Json>,
     pub shapes: Vec<Json>,
@@ -1573,6 +1574,7 @@ impl FromJson for RigGetResult {
         Some(RigGetResult {
             name: needed(json, "name")?,
             bones: needed(json, "bones")?,
+            groups: needed(json, "groups")?,
             poses: needed(json, "poses")?,
             ik: needed(json, "ik")?,
             shapes: needed(json, "shapes")?,
@@ -1762,6 +1764,46 @@ impl FromJson for RigMirrorBoneResult {
     }
 }
 
+/// The fields of rig.group.
+#[derive(Clone, Copy, Default)]
+pub struct RigGroupFields<'a> {
+    pub skeleton_id: &'a str,
+    /// add, update, remove, ready, colors, showAll
+    pub operation: Option<&'a str>,
+    pub group_id: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub bones: Option<&'a [&'a str]>,
+    /// blue, teal, violet, yellow, red, gray, none
+    pub group_color: Option<&'a str>,
+    pub visible: Option<bool>,
+}
+
+impl Fields for RigGroupFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("operation", &self.operation);
+        out.optional("groupID", &self.group_id);
+        out.optional("name", &self.name);
+        out.optional("bones", &self.bones);
+        out.optional("groupColor", &self.group_color);
+        out.optional("visible", &self.visible);
+    }
+}
+
+/// What rig.group returns.
+#[derive(Clone, Debug)]
+pub struct RigGroupResult {
+    pub groups: Vec<Json>,
+}
+
+impl FromJson for RigGroupResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigGroupResult {
+            groups: needed(json, "groups")?,
+        })
+    }
+}
+
 /// The fields of rig.removePose.
 #[derive(Clone, Copy, Default)]
 pub struct RigRemovePoseFields<'a> {
@@ -1846,6 +1888,8 @@ pub struct CharacterAddFields<'a> {
     pub width: Option<f64>,
     /// lowPoly, medium, high, highest
     pub detail: Option<&'a str>,
+    /// natural, anime
+    pub face_style: Option<&'a str>,
     pub skin: Option<Color>,
     pub hair: Option<Color>,
     pub top: Option<Color>,
@@ -1880,6 +1924,7 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("legs", &self.legs);
         out.optional("width", &self.width);
         out.optional("detail", &self.detail);
+        out.optional("faceStyle", &self.face_style);
         out.optional("skin", &self.skin);
         out.optional("hair", &self.hair);
         out.optional("top", &self.top);
@@ -1976,6 +2021,48 @@ impl FromJson for CharacterHairResult {
         Some(CharacterHairResult {
             id: needed(json, "id")?,
             triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
+/// The fields of character.face.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterFaceFields<'a> {
+    pub id: &'a str,
+    /// classic, fighter, gentle
+    pub preset: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+    /// calm, smirk, fierce
+    pub look: Option<&'a str>,
+    pub amount: Option<f64>,
+    pub reset: Option<bool>,
+}
+
+impl Fields for CharacterFaceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("preset", &self.preset);
+        out.optional("settings", &self.settings);
+        out.optional("look", &self.look);
+        out.optional("amount", &self.amount);
+        out.optional("reset", &self.reset);
+    }
+}
+
+/// What character.face returns.
+#[derive(Clone, Debug)]
+pub struct CharacterFaceResult {
+    pub id: String,
+    pub look: String,
+    pub settings: Json,
+}
+
+impl FromJson for CharacterFaceResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterFaceResult {
+            id: needed(json, "id")?,
+            look: needed(json, "look")?,
+            settings: needed(json, "settings")?,
         })
     }
 }
@@ -3453,7 +3540,7 @@ impl Scene {
         self.command("object.detachFromBone", &fields)
     }
 
-    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    /// Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
     pub fn rig_get(&self, fields: RigGetFields) -> Result<RigGetResult> {
         self.command("rig.get", &fields)
     }
@@ -3493,6 +3580,11 @@ impl Scene {
         self.command("rig.mirrorBone", &fields)
     }
 
+    /// Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+    pub fn rig_group(&self, fields: RigGroupFields) -> Result<RigGroupResult> {
+        self.command("rig.group", &fields)
+    }
+
     /// Deletes a saved pose.
     pub fn rig_remove_pose(&self, fields: RigRemovePoseFields) -> Result<()> {
         self.command("rig.removePose", &fields).map(|_: Json| ())
@@ -3513,7 +3605,7 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
@@ -3521,6 +3613,11 @@ impl Scene {
     /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
+    }
+
+    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
+    pub fn character_face(&self, fields: CharacterFaceFields) -> Result<CharacterFaceResult> {
+        self.command("character.face", &fields)
     }
 
     /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.

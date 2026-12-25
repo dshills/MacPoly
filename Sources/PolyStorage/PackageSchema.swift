@@ -511,12 +511,12 @@ public enum PackageCodec {
         }
 
         guard let width = dict["width"]?.intValue,
-              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width) else {
-            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'width' (must be 16...4096).")
+              (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(width) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'width' (must be 16...16384).")
         }
         guard let height = dict["height"]?.intValue,
-              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
-            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'height' (must be 16...4096).")
+              (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(height) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'height' (must be 16...16384).")
         }
         guard let samples = dict["samples"]?.intValue, samples == 1 || samples == 4 else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'samples' (must be 1 or 4).")
@@ -575,7 +575,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "tintDepth", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "anime", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
     ]
 
     public static func encodeMaterial(
@@ -686,6 +686,13 @@ public enum PackageCodec {
         if material.volumeDensity != 0 { obj["volumeDensity"] = .double(material.volumeDensity) }
         if material.hairRoughness != 0 { obj["hairRoughness"] = .double(material.hairRoughness) }
         if let link = material.colorLink { obj["colorLink"] = .object(["material": .string(link.material.uuidString), "shade": .double(link.shade)]) }
+        if let look = material.anime {
+            var fields: [String: CanonicalJSONValue] = ["tones": .int64(Int64(look.tones)), "shine": .string(look.shine.rawValue), "borders": .bool(look.borders)]
+            for setting in AnimeLook.settings { fields[setting.key] = .double(look[keyPath: setting.path]) }
+            for mark in AnimeLook.switches where mark.key != "borders" && look[keyPath: mark.path] { fields[mark.key] = .bool(true) }
+            for tint in AnimeLook.tints { fields[tint.key] = .array((0..<3).map { .double(look[keyPath: tint.path][$0]) }) }
+            obj["anime"] = .object(fields)
+        }
         if let size = material.realSize {
             var fields: [String: CanonicalJSONValue] = [
                 "meters": .double(size.meters), "spread": .string(size.spread.rawValue),
@@ -1092,6 +1099,37 @@ public enum PackageCodec {
                                          followsLength: follows, turn: turn, unwrapped: fields["unwrapped"]?.doubleValue,
                                          covered: fields["covered"]?.boolValue ?? false)
         }
+        if let raw = dict["anime"], !raw.isNull {
+            var look = AnimeLook()
+            // Left out while they are off, so projects without them stay as they were.
+            let marks = AnimeLook.switches.filter { $0.key != "borders" && raw.objectValue?[$0.key] != nil }
+            let missing = AnimeLook.later.filter { raw.objectValue?[$0.key] == nil }
+            guard let fields = raw.objectValue, fields.count == 3 - missing.count + AnimeLook.settings.count + AnimeLook.tints.count + marks.count,
+                  marks.allSatisfy({ fields[$0.key]?.boolValue == true }),
+                  let tones = fields["tones"]?.int64Value, let shine = fields["shine"]?.stringValue.flatMap(AnimeLook.Shine.init(rawValue:)),
+                  let borders = fields["borders"]?.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime'.")
+            }
+            (look.tones, look.shine, look.borders) = (Int(tones), shine, borders)
+            for mark in marks { look[keyPath: mark.path] = true }
+            for setting in AnimeLook.settings {
+                guard let value = missing[setting.key] ?? fields[setting.key]?.doubleValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime.\(setting.key)'.")
+                }
+                look[keyPath: setting.path] = value
+            }
+            for tint in AnimeLook.tints {
+                guard let list = fields[tint.key]?.arrayValue, list.count == 3, let x = list[0].doubleValue, let y = list[1].doubleValue,
+                      let z = list[2].doubleValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime.\(tint.key)'.")
+                }
+                look[keyPath: tint.path] = SIMD3(x, y, z)
+            }
+            do { try look.validate() } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime'.")
+            }
+            material.anime = look
+        }
         try material.validateSurface()
         return (material, lossless && exactMaterial)
     }
@@ -1477,14 +1515,14 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "importSource"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "importSource", "figure"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess", "atmosphere", "sunSky"
+        "postProcess", "atmosphere", "sunSky", "softAurora"
     ]
 
     public static func encodeScene(
@@ -1584,6 +1622,7 @@ public enum PackageCodec {
             if let particles = o.particles { oObj["particles"] = try encodeEffect(particles, member: member, limits: limits) }
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
+            if let figure = o.figure { oObj["figure"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits) }
             if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
             if let source = o.importSource { oObj["importSource"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(source), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
@@ -1694,6 +1733,13 @@ public enum PackageCodec {
                 "fxaaEnabled": .bool(pp.fxaaEnabled),
                 "vignetteIntensity": .double(pp.vignetteIntensity)
             ]
+            // Left out where it says what a file without it means: the old way with the effect on, the new way otherwise.
+            if pp.ssaoSurroundingsOnly == pp.ssaoEnabled {
+                ppDict["ssaoSurroundingsOnly"] = .bool(pp.ssaoSurroundingsOnly)
+            }
+            if pp.bloomSpread > 1e-5 {
+                ppDict["bloomSpread"] = .double(pp.bloomSpread)
+            }
             if pp.toneMapper != .aces {
                 ppDict["toneMapper"] = .string(pp.toneMapper.rawValue)
             }
@@ -1715,6 +1761,7 @@ public enum PackageCodec {
             envObj["atmosphere"] = encodeHaze(snapshot.environment.atmosphere)
         }
         if let sky = snapshot.environment.sunSky { envObj["sunSky"] = encodeSunSky(sky) }
+        if snapshot.environment.softAurora { envObj["softAurora"] = .bool(true) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -2260,6 +2307,9 @@ public enum PackageCodec {
                         if cVal.objectValue?["kind"]?.stringValue == "childOf" {
                             throw StorageError.schemaValidationFailed(member: member, detail: "Malformed Child Of constraint on \(oName).")
                         }
+                        if let kind = cVal.objectValue?["kind"]?.stringValue, ObjectRuleStorage.kinds.contains(kind) {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "A rule on \(oName) is damaged (\(kind)).")
+                        }
                         lossless = false
                         continue
                     }
@@ -2341,6 +2391,17 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed note about the imported file on \(oName).")
                 }
             }
+            let figure = try oObj["figure"].map { value in
+                do {
+                    let figure = try JSONDecoder().decode(FigureShape.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard figure.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Face settings out of range.") }
+                    return figure
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed face settings on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2362,7 +2423,8 @@ public enum PackageCodec {
                 forceField: force,
                 hair: hair,
                 garment: garment,
-                importSource: importSource
+                importSource: importSource,
+                figure: figure
             )
             objectOrder.append(oid)
 
@@ -2429,9 +2491,11 @@ public enum PackageCodec {
                 ssaoEnabled: ppObj["ssaoEnabled"]?.boolValue ?? false,
                 ssaoIntensity: ppObj["ssaoIntensity"]?.doubleValue ?? 0.65,
                 ssaoRadius: ppObj["ssaoRadius"]?.doubleValue ?? 0.45,
+                ssaoSurroundingsOnly: ppObj["ssaoSurroundingsOnly"]?.boolValue ?? !(ppObj["ssaoEnabled"]?.boolValue ?? false),
                 bloomEnabled: ppObj["bloomEnabled"]?.boolValue ?? false,
                 bloomThreshold: ppObj["bloomThreshold"]?.doubleValue ?? 1.0,
                 bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,
+                bloomSpread: ppObj["bloomSpread"]?.doubleValue ?? 0.0,
                 fxaaEnabled: ppObj["fxaaEnabled"]?.boolValue ?? false,
                 vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0,
                 toneMapper: tm,
@@ -2445,6 +2509,13 @@ public enum PackageCodec {
         if !captureUnknownKeys(from: envObj, knownKeys: environmentKnownKeys, prefix: "scene.environment:", into: &unknownOptionalJSON, limits: limits) {
             lossless = false
         }
+        var softAurora = false
+        if let stored = envObj["softAurora"], !stored.isNull {
+            guard let value = stored.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment.softAurora'.")
+            }
+            softAurora = value
+        }
         let environment = EnvironmentSettings(
             preset: preset,
             backgroundColor: bgColor,
@@ -2457,7 +2528,8 @@ public enum PackageCodec {
             hdriVisibleInBackground: hdriVisibleInBackground,
             postProcess: postProcess,
             atmosphere: try decodeHaze(envObj["atmosphere"], member: member),
-            sunSky: try decodeSunSky(envObj["sunSky"], member: member)
+            sunSky: try decodeSunSky(envObj["sunSky"], member: member),
+            softAurora: softAurora
         )
 
         // Resources index
@@ -3226,6 +3298,7 @@ public enum PackageCodec {
             ]
             // Written only where it is used, so that other rigs keep their bytes.
             if let id = c.poleObjectID { item["poleObjectID"] = .string(id.uuidString) }
+            if let turn = c.flatTurn { item["flatTurn"] = .quat(turn) }
             ikValues.append(.object(item))
         }
 
@@ -3402,7 +3475,8 @@ public enum PackageCodec {
                     poleTargetPosition: poleTargetPosition,
                     weight: weight,
                     maxIterations: maxIterations,
-                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member)
+                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member),
+                    flatTurn: try decodeFlatTurn(cObj["flatTurn"], index: idx, member: member)
                 ))
             }
         }
@@ -3999,6 +4073,16 @@ public enum PackageCodec {
                                maps: try obj["maps"].map { try MaterialNodeSchema.maps($0, member: member) })
     }
 
+    /// The turn at which a foot stands flat. Anything that is not a rotation is damage.
+    private static func decodeFlatTurn(_ value: CanonicalJSONValue?, index: Int, member: String) throws -> Quatd? {
+        guard let value, !value.isNull else { return nil }
+        let turn = try value.asQuat(member: member, path: "$.ikConstraints[\(index)].flatTurn")
+        guard let unit = turn.normalized(), abs(Quatd.dot(turn, turn) - 1) < 1e-3 else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "IK constraint \(index) has a 'flatTurn' that is not a rotation.")
+        }
+        return abs(Quatd.dot(turn, turn) - 1) < 1e-12 ? turn : unit
+    }
+
     private static func decodeNullableEntityID<ID: EntityID>(
         _ value: CanonicalJSONValue?,
         key: String,
@@ -4067,6 +4151,7 @@ public enum PackageCodec {
             dict["speed"] = .double(speed)
             dict["phase"] = .double(phase)
             dict["alignToTangent"] = .bool(align)
+        case .rule(let rule): dict.merge(ObjectRuleStorage.encode(rule)) { $1 }
         }
         if let bone = c.targetBone {
             var target: [String: CanonicalJSONValue] = ["skeletonID": .string(bone.skeletonID.uuidString), "jointID": .string(bone.jointID.uuidString)]
@@ -4166,7 +4251,8 @@ public enum PackageCodec {
             let align = d["alignToTangent"]?.boolValue ?? true
             kind = .followPath(controlPoints: pts, cyclic: cyclic, speed: speed, phase: phase, alignToTangent: align)
         default:
-            return nil
+            guard let rule = ObjectRuleStorage.decode(kindStr, d) else { return nil }
+            kind = .rule(rule)
         }
         var bone: BoneLink?
         if let raw = d["targetBone"] {

@@ -156,6 +156,36 @@ final class BoneReducerTests: XCTestCase {
         XCTAssertTrue(refusal { _ = try reducer.reduce(.init(remove: Set(one.rig.joints.map(\.id)))) }.count > 10)
     }
 
+    func testRulesBetweenObjectsKeepEveryBoneTheyFollow() throws {
+        var one = try Ribbon()
+        let bell = MeshHandle.cube(size: SIMD3(repeating: 0.1)), id = ObjectID()
+        func link(_ name: String) -> BoneLink { BoneLink(skeletonID: one.rig.id, jointID: one.bone(name)) }
+        let step = LinkedMovement(source: .init(.turn, .x, from: 0, to: 90), result: .init(.move, .y, from: 0, to: 1))
+        var object = SceneObject(id: id, name: "Bell", collectionID: one.scene.rootCollectionID, transform: .identity, kind: .mesh(.init(meshID: bell.meshID)))
+        object.constraints = [ObjectConstraint(kind: .rule(.mix([MixMember(link("Ribbon.1")), MixMember(link("Ribbon.2"))]))), ObjectConstraint(kind: .rule(.move(step, with: nil)), targetBone: link("Ribbon.5"))]
+        try one.run(.addObject(object: object, mesh: bell))
+        let reducer = try BoneReducer(one.rig.id, in: one.scene)
+        // Moving in step is measured against the bone above, so that one stays as well.
+        for name in ["Ribbon.1", "Ribbon.2", "Ribbon.4", "Ribbon.5"] {
+            let held = refusal { _ = try reducer.reduce(.init(remove: [one.bone(name)])) }
+            XCTAssertTrue(held.contains("Bell") && held.contains(name), "\(name): \(held)")
+        }
+        XCTAssertEqual(try reducer.reduce(.init(remove: [one.bone("Ribbon.3")])).gone.map(\.name), ["Ribbon.3"])
+    }
+
+    func testBoneGroupsLoseOnlyTheBonesThatGo() throws {
+        var one = try Ribbon()
+        var rig = one.scene.skeletons[one.rig.id]!
+        let group = try rig.addBoneGroup(name: "Ends", joints: [one.bone("Ribbon.3"), one.bone("Ribbon.4")])
+        try rig.editBoneGroup(group) { $0.color = .allCases[1]; $0.isHidden = true }
+        try one.run(.updateSkeleton(skeleton: rig))
+        try one.run(BoneReducer(one.rig.id, in: one.scene).reduce(.init(remove: [one.bone("Ribbon.3")])).command)
+        let left = try XCTUnwrap(one.scene.skeletons[one.rig.id]?.rigAuthoring?.collections.first { $0.id == group })
+        XCTAssertEqual(left.joints, [one.bone("Ribbon.4")])
+        XCTAssertEqual(left.color, .allCases[1])
+        XCTAssertTrue(left.isHidden)
+    }
+
     func testAFigureKeepsItsBody() throws {
         var scene = DocumentSnapshot.makeEmpty()
         scene = try DocumentReducer.apply(command: scene.characterCommand(CharacterBody(.hero, detail: .lowPoly), name: "Hero").command, to: scene, selection: .init()).get().snapshot

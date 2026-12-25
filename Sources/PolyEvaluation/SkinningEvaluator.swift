@@ -85,15 +85,19 @@ public enum SkinningEvaluator {
         let worldByID: [JointID: simd_double4x4]
         if rig.relations.contains(where: \.isActive) {
             worldByID = try solveRelations(rig, jointByID: jointByID,
-                                           inputs: .init(objects: objectWorldMatrices, curves: curves), locals: &localTransforms)
+                                           inputs: .init(objects: objectWorldMatrices, curves: curves, pose: pose), locals: &localTransforms)
         } else {
             func forward() -> [JointID: simd_double4x4] {
                 computeWorldMatrices(orderedIndices: orderedIndices, joints: skeleton.joints, localTransforms: localTransforms)
             }
             var solved = forward()
             for constraint in rig.ikConstraints where constraint.weight != 0 {
+                let foot = wantedFoot(constraint, rig, jointByID: jointByID, pose: pose, objects: objectWorldMatrices, locals: localTransforms, worlds: solved)
                 try solveIK(constraint, skeleton: rig, jointByID: jointByID, objectWorldMatrices: objectWorldMatrices,
                             localTransforms: &localTransforms, worldByID: solved)
+                solved = forward()
+                guard let foot, let shin = jointByID[constraint.endEffectorJointID]?.parentJointID.flatMap({ solved[$0] }) else { continue }
+                localTransforms[constraint.endEffectorJointID]?.turn(to: foot, below: shin, share: constraint.weight)
                 solved = forward()
             }
             worldByID = solved

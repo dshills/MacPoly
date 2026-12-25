@@ -220,8 +220,8 @@ public enum ScriptingAPI {
         .init("object.letGo", .edit, "Lets go of objects from a frame on. They stay where they are at that frame.", "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.detachFromBone", .edit, "Takes objects off their bone for the whole animation, and leaves them where they are at the frame.",
               "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
-        .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
-              returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
+        .init("rig.get", .read, "Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
+              returns: "name:text! bones:records! groups:records! poses:records! ik:records! shapes:records!"),
         .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
         .init("rig.lockBone", .edit, "Protects the weights of a bone from changes, or frees them.", "skeletonID:id! boneID:id! locked:flag!"),
         .init("rig.getWeights", .read, "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.", "id:id!",
@@ -234,19 +234,24 @@ public enum ScriptingAPI {
         .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
               "skeletonID:id! boneID:id! parentBoneID:id"),
         .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
+        .init("rig.group", .edit, "Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.",
+              "skeletonID:id! operation:add|update|remove|ready|colors|showAll groupID:id name:text bones:ids groupColor:" + choice(BoneGroupColor.self) + "|none visible:flag", returns: "groups:records!"),
         .init("rig.removePose", .edit, "Deletes a saved pose.", "skeletonID:id! poseID:id!"),
         .init("rig.matchIK", .edit, "Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.", "skeletonID:id! ikID:id! value:number"),
         .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
         .init("rig.driveShape", .edit, "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.",
               "skeletonID:id! id:id! shapeKeyID:id! boneID:id rotation:quaternion falloffDegrees:number value:number enabled:flag"),
-        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.",
-              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color brows:color mouth:color expressions:flag blinks:flag "
+        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.",
+              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " faceStyle:" + choice(FaceShape.Style.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color brows:color mouth:color expressions:flag blinks:flag "
                   + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
               returns: "id:id! name:text! skeletonID:id! clips:records! expressions:texts! grip:record gunGrip:records"),
         .init("character.hair", .edit, "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. "
                   + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.",
               "id:id! skeletonID:id! style:" + choice(HairStyle.Cut.self) + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color",
               returns: "id:id! triangles:integer!"),
+        .init("character.face", .edit, "Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. "
+                  + "The settings are \(FaceShape.Setting.allCases.map(\.rawValue).joined(separator: ", ")). A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.",
+              "id:id! preset:" + choice(FaceShape.Preset.self) + " settings:settings look:" + choice(FaceLook.self) + " amount:number reset:flag", returns: "id:id! look:text! settings:record!"),
         .init("character.blink", .edit, "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.",
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "

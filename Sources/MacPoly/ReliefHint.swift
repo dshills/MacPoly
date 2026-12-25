@@ -63,8 +63,18 @@ struct ReliefSign: View {
         if !isOpen {
             WhenReliefIsInsideOut(material: material, editor: editor) {
                 Button { isOpen = true } label: {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.orange)
-                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                    let sign = Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.orange)
+                    // In a very narrow panel the triangle stays, and the words go.
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(["Bumps look inside out", "Bumps inside out"], id: \.self) { words in
+                            HStack(spacing: 5) {
+                                sign
+                                Text(words).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                            }
+                        }
+                        sign.frame(width: 24)
+                    }
+                    .frame(height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("The bumps of this material look inside out. Click to see more.")

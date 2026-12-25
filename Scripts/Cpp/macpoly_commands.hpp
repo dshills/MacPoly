@@ -134,7 +134,7 @@ public:
     mp_object_let_go_result object_let_go(mp_object_let_go_fields fields) const { auto result = mp_cmd_object_let_go(raw, fields); check(raw); return result; }
     /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
     mp_object_detach_from_bone_result object_detach_from_bone(mp_object_detach_from_bone_fields fields) const { auto result = mp_cmd_object_detach_from_bone(raw, fields); check(raw); return result; }
-    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    /// Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
     mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
     /// Deletes an armature. Meshes bound to it keep their shape.
     void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
@@ -150,6 +150,8 @@ public:
     void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
     /// Copies a bone and those below it to the other side.
     mp_rig_mirror_bone_result rig_mirror_bone(mp_rig_mirror_bone_fields fields) const { auto result = mp_cmd_rig_mirror_bone(raw, fields); check(raw); return result; }
+    /// Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+    mp_rig_group_result rig_group(mp_rig_group_fields fields) const { auto result = mp_cmd_rig_group(raw, fields); check(raw); return result; }
     /// Deletes a saved pose.
     void rig_remove_pose(mp_rig_remove_pose_fields fields) const { mp_cmd_rig_remove_pose(raw, fields); check(raw); }
     /// Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.
@@ -158,10 +160,12 @@ public:
     void rig_remove_ik(mp_rig_remove_ik_fields fields) const { mp_cmd_rig_remove_ik(raw, fields); check(raw); }
     /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
     void rig_drive_shape(mp_rig_drive_shape_fields fields) const { mp_cmd_rig_drive_shape(raw, fields); check(raw); }
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
     mp_character_add_result character_add(mp_character_add_fields fields) const { auto result = mp_cmd_character_add(raw, fields); check(raw); return result; }
     /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     mp_character_hair_result character_hair(mp_character_hair_fields fields) const { auto result = mp_cmd_character_hair(raw, fields); check(raw); return result; }
+    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
+    mp_character_face_result character_face(mp_character_face_fields fields) const { auto result = mp_cmd_character_face(raw, fields); check(raw); return result; }
     /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
     mp_character_blink_result character_blink(mp_character_blink_fields fields) const { auto result = mp_cmd_character_blink(raw, fields); check(raw); return result; }
     /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.

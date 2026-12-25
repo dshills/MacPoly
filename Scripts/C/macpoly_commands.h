@@ -1246,11 +1246,12 @@ typedef struct {
 typedef struct {
     const char *name;
     const mp_json *bones;
+    const mp_json *groups;
     const mp_json *poses;
     const mp_json *ik;
     const mp_json *shapes;
 } mp_rig_get_result;
-/* Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+/* Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature. */
 mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields);
 
 typedef struct {
@@ -1330,6 +1331,21 @@ mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_
 
 typedef struct {
     const char *skeleton_id;
+    const char *operation; /* add, update, remove, ready, colors, showAll, optional */
+    const char *group_id; /* optional */
+    const char *name; /* optional */
+    mp_texts bones; /* optional */
+    const char *group_color; /* blue, teal, violet, yellow, red, gray, none, optional */
+    mp_flag visible; /* optional */
+} mp_rig_group_fields;
+typedef struct {
+    const mp_json *groups;
+} mp_rig_group_result;
+/* Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working. */
+mp_rig_group_result mp_cmd_rig_group(mp_scene *scene, mp_rig_group_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
     const char *pose_id;
 } mp_rig_remove_pose_fields;
 /* Deletes a saved pose. */
@@ -1373,6 +1389,7 @@ typedef struct {
     mp_number legs; /* optional */
     mp_number width; /* optional */
     const char *detail; /* lowPoly, medium, high, highest, optional */
+    const char *face_style; /* natural, anime, optional */
     mp_color skin; /* optional */
     mp_color hair; /* optional */
     mp_color top; /* optional */
@@ -1403,7 +1420,7 @@ typedef struct {
     const mp_json *grip; /* optional */
     const mp_json *gun_grip; /* optional */
 } mp_character_add_result;
-/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
+/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear. */
 mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
 
 typedef struct {
@@ -1426,6 +1443,22 @@ typedef struct {
 } mp_character_hair_result;
 /* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
 mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *preset; /* classic, fighter, gentle, optional */
+    const char *settings; /* JSON, optional */
+    const char *look; /* calm, smirk, fierce, optional */
+    mp_number amount; /* optional */
+    mp_flag reset; /* optional */
+} mp_character_face_fields;
+typedef struct {
+    const char *id;
+    const char *look;
+    const mp_json *settings;
+} mp_character_face_result;
+/* Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
+mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_face_fields fields);
 
 typedef struct {
     const char *id;

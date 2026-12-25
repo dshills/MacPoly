@@ -376,6 +376,12 @@ public struct ViewportOverlayContext: Sendable {
     public var showsSkeletons = true
     /// Armatures that only hint at their bones, so that the figure around them is seen.
     public var quietSkeletons = Set<SkeletonID>()
+    /// Colors of bone groups. Bones without one keep the usual look.
+    public var boneColors = [JointID: BoneGroupColor]()
+    /// Bones of hidden groups are not drawn.
+    public var hiddenBones = Set<JointID>()
+    /// Selected bones show their orange in place of a group color.
+    public var selectedBones = Set<JointID>()
     public var highContrast: Bool
 
     public init(
@@ -443,6 +449,7 @@ public enum ShaderTextureIndex {
     public static let hdriEnv: Int = 6
     public static let skyLight: Int = 8 // Smoke's shadow is at 7.
     public static let bakedLight: Int = 9
+    static let clearShadow = 14, clearShadowDepth = 15
     static let behindGlass = 10, behindGlassDepth = 11, glassExit = 12, glassExitDepth = 13
 }
 
@@ -479,6 +486,11 @@ public struct FrameUniforms: Sendable {
     public var diagnosticMode: UInt32
     /// bit0 = xRay, bit1 = studioPreviewOverride, bit2 = highContrast.
     public var flags: UInt32
+    /// Sharper shadow pictures around what the camera sees: xy = corner in the first picture, z = how much sharper, or 0 for none,
+    /// w = size of a pixel in meters. See `ShadowWindows`.
+    var shadowWindow0 = SIMD4<Float>.zero, shadowWindow1 = SIMD4<Float>.zero
+    /// x = shadow depth per meter, y = size of a pixel of the first picture in meters, z = 1 when some surfaces let light pass.
+    var shadowUse = SIMD4<Float>.zero
 
     public static let flagXRay: UInt32 = 1 << 0
     public static let flagStudioOverride: UInt32 = 1 << 1
@@ -755,6 +767,8 @@ public struct ResolveUniforms: Sendable {
     public static let flagEncodeSRGB: UInt32 = 1 << 2
     /// In `pad0`, above the film grain: a map of the brightest pixels is bound.
     static let hasBrightTiles: UInt32 = 1 << 8
+    /// For finished pictures, see FineDither.
+    static let fineDither: UInt32 = 1 << 9
 
     public init(exposureLinear: Float = 1.0, sampleWeight: Float = 1.0, flags: UInt32 = 0, pad0: UInt32 = 0) {
         self.exposureLinear = exposureLinear

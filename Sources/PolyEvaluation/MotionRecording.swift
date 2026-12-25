@@ -31,8 +31,9 @@ public struct MotionRecording: Sendable {
         var scene = snapshot
         scene.objects[objectID]?.kind = .mesh(data)
         scene.grooms = [:]
-        // Nothing else needs a surface. Drivers and constraints only ask for places.
-        for (other, object) in snapshot.objects where other != objectID && object.kind.meshData != nil { scene.objects[other]?.kind = .empty }
+        // Nothing else needs a surface, except to stand on it. Drivers and other constraints only ask for places.
+        let standing = snapshot.standingShapes
+        for (other, object) in snapshot.objects where other != objectID && !standing.contains(other) && object.kind.meshData != nil { scene.objects[other]?.kind = .empty }
         scene.meshMotions = scene.meshMotions.filter { $0.key == objectID }
         scene.meshCaches = scene.meshCaches.filter { $0.key == objectID }
         (self.mesh, self.clip, self.frames, self.scene, self.id) = (mesh, clip, range, scene, objectID)

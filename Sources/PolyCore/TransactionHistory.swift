@@ -19,7 +19,13 @@ public struct OversizedEditWarning: Sendable, Equatable {
         self.label = label
         self.estimatedBytes = estimatedBytes
         self.budgetBytes = budgetBytes
-        self.message = "Operation '\(label)' requires approximately \(estimatedBytes) bytes, exceeding the \(budgetBytes)-byte undo history budget. Cancel or Save Copy and Continue."
+        let size = Self.size(estimatedBytes), limit = Self.size(budgetBytes)
+        self.message = "“\(label)” is too large to undo. Undoing it would need \(size), and MacPoly keeps up to \(limit) for that. Nothing was changed. Cancel or Save Copy and Continue."
+    }
+
+    /// Such as "626 MB". Below one megabyte it counts in KB.
+    public static func size(_ bytes: Int) -> String {
+        bytes >= 1 << 20 ? "\((bytes + (1 << 19)) >> 20) MB" : "\(max(1, (bytes + 512) >> 10)) KB"
     }
 }
 
@@ -259,8 +265,10 @@ public final class TransactionHistory: @unchecked Sendable {
             if case .setPaintLayers(let change) = command {
                 delta = .layers(PaintLayersDelta(change: change, before: currentSnapshot, after: outcome.snapshot))
             }
+            // An import can be larger than the whole budget, and still cost nothing to undo.
+            let bytes = command.bringsInFiles ? DocumentReducer.estimateReplacedBytes(from: currentSnapshot, to: outcome.snapshot) : nil
             return recorded(finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection,
-                                           policy: policy, delta: delta))
+                                           policy: policy, delta: delta, bytes: bytes))
         }
     }
 
@@ -290,7 +298,9 @@ public final class TransactionHistory: @unchecked Sendable {
         let outcome = TransactionOutcome(snapshot: next, selection: selection, inversePatch: inverse, label: label,
                                          estimatedDeltaBytes: DocumentReducer.estimateDeltaBytes(from: base, to: next),
                                          createdObjectIDs: next.objectOrder.filter { base.objects[$0] == nil })
-        return recorded(finalizeCommit(outcome: outcome, baseSnapshot: base, baseSelection: currentSelection, policy: policy))
+        // A script can import files as well.
+        return recorded(finalizeCommit(outcome: outcome, baseSnapshot: base, baseSelection: currentSelection, policy: policy,
+                                       bytes: DocumentReducer.estimateReplacedBytes(from: base, to: next)))
     }
 
     // MARK: - Live Preview Lifecycle (EDIT-01)
@@ -519,9 +529,10 @@ public final class TransactionHistory: @unchecked Sendable {
         baseSnapshot: DocumentSnapshot,
         baseSelection: SelectionState,
         policy: OversizedEditPolicy,
-        delta: HistoryDelta? = nil
+        delta: HistoryDelta? = nil,
+        bytes: Int? = nil
     ) -> HistoryCommitResult {
-        let entryBytes = max(outcome.estimatedDeltaBytes, 1)
+        let entryBytes = max(bytes ?? outcome.estimatedDeltaBytes, 1)
 
         if entryBytes > budgetBytes {
             switch policy {
@@ -568,5 +579,16 @@ public final class TransactionHistory: @unchecked Sendable {
         }
 
         return .committed(revision: outcome.snapshot.revision, evictedCount: evictedCount, outcome: outcome)
+    }
+}
+
+private extension DocumentCommand {
+    /// True for imports and for things from a library.
+    var bringsInFiles: Bool {
+        switch self {
+        case .applyLibrary: true
+        case .batch(let commands, _): commands.contains(where: \.bringsInFiles)
+        default: false
+        }
     }
 }

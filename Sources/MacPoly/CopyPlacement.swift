@@ -54,6 +54,7 @@ struct FigureSection: View {
                         .help("Click and turn bones in the canvas").accessibilityIdentifier("macpoly.inspector.character.pose")
                     Button { NSApp.sendAction(#selector(StudioWindowController.fewerBonesAction(_:)), to: nil, from: nil) } label: { Label("Fewer Bones for a Game…", systemImage: "gamecontroller").frame(maxWidth: .infinity) }
                         .help("Take away bones that nobody will miss, and see how far the surface moves").accessibilityIdentifier("macpoly.inspector.character.fewerBones")
+                    DrawFigureButton(identifier: "macpoly.inspector.character.draw", action: editor.drawChosenFigure)
                 }
             }
         }

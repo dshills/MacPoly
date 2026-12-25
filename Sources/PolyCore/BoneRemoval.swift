@@ -87,8 +87,11 @@ public extension DocumentSnapshot {
         }
         for object in objects.values.sorted(by: { $0.id < $1.id }) {
             for constraint in object.constraints {
-                guard let bone = constraint.bone, bone.skeletonID == rig.id else { continue }
-                keep(bone.jointID, constraint.kind.attachment == nil ? "“\(object.name)” follows it." : "“\(object.name)” is attached to it. Attach that to another bone first.")
+                for bone in constraint.links where bone.skeletonID == rig.id {
+                    if constraint.kind.attachment != nil { keep(bone.jointID, "“\(object.name)” is attached to it. Attach that to another bone first."); continue }
+                    // This rule reads how the bone moves against the one above it.
+                    if case .move = constraint.kind.rule { keepWithParent(bone.jointID, "“\(object.name)” moves in step with it.") } else { keep(bone.jointID, "“\(object.name)” follows it.") }
+                }
             }
         }
         for goal in rig.ikConstraints {
