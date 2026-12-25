@@ -1608,12 +1608,13 @@ typedef struct {
     const mp_json *nodes;
     const mp_json *links;
     const char *output_id; /* optional */
+    const char *colors; /* scene, file */
 } mp_composite_get_result;
 /* Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place. */
 mp_composite_get_result mp_cmd_composite_get(mp_scene *scene);
 
 typedef struct {
-    const char *look; /* softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor */
+    const char *look;
     mp_texts object_i_ds; /* optional */
     mp_number distance; /* optional */
 } mp_composite_look_fields;
@@ -1668,7 +1669,7 @@ typedef struct {
     const char *input; /* optional */
     const char *new_node_id; /* optional */
 } mp_composite_edit_fields;
-/* Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input. */
+/* Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input. */
 void mp_cmd_composite_edit(mp_scene *scene, mp_composite_edit_fields fields);
 
 typedef struct {

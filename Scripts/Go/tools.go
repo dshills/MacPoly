@@ -3351,6 +3351,186 @@ func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
 }
 
+// CompositeGraphNodes is one part of CompositeGraphNodes.
+type CompositeGraphNodes struct {
+	// Name, unique in this call. inputs refer to it.
+	Name string `json:"name"`
+	// Operation type from the operations action, such as glare or colorBalance.
+	Operation string         `json:"operation"`
+	Inputs    map[string]any `json:"inputs,omitempty"`
+	// For materialMask.
+	Materials []string `json:"materials,omitempty"`
+	// Let the picture pass unchanged.
+	Muted *bool `json:"muted,omitempty"`
+	// For objectMask.
+	Objects  []string       `json:"objects,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// CompositeGraphTool holds the settings of Tools.CompositeGraph.
+type CompositeGraphTool struct {
+	// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
+	Action string `json:"action"`
+	// Path tracer maximum bounces for render (1-16, default 6).
+	Bounces *int `json:"bounces,omitempty"`
+	// For source: camera object name or UUID.
+	Camera *string `json:"camera,omitempty"`
+	// For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. One of: scene, file.
+	Colors *string `json:"colors,omitempty"`
+	// Remove path tracer noise for render (default true).
+	Denoise *bool `json:"denoise,omitempty"`
+	// For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
+	Distance *float64 `json:"distance,omitempty"`
+	// For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
+	Draft *bool `json:"draft,omitempty"`
+	// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
+	Engine *string `json:"engine,omitempty"`
+	// For render, pick and look. Default 0.
+	Frame *int `json:"frame,omitempty"`
+	// Node whose result goes in, for connect. For insert: connect only this node to the new one.
+	From *string `json:"from,omitempty"`
+	// For render. Default follows the width.
+	Height *int `json:"height,omitempty"`
+	// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
+	Input  *string        `json:"input,omitempty"`
+	Inputs map[string]any `json:"inputs,omitempty"`
+	// For source: view layer name or UUID.
+	Layer *string `json:"layer,omitempty"`
+	// Ready look One of: studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor.
+	Look *string `json:"look,omitempty"`
+	// Materials of a materialMask.
+	Materials []string `json:"materials,omitempty"`
+	// Name of a new node, a new name for set, or the name of a source.
+	Name *string `json:"name,omitempty"`
+	// Several nodes for remove, duplicate and mute, instead of node.
+	Names []string `json:"names,omitempty"`
+	// Node name or UUID.
+	Node *string `json:"node,omitempty"`
+	// For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
+	Nodes []CompositeGraphNodes `json:"nodes,omitempty"`
+	// Objects of an objectMask, or what the look objectInColor keeps.
+	Objects []string `json:"objects,omitempty"`
+	// For activate and mute. Default true.
+	On *bool `json:"on,omitempty"`
+	// Operation type from the operations action, such as glare or colorBalance.
+	Operation *string `json:"operation,omitempty"`
+	// PNG file to write, for render.
+	Path *string `json:"path,omitempty"`
+	// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
+	Picture *string `json:"picture,omitempty"`
+	// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+	Region []float64 `json:"region,omitempty"`
+	// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
+	Samples *int `json:"samples,omitempty"`
+	// For source: scene name or UUID.
+	Scene    *string        `json:"scene,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+	Shutter *float64 `json:"shutter,omitempty"`
+	// For render: see-through background. Default false.
+	Transparent *bool `json:"transparent,omitempty"`
+	// For render. Default is the render width of the project.
+	Width *int `json:"width,omitempty"`
+	// Place of the card. For pick: place in the picture, 0 at the left to 1.
+	X *float64 `json:"x,omitempty"`
+	// Place of the card. For pick: place in the picture, 0 at the top to 1.
+	Y *float64 `json:"y,omitempty"`
+}
+
+// CompositeGraph: Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+func (t Tools) CompositeGraph(settings CompositeGraphTool) (*ToolReply, error) {
+	return t.scene.Tool("composite_graph", settings)
+}
+
+// DeliverShotsShotsCuts is one part of DeliverShotsShotsCuts.
+type DeliverShotsShotsCuts struct {
+	// Camera object name or UUID
+	Camera string `json:"camera"`
+	// Frame
+	Frame int `json:"frame"`
+}
+
+// DeliverShotsShots is one part of DeliverShotsShots.
+type DeliverShotsShots struct {
+	// Last frame, included
+	End int `json:"end"`
+	// First frame
+	Start int `json:"start"`
+	// Camera object name or UUID. Default follows the camera markers of the animation, then the active camera.
+	Camera *string `json:"camera,omitempty"`
+	// Animation name or UUID.
+	Clip *string `json:"clip,omitempty"`
+	// Camera switches, in order.
+	Cuts []DeliverShotsShotsCuts `json:"cuts,omitempty"`
+	// Include the drawing of the project.
+	Drawing *bool `json:"drawing,omitempty"`
+	// png, or exr for compositing elsewhere. Default png. One of: png, exr.
+	Image *string `json:"image,omitempty"`
+	// View layer name or UUID.
+	Layer *string `json:"layer,omitempty"`
+	// Also make a movie of the pictures. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
+	Movie *string `json:"movie,omitempty"`
+	// Unique name of the shot. Default Shot-1, Shot-2 and so on.
+	Name *string `json:"name,omitempty"`
+	// Separate layers in EXR files.
+	Passes *bool `json:"passes,omitempty"`
+	// Scene name or UUID. Default is the active one.
+	Scene *string `json:"scene,omitempty"`
+}
+
+// DeliverShotsTool holds the settings of Tools.DeliverShots.
+type DeliverShotsTool struct {
+	// What to do One of: create, run.
+	Action string `json:"action"`
+	// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
+	// Path tracer maximum bounces (1-16, default 6).
+	Bounces *int `json:"bounces,omitempty"`
+	// false leaves the compositing graph out. true also applies it to EXR files.
+	Compositing *bool `json:"compositing,omitempty"`
+	// Remove path tracer noise (default true).
+	Denoise *bool `json:"denoise,omitempty"`
+	// Render engine (default raster). One of: raster, pathtracer.
+	Engine *string `json:"engine,omitempty"`
+	// File names with {shot} and {frame}. Default {shot}-{frame}.
+	Filename *string `json:"filename,omitempty"`
+	// Focus distance in meters. Defaults to the camera's own, then the project's.
+	FocusDistance *float64 `json:"focusDistance,omitempty"`
+	// Frames per second, or its numerator. Default 24.
+	Fps *int `json:"fps,omitempty"`
+	// Such as 1001. Default 1.
+	FpsDenominator *int `json:"fpsDenominator,omitempty"`
+	// Default is the render height of the project.
+	Height *int `json:"height,omitempty"`
+	// For create: the folder in which the new folder is made.
+	OutputDirectory *string `json:"outputDirectory,omitempty"`
+	// For run: path to the job.json file.
+	Path *string `json:"path,omitempty"`
+	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+	Quality *string `json:"quality,omitempty"`
+	// For run: continue earlier work. Default false.
+	Resume *bool `json:"resume,omitempty"`
+	// Raster samples: 1 or 4.
+	Samples *int `json:"samples,omitempty"`
+	// For create.
+	Shots []DeliverShotsShots `json:"shots,omitempty"`
+	// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+	Shutter *float64 `json:"shutter,omitempty"`
+	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+	Spp *int `json:"spp,omitempty"`
+	// Transparent background. Default is the setting of the project.
+	Transparent *bool `json:"transparent,omitempty"`
+	// Name of the output folder. Default Review-01.
+	Version *string `json:"version,omitempty"`
+	// Default is the render width of the project.
+	Width *int `json:"width,omitempty"`
+}
+
+// DeliverShots: Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+func (t Tools) DeliverShots(settings DeliverShotsTool) (*ToolReply, error) {
+	return t.scene.Tool("deliver_shots", settings)
+}
+
 // MeshBudgetTool holds the settings of Tools.MeshBudget.
 type MeshBudgetTool struct {
 	// Mesh object name or UUID.
@@ -4387,10 +4567,14 @@ type RenderFrameTool struct {
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
 	Quality *string `json:"quality,omitempty"`
+	// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+	Region []float64 `json:"region,omitempty"`
 	// Raster samples: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
+	// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+	Shutter *float64 `json:"shutter,omitempty"`
 	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
@@ -4433,22 +4617,38 @@ func (t Tools) RenderMultiviewContactSheet(settings RenderMultiviewContactSheetT
 type RenderMovieTool struct {
 	// Destination movie file path (.mp4 or .mov).
 	OutputPath string `json:"outputPath"`
+	// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
+	// Path tracer maximum bounces (1-16, default 6).
+	Bounces *int `json:"bounces,omitempty"`
 	// Optional camera object name or UUID.
 	Camera *string `json:"camera,omitempty"`
 	// Clip name or UUID (defaults to active clip).
 	Clip *string `json:"clip,omitempty"`
+	// Remove path tracer noise (default true).
+	Denoise *bool `json:"denoise,omitempty"`
 	// End frame inclusive (defaults to clip endFrame or 23).
 	EndFrame *int `json:"endFrame,omitempty"`
+	// Render engine (default raster). One of: raster, pathtracer.
+	Engine *string `json:"engine,omitempty"`
+	// Focus distance in meters. Defaults to the camera's own, then the project's.
+	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
 	Format *string `json:"format,omitempty"`
 	// Movie height in pixels (default 360, even for H.264/HEVC).
 	Height *int `json:"height,omitempty"`
 	// Overwrite existing output file (default true).
 	Overwrite *bool `json:"overwrite,omitempty"`
+	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+	Quality *string `json:"quality,omitempty"`
 	// Samples per pixel: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
 	ShadingMode *string `json:"shadingMode,omitempty"`
+	// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+	Shutter *float64 `json:"shutter,omitempty"`
+	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+	Spp *int `json:"spp,omitempty"`
 	// Start frame (defaults to clip startFrame or 0).
 	StartFrame *int `json:"startFrame,omitempty"`
 	// Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
@@ -10147,7 +10347,7 @@ type RenderAovPassesTool struct {
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderAovPasses: Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.
+// RenderAovPasses: Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.
 func (t Tools) RenderAovPasses(settings RenderAovPassesTool) (*ToolReply, error) {
 	return t.scene.Tool("render_aov_passes", settings)
 }
@@ -10162,7 +10362,7 @@ type CompositorApplyGraphTool struct {
 	Preset *string `json:"preset,omitempty"`
 }
 
-// CompositorApplyGraph: Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.
+// CompositorApplyGraph: Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.
 func (t Tools) CompositorApplyGraph(settings CompositorApplyGraphTool) (*ToolReply, error) {
 	return t.scene.Tool("compositor_apply_graph", settings)
 }

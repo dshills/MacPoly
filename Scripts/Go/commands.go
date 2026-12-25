@@ -1512,6 +1512,7 @@ type CompositeGetResult struct {
 	Nodes         []map[string]any `json:"nodes"`
 	Links         []map[string]any `json:"links"`
 	OutputID      *string          `json:"outputID,omitempty"`
+	Colors        string           `json:"colors"` // scene, file
 }
 
 // CompositeGet: Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.
@@ -1523,7 +1524,7 @@ func (s *Scene) CompositeGet() (CompositeGetResult, error) {
 
 // CompositeLookFields are the fields of composite.look.
 type CompositeLookFields struct {
-	Look      string   `json:"look"` // softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor
+	Look      string   `json:"look"`
 	ObjectIDs []string `json:"objectIDs,omitempty"`
 	Distance  *float64 `json:"distance,omitempty"`
 }
@@ -1599,7 +1600,7 @@ type CompositeEditFields struct {
 	NewNodeID *string `json:"newNodeID,omitempty"`
 }
 
-// CompositeEdit: Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input.
+// CompositeEdit: Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input.
 func (s *Scene) CompositeEdit(fields CompositeEditFields) error {
 	return s.Command("composite.edit", fields, nil)
 }

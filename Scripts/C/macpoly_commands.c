@@ -1136,6 +1136,7 @@ mp_composite_get_result mp_cmd_composite_get(mp_scene *scene) {
     result.nodes = mp_get(reply, "nodes");
     result.links = mp_get(reply, "links");
     result.output_id = mp_text(mp_get(reply, "outputID"));
+    result.colors = mp_text(mp_get(reply, "colors"));
     return result;
 }
 

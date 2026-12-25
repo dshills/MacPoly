@@ -2386,6 +2386,7 @@ pub struct CompositeGetResult {
     pub nodes: Vec<Json>,
     pub links: Vec<Json>,
     pub output_id: Option<String>,
+    pub colors: String,
 }
 
 impl FromJson for CompositeGetResult {
@@ -2395,6 +2396,7 @@ impl FromJson for CompositeGetResult {
             nodes: needed(json, "nodes")?,
             links: needed(json, "links")?,
             output_id: maybe(json, "outputID")?,
+            colors: needed(json, "colors")?,
         })
     }
 }
@@ -2402,7 +2404,6 @@ impl FromJson for CompositeGetResult {
 /// The fields of composite.look.
 #[derive(Clone, Copy, Default)]
 pub struct CompositeLookFields<'a> {
-    /// softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor
     pub look: &'a str,
     pub object_i_ds: Option<&'a [&'a str]>,
     pub distance: Option<f64>,
@@ -3603,7 +3604,7 @@ impl Scene {
         self.command("composite.source", &fields).map(|_: Json| ())
     }
 
-    /// Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input.
+    /// Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input.
     pub fn composite_edit(&self, fields: CompositeEditFields) -> Result<()> {
         self.command("composite.edit", &fields).map(|_: Json| ())
     }

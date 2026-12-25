@@ -358,7 +358,7 @@ class Commands:
         """Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place."""
         return self.command('composite.get', **{})
 
-    def composite_look(self, *, look: Literal["softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"], object_i_ds: Sequence[str] | None = None, distance: float | None = None) -> dict:
+    def composite_look(self, *, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"], object_i_ds: Sequence[str] | None = None, distance: float | None = None) -> dict:
         """Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."""
         return self.command('composite.look', **{"look": look, "objectIDs": object_i_ds, "distance": distance})
 
@@ -374,8 +374,8 @@ class Commands:
         """Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot."""
         return self.command('composite.source', **{"nodeID": node_id, "name": name, "sceneID": scene_id, "viewLayerID": view_layer_id, "cameraID": camera_id, "imageID": image_id})
 
-    def composite_edit(self, *, operation: Literal["connect", "disconnect", "output", "remove", "duplicate", "mute", "unmute", "tidy", "useInRenders", "skipInRenders", "clear"], node_id: str | None = None, from_id: str | None = None, input: str | None = None, new_node_id: str | None = None) -> dict:
-        """Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input."""
+    def composite_edit(self, *, operation: Literal["connect", "disconnect", "output", "remove", "duplicate", "mute", "unmute", "tidy", "useInRenders", "skipInRenders", "colorsLikeScene", "colorsAsInFile", "clear"], node_id: str | None = None, from_id: str | None = None, input: str | None = None, new_node_id: str | None = None) -> dict:
+        """Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input."""
         return self.command('composite.edit', **{"operation": operation, "nodeID": node_id, "fromID": from_id, "input": input, "newNodeID": new_node_id})
 
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:

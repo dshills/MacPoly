@@ -6419,6 +6419,574 @@
     {
       "changes" : false,
       "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "composite.get",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "usedInRenders",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "nodes",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "links",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "outputID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "colors",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "scene",
+            "file"
+          ]
+        }
+      ],
+      "summary" : "Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "look",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "studio",
+            "softGlow",
+            "cinema",
+            "crisp",
+            "noir",
+            "dreamy",
+            "depthHaze",
+            "shallowFocus",
+            "objectInColor"
+          ]
+        },
+        {
+          "name" : "objectIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "distance",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "distance" : {
+            "type" : "number"
+          },
+          "look" : {
+            "enum" : [
+              "studio",
+              "softGlow",
+              "cinema",
+              "crisp",
+              "noir",
+              "dreamy",
+              "depthHaze",
+              "shallowFocus",
+              "objectInColor"
+            ],
+            "type" : "string"
+          },
+          "objectIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "look"
+        ],
+        "type" : "object"
+      },
+      "name" : "composite.look",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "nodeID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "operation",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "input",
+            "solid",
+            "colorBalance",
+            "hueSaturation",
+            "brightnessContrast",
+            "exposure",
+            "curves",
+            "colorRamp",
+            "vignette",
+            "filmGrain",
+            "glare",
+            "defocus",
+            "sharpen",
+            "blur",
+            "lens",
+            "motionBlur",
+            "denoise",
+            "objectMask",
+            "materialMask",
+            "depthMask",
+            "ellipse",
+            "evenMask",
+            "combineMasks",
+            "refineMask",
+            "invertMask",
+            "opacityMask",
+            "greenScreen",
+            "brightnessKey",
+            "blend",
+            "over",
+            "mix",
+            "cutOut",
+            "depthCombine",
+            "separateChannel",
+            "combineChannels",
+            "transform"
+          ]
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        },
+        {
+          "name" : "objectIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "materialIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "afterID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "fromID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "x",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "y",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "afterID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "fromID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "materialIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nodeID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "objectIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "operation" : {
+            "enum" : [
+              "input",
+              "solid",
+              "colorBalance",
+              "hueSaturation",
+              "brightnessContrast",
+              "exposure",
+              "curves",
+              "colorRamp",
+              "vignette",
+              "filmGrain",
+              "glare",
+              "defocus",
+              "sharpen",
+              "blur",
+              "lens",
+              "motionBlur",
+              "denoise",
+              "objectMask",
+              "materialMask",
+              "depthMask",
+              "ellipse",
+              "evenMask",
+              "combineMasks",
+              "refineMask",
+              "invertMask",
+              "opacityMask",
+              "greenScreen",
+              "brightnessKey",
+              "blend",
+              "over",
+              "mix",
+              "cutOut",
+              "depthCombine",
+              "separateChannel",
+              "combineChannels",
+              "transform"
+            ],
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "x" : {
+            "type" : "number"
+          },
+          "y" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "nodeID",
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "name" : "composite.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "nodeID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "nodeID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        },
+        {
+          "name" : "objectIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "materialIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "x",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "y",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "materialIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nodeID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "objectIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "x" : {
+            "type" : "number"
+          },
+          "y" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "nodeID"
+        ],
+        "type" : "object"
+      },
+      "name" : "composite.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "nodeID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "sceneID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "viewLayerID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "cameraID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "imageID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "cameraID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "imageID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nodeID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sceneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "viewLayerID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "nodeID"
+        ],
+        "type" : "object"
+      },
+      "name" : "composite.source",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "operation",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "connect",
+            "disconnect",
+            "output",
+            "remove",
+            "duplicate",
+            "mute",
+            "unmute",
+            "tidy",
+            "useInRenders",
+            "skipInRenders",
+            "colorsLikeScene",
+            "colorsAsInFile",
+            "clear"
+          ]
+        },
+        {
+          "name" : "nodeID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "fromID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "input",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "newNodeID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "fromID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "input" : {
+            "type" : "string"
+          },
+          "newNodeID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "nodeID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "operation" : {
+            "enum" : [
+              "connect",
+              "disconnect",
+              "output",
+              "remove",
+              "duplicate",
+              "mute",
+              "unmute",
+              "tidy",
+              "useInRenders",
+              "skipInRenders",
+              "colorsLikeScene",
+              "colorsAsInFile",
+              "clear"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "name" : "composite.edit",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input."
+    },
+    {
+      "changes" : false,
+      "fields" : [
         {
           "name" : "offset",
           "required" : false,
@@ -7774,6 +8342,837 @@
 
       ],
       "summary" : "Removes the geometry nodes of an object."
+    }
+  ],
+  "compositeOperations" : [
+    {
+      "name" : "input",
+      "settings" : [
+        {
+          "name" : "source",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "pass",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "socket",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "color",
+            "depth",
+            "mask",
+            "normal",
+            "albedo",
+            "motion",
+            "id",
+            "crypto"
+          ]
+        },
+        {
+          "name" : "layer",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "offset",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "A render, one of its passes, or a picture of this project."
+    },
+    {
+      "name" : "solid",
+      "settings" : [
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "color"
+        }
+      ],
+      "summary" : "One color everywhere."
+    },
+    {
+      "name" : "colorBalance",
+      "settings" : [
+        {
+          "name" : "warmth",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "shadows",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "midtones",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "highlights",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Tints shadows, middle tones and highlights."
+    },
+    {
+      "name" : "hueSaturation",
+      "settings" : [
+        {
+          "name" : "hue",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "saturation",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "brightness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Shifts hue, strength of color and brightness."
+    },
+    {
+      "name" : "brightnessContrast",
+      "settings" : [
+        {
+          "name" : "brightness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "contrast",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Makes the picture lighter, darker, stronger or flatter."
+    },
+    {
+      "name" : "exposure",
+      "settings" : [
+        {
+          "name" : "stops",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Brightens or darkens like a camera."
+    },
+    {
+      "name" : "curves",
+      "settings" : [
+        {
+          "name" : "all",
+          "required" : false,
+          "type" : "numbers"
+        },
+        {
+          "name" : "red",
+          "required" : false,
+          "type" : "numbers"
+        },
+        {
+          "name" : "green",
+          "required" : false,
+          "type" : "numbers"
+        },
+        {
+          "name" : "blue",
+          "required" : false,
+          "type" : "numbers"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Reshapes brightness or each color channel with a curve."
+    },
+    {
+      "name" : "colorRamp",
+      "settings" : [
+        {
+          "name" : "ramp",
+          "required" : false,
+          "type" : "numbers"
+        },
+        {
+          "name" : "interpolation",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "linear",
+            "ease",
+            "constant"
+          ]
+        }
+      ],
+      "summary" : "Turns dark to light into colors along a gradient."
+    },
+    {
+      "name" : "vignette",
+      "settings" : [
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "size",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "softness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "roundness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "centerX",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "centerY",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Darkens the picture toward its edges."
+    },
+    {
+      "name" : "filmGrain",
+      "settings" : [
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "size",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "colored",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Adds grain that changes with every frame."
+    },
+    {
+      "name" : "glare",
+      "settings" : [
+        {
+          "name" : "type",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "bloom",
+            "streaks",
+            "star"
+          ]
+        },
+        {
+          "name" : "threshold",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "size",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "points",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "tint",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Lets bright areas glow, streak or sparkle."
+    },
+    {
+      "name" : "defocus",
+      "settings" : [
+        {
+          "name" : "focus",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "sharp",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "blur",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "limit",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Blurs what lies out of focus, by distance."
+    },
+    {
+      "name" : "sharpen",
+      "settings" : [
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "radius",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Brings out fine detail."
+    },
+    {
+      "name" : "blur",
+      "settings" : [
+        {
+          "name" : "radius",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "edge",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "clamp",
+            "transparent"
+          ]
+        }
+      ],
+      "summary" : "Softens the whole picture."
+    },
+    {
+      "name" : "lens",
+      "settings" : [
+        {
+          "name" : "distortion",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fringing",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fit",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Bends the picture like a lens and adds color fringes."
+    },
+    {
+      "name" : "motionBlur",
+      "settings" : [
+        {
+          "name" : "samples",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "shutter",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "limit",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Smears the picture along the motion pass."
+    },
+    {
+      "name" : "denoise",
+      "settings" : [
+        {
+          "name" : "radius",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "guidance",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "image",
+            "albedo",
+            "normal",
+            "both",
+            "suppressOutliers"
+          ]
+        }
+      ],
+      "summary" : "Removes speckles and keeps edges."
+    },
+    {
+      "name" : "objectMask",
+      "settings" : [
+        {
+          "name" : "source",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "offset",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "invert",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "White where the chosen objects are."
+    },
+    {
+      "name" : "materialMask",
+      "settings" : [
+        {
+          "name" : "source",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "offset",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "invert",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "White where the chosen materials are."
+    },
+    {
+      "name" : "depthMask",
+      "settings" : [
+        {
+          "name" : "near",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "far",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "invert",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "White far away and black nearby. Use it for haze."
+    },
+    {
+      "name" : "ellipse",
+      "settings" : [
+        {
+          "name" : "centerX",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "centerY",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "radiusX",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "radiusY",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "feather",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "moveX",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "moveY",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "White inside an ellipse."
+    },
+    {
+      "name" : "evenMask",
+      "settings" : [
+        {
+          "name" : "value",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "The same strength everywhere."
+    },
+    {
+      "name" : "combineMasks",
+      "settings" : [
+        {
+          "name" : "mode",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "add",
+            "subtract",
+            "intersect",
+            "difference"
+          ]
+        }
+      ],
+      "summary" : "Adds, subtracts or overlaps two masks."
+    },
+    {
+      "name" : "refineMask",
+      "settings" : [
+        {
+          "name" : "grow",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "soften",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "invert",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Moves the edge of a mask out or in and softens it."
+    },
+    {
+      "name" : "invertMask",
+      "settings" : [
+
+      ],
+      "summary" : "Swaps black and white."
+    },
+    {
+      "name" : "opacityMask",
+      "settings" : [
+
+      ],
+      "summary" : "White where the picture is solid."
+    },
+    {
+      "name" : "greenScreen",
+      "settings" : [
+        {
+          "name" : "key",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "tolerance",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "softness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "spill",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Removes a colored background and its reflections."
+    },
+    {
+      "name" : "brightnessKey",
+      "settings" : [
+        {
+          "name" : "keep",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "bright",
+            "dark"
+          ]
+        },
+        {
+          "name" : "low",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "high",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Keeps only the bright or only the dark areas."
+    },
+    {
+      "name" : "blend",
+      "settings" : [
+        {
+          "name" : "mode",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "normal",
+            "multiply",
+            "screen",
+            "overlay",
+            "add",
+            "subtract",
+            "color"
+          ]
+        },
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Lays one picture over another, such as Multiply, Screen or Overlay."
+    },
+    {
+      "name" : "over",
+      "settings" : [
+
+      ],
+      "summary" : "Lays the front picture over the back one."
+    },
+    {
+      "name" : "mix",
+      "settings" : [
+        {
+          "name" : "amount",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Fades from one picture to another."
+    },
+    {
+      "name" : "cutOut",
+      "settings" : [
+
+      ],
+      "summary" : "Keeps the picture where the mask is white."
+    },
+    {
+      "name" : "depthCombine",
+      "settings" : [
+
+      ],
+      "summary" : "Puts whatever is closer to the camera in front."
+    },
+    {
+      "name" : "separateChannel",
+      "settings" : [
+        {
+          "name" : "channel",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "red",
+            "green",
+            "blue",
+            "alpha",
+            "brightness",
+            "hue",
+            "saturation"
+          ]
+        }
+      ],
+      "summary" : "Takes one channel of a picture as a mask."
+    },
+    {
+      "name" : "combineChannels",
+      "settings" : [
+        {
+          "name" : "red",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "green",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "blue",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "alpha",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Builds a picture from up to four masks."
+    },
+    {
+      "name" : "transform",
+      "settings" : [
+        {
+          "name" : "moveX",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "moveY",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "scale",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "edge",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "clamp",
+            "transparent"
+          ]
+        }
+      ],
+      "summary" : "Places the picture."
     }
   ],
   "curveModifiers" : [
@@ -9861,6 +11260,12 @@
       "character.hair",
       "character.moves",
       "clip.set",
+      "composite.add",
+      "composite.edit",
+      "composite.get",
+      "composite.look",
+      "composite.set",
+      "composite.source",
       "curve.edit",
       "force.add",
       "force.remove",
@@ -11124,11 +12529,12 @@
     "integer" : "A whole number.",
     "integers" : "A list of whole numbers. Mesh parts count from 0 in the order of mesh.read.",
     "number" : "A finite number.",
+    "numbers" : "One flat list of numbers. A ramp has five for each color: position, red, green, blue, opacity. A curve has two for each point.",
     "points" : "One flat list of numbers: x, y, z, x, y, z and so on.",
     "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, compositeOperations, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
     "sizeCurve" : "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
     "text" : "Text.",
     "texts" : "A list of texts.",

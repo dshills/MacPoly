@@ -1006,11 +1006,12 @@ export interface CompositeGetResult {
   nodes: Json[];
   links: Json[];
   outputID?: string;
+  colors: "scene" | "file";
 }
 
 /** The fields of composite.look. */
 export interface CompositeLookFields {
-  look: "softGlow" | "cinema" | "crisp" | "noir" | "dreamy" | "depthHaze" | "shallowFocus" | "objectInColor";
+  look: "studio" | "softGlow" | "cinema" | "crisp" | "noir" | "dreamy" | "depthHaze" | "shallowFocus" | "objectInColor";
   objectIDs?: readonly string[];
   distance?: number;
 }
@@ -1057,7 +1058,7 @@ export interface CompositeSourceFields {
 
 /** The fields of composite.edit. */
 export interface CompositeEditFields {
-  operation: "connect" | "disconnect" | "output" | "remove" | "duplicate" | "mute" | "unmute" | "tidy" | "useInRenders" | "skipInRenders" | "clear";
+  operation: "connect" | "disconnect" | "output" | "remove" | "duplicate" | "mute" | "unmute" | "tidy" | "useInRenders" | "skipInRenders" | "colorsLikeScene" | "colorsAsInFile" | "clear";
   nodeID?: string;
   fromID?: string;
   input?: string;
@@ -2254,7 +2255,7 @@ export class Commands extends Session {
     await this.command("composite.source", fields);
   }
 
-  /** Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input. */
+  /** Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input. */
   async compositeEdit(fields: CompositeEditFields): Promise<void> {
     await this.command("composite.edit", fields);
   }

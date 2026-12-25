@@ -4069,6 +4069,190 @@ impl Fields for GroupEditTool<'_> {
     }
 }
 
+/// The settings of `Tools::composite_graph`.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeGraphTool<'a> {
+    /// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
+    pub action: &'a str,
+    /// Path tracer maximum bounces for render (1-16, default 6).
+    pub bounces: Option<i64>,
+    /// For source: camera object name or UUID.
+    pub camera: Option<&'a str>,
+    /// For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. One of: scene, file.
+    pub colors: Option<&'a str>,
+    /// Remove path tracer noise for render (default true).
+    pub denoise: Option<bool>,
+    /// For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
+    pub distance: Option<f64>,
+    /// For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
+    pub draft: Option<bool>,
+    /// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// For render, pick and look. Default 0.
+    pub frame: Option<i64>,
+    /// Node whose result goes in, for connect. For insert: connect only this node to the new one.
+    pub from_: Option<&'a str>,
+    /// For render. Default follows the width.
+    pub height: Option<i64>,
+    /// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
+    pub input: Option<&'a str>,
+    pub inputs: Option<&'a Json>,
+    /// For source: view layer name or UUID.
+    pub layer: Option<&'a str>,
+    /// Ready look One of: studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor.
+    pub look: Option<&'a str>,
+    /// Materials of a materialMask.
+    pub materials: Option<&'a [&'a str]>,
+    /// Name of a new node, a new name for set, or the name of a source.
+    pub name: Option<&'a str>,
+    /// Several nodes for remove, duplicate and mute, instead of node.
+    pub names: Option<&'a [&'a str]>,
+    /// Node name or UUID.
+    pub node: Option<&'a str>,
+    /// For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
+    pub nodes: Option<&'a Json>,
+    /// Objects of an objectMask, or what the look objectInColor keeps.
+    pub objects: Option<&'a [&'a str]>,
+    /// For activate and mute. Default true.
+    pub on: Option<bool>,
+    /// Operation type from the operations action, such as glare or colorBalance.
+    pub operation: Option<&'a str>,
+    /// PNG file to write, for render.
+    pub path: Option<&'a str>,
+    /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
+    pub picture: Option<&'a str>,
+    /// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+    pub region: Option<&'a [f64]>,
+    /// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
+    pub samples: Option<i64>,
+    /// For source: scene name or UUID.
+    pub scene: Option<&'a str>,
+    pub settings: Option<&'a Json>,
+    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    pub shutter: Option<f64>,
+    /// For render: see-through background. Default false.
+    pub transparent: Option<bool>,
+    /// For render. Default is the render width of the project.
+    pub width: Option<i64>,
+    /// Place of the card. For pick: place in the picture, 0 at the left to 1.
+    pub x: Option<f64>,
+    /// Place of the card. For pick: place in the picture, 0 at the top to 1.
+    pub y: Option<f64>,
+}
+impl Fields for CompositeGraphTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bounces", &self.bounces);
+        out.optional("camera", &self.camera);
+        out.optional("colors", &self.colors);
+        out.optional("denoise", &self.denoise);
+        out.optional("distance", &self.distance);
+        out.optional("draft", &self.draft);
+        out.optional("engine", &self.engine);
+        out.optional("frame", &self.frame);
+        out.optional("from", &self.from_);
+        out.optional("height", &self.height);
+        out.optional("input", &self.input);
+        out.optional("inputs", &self.inputs);
+        out.optional("layer", &self.layer);
+        out.optional("look", &self.look);
+        out.optional("materials", &self.materials);
+        out.optional("name", &self.name);
+        out.optional("names", &self.names);
+        out.optional("node", &self.node);
+        out.optional("nodes", &self.nodes);
+        out.optional("objects", &self.objects);
+        out.optional("on", &self.on);
+        out.optional("operation", &self.operation);
+        out.optional("path", &self.path);
+        out.optional("picture", &self.picture);
+        out.optional("region", &self.region);
+        out.optional("samples", &self.samples);
+        out.optional("scene", &self.scene);
+        out.optional("settings", &self.settings);
+        out.optional("shutter", &self.shutter);
+        out.optional("transparent", &self.transparent);
+        out.optional("width", &self.width);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
+/// The settings of `Tools::deliver_shots`.
+#[derive(Clone, Copy, Default)]
+pub struct DeliverShotsTool<'a> {
+    /// What to do One of: create, run.
+    pub action: &'a str,
+    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+    pub aperture_f_stop: Option<f64>,
+    /// Path tracer maximum bounces (1-16, default 6).
+    pub bounces: Option<i64>,
+    /// false leaves the compositing graph out. true also applies it to EXR files.
+    pub compositing: Option<bool>,
+    /// Remove path tracer noise (default true).
+    pub denoise: Option<bool>,
+    /// Render engine (default raster). One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// File names with {shot} and {frame}. Default {shot}-{frame}.
+    pub filename: Option<&'a str>,
+    /// Focus distance in meters. Defaults to the camera's own, then the project's.
+    pub focus_distance: Option<f64>,
+    /// Frames per second, or its numerator. Default 24.
+    pub fps: Option<i64>,
+    /// Such as 1001. Default 1.
+    pub fps_denominator: Option<i64>,
+    /// Default is the render height of the project.
+    pub height: Option<i64>,
+    /// For create: the folder in which the new folder is made.
+    pub output_directory: Option<&'a str>,
+    /// For run: path to the job.json file.
+    pub path: Option<&'a str>,
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
+    /// For run: continue earlier work. Default false.
+    pub resume: Option<bool>,
+    /// Raster samples: 1 or 4.
+    pub samples: Option<i64>,
+    /// For create.
+    pub shots: Option<&'a Json>,
+    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    pub shutter: Option<f64>,
+    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+    pub spp: Option<i64>,
+    /// Transparent background. Default is the setting of the project.
+    pub transparent: Option<bool>,
+    /// Name of the output folder. Default Review-01.
+    pub version: Option<&'a str>,
+    /// Default is the render width of the project.
+    pub width: Option<i64>,
+}
+impl Fields for DeliverShotsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("apertureFStop", &self.aperture_f_stop);
+        out.optional("bounces", &self.bounces);
+        out.optional("compositing", &self.compositing);
+        out.optional("denoise", &self.denoise);
+        out.optional("engine", &self.engine);
+        out.optional("filename", &self.filename);
+        out.optional("focusDistance", &self.focus_distance);
+        out.optional("fps", &self.fps);
+        out.optional("fpsDenominator", &self.fps_denominator);
+        out.optional("height", &self.height);
+        out.optional("outputDirectory", &self.output_directory);
+        out.optional("path", &self.path);
+        out.optional("quality", &self.quality);
+        out.optional("resume", &self.resume);
+        out.optional("samples", &self.samples);
+        out.optional("shots", &self.shots);
+        out.optional("shutter", &self.shutter);
+        out.optional("spp", &self.spp);
+        out.optional("transparent", &self.transparent);
+        out.optional("version", &self.version);
+        out.optional("width", &self.width);
+    }
+}
+
 /// The settings of `Tools::mesh_budget`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshBudgetTool<'a> {
@@ -5140,10 +5324,14 @@ pub struct RenderFrameTool<'a> {
     pub output_path: Option<&'a str>,
     /// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
+    /// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+    pub region: Option<&'a [f64]>,
     /// Raster samples: 1 or 4 (default 1).
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
+    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    pub shutter: Option<f64>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
     /// Transparent background (default false).
@@ -5166,8 +5354,10 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
         out.optional("quality", &self.quality);
+        out.optional("region", &self.region);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("shutter", &self.shutter);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
         out.optional("width", &self.width);
@@ -5212,22 +5402,38 @@ impl Fields for RenderMultiviewContactSheetTool<'_> {
 pub struct RenderMovieTool<'a> {
     /// Destination movie file path (.mp4 or .mov).
     pub output_path: &'a str,
+    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+    pub aperture_f_stop: Option<f64>,
+    /// Path tracer maximum bounces (1-16, default 6).
+    pub bounces: Option<i64>,
     /// Optional camera object name or UUID.
     pub camera: Option<&'a str>,
     /// Clip name or UUID (defaults to active clip).
     pub clip: Option<&'a str>,
+    /// Remove path tracer noise (default true).
+    pub denoise: Option<bool>,
     /// End frame inclusive (defaults to clip endFrame or 23).
     pub end_frame: Option<i64>,
+    /// Render engine (default raster). One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// Focus distance in meters. Defaults to the camera's own, then the project's.
+    pub focus_distance: Option<f64>,
     /// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
     pub format: Option<&'a str>,
     /// Movie height in pixels (default 360, even for H.264/HEVC).
     pub height: Option<i64>,
     /// Overwrite existing output file (default true).
     pub overwrite: Option<bool>,
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
     /// Samples per pixel: 1 or 4 (default 1).
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
     pub shading_mode: Option<&'a str>,
+    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    pub shutter: Option<f64>,
+    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+    pub spp: Option<i64>,
     /// Start frame (defaults to clip startFrame or 0).
     pub start_frame: Option<i64>,
     /// Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
@@ -5236,14 +5442,22 @@ pub struct RenderMovieTool<'a> {
 impl Fields for RenderMovieTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("outputPath", &self.output_path);
+        out.optional("apertureFStop", &self.aperture_f_stop);
+        out.optional("bounces", &self.bounces);
         out.optional("camera", &self.camera);
         out.optional("clip", &self.clip);
+        out.optional("denoise", &self.denoise);
         out.optional("endFrame", &self.end_frame);
+        out.optional("engine", &self.engine);
+        out.optional("focusDistance", &self.focus_distance);
         out.optional("format", &self.format);
         out.optional("height", &self.height);
         out.optional("overwrite", &self.overwrite);
+        out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("shutter", &self.shutter);
+        out.optional("spp", &self.spp);
         out.optional("startFrame", &self.start_frame);
         out.optional("width", &self.width);
     }
@@ -13130,6 +13344,16 @@ impl Tools<'_> {
         self.0.tool("group_edit", &settings)
     }
 
+    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    pub fn composite_graph(&self, settings: CompositeGraphTool) -> Result<ToolReply> {
+        self.0.tool("composite_graph", &settings)
+    }
+
+    /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+    pub fn deliver_shots(&self, settings: DeliverShotsTool) -> Result<ToolReply> {
+        self.0.tool("deliver_shots", &settings)
+    }
+
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
@@ -14505,12 +14729,12 @@ impl Tools<'_> {
         self.0.tool("sculpt_radial_mandala", &settings)
     }
 
-    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.
+    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.
     pub fn render_aov_passes(&self, settings: RenderAovPassesTool) -> Result<ToolReply> {
         self.0.tool("render_aov_passes", &settings)
     }
 
-    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.
+    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.
     pub fn compositor_apply_graph(&self, settings: CompositorApplyGraphTool) -> Result<ToolReply> {
         self.0.tool("compositor_apply_graph", &settings)
     }

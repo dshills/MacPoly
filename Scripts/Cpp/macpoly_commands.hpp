@@ -192,7 +192,7 @@ public:
     void composite_set(mp_composite_set_fields fields) const { mp_cmd_composite_set(raw, fields); check(raw); }
     /// Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.
     void composite_source(mp_composite_source_fields fields) const { mp_cmd_composite_source(raw, fields); check(raw); }
-    /// Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input.
+    /// Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input.
     void composite_edit(mp_composite_edit_fields fields) const { mp_cmd_composite_edit(raw, fields); check(raw); }
     /// Lists the materials in the project, one page at a time.
     mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
