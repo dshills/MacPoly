@@ -51,6 +51,27 @@ final class StrapTests: XCTestCase {
         }
     }
 
+    func testGearMovesWithTheClothesAndTheFeet() throws {
+        let (scene, id) = try figure(.realistic, wearing: [Garment(.shirt), Garment(.boots)]), surface = try scene.strapSurface(of: id)
+        for spot in try surface.around(.init(around: .chest), part: .chest, width: 0.04, count: 28) { XCTAssertNotNil(surface.layerPull(near: spot.place)) }
+        for part in [Strap.Part.leftFoot, .rightFoot] {
+            let sole = try StrapMesh(Strap.usual(.sole, .init(around: part)), on: surface)
+            XCTAssertTrue(sole.pulls.allSatisfy { surface.body.shares($0).leg > 0.99 }, "a sole follows its foot")
+        }
+        let corset = try StrapMesh(Strap.usual(.corset, .init(around: .waist, height: 0.6)), on: surface)
+        // Nothing of the shirt may show through: from the leather outward the way is free, but for the sleeves.
+        let middle = corset.points.reduce(.zero, +) / Double(corset.points.count), up = surface.body.up
+        var covered = [String]()
+        for p in corset.points {
+            let away = p - middle, out = simd_normalize(away - up * simd_dot(away, up))
+            for layer in surface.layers {
+                guard let hit = layer.index.raycast(origin: p, direction: out, maxDistance: 0.05), hit.distance > 0.004, let pull = surface.layerPull(near: hit.point), surface.body.shares(pull).arm < 0.1 else { continue }
+                covered.append("\(p) by \(hit.distance)")
+            }
+        }
+        XCTAssertTrue(covered.isEmpty, "\(covered.count) of \(corset.points.count): \(covered.prefix(6))")
+    }
+
     func testClothesPushAStrapOutward() throws {
         func girth(_ clothes: [Garment]) throws -> Double {
             let (scene, id) = try figure(wearing: clothes), spots = try scene.strapSurface(of: id).around(.init(around: .waist), part: .waist, width: 0.04, count: 40)

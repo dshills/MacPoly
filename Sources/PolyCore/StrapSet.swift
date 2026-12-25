@@ -3,11 +3,12 @@ import simd
 
 /// Straps that go well together, as a start.
 public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
-    case corset, belt, thigh, cuffs, boots
+    case corset, shoulders, belt, thigh, cuffs, boots
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .corset: "Corset Straps"
+        case .corset: "Corset"
+        case .shoulders: "Shoulder Straps"
         case .belt: "Tool Belt"
         case .thigh: "Thigh Straps"
         case .cuffs: "Cuffs"
@@ -20,35 +21,52 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
         func pair(_ name: String, _ make: (Bool) -> Strap) -> [(String, Strap)] { [("Left \(name)", make(true)), ("Right \(name)", make(false))] }
         switch self {
         case .corset:
-            return [0.24, 0.55, 0.86].enumerated().map { i, height in
-                ("Corset Strap \(i + 1)", Strap(route: .init(around: .waist, height: height), width: 0.026, thickness: 0.003, overlap: 0.075, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.045)]))
+            // The bodice first, because the straps go over it. They cross only its front.
+            return [("Corset", Strap.usual(.corset, .init(around: .waist, height: 0.60)))] + [0.38, 0.63, 0.88].enumerated().map { i, height in
+                ("Corset Strap \(i + 1)", Strap(route: .init(around: .waist, height: height, sweep: 105), width: 0.024, thickness: 0.003, overlap: 0.055, holes: 3,
+                                                fittings: [.init(.buckle, at: 0.46), .init(.loop, at: 0.62), .init(.rivet, at: 0.06, size: 0.8, count: 2, spacing: 0.88)]))
+            }
+        case .shoulders:
+            return pair("Shoulder Strap") { left in
+                Strap(route: .init(up: left ? .leftShoulder : .rightShoulder, from: 0.70, span: 0.45), width: 0.022, thickness: 0.003, overlap: 0.05, holes: 3, fittings: [.init(.buckle, at: 0.10), .init(.rivet, at: 0.02, size: 0.8)])
             }
         case .belt:
-            return [("Belt", Strap(route: .init(around: .hips, height: 0.74, tilt: -7), width: 0.042, thickness: 0.0045, overlap: 0.20, holes: 6,
+            return [("Belt", Strap(route: .init(around: .hips, height: 0.64, tilt: 11, turn: 20), width: 0.042, thickness: 0.0045, overlap: 0.20, holes: 6,
                                    fittings: [.init(.buckle, size: 1.1), .init(.loop, at: 0.055), .init(.rivet, at: 0.30, count: 4, spacing: 0.1),
-                                              .init(.pouch, at: 0.78), .init(.vial, at: 0.865), .init(.key, at: 0.90), .init(.watch, at: 0.94)]))]
+                                              .init(.tail, at: 0.09), .init(.pouch, at: 0.78), .init(.vial, at: 0.855), .init(.key, at: 0.88), .init(.watch, at: 0.91)]))]
         case .thigh:
-            return [0.50, 0.66].enumerated().map { i, height in
-                ("Thigh Strap \(i + 1)", Strap(route: .init(around: .leftThigh, height: height, tilt: 4, turn: 25), width: 0.026, thickness: 0.003, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.08)]))
+            return [0.42, 0.58].enumerated().map { i, height in
+                ("Thigh Strap \(i + 1)", Strap(route: .init(around: .leftThigh, height: height, tilt: 4, turn: 25), width: 0.026, thickness: 0.003, overlap: 0.07, holes: 3,
+                                                fittings: [.init(.buckle), .init(.loop, at: 0.08)] + (i == 1 ? [.init(.pouch, at: 0.19, size: 1.1)] : [])))
             }
         case .cuffs:
             return pair("Cuff") { left in
                 Strap(route: .init(around: left ? .leftForearm : .rightForearm, height: 0.20), width: 0.055, thickness: 0.004, overlap: 0.03, holes: 1, fittings: [.init(.buckle, size: 0.55), .init(.rivet, at: 0.25, size: 0.6, count: 5, spacing: 0.125)])
             }
         case .boots:
-            // The lacing comes first, because the straps go over it.
-            return pair("Boot Lacing") { left in
-                Strap(.lacing, route: .init(up: left ? .leftShin : .rightShin, from: 0.10, span: 0.52), width: 0.045, thickness: 0.006, eyelets: 7)
+            // The lacing comes before the straps, because they go over it.
+            return pair("Boot Sole") { left in Strap.usual(.sole, .init(around: left ? .leftFoot : .rightFoot)) } + pair("Boot Lacing") { left in
+                Strap(.lacing, route: .init(up: left ? .leftShin : .rightShin, from: -0.24, span: 0.94), width: 0.042, thickness: 0.0045, eyelets: 12, thread: [0.16, 0.075, 0.035])
             } + pair("Boot Strap") { left in
-                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.50, turn: left ? 70 : -70), width: 0.030, thickness: 0.004, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.09)])
+                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.50, turn: left ? 28 : -28), width: 0.030, thickness: 0.004, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.09)])
             } + pair("Ankle Strap") { left in
-                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.20, turn: left ? 70 : -70), width: 0.028, thickness: 0.004, overlap: 0.06, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.10)])
+                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.20, turn: left ? 28 : -28), width: 0.028, thickness: 0.004, overlap: 0.06, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.10)])
             }
         }
     }
 }
 
 public extension Strap {
+    /// Usual sizes for a form.
+    static func usual(_ form: Form, _ route: Route) -> Strap {
+        switch form {
+        case .strap: Strap(route: route)
+        case .lacing: Strap(.lacing, route: route, width: 0.045, thickness: 0.006)
+        case .corset: Strap(.corset, route: route, width: 0.20, thickness: 0.004, fittings: [], leather: [0.115, 0.006, 0.014])
+        case .sole: Strap(.sole, route: route, width: 0.035, thickness: 0.006, fittings: [], leather: [0.030, 0.016, 0.012])
+        }
+    }
+
     /// The same strap for a larger or smaller figure.
     func scaled(by size: Double) -> Strap {
         var strap = self

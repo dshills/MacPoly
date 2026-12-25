@@ -18,14 +18,14 @@ public struct StrapEdit: Decodable, Sendable {
     }
 
     public let form, part, leather, metal, thread, name: String?
-    public let height, span, tilt, lean, turn, width, thickness, edge, overlap, detail: Double?
-    public let holes, eyelets: Int?
+    public let height, span, sweep, tilt, lean, turn, width, thickness, edge, overlap, dip, detail: Double?
+    public let holes, eyelets, panels: Int?
     public let closed, stitched, bow: Bool?
     public let points: [[Double]]?
     public let fittings: [Piece]?
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
-        case name, form, part, height, span, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, fittings, leather, metal, thread, detail
+        case name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail
     }
 
     public init(from decoder: Decoder) throws {
@@ -35,6 +35,7 @@ public struct StrapEdit: Decodable, Sendable {
         (form, part, leather, metal, thread, name) = (try text(.form), try text(.part), try text(.leather), try text(.metal), try text(.thread), try text(.name))
         (height, span, tilt, lean, turn) = (try number(.height), try number(.span), try number(.tilt), try number(.lean), try number(.turn))
         (width, thickness, edge, overlap, detail) = (try number(.width), try number(.thickness), try number(.edge), try number(.overlap), try number(.detail))
+        (sweep, dip, panels) = (try number(.sweep), try number(.dip), try c.decodeIfPresent(Int.self, forKey: .panels))
         (holes, eyelets) = (try c.decodeIfPresent(Int.self, forKey: .holes), try c.decodeIfPresent(Int.self, forKey: .eyelets))
         (closed, stitched, bow) = (try c.decodeIfPresent(Bool.self, forKey: .closed), try c.decodeIfPresent(Bool.self, forKey: .stitched), try c.decodeIfPresent(Bool.self, forKey: .bow))
         points = try c.decodeIfPresent([[Double]].self, forKey: .points)
@@ -71,7 +72,7 @@ public struct StrapEdit: Decodable, Sendable {
             guard points.allSatisfy({ $0.count == 3 }) else { throw PolyCoreError.invalidOperation("Each point needs three numbers.") }
             route = .init(along: points.map { [$0[0], $0[1], $0[2]] }, isClosed: closed ?? (old?.route.part == nil ? old?.route.isClosed ?? false : false))
         } else if let around, old?.route.part == nil {
-            route = form == .lacing ? .init(up: around, from: 0.1, span: 0.5) : .init(around: around)
+            route = form == .lacing ? .init(up: around, from: 0.1, span: 0.5) : [.leftShoulder, .rightShoulder].contains(around) ? .init(up: around, from: 0.5, span: 0.6) : .init(around: around)
         } else if let known = old?.route {
             route = known
             route.part = around ?? known.part
@@ -84,16 +85,18 @@ public struct StrapEdit: Decodable, Sendable {
             route.height = height ?? route.height
             route.span = span ?? route.span
             (route.tilt, route.lean, route.turn) = (tilt ?? route.tilt, lean ?? route.lean, turn ?? route.turn)
-            route.isClosed = route.span == 0
-        } else if height != nil || span != nil || tilt != nil || lean != nil || turn != nil {
-            throw PolyCoreError.invalidOperation("height, span, tilt, lean and turn are for a strap on a part of the body.")
+            route.sweep = sweep ?? route.sweep
+            route.isClosed = route.span == 0 && route.sweep == 360
+        } else if sweep != nil || height != nil || span != nil || tilt != nil || lean != nil || turn != nil {
+            throw PolyCoreError.invalidOperation("height, span, sweep, tilt, lean and turn are for a strap on a part of the body.")
         }
-        var strap = old ?? (form == .lacing ? Strap(.lacing, route: route, width: 0.045, thickness: 0.006) : Strap(route: route))
-        // A lacing that becomes a strap needs something to close it.
-        if let old, old.form != form { strap.fittings = Strap(form, route: route).fittings }
+        var strap = old ?? Strap.usual(form, route)
+        // Another form has its own usual sizes, and a strap needs something to close it.
+        if let old, old.form != form { strap = Strap.usual(form, route) }
         (strap.form, strap.route) = (form, route)
         (strap.width, strap.thickness, strap.edge, strap.overlap, strap.detail) = (width ?? strap.width, thickness ?? strap.thickness, edge ?? strap.edge, overlap ?? strap.overlap, detail ?? strap.detail)
         (strap.holes, strap.eyelets, strap.isStitched, strap.hasBow) = (holes ?? strap.holes, eyelets ?? strap.eyelets, stitched ?? strap.isStitched, bow ?? strap.hasBow)
+        (strap.panels, strap.dip) = (panels ?? strap.panels, dip ?? strap.dip)
         if let fittings {
             strap.fittings = try fittings.map { piece in
                 guard let kind = try choice(piece.kind, "kind", Strap.Fitting.Kind.self) else { throw PolyCoreError.invalidOperation("Name the kind of each fitting.") }

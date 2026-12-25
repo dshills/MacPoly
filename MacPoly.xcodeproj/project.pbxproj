@@ -886,6 +886,7 @@
 		712C058B511228E89209A52D /* TimelineViewState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F5E05A7E28F535A8DF824BB /* TimelineViewState.swift */; };
 		712CA346523361701F4DD008 /* CanvasPickingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4CC160135DDA5AC6CAD95F /* CanvasPickingTests.swift */; };
 		7149D7B40916D4F393E14E26 /* SceneChanges.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1A1DF2E40329691CF4AC32 /* SceneChanges.swift */; };
+		715A91E58ED715B4CC6BB95B /* StrapShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52615C2B809B182D5DE2B4BB /* StrapShapes.swift */; };
 		716B2E4B32A81CD3EB0F39B7 /* OTIOExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D903E4FED7822D503FD6722 /* OTIOExchangeTests.swift */; };
 		71A1EA17D3A88981DD7F21EA /* libPolyMetal.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F1D7816552B8D8208298DC0 /* libPolyMetal.a */; };
 		71B5F550C82C19D281A23EFB /* ChildOfControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32664FA80BAEBD1E770DEF92 /* ChildOfControls.swift */; };
@@ -3205,6 +3206,7 @@
 		5229F4B9263C78E3EDD53771 /* CompositeIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeIO.swift; sourceTree = "<group>"; };
 		524E202BC73629811E02060B /* MCPUVEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPUVEditing.swift; sourceTree = "<group>"; };
 		5255EEE7499234545EC75A6A /* BlendRig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendRig.swift; sourceTree = "<group>"; };
+		52615C2B809B182D5DE2B4BB /* StrapShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrapShapes.swift; sourceTree = "<group>"; };
 		52BFDACC69B5DB65617925F6 /* RealMaterialLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealMaterialLibrary.swift; sourceTree = "<group>"; };
 		52D369D4EB266FECC133AF47 /* RayPortalStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RayPortalStorageTests.swift; sourceTree = "<group>"; };
 		537AD22E38344DFA61310A61 /* PaintTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintTarget.swift; sourceTree = "<group>"; };
@@ -6429,6 +6431,7 @@
 				E35395C37CA6A704C30B7FCB /* StrapHooks.swift */,
 				A4FC40ABC07FA141DFEE576B /* StrapMesh.swift */,
 				1412C5F5EFC59B87410B5484 /* StrapSet.swift */,
+				52615C2B809B182D5DE2B4BB /* StrapShapes.swift */,
 				FDEE289234A7682ADA8031D5 /* StrapSurface.swift */,
 				FF81A65B2D4EC324DE341D55 /* StringInstrumentGenerators.swift */,
 				E77E9991E70F4E619198BFDB /* StripEditing.swift */,
@@ -8238,6 +8241,7 @@
 				D8B63AFF7898DBC0C140FCB1 /* StrapHooks.swift in Sources */,
 				67FBC680E19E0EAF63A092A4 /* StrapMesh.swift in Sources */,
 				A364F8E3578B4DADFDF4D9B3 /* StrapSet.swift in Sources */,
+				715A91E58ED715B4CC6BB95B /* StrapShapes.swift in Sources */,
 				B6438AECAB0B7FB51896A071 /* StrapSurface.swift in Sources */,
 				C790884448F01FDC88834CD2 /* StringInstrumentGenerators.swift in Sources */,
 				1E3C098A27F0ACED9C90CF7D /* StripEditing.swift in Sources */,

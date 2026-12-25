@@ -9,7 +9,7 @@ struct StrapSurface {
         /// How much each point follows an arm, and a leg.
         var arm: [Double], leg: [Double]
         var index: MeshSurfaceIndex
-        /// What moves each point, by its ID.
+        /// What moves the point at each corner of a face, by the ID of the corner, because that is what a search finds.
         var pulls: [UInt64: VertexSkinInfluence]
     }
 
@@ -44,6 +44,8 @@ struct StrapSurface {
         case .hips: return trunk(0.02, 0.32)
         case .waist: return trunk(0.28, 0.58)
         case .chest: return trunk(0.55, 0.86)
+        // These two have ways of their own.
+        case .leftShoulder, .rightShoulder, .leftFoot, .rightFoot: return trunk(0, 1)
         case .neck: return (body.neck + up * body.height * (0.01 + 0.035 * height), up, body.height * 0.08, { _, arm in arm < 0.3 })
         case .leftThigh, .rightThigh, .leftShin, .rightShin:
             let leg = body.legs[part == .leftThigh || part == .leftShin ? 0 : 1], other = body.legs[part == .leftThigh || part == .leftShin ? 1 : 0]
@@ -61,15 +63,37 @@ struct StrapSurface {
         }
     }
 
-    func around(_ route: Strap.Route, part: Strap.Part, width: Double, count: Int) throws -> [Spot] {
+    /// Cuts everything at a height of a part and pulls a line tight around it.
+    struct Slicer {
+        let middle: V, up: V, front: V, left: V
+        let hull: (Double) -> [SIMD2<Double>]
+        let center: SIMD2<Double>
+
+        func reach(_ hull: [SIMD2<Double>], _ angle: Double) -> Double {
+            let way = SIMD2(cos(angle), sin(angle))
+            var far = 0.0
+            for k in hull.indices {
+                let a = hull[k] - center, b = hull[(k + 1) % hull.count] - center, side = b - a, under = way.x * side.y - way.y * side.x
+                guard abs(under) > 1e-15 else { continue }
+                let t = (a.x * side.y - a.y * side.x) / under, s = (a.x * way.y - a.y * way.x) / under
+                if t > 0, s >= -1e-9, s <= 1 + 1e-9 { far = max(far, t) }
+            }
+            return far
+        }
+
+        func place(_ lift: Double, _ angle: Double, _ reach: Double) -> V {
+            middle + up * lift + front * (center.x + cos(angle) * reach) + left * (center.y + sin(angle) * reach)
+        }
+    }
+
+    func slicer(_ route: Strap.Route, part: Strap.Part) throws -> Slicer {
         let limb = limb(part, route.height)
         func turned(_ v: V, _ degrees: Double, _ axis: V) -> V { simd_quatd(angle: degrees * .pi / 180, axis: axis).act(v) }
         let ahead = (body.forward - limb.up * simd_dot(body.forward, limb.up)).normalized() ?? body.across, side = simd_normalize(simd_cross(limb.up, ahead))
         let up = turned(turned(limb.up, route.tilt, ahead), route.lean, side)
         let front = simd_normalize(ahead - up * simd_dot(ahead, up)), left = simd_cross(up, front)
         let isLeg = [.leftThigh, .rightThigh, .leftShin, .rightShin].contains(part)
-        /// The outline of everything at this height, pulled tight.
-        func outline(_ lift: Double) throws -> [SIMD2<Double>] {
+        func outline(_ lift: Double) -> [SIMD2<Double>] {
             var cut = [SIMD2<Double>]()
             let level = limb.middle + up * lift
             for layer in layers {
@@ -91,25 +115,27 @@ struct StrapSurface {
             }
             return Self.hull(cut)
         }
-        let middle = try outline(0)
+        let middle = outline(0)
         guard middle.count >= 3 else { throw PolyCoreError.invalidOperation("There is nothing to go around at this height of the \(part.title.lowercased()). Choose another height.") }
-        let center = middle.reduce(.zero, +) / Double(middle.count), start = route.turn / 180 * .pi
-        func usable(_ lift: Double) throws -> [SIMD2<Double>] { let hull = try outline(lift); return hull.count >= 3 ? hull : middle }
+        return Slicer(middle: limb.middle, up: up, front: front, left: left, hull: { lift in
+            let hull = lift == 0 ? middle : outline(lift)
+            return hull.count >= 3 ? hull : middle
+        }, center: middle.reduce(.zero, +) / Double(middle.count))
+    }
+
+    func around(_ route: Strap.Route, part: Strap.Part, width: Double, count: Int) throws -> [Spot] {
+        let sweep = route.sweep / 180 * .pi
+        return laid(try slicer(route, part: part), from: route.turn / 180 * .pi - (route.sweep >= 360 ? 0 : sweep / 2), sweep: sweep, width: width, count: count)
+    }
+
+    /// A strap through angles of a cut, pulled tight over everything between its edges.
+    func laid(_ cut: Slicer, from start: Double, sweep: Double, width: Double, count: Int) -> [Spot] {
+        let isWhole = sweep >= 2 * .pi - 1e-9, center = cut.center, reach = cut.reach
         // What bulges between the edges counts for the middle.
-        let hulls = width > 0 ? [try usable(-width / 2), middle, try usable(-width / 4), try usable(width / 4), try usable(width / 2)] : [middle]
-        func reach(_ hull: [SIMD2<Double>], _ angle: Double) -> Double {
-            let way = SIMD2(cos(angle), sin(angle))
-            var far = 0.0
-            for k in hull.indices {
-                let a = hull[k] - center, b = hull[(k + 1) % hull.count] - center, side = b - a, under = way.x * side.y - way.y * side.x
-                guard abs(under) > 1e-15 else { continue }
-                let t = (a.x * side.y - a.y * side.x) / under, s = (a.x * way.y - a.y * way.x) / under
-                if t > 0, s >= -1e-9, s <= 1 + 1e-9 { far = max(far, t) }
-            }
-            return far
-        }
+        let hulls = width > 0 ? [-0.5, 0, -0.25, 0.25, 0.5].map { cut.hull($0 * width) } : [cut.hull(0)]
         // Even steps, and one more at every corner that would come through the strap between them.
-        var angles = (0..<count).map { start + Double($0) / Double(count) * 2 * .pi }
+        let steps = isWhole ? count : max(3, Int((Double(count) * sweep / (2 * .pi)).rounded(.up)) + 1)
+        var angles = (0..<steps).map { start + Double($0) / Double(isWhole ? steps : steps - 1) * sweep }
         if width > 0 {
             let least = body.height * 0.0002
             func corners(_ hull: [SIMD2<Double>]) -> [(angle: Double, far: Double)] {
@@ -119,9 +145,9 @@ struct StrapSurface {
                 }.sorted { $0.angle < $1.angle }
             }
             let all = hulls.map { ($0, corners($0)) }
-            for _ in 0..<4 where angles.count < count * 3 {
+            for _ in 0..<4 where angles.count < steps * 3 {
                 var more = [Double]()
-                for i in angles.indices {
+                for i in angles.indices where isWhole || i + 1 < angles.count {
                     let a = angles[i], b = i + 1 < angles.count ? angles[i + 1] : start + 2 * .pi
                     var worst = (least, 0.0)
                     for (hull, points) in all {
@@ -138,15 +164,14 @@ struct StrapSurface {
                 angles = (angles + more).sorted()
             }
         }
-        func ring(_ lift: Double, _ some: [[SIMD2<Double>]]) -> [V] {
-            let level = limb.middle + up * lift + front * center.x + left * center.y
-            return angles.map { angle in level + (front * cos(angle) + left * sin(angle)) * (some.map { reach($0, angle) }.max() ?? 0) }
-        }
-        return spots(ring(0, Array(hulls.dropFirst().prefix(3)) + (width > 0 ? [] : [middle])), low: ring(-width / 2, [hulls[0]]), high: ring(width / 2, [hulls[hulls.count - 1]]), isClosed: true)
+        func ring(_ lift: Double, _ some: [[SIMD2<Double>]]) -> [V] { angles.map { angle in cut.place(lift, angle, some.map { reach($0, angle) }.max() ?? 0) } }
+        // The strap looks outward, also where the cut runs the other way around.
+        let line = ring(0, width > 0 ? Array(hulls[1...3]) : hulls), one = ring(-width / 2, [hulls[0]]), other = ring(width / 2, [hulls[hulls.count - 1]]), isTurned = simd_dot(simd_cross(cut.up, cut.front), cut.left) < 0
+        return spots(line, low: isTurned ? other : one, high: isTurned ? one : other, isClosed: isWhole)
     }
 
     /// The smallest shape without hollows around these points.
-    private static func hull(_ points: [SIMD2<Double>]) -> [SIMD2<Double>] {
+    static func hull(_ points: [SIMD2<Double>]) -> [SIMD2<Double>] {
         let sorted = points.sorted { $0.x != $1.x ? $0.x < $1.x : $0.y < $1.y }
         guard sorted.count > 2 else { return [] }
         func half(_ list: [SIMD2<Double>]) -> [SIMD2<Double>] {
@@ -164,12 +189,21 @@ struct StrapSurface {
         return half(sorted) + half(sorted.reversed())
     }
 
-    /// Places up along a part, on one side of it.
+    /// Places up along a part, on one side of it. Below 0, a way up a shin begins on top of the foot.
     func up(_ route: Strap.Route, part: Strap.Part) throws -> [V] {
-        try (0...7).map { i in
+        func beside(_ height: Double) throws -> V {
             var ring = route
-            ring.height = min(1, route.height + route.span * Double(i) / 7)
+            (ring.span, ring.sweep, ring.height) = (0, 360, min(1, height))
             return try around(ring, part: part, width: 0, count: 12)[0].place
+        }
+        let steps = route.height < 0 ? 12 : 7
+        return try (0...steps).compactMap { i in
+            let height = route.height + route.span * Double(i) / Double(steps)
+            guard height < 0 else { return try beside(height) }
+            let leg = body.legs[part == .leftShin ? 0 : 1], long = simd_distance(leg[1], leg[2]), start = try beside(0), p = start + body.forward * -height * long
+            let above = p + body.up * long * 0.3
+            // The highest thing below, which is the boot and not the foot in it.
+            return layers.compactMap { $0.index.raycast(origin: above, direction: -body.up, maxDistance: long * 0.8) }.min { $0.distance < $1.distance }?.point
         }
     }
 
@@ -245,7 +279,7 @@ struct StrapSurface {
     }
 
     /// What moves the outermost thing at a place, which may be a jacket and not the skin below it.
-    private func layerPull(near p: V) -> VertexSkinInfluence? {
+    func layerPull(near p: V) -> VertexSkinInfluence? {
         var best: (away: Double, hit: SurfaceHit, layer: Int)?
         for (i, layer) in layers.enumerated() {
             guard let hit = layer.index.nearest(to: p, maxDistance: body.height * 0.12) else { continue }
@@ -260,6 +294,8 @@ struct StrapSurface {
         }
         return pull.influence
     }
+
+    func pull(near p: V) -> VertexSkinInfluence { layerPull(near: p) ?? body.pull(near: p, among: Array(body.faces.indices)) ?? body.pulls[0] }
 
     private func spots(_ line: [V], low: [V], high: [V], isClosed: Bool) -> [Spot] {
         var way = 0.0, made = [Spot]()

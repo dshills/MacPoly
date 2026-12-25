@@ -41,9 +41,9 @@ struct StrapMesh {
         for i in some { pulls[i] = VertexSkinInfluence(jointIndices: [UInt16(bone), 0, 0, 0], weights: [1, 0, 0, 0]) }
     }
 
-    private mutating func add(_ p: V, _ pull: VertexSkinInfluence) -> Int { points.append(p); pulls.append(pull); return points.count - 1 }
+    mutating func add(_ p: V, _ pull: VertexSkinInfluence) -> Int { points.append(p); pulls.append(pull); return points.count - 1 }
 
-    private mutating func face(_ corners: [Int], _ stuff: Stuff, soft: Bool = true, uv: [SIMD2<Float>]? = nil) {
+    mutating func face(_ corners: [Int], _ stuff: Stuff, soft: Bool = true, uv: [SIMD2<Float>]? = nil) {
         guard Set(corners).count == corners.count else { return }
         // A bent face whose outline would cross itself becomes two triangles, along the diagonal that suits it.
         if corners.count == 4 {
@@ -113,6 +113,13 @@ struct StrapMesh {
         [[1, -1 + cut.y], [1, 1 - cut.y], [1 - cut.x, 1], [-1 + cut.x, 1], [-1, 1 - cut.y], [-1, -1 + cut.y], [-1 + cut.x, -1], [1 - cut.x, -1]]
     }
 
+    /// A rectangle from -1 to 1 with round corners.
+    private static func rounded(_ x: Double, _ y: Double) -> [SIMD2<Double>] {
+        [(1.0, -1.0, -90.0), (1, 1, 0), (-1, 1, 90), (-1, -1, 180)].flatMap { sx, sy, from in
+            (0...3).map { k in let a = (from + Double(k) * 30) * .pi / 180; return SIMD2(sx * (1 - x) + cos(a) * x, sy * (1 - y) + sin(a) * y) }
+        }
+    }
+
     // MARK: Leather
 
     /// A band over these places. `lift` is what lies below it, `tip` how far before its end it gets narrower.
@@ -169,8 +176,11 @@ struct StrapMesh {
         if let problem = strap.problem { throw PolyCoreError.invalidOperation(problem) }
         isLight = strap.detail < 0.75
         let m = surface.meter, width = strap.width * m, t = strap.thickness * m, isClosed = strap.route.isClosed
-        let places = try strap.route.part.map { strap.route.span > 0 ? try surface.up(strap.route, part: $0) : [] } ?? strap.route.points
+        if let part = strap.route.part, strap.form == .corset { try corset(strap, part, on: surface, m: m); return }
+        if let part = strap.route.part, strap.form == .sole { try sole(strap, part, on: surface, m: m); return }
+        let places = try strap.route.part.map { strap.route.span > 0 && $0 != .leftShoulder && $0 != .rightShoulder ? try surface.up(strap.route, part: $0) : [] } ?? strap.route.points
         func laid(_ count: Int) throws -> [Spot] {
+            if let part = strap.route.part, part == .leftShoulder || part == .rightShoulder { return try surface.overShoulder(strap.route, part: part, width: width, count: count) }
             if let part = strap.route.part, strap.route.span == 0 { return try surface.around(strap.route, part: part, width: width, count: count) }
             return try surface.along(places, isClosed: isClosed, width: width, count: count)
         }
@@ -193,11 +203,12 @@ struct StrapMesh {
         let marks = 1 / (width * 4)
         band(spots, width: width, thickness: t, edge: strap.edge, lift: 0, isClosed: isClosed, tip: isClosed ? 0 : width * 0.45, scale: marks)
         let closing = strap.fittings.first { $0.kind == .buckle }, start = (closing?.place ?? 0) * long
-        let more = isClosed ? min(strap.overlap * m, long * 0.8) : 0, hasTongue = more > width * 0.3
+        // An open strap has a tongue as well when it has a buckle.
+        let more = isClosed ? min(strap.overlap * m, long * 0.8) : closing == nil ? 0 : min(strap.overlap * m, (long - start) * 0.9), hasTongue = more > width * 0.3
         func isUnderTongue(_ way: Double) -> Bool {
             var past = way - start
-            while past < -width * 0.6 { past += long }
-            return hasTongue && past < more
+            while isClosed, past < -width * 0.6 { past += long }
+            return hasTongue && past > -width * 0.6 && past < more
         }
         if hasTongue {
             let count = max(5, Int((more / long * Double(spots.count)).rounded(.up)) + 4)
@@ -259,6 +270,36 @@ struct StrapMesh {
         }
     }
 
+    /// Lets a long piece rest on what is below it, pulled tight over hollows, and gives each height of it the weights of the cloth there.
+    private mutating func drape(_ some: Range<Int>, from base: V, along flat: V, side: V, long: Double, w: Double, _ start: VertexSkinInfluence, _ surface: StrapSurface) {
+        let up = surface.body.up, steps = 28, step = long * 1.05 / Double(steps)
+        let need = (0...steps).map { k -> Double in
+            let share = Double(k) / Double(steps), half = w * (1.5 - 0.9 * min(1, share * 1.6)), p = base - up * step * Double(k)
+            var most = 0.0
+            for x in [-1.0, -0.5, 0, 0.5, 1] {
+                guard let away = surface.outward(from: p + side * (half * x), along: flat, within: w * 2.5) else { continue }
+                most = max(most, away + (k > 0 ? w * 0.06 : 0))
+            }
+            return most
+        }
+        let out = need.indices.map { k -> Double in
+            var far = need[k]
+            for i in 0..<k {
+                for j in k..<need.count {
+                    let share = Double(k - i) / Double(j - i), level = need[i] + (need[j] - need[i]) * share
+                    far = max(far, level)
+                }
+            }
+            return far
+        }
+        let moves = need.indices.map { k in k == 0 ? start : surface.pull(near: base - up * step * Double(k) + flat * out[k]) }
+        for i in some {
+            let at = min(Double(steps) - 1e-9, max(0, simd_dot(base - points[i], up) / step)), k = Int(at), share = at - Double(k)
+            points[i] += flat * (out[k] + (out[k + 1] - out[k]) * share)
+            pulls[i] = Garment.mix(moves[k], moves[k + 1], share)
+        }
+    }
+
     /// Pieces that hang down from the lower edge and lie on what is below.
     private mutating func hang(_ kind: Strap.Fitting.Kind, _ s: Spot, w: Double, t: Double, m: Double, sides: Int, turns: Int, surface: StrapSurface) {
         let up = surface.body.up, long: Double, deep: Double
@@ -267,20 +308,26 @@ struct StrapMesh {
         case .pouch: (long, deep) = (w * 2.5, w * 0.02)
         case .vial: (long, deep) = (w * 2.2, w * 0.30)
         case .key: (long, deep) = (w * 2.7, w * 0.08)
+        case .tail: (long, deep) = (w * 8.6, w * 0.10)
         default: (long, deep) = (w * 2.1, w * 0.12)
         }
-        let isLower = simd_dot(s.high - s.low, up) >= 0, base = (kind == .pouch ? s.place : isLower ? s.low : s.high) + s.out * t * 1.5
+        let isLower = simd_dot(s.high - s.low, up) >= 0, base = (kind == .pouch || kind == .tail ? s.place : isLower ? s.low : s.high) + s.out * t * 1.5
         let flat = (s.out - up * simd_dot(s.out, up)).normalized() ?? s.out
         // Leans out as far as the shape below needs it to.
         var lean = 0.0
-        for k in 1...6 {
+        for k in 1...6 where kind != .tail {
             let far = long * Double(k) / 6, p = base - up * far
             if let away = surface.outward(from: p, along: flat, within: long) { lean = max(lean, (away + deep) / far) }
         }
         lean = min(lean, 1.2)
         let y = simd_normalize(up - flat * lean), x = simd_normalize(simd_cross(y, flat)), z = simd_cross(x, y)
         let f = Frame(origin: base, x: x, y: y, z: z, pull: s.pull), first = points.count
-        defer { hooks.append(Hook(kind: kind, place: base, end: f.at([0, -long, 0]), points: first..<points.count, pull: s.pull)) }
+        defer {
+            // A long strap lies on the cloth and moves with it. Everything else gets a bone at its hook.
+            if kind == .tail { drape(first..<points.count, from: base, along: flat, side: x, long: long, w: w, s.pull, surface) } else {
+                hooks.append(Hook(kind: kind, place: base, end: f.at([0, -long, 0]), points: first..<points.count, pull: s.pull))
+            }
+        }
         func ring(_ middle: V, _ size: SIMD2<Double>, _ r: Double, _ stuff: Stuff = .metal) { bar(Self.round(turns).map { middle + V($0.x * size.x, $0.y * size.y, 0) }, r, f, stuff, sides: 4, closed: true) }
         /// The hook that goes over the lower edge of the strap.
         func hook() { ring([0, -w * 0.10, w * 0.05], [w * 0.13, w * 0.46], w * 0.035) }
@@ -288,16 +335,42 @@ struct StrapMesh {
         case .ring: ring([0, -w * 0.45, w * 0.06], [w * 0.52, w * 0.52], w * 0.07)
         case .pouch:
             let hx = w * 1.35, hy = w * 1.12, g = f.moved([0, -w * 0.75, 0])
-            stack(Self.plate([0.12, 0.14]), [(0, [hx * 0.96, hy * 0.96]), (w * 0.15, [hx, hy]), (w * 0.85, [hx, hy]), (w * 1.0, [hx * 0.93, hy * 0.92])], g, .leather)
+            let body = isLight ? Self.plate([0.12, 0.14]) : Self.rounded(0.26, 0.30)
+            let full = SIMD2<Double>(hx, hy)
+            var levels: [(z: Double, size: SIMD2<Double>)] = [(0, full * 0.93), (w * 0.12, full), (w * 0.72, full), (w * 0.92, full * 0.95)]
+            if isLight { levels = [(0, full * 0.96), (w * 0.85, full)] }
+            levels.append((w, full * (isLight ? 0.93 : 0.86)))
+            stack(body, levels, g, .leather, soft: true)
             // The flap bends over the top and comes down in front.
             let cover = g.moved([0, hy * 0.42, 0])
-            stack(Self.plate([0.18, 0.28]), [(w * 0.80, [hx * 1.05, hy * 0.66]), (w * 1.06, [hx * 1.05, hy * 0.66]), (w * 1.12, [hx * 1.0, hy * 0.61])], cover, .leather)
+            if !isLight { stack(Self.rounded(0.24, 0.40), [(w * 0.70, [hx * 1.08, hy * 0.695]), (w * 1.05, [hx * 1.08, hy * 0.695])], cover, .edge) }
+            stack(isLight ? Self.plate([0.18, 0.28]) : Self.rounded(0.24, 0.40), [(w * 0.80, [hx * 1.05, hy * 0.66]), (w * 1.06, [hx * 1.05, hy * 0.66]), (w * 1.12, [hx * 1.0, hy * 0.61])], cover, .leather)
             stack(Self.plate([0.2, 0.05]), [(w * 1.05, [w * 0.17, hy * 0.62]), (w * 1.18, [w * 0.16, hy * 0.61])], g.moved([0, -hy * 0.05, 0]), .edge, bottom: false)
             let lock = g.moved([0, -hy * 0.22, w * 1.18])
             bar([[w * 0.22, -w * 0.16, 0], [w * 0.22, w * 0.16, 0], [-w * 0.22, w * 0.16, 0], [-w * 0.22, -w * 0.16, 0]], w * 0.045, lock, .metal, sides: 4, closed: true)
             for side in [-1.0, 1] {
                 stack(Self.plate([0.2, 0.05]), [(-t, [w * 0.16, w * 0.66]), (t * 2.2, [w * 0.15, w * 0.65])], f.moved([side * hx * 0.62, 0, 0]), .edge, bottom: false)
             }
+        case .tail:
+            /// A flat strip from one place to another, with a point at its lower end when it has one.
+            func strip(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ half: Double, point: Bool, holes: Int, _ lift: Double = 0) {
+                let way = simd_normalize(a - b), side = SIMD2(way.y, -way.x), tip = point ? half * 1.2 : 0
+                var g = f.moved([(a.x + b.x) / 2, (a.y + b.y) / 2, lift])
+                (g.x, g.y) = (f.x * side.x + f.y * side.y, f.x * way.x + f.y * way.y)
+                let reach = simd_distance(a, b) / 2
+                let outline: [SIMD2<Double>] = [[half, -reach + tip], [half, reach], [-half, reach], [-half, -reach + tip]] + (point ? [[0, -reach]] : [])
+                stack(outline, [(0, .one), (t * 0.7, .one), (t, [0.9, 0.99])], g, .leather)
+                for i in 0..<holes {
+                    let y = reach - 2 * reach * (Double(i) + 1) / Double(holes + 1)
+                    face(Self.round(8).map { add(g.at([$0.x * w * 0.08, y + $0.y * w * 0.08, t * 1.02 + w * 0.004]), g.pull) }, .edge, soft: false)
+                    bar(Self.round(turns).map { V($0.x * w * 0.11, y + $0.y * w * 0.11, t) }, w * 0.024, g, .metal, sides: 4, closed: true)
+                }
+            }
+            let half = w * 0.27
+            strip([-w * 1.25, -w * 0.2], [-w * 0.36, -w * 5.35], half, point: false, holes: 5)
+            strip([w * 1.25, -w * 0.2], [w * 0.36, -w * 5.35], half, point: false, holes: 5, t * 0.2)
+            ring([0, -w * 5.75, w * 0.08], [w * 0.62, w * 0.62], w * 0.07)
+            strip([0, -w * 6.15], [0, -w * 8.6], half * 1.1, point: true, holes: 2)
         case .vial:
             hook()
             let g = Frame(origin: f.at([0, -w * 0.62, w * 0.30]), x: x, y: z, z: -y, pull: s.pull), round = Self.round(sides + 2)
@@ -349,11 +422,11 @@ struct StrapMesh {
         guard strap.hasBow else { return }
         var s = spot(long * 0.98)
         s.place = (s.low + s.high) / 2
-        let top = Self.frame(s, lift: r * 3), size = width * 0.75
+        let top = Self.frame(s, lift: r * 3), size = width * 1.05
         for side in [-1.0, 1] {
             cord(eyelet(count - 1, side), top, r)
             // Loops go out to the sides, ends hang down. x points along the lacing, which goes up.
-            bar([[0, 0, r], [size * 0.10, side * size * 0.45, r * 3], [-size * 0.02, side * size * 0.95, r * 3], [-size * 0.30, side * size * 0.85, r * 2], [-size * 0.18, side * size * 0.35, r]], r, top, .thread, sides: sides, closed: true)
+            bar([[0, 0, r], [size * 0.20, side * size * 0.40, r * 3], [size * 0.16, side * size * 0.85, r * 3], [-size * 0.06, side * size * 1.05, r * 2.5], [-size * 0.24, side * size * 0.75, r * 2], [-size * 0.12, side * size * 0.30, r * 1.5], [0, side * size * 0.05, r]], r, top, .thread, sides: sides)
             bar([[0, 0, r], [-size * 0.35, side * size * 0.22, r * 2], [-size * 0.95, side * size * 0.36, r]], r, top, .thread, sides: sides)
         }
         stack(Self.plate([0.4, 0.4]), [(0, [r * 2.4, r * 2.4]), (r * 3, [r * 2.4, r * 2.4]), (r * 3.8, [r * 1.4, r * 1.4])], top, .thread, soft: true, bottom: false)
