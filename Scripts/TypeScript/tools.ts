@@ -2552,7 +2552,7 @@ export interface GameAssetExportTool {
   readonly objects: readonly string[];
   /** Write no file when one object is refused. Default false. */
   readonly allOrNothing?: boolean;
-  /** Losses you accept, by the codes that game_asset_check reports. */
+  /** Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost. */
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
   readonly atOrigin?: boolean;
@@ -3956,7 +3956,7 @@ export interface RenderMovieTool {
 export interface ExportGlbTool {
   /** Path of the .glb file. */
   readonly outputPath: string;
-  /** Approved losses: lighting, optics, materials, animation, hierarchy or all. */
+  /** What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all. */
   readonly allowLoss?: readonly string[];
   /** Write automatic blinking into the clips (default true). False when the game blinks the eyes itself. */
   readonly blinking?: boolean;
@@ -3971,7 +3971,7 @@ export interface ExportGlbTool {
 export interface ExportObjTool {
   /** Destination .obj file path. */
   readonly outputPath: string;
-  /** Approved losses: lighting, optics, materials, animation, hierarchy or all. */
+  /** What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all. */
   readonly allowLoss?: readonly string[];
   /** false writes the named object alone. Default true. */
   readonly children?: boolean;
@@ -3984,7 +3984,7 @@ export interface ExportObjTool {
 export interface ExportUsdzTool {
   /** Destination .usdz file path. */
   readonly outputPath: string;
-  /** Approved losses, such as optics, animation or all. */
+  /** As in export_glb. */
   readonly allowLoss?: readonly string[];
   /** With the active clip (default true). */
   readonly includeAnimation?: boolean;
@@ -9046,7 +9046,7 @@ export class Tools {
     return this.session.tool("export_glb", settings);
   }
 
-  /** Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
+  /** Export the scene (or a specific object) to Wavefront .obj. */
   exportObj(settings: ExportObjTool): Promise<ToolReply> {
     return this.session.tool("export_obj", settings);
   }

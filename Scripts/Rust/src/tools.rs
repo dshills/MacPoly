@@ -4328,7 +4328,7 @@ pub struct GameAssetExportTool<'a> {
     pub objects: &'a [&'a str],
     /// Write no file when one object is refused. Default false.
     pub all_or_nothing: Option<bool>,
-    /// Losses you accept, by the codes that game_asset_check reports.
+    /// Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost.
     pub allow_loss: Option<&'a [&'a str]>,
     /// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
     pub at_origin: Option<bool>,
@@ -6699,7 +6699,7 @@ impl Fields for RenderMovieTool<'_> {
 pub struct ExportGlbTool<'a> {
     /// Path of the .glb file.
     pub output_path: &'a str,
-    /// Approved losses: lighting, optics, materials, animation, hierarchy or all.
+    /// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
     pub allow_loss: Option<&'a [&'a str]>,
     /// Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
     pub blinking: Option<bool>,
@@ -6726,7 +6726,7 @@ impl Fields for ExportGlbTool<'_> {
 pub struct ExportObjTool<'a> {
     /// Destination .obj file path.
     pub output_path: &'a str,
-    /// Approved losses: lighting, optics, materials, animation, hierarchy or all.
+    /// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
     pub allow_loss: Option<&'a [&'a str]>,
     /// false writes the named object alone. Default true.
     pub children: Option<bool>,
@@ -6750,7 +6750,7 @@ impl Fields for ExportObjTool<'_> {
 pub struct ExportUsdzTool<'a> {
     /// Destination .usdz file path.
     pub output_path: &'a str,
-    /// Approved losses, such as optics, animation or all.
+    /// As in export_glb.
     pub allow_loss: Option<&'a [&'a str]>,
     /// With the active clip (default true).
     pub include_animation: Option<bool>,
@@ -14943,7 +14943,7 @@ impl Tools<'_> {
         self.0.tool("export_glb", &settings)
     }
 
-    /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
+    /// Export the scene (or a specific object) to Wavefront .obj.
     pub fn export_obj(&self, settings: ExportObjTool) -> Result<ToolReply> {
         self.0.tool("export_obj", &settings)
     }

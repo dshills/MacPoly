@@ -9113,7 +9113,7 @@
             "type" : "boolean"
           },
           "allowLoss" : {
-            "description" : "Losses you accept, by the codes that game_asset_check reports.",
+            "description" : "Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost.",
             "items" : {
               "description" : "Code.",
               "enum" : [
@@ -14044,7 +14044,7 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved losses: lighting, optics, materials, animation, hierarchy or all.",
+            "description" : "What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.",
             "items" : {
               "type" : "string"
             },
@@ -14084,7 +14084,7 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved losses: lighting, optics, materials, animation, hierarchy or all.",
+            "description" : "What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.",
             "items" : {
               "type" : "string"
             },
@@ -14112,7 +14112,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Export the scene (or a specific object) to Wavefront .obj with explicit loss approval."
+      "summary" : "Export the scene (or a specific object) to Wavefront .obj."
     },
     {
       "changes" : false,
@@ -14120,7 +14120,7 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved losses, such as optics, animation or all.",
+            "description" : "As in export_glb.",
             "items" : {
               "type" : "string"
             },

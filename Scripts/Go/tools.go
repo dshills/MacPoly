@@ -3641,7 +3641,7 @@ type GameAssetExportTool struct {
 	Objects []string `json:"objects"`
 	// Write no file when one object is refused. Default false.
 	AllOrNothing *bool `json:"allOrNothing,omitempty"`
-	// Losses you accept, by the codes that game_asset_check reports.
+	// Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
 	AtOrigin *bool `json:"atOrigin,omitempty"`
@@ -5746,7 +5746,7 @@ func (t Tools) RenderMovie(settings RenderMovieTool) (*ToolReply, error) {
 type ExportGlbTool struct {
 	// Path of the .glb file.
 	OutputPath string `json:"outputPath"`
-	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
+	// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
 	Blinking *bool `json:"blinking,omitempty"`
@@ -5767,7 +5767,7 @@ func (t Tools) ExportGlb(settings ExportGlbTool) (*ToolReply, error) {
 type ExportObjTool struct {
 	// Destination .obj file path.
 	OutputPath string `json:"outputPath"`
-	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
+	// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// false writes the named object alone. Default true.
 	Children *bool `json:"children,omitempty"`
@@ -5777,7 +5777,7 @@ type ExportObjTool struct {
 	Overwrite *bool `json:"overwrite,omitempty"`
 }
 
-// ExportObj: Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
+// ExportObj: Export the scene (or a specific object) to Wavefront .obj.
 func (t Tools) ExportObj(settings ExportObjTool) (*ToolReply, error) {
 	return t.scene.Tool("export_obj", settings)
 }
@@ -5786,7 +5786,7 @@ func (t Tools) ExportObj(settings ExportObjTool) (*ToolReply, error) {
 type ExportUsdzTool struct {
 	// Destination .usdz file path.
 	OutputPath string `json:"outputPath"`
-	// Approved losses, such as optics, animation or all.
+	// As in export_glb.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// With the active clip (default true).
 	IncludeAnimation *bool `json:"includeAnimation,omitempty"`

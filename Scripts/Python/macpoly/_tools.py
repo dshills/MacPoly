@@ -1797,7 +1797,7 @@ class Tools:
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
         objects: Objects to export, each with everything below it. An empty that holds the parts makes one asset.
         all_or_nothing: Write no file when one object is refused. Default false.
-        allow_loss: Losses you accept, by the codes that game_asset_check reports.
+        allow_loss: Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost.
         at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
         blinking: Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
@@ -2764,7 +2764,7 @@ class Tools:
         """Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.
 
         output_path: Path of the .glb file.
-        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
+        allow_loss: What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
         blinking: Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
         motion_pivots: Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
         overwrite: Default true.
@@ -2773,10 +2773,10 @@ class Tools:
         return self._run('export_glb', {"outputPath": output_path, "allowLoss": allow_loss, "blinking": blinking, "motionPivots": motion_pivots, "overwrite": overwrite, "poseFrame": pose_frame})
 
     def export_obj(self, *, output_path: str, allow_loss: Sequence[str] | None = None, children: bool | None = None, object: str | None = None, overwrite: bool | None = None) -> Any:
-        """Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
+        """Export the scene (or a specific object) to Wavefront .obj.
 
         output_path: Destination .obj file path.
-        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
+        allow_loss: What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
         children: false writes the named object alone. Default true.
         object: Name or UUID of the object to export, with its children. Default the whole scene.
         overwrite: Default true.
@@ -2787,7 +2787,7 @@ class Tools:
         """Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
 
         output_path: Destination .usdz file path.
-        allow_loss: Approved losses, such as optics, animation or all.
+        allow_loss: As in export_glb.
         include_animation: With the active clip (default true).
         overwrite: Default true.
         """

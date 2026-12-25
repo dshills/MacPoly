@@ -3123,7 +3123,7 @@ typedef struct {
     const char *engine; /* Required. The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot. */
     mp_texts objects; /* Required. Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
     mp_flag all_or_nothing; /* Write no file when one object is refused. Default false. */
-    mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. */
+    mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost. */
     mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
     mp_flag blinking; /* Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
@@ -4828,7 +4828,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
 
 typedef struct {
     const char *output_path; /* Required. Path of the .glb file. */
-    mp_texts allow_loss; /* Approved losses: lighting, optics, materials, animation, hierarchy or all. */
+    mp_texts allow_loss; /* What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all. */
     mp_flag blinking; /* Write automatic blinking into the clips (default true). False when the game blinks the eyes itself. */
     mp_flag motion_pivots; /* Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
     mp_flag overwrite; /* Default true. */
@@ -4848,12 +4848,12 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
 
 typedef struct {
     const char *output_path; /* Required. Destination .obj file path. */
-    mp_texts allow_loss; /* Approved losses: lighting, optics, materials, animation, hierarchy or all. */
+    mp_texts allow_loss; /* What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all. */
     mp_flag children; /* false writes the named object alone. Default true. */
     const char *object; /* Name or UUID of the object to export, with its children. Default the whole scene. */
     mp_flag overwrite; /* Default true. */
 } mp_tool_export_obj_settings;
-/* Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
+/* Export the scene (or a specific object) to Wavefront .obj. */
 static inline mp_tool_reply mp_tool_export_obj(mp_scene *scene, mp_tool_export_obj_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
@@ -4866,7 +4866,7 @@ static inline mp_tool_reply mp_tool_export_obj(mp_scene *scene, mp_tool_export_o
 
 typedef struct {
     const char *output_path; /* Required. Destination .usdz file path. */
-    mp_texts allow_loss; /* Approved losses, such as optics, animation or all. */
+    mp_texts allow_loss; /* As in export_glb. */
     mp_flag include_animation; /* With the active clip (default true). */
     mp_flag overwrite; /* Default true. */
 } mp_tool_export_usdz_settings;
