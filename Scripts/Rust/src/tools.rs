@@ -1909,6 +1909,8 @@ pub struct CharacterAddTool<'a> {
     pub detail: Option<&'a str>,
     /// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
     pub expressions: Option<bool>,
+    /// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
+    pub face_style: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1938,6 +1940,7 @@ impl Fields for CharacterAddTool<'_> {
         out.optional("colors", &self.colors);
         out.optional("detail", &self.detail);
         out.optional("expressions", &self.expressions);
+        out.optional("faceStyle", &self.face_style);
         out.optional("fps", &self.fps);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
@@ -2110,6 +2113,93 @@ impl Fields for CharacterDressTool<'_> {
         out.optional("takeOff", &self.take_off);
         out.optional("triangles", &self.triangles);
         out.optional("trim", &self.trim);
+    }
+}
+
+/// The settings of `Tools::character_face`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterFaceTool<'a> {
+    /// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+    pub character: &'a str,
+    /// How strong the look is, 0 to 1. Default 1.
+    pub amount: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+    pub brow_height: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+    pub brow_thickness: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+    pub brow_tilt: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+    pub cheeks: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+    pub chin: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+    pub eye_height: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+    pub eye_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+    pub eye_spacing: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+    pub eye_tilt: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+    pub eye_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+    pub face_length: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+    pub face_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+    pub highlight: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or larger iris.
+    pub iris: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+    pub jaw: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+    pub lashes: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A thin line, or full lips.
+    pub lips: Option<f64>,
+    /// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+    pub look: Option<&'a str>,
+    /// -1 to 1, 0 is the plain style. The mouth lower or higher.
+    pub mouth_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+    pub mouth_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. The nose lower or higher.
+    pub nose_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or larger nose.
+    pub nose_size: Option<f64>,
+    /// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+    pub reset: Option<bool>,
+    /// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+    pub upper_lid: Option<f64>,
+}
+impl Fields for CharacterFaceTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("amount", &self.amount);
+        out.optional("browHeight", &self.brow_height);
+        out.optional("browThickness", &self.brow_thickness);
+        out.optional("browTilt", &self.brow_tilt);
+        out.optional("cheeks", &self.cheeks);
+        out.optional("chin", &self.chin);
+        out.optional("eyeHeight", &self.eye_height);
+        out.optional("eyeLevel", &self.eye_level);
+        out.optional("eyeSpacing", &self.eye_spacing);
+        out.optional("eyeTilt", &self.eye_tilt);
+        out.optional("eyeWidth", &self.eye_width);
+        out.optional("faceLength", &self.face_length);
+        out.optional("faceWidth", &self.face_width);
+        out.optional("highlight", &self.highlight);
+        out.optional("iris", &self.iris);
+        out.optional("jaw", &self.jaw);
+        out.optional("lashes", &self.lashes);
+        out.optional("lips", &self.lips);
+        out.optional("look", &self.look);
+        out.optional("mouthLevel", &self.mouth_level);
+        out.optional("mouthWidth", &self.mouth_width);
+        out.optional("noseLevel", &self.nose_level);
+        out.optional("noseSize", &self.nose_size);
+        out.optional("reset", &self.reset);
+        out.optional("upperLid", &self.upper_lid);
     }
 }
 
@@ -12913,6 +13003,11 @@ impl Tools<'_> {
     /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
     pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
         self.0.tool("character_dress", &settings)
+    }
+
+    /// Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+    pub fn character_face(&self, settings: CharacterFaceTool) -> Result<ToolReply> {
+        self.0.tool("character_face", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.

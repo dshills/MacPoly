@@ -15,7 +15,7 @@ enum AutomationRigging {
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "faceStyle", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
         "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
-        "character.blink": ["id", "enabled"], "character.face": ["id", "settings", "look", "amount", "reset"],
+        "character.blink": ["id", "enabled"], "character.face": ["id", "preset", "settings", "look", "amount", "reset"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],

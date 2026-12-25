@@ -181,7 +181,9 @@ struct FaceExpressions {
             let way = smiles ? V(side * 0.016, 0.031, -0.008) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
             return way * own
         default:
-            let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) : 0
+            // The skin of the lid stays with its lashes.
+            let e = face.eye, clear = ease(0.012, 0.034, q.y - e.y - e.top(min(1, max(-1, (abs(q.x) - e.x) / e.wide))))
+            let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) * clear : 0
             return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: expression == .browDownLeft || expression == .browDownRight ? 0.050 : 0.036) * share : .zero
         }
     }
@@ -202,6 +204,7 @@ struct FaceExpressions {
         guard abs(move) > 1e-6 else { return .zero }
         // Around the middle of the ball, with a little room for the bend of the lid.
         let dy = q.y - e.ball.y, dz = q.z - e.ball.z, around = (dy * dy + dz * dz).squareRoot() + min(1, abs(move) / 0.02) * (closes ? 0.0025 : 0.001)
+            + (region == .upperLash ? 0.008 * min(1, abs(move) / 0.04) : 0)
         return V(0, move, max(0, around * around - (dy + move) * (dy + move)).squareRoot() - dz)
     }
 

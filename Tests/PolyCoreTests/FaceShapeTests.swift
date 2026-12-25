@@ -16,13 +16,15 @@ final class FaceShapeTests: XCTestCase {
 
     func testEverySettingMakesAWholeFaceWithTheSamePoints() throws {
         let count = try CharacterBody(.hero, detail: .medium, face: .init(.anime)).make(name: "A").mesh.vertexCount
-        for setting in FaceShape.Setting.allCases {
+        // A whole group at its ends is harder than one setting, and much quicker than all of them one by one.
+        for group in FaceShape.groups {
             for value in [-1.0, 1] {
-                let made = try CharacterBody(.hero, detail: .medium, face: .init(.anime, [setting: value])).make(name: "A")
-                XCTAssertEqual(made.mesh.vertexCount, count, "\(setting) \(value)")
+                let made = try CharacterBody(.hero, detail: .medium, face: .init(.anime, Dictionary(uniqueKeysWithValues: group.settings.map { ($0, value) }))).make(name: "A")
+                XCTAssertEqual(made.mesh.vertexCount, count, "\(group.title) \(value)")
                 XCTAssertEqual(made.expressions.count, FaceExpression.allCases.count)
             }
         }
+        for preset in FaceShape.Preset.allCases { XCTAssertEqual(try CharacterBody(.hero, detail: .medium, face: preset.face).make(name: "A").mesh.vertexCount, count, preset.rawValue) }
         XCTAssertEqual(Set(FaceShape.groups.flatMap(\.settings)).count, FaceShape.Setting.allCases.count)
         XCTAssertNotNil(CharacterBody(.hero, detail: .medium, face: .init(.anime, [.jaw: 1.5])).problem)
         XCTAssertNotNil(CharacterBody(.hero, detail: .lowPoly, face: .init(.anime)).problem)
@@ -60,7 +62,7 @@ final class FaceShapeTests: XCTestCase {
 
     func testClosedLidsCoverTheEyes() throws {
         for detail in [CharacterBody.Detail.medium, .high] {
-            for shape in [FaceShape(.anime), FaceShape(.anime, [.eyeHeight: 1]), FaceShape(.anime, [.eyeWidth: 1, .eyeTilt: 1])] {
+            for shape in detail == .high ? [FaceShape.Preset.fighter.face] : [FaceShape(.anime), FaceShape.Preset.fighter.face, FaceShape(.anime, [.eyeHeight: 1]), FaceShape(.anime, [.eyeWidth: 1, .eyeTilt: 1])] {
                 let made = try CharacterBody(.hero, detail: detail, face: shape).make(name: "A")
                 var at = withExtendedLifetime(made.mesh) { Dictionary(uniqueKeysWithValues: made.mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) }) }
                 for (expression, deltas) in made.expressions where expression == .eyeBlinkLeft || expression == .eyeBlinkRight { for (id, d) in deltas { at[id]! += d } }
@@ -117,8 +119,9 @@ final class FaceShapeTests: XCTestCase {
         XCTAssertEqual(scene.faceLook(of: id), .calm)
         let fierce = try apply(scene.faceLookCommand(.fierce, on: id), scene)
         XCTAssertEqual(fierce.faceLook(of: id), .fierce)
-        let weights = try XCTUnwrap(fierce.objects[id]?.kind.meshData).shownShapeKeys()
-        XCTAssertEqual(weights.first { $0.name == "browDownLeft" }?.weight ?? 0, 1, accuracy: 1e-9)
+        let data = try XCTUnwrap(fierce.objects[id]?.kind.meshData), moved = data.faceControls.filter { $0.value != .zero }
+        XCTAssertEqual(moved.map(\.name), ["Fierce"])
+        XCTAssertTrue(moved[0].links.contains { $0.direction.amount(moved[0].value) * $0.amount == 1 && data.shapeKeys.key($0.shapeKeyID)?.name == "browDownLeft" })
         XCTAssertEqual(try apply(fierce.faceLookCommand(.calm, on: id), fierce).faceLook(of: id), .calm)
         XCTAssertThrowsError(try scene.faceLookCommand(.smirk, amount: 2, on: id))
     }

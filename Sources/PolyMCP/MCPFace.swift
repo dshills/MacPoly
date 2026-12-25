@@ -6,6 +6,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         var fields: [String: JSONValue] = [
             "character": S.string("Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime."),
+            "preset": S.string("A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.", enumValues: FaceShape.Preset.allCases.map(\.rawValue)),
             "look": S.string("An expression, set with the face sliders. calm puts every slider back to its middle.", enumValues: FaceLook.allCases.map(\.rawValue)),
             "amount": S.number("How strong the look is, 0 to 1. Default 1."),
             "reset": S.boolean("True starts from the plain style before the settings below are used. Default false: what is not named stays.")
@@ -29,12 +30,17 @@ extension MCPToolRegistry {
             id = try resolveObject(name, in: scene).id
         }
         let settings = FaceShape.Setting.allCases.compactMap { setting in args[setting.rawValue]?.doubleValue.map { (setting, $0) } }, resets = args["reset"]?.boolValue ?? false
-        guard !settings.isEmpty || resets || args["look"] != nil else { throw refused("Give at least one setting, such as eyeTilt, or a look.") }
+        var preset: FaceShape.Preset?
+        if let word = args["preset"]?.stringValue {
+            guard let found = FaceShape.Preset(rawValue: word.lowercased()) else { throw refused("There is no preset '\(word)'. Use \(FaceShape.Preset.allCases.map(\.rawValue).joined(separator: ", ")).") }
+            preset = found
+        }
+        guard !settings.isEmpty || resets || preset != nil || args["look"] != nil else { throw refused("Give at least one setting, such as eyeTilt, or a look.") }
         do {
             var now = scene, commands = [DocumentCommand]()
-            if !settings.isEmpty || resets {
+            if !settings.isEmpty || resets || preset != nil {
                 guard let figure = scene.objects[id]?.figure else { throw refused("‘\(scene.objects[id]?.name ?? name)’ has no face that can be shaped. Add a character with character_add and faceStyle anime.") }
-                var face = resets ? FaceShape(figure.face.style) : figure.face
+                var face = preset?.face ?? (resets ? FaceShape(figure.face.style) : figure.face)
                 for (setting, value) in settings {
                     guard (-1...1).contains(value) else { throw refused("\(setting.rawValue) goes from -1 to 1.") }
                     face[setting] = value
