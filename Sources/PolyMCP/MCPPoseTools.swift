@@ -83,7 +83,7 @@ extension MCPToolRegistry {
             }
         } catch is PoseUnchanged {
             reply["changed"] = .bool(false)
-            reply["note"] = .string("An amount of 0 leaves the pose as it is.")
+            reply["note"] = .string("This leaves the pose as it is, so nothing had to change.")
             return .json(.object(reply))
         } catch let error as PolyCoreError { throw poseToolError(error.localizedDescription, "Nothing was changed. animation_curves lists the keys there are.") }
         reply["changed"] = .bool(!preview)

@@ -76,6 +76,7 @@ public extension DocumentSnapshot {
     func keyTargets(for choice: KeyChoice, selection: KeySelection, clipID: ClipID?, slot: ActionSlot? = nil) throws -> [TrackTarget] {
         func refuse(_ text: String) -> PolyCoreError { .invalidOperation(text) }
         let posed = selection.rig.flatMap { skeletons[$0] }
+        guard selection.rig == nil || posed != nil else { throw refuse("The armature is no longer in the project.") }
         /// The chosen bones or objects, or the reason why there are none.
         func chosen(_ bones: (SkeletonResource, JointNode) -> TrackTarget?, _ object: (ObjectID) -> TrackTarget, goals: Bool, nothing: String) throws -> [TrackTarget] {
             if let posed {
