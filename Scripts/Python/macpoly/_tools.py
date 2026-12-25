@@ -1324,7 +1324,7 @@ class Tools:
         """
         return self._run('light_edit', {"action": action, "light": light, "castsShadows": casts_shadows, "color": color, "exceptObjects": except_objects, "exposure": exposure, "group": group, "height": height, "innerCone": inner_cone, "intensity": intensity, "onlyObjects": only_objects, "outerCone": outer_cone, "outline": outline, "picturePath": picture_path, "profile": profile, "profilePath": profile_path, "size": size, "sunAngle": sun_angle, "temperature": temperature, "width": width})
 
-    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
+    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, stars: bool | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
         """Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
 
         action: set uses this sky. remove goes back to the preset sky. inspect only reports it.
@@ -1335,11 +1335,12 @@ class Tools:
         latitude: Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
         longitude: Place in degrees, positive to the east.
         north: Turns north clockwise from -Z, in degrees. East is +X at 0.
+        stars: Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
         sun_light: Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.
         time: Time on clocks there, as HH:MM from 00:00 to 23:59.
         utc_offset: Hours that clocks there are ahead of UTC, with daylight saving time.
         """
-        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
+        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "stars": stars, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
 
     def light_mix(self, *, action: Literal["inspect", "picture", "apply"], camera: str | None = None, frame: int | None = None, height: int | None = None, include_image: bool | None = None, mixes: Sequence[Mapping[str, Any]] | None = None, output_path: str | None = None, samples: int | None = None, width: int | None = None) -> Any:
         """Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.

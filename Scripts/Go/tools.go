@@ -2601,6 +2601,8 @@ type SkyEditTool struct {
 	Longitude *float64 `json:"longitude,omitempty"`
 	// Turns north clockwise from -Z, in degrees. East is +X at 0.
 	North *float64 `json:"north,omitempty"`
+	// Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
+	Stars *bool `json:"stars,omitempty"`
 	// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. Null clears it.
 	SunLight any `json:"sunLight,omitempty"`
 	// Time on clocks there, as HH:MM from 00:00 to 23:59.

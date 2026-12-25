@@ -50,6 +50,38 @@ final class SunSkyTests: XCTestCase {
         XCTAssertLessThan(simd_distance(sunset.color(simd_normalize([0.3, 1e-6, -1])), sunset.color(simd_normalize([0.3, -1e-6, -1]))), 0.01)
     }
 
+    func testGoingIntoTheNightBringsOutStarsAndAMoon() {
+        var sky = SunSky(placement: .angles(elevation: 20, azimuth: 90))
+        XCTAssertFalse(sky.starryNight)
+        sky.move(to: .angles(elevation: -30, azimuth: 90))
+        XCTAssertTrue(sky.starryNight)
+        XCTAssertEqual(sky.nightAmount, 1)
+        XCTAssertEqual(simd_dot(sky.directionToMoon, sky.directionToSun), -1, accuracy: 1e-12)
+        sky.starryNight = false
+        sky.move(to: .angles(elevation: -20, azimuth: 80))
+        XCTAssertFalse(sky.starryNight, "a night without stars got them while the sun moved within it")
+        XCTAssertEqual(sky.moonlight, .zero)
+        sky.move(to: .angles(elevation: 5, azimuth: 80))
+        sky.move(to: .moment(SunMoment(latitude: 35.68, longitude: 139.69, utcOffsetHours: 9, year: 2026, month: 6, day: 21, hour: 23.33)))
+        XCTAssertTrue(sky.starryNight)
+        sky.move(to: .angles(elevation: 5, azimuth: 80))
+        XCTAssertFalse(sky.starryNight)
+        // A broken date must be refused, not worked out.
+        sky.move(to: .moment(SunMoment(latitude: 0, longitude: 0, utcOffsetHours: 0, year: .max, month: 1, day: 1, hour: 0)))
+        XCTAssertThrowsError(try sky.validate())
+    }
+
+    func testANightWithoutStarsLooksAsBefore() {
+        let old = SunSky(placement: .angles(elevation: -30, azimuth: 0), starryNight: false), new = SunSky(placement: old.placement)
+        let dark = ScatteredSky(old), plain = ScatteredSky(toSun: old.directionToSun, haze: old.haze), starry = ScatteredSky(new)
+        for way in [SIMD3(0, 1, 0), simd_normalize(SIMD3(1, 0.2, 0.4)), SIMD3(0, -1, 0)] as [SIMD3<Double>] {
+            XCTAssertEqual(dark.color(way), plain.color(way))
+            XCTAssertGreaterThan(starry.color(way).z, dark.color(way).z)
+        }
+        XCTAssertFalse(old.fingerprint.contains("starry"))
+        XCTAssertNotEqual(old.fingerprint, new.fingerprint)
+    }
+
     func testSkyBringsASunAndLetsItGo() throws {
         let empty = DocumentSnapshot.makeEmpty()
         let lit = try run(empty, empty.commandToUse(SunSky()))

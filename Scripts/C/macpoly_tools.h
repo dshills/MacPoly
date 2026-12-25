@@ -2286,6 +2286,7 @@ typedef struct {
     mp_number latitude; /* Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
     mp_number longitude; /* Place in degrees, positive to the east. */
     mp_number north; /* Turns north clockwise from -Z, in degrees. East is +X at 0. */
+    mp_flag stars; /* Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees. */
     const char *sun_light; /* JSON. Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. null clears it. */
     const char *time; /* Time on clocks there, as HH:MM from 00:00 to 23:59. */
     mp_number utc_offset; /* Hours that clocks there are ahead of UTC, with daylight saving time. */
@@ -2301,6 +2302,7 @@ static inline mp_tool_reply mp_tool_sky_edit(mp_scene *scene, mp_tool_sky_edit_s
     mp_set_number(&w, "latitude", settings.latitude);
     mp_set_number(&w, "longitude", settings.longitude);
     mp_set_number(&w, "north", settings.north);
+    mp_set_flag(&w, "stars", settings.stars);
     mp_set_json(&w, "sunLight", settings.sun_light);
     mp_set_text(&w, "time", settings.time);
     mp_set_number(&w, "utcOffset", settings.utc_offset);

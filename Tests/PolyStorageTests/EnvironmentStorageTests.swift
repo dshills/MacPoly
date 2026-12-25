@@ -46,6 +46,21 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertEqual(reopened.environment, scene.environment)
     }
 
+    /// Calculated night skies from before the stars stay dark, and earlier versions may still open them.
+    func testOnlyNewNightsHaveStars() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.sunSky = SunSky(placement: .angles(elevation: -30, azimuth: 80), starryNight: false)
+        let old = try write(scene)
+        XCTAssertFalse(old.json.contains("starryNight"))
+        XCTAssertFalse(old.manifest.requiredFeatures.contains("starry-night.v1"))
+        XCTAssertEqual(old.scene.environment.sunSky?.starryNight, false)
+        scene.environment.sunSky = SunSky(placement: .angles(elevation: -30, azimuth: 80))
+        let new = try write(scene)
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("starry-night.v1"))
+        XCTAssertEqual(new.scene.environment, scene.environment)
+        XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
+    }
+
     /// A writer checks its copy by this hash, so haze that gets lost must show in it.
     func testHazeIsPartOfTheHash() {
         let clear = DocumentSnapshot.makeDefault()

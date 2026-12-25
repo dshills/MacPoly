@@ -1994,9 +1994,15 @@ public final class SceneEvaluator: Sendable {
             var color = lightData.effectiveColor
             if let sky = snapshot.environment.sunSky, sky.sunLightID == oid, case .directional = lightData.kind {
                 let toSun = sky.directionToSun, sunlight = ScatteredSky.sunlight(toSun: toSun, haze: sky.haze)
-                worldDir = -toSun
-                color *= sunlight
-                if sunlight == .zero { intensity = 0 }
+                if sunlight == .zero, sky.nightAmount > 0 {
+                    // The moon takes over long after the sun is gone.
+                    worldDir = -sky.directionToMoon
+                    color *= sky.moonlight
+                } else {
+                    worldDir = -toSun
+                    color *= sunlight
+                    if sunlight == .zero { intensity = 0 }
+                }
             }
 
             let innerCos: Double

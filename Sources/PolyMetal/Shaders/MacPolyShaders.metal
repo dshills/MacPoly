@@ -2911,7 +2911,25 @@ inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
     float3 way = normalize(float3(toward.x * c - toward.z * s, toward.y, toward.x * s + toward.z * c));
     // How many cells have a star, and how bright the sky lets them be.
     float amount = 0.42f, clear = smoothstep(0.01f, 0.16f, way.y);
-    if (sky == 2u) {
+    float3 moon = float3(0.0f);
+    if (sky >= 4194304u) {
+        // A calculated night: 5 bits for how far the night has come, 8 for the height of the moon and 9 for its turn from north.
+        float night = float((sky >> 17u) & 31u) / 31.0f, rise = float((sky >> 9u) & 255u) / 255.0f * 1.570796327f;
+        float round = float(sky & 511u) / 512.0f * 6.283185307f;
+        float3 there = float3(cos(rise) * sin(round), sin(rise), -cos(rise) * cos(round));
+        float3 right = normalize(float3(cos(round), 0.0f, sin(round))), over = cross(right, there);
+        const float wide = 0.0135f;
+        float apart = length(way - there), edge = max(pixel, 0.0004f);
+        float disc = 1.0f - smoothstep(wide - edge, wide + edge, apart);
+        // The dark seas of the moon, as soft spots on its face.
+        float2 face = float2(dot(way, right), dot(way, over)) / wide;
+        float2 a = face - float2(-0.34f, 0.38f), b = face - float2(0.30f, 0.36f), e = face - float2(-0.50f, -0.12f), f = face - float2(0.46f, 0.02f);
+        float seas = 0.55f * exp(-dot(a, a) * 9.0f) + 0.52f * exp(-dot(b, b) * 15.0f) + 0.46f * exp(-dot(e, e) * 7.0f) + 0.44f * exp(-dot(f, f) * 16.0f);
+        moon = float3(1.0f, 0.95f, 0.86f) * (disc * 1.05f * (1.0f - seas) * (1.0f - 0.25f * min(dot(face, face), 1.0f)))
+            + float3(0.62f, 0.76f, 1.0f) * ((1.0f - disc) * (0.16f * exp(-max(apart - wide, 0.0f) * 60.0f) + 0.035f * exp(-apart * 9.0f)));
+        moon *= night * smoothstep(-0.004f, 0.012f, way.y);
+        clear = night * smoothstep(0.02f, 0.24f, way.y) * (1.0f - disc);
+    } else if (sky == 2u) {
         float band = abs(way.y * 0.82f - way.x * 0.42f + way.z * 0.38f);
         amount = 0.34f + 0.5f * exp(-band * band * 7.5f);
         clear = 1.0f;
@@ -2925,7 +2943,7 @@ inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
         // Not in front of the giant moon.
         clear = smoothstep(0.02f, 0.3f, way.y) * (1.0f - smoothstep(0.985f, 0.988f, dot(way, float3(-0.24f, 0.34f, -0.91f) / 1.0007f)));
     }
-    if (clear <= 0.0f) return float3(0.0f);
+    if (clear <= 0.0f) return moon;
     float3 size = abs(way);
     uint axis = size.x > size.y ? (size.x > size.z ? 0u : 2u) : (size.y > size.z ? 1u : 2u);
     float3 turned = axis == 0u ? way.yzx : axis == 1u ? way.zxy : way;
@@ -2934,7 +2952,7 @@ inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
     float2 at = (atan2(turned.xy, float2(abs(turned.z))) / eighth * 0.5f + 0.5f) * cells;
     float2 cell = clamp(floor(at), 0.0f, cells - 1.0f);
     uint3 dice = starDice(uint3(uint2(cell), axis * 2u + (turned.z < 0.0f ? 1u : 0u)));
-    if (float(dice.x >> 8u) / 16777216.0f >= amount) return float3(0.0f);
+    if (float(dice.x >> 8u) / 16777216.0f >= amount) return moon;
     float3 r = float3(dice.y & 0xffffu, dice.y >> 16u, dice.z & 0xffffu) / 65536.0f;
     float warmth = float(dice.z >> 16u) / 65536.0f;
     float3 star = normalize(float3(tan(((cell + 0.2f + 0.6f * r.xy) / cells * 2.0f - 1.0f) * eighth), 1.0f));
@@ -2947,7 +2965,7 @@ inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
     float3 color = warmth < 0.5f ? mix(float3(0.62f, 0.76f, 1.0f), float3(1.0f), warmth * 2.0f)
                                  : mix(float3(1.0f), float3(1.0f, 0.78f, 0.52f), warmth * 2.0f - 1.0f);
     // The glow ends before the cell does, also in very small pictures.
-    return color * (light * clear * (1.0f - smoothstep(0.0030f, 0.0043f, away)));
+    return moon + color * (light * clear * (1.0f - smoothstep(0.0030f, 0.0043f, away)));
 }
 // ---- End of night stars ----
 

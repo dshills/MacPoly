@@ -176,6 +176,7 @@ extension DocumentSnapshot {
         if let sun = environment.sunSky {
             sky.add("sun and sky")
             for value in [sun.sunAngles.elevation, sun.sunAngles.azimuth, sun.northDegrees, sun.haze] { sky.add(value, step: 1e4) }
+            if sun.starryNight { sky.add("starry night") }
         }
         return String(sum &+ sky.value, radix: 16)
     }

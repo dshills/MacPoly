@@ -6552,6 +6552,10 @@
             "description" : "Turns north clockwise from -Z, in degrees. East is +X at 0.",
             "type" : "number"
           },
+          "stars" : {
+            "description" : "Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.",
+            "type" : "boolean"
+          },
           "sunLight" : {
             "description" : "Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.",
             "type" : [
