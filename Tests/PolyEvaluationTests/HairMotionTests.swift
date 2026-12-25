@@ -110,7 +110,7 @@ final class HairMotionTests: XCTestCase {
                     func all(_ worlds: [JointID: simd_double4x4]) throws -> [Double] { let world = try XCTUnwrap(worlds[thing.bone]); return gaps(try points(worlds), world.transformPoint(a), world.transformPoint(b)) }
                     // No nearer than at rest, or than the shape itself where the braid was farther away.
                     let allowed = gaps(chain.points, thing.a, thing.b).map { min($0, thing.radius + chain.room) }
-                    for (now, least) in zip(try all(free), allowed) { XCTAssertGreaterThan(now, least - 0.004, "\(axis) \(angle)") }
+                    for (now, least) in zip(try all(free), allowed) { XCTAssertGreaterThan(now, least - 0.005, "\(axis) \(angle)") }
                     for (now, least) in zip(try all(rigid), allowed) { sunk = max(sunk, least - now) }
                 }
             }

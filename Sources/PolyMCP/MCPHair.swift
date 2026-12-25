@@ -26,6 +26,7 @@ extension MCPToolRegistry {
                 ], required: ["center", "size"]),
                 "swing": S.number("For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7."),
                 "stiffness": S.number("For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35."),
+                "overEyes": S.number("For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3."),
                 "ribbonColor": S.string("For drawn styles: the color of the ribbons, such as #8c0f1e.")
             ], required: ["character"]))]
     }()
@@ -97,7 +98,7 @@ extension MCPToolRegistry {
                 let picture = try args["picture"].map { try JSONDecoder().decode(HairTrace.self, from: JSONEncoder().encode($0)) }
                 style = try style.applying(HairLayerEdit.laid(JSONDecoder().decode([HairLayerEdit].self, from: JSONEncoder().encode(edits)), from: picture) { try scene.hairHead(of: wearer) })
             }
-            style = try style.swinging(args["swing"]?.doubleValue, args["stiffness"]?.doubleValue)
+            style = try style.swinging(args["swing"]?.doubleValue, args["stiffness"]?.doubleValue).covering(args["overEyes"]?.doubleValue)
             if let color = args["ribbonColor"]?.stringValue { style = try style.tied(with: Self.color(color, "ribbon")) }
             let made = try scene.hairCommand(style, on: wearer, replacing: old)
             let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: made.command, of: $0.skeletonID, in: scene) } ?? made.command
@@ -105,7 +106,7 @@ extension MCPToolRegistry {
             var reply: [String: JSONValue] = ["object": .string(done.objects[made.objectID]?.name ?? ""), "objectID": .string(made.objectID.uuidString), "triangles": .int(Int64(made.triangles))]
             if let layers = try listed(style) {
                 let swing = style.swing ?? HairSwing()
-                (reply["layers"], reply["swing"], reply["stiffness"]) = (layers, .double(swing.swing), .double(swing.stiffness))
+                (reply["layers"], reply["swing"], reply["stiffness"], reply["overEyes"]) = (layers, .double(swing.swing), .double(swing.stiffness), .double(style.overEyes))
             }
             if style.finish == .strands { reply["note"] = .string("Game files contain only the scalp of this hair. Use the finish cards or locks for a game.") }
             return .json(.object(reply))

@@ -50,7 +50,7 @@ public struct OutfitRequest: Sendable {
 
 /// The script command for clothes.
 enum AutomationOutfit {
-    static func perform(_ a: AutomationRegistry.Action, scene: DocumentSnapshot) throws -> AutomationAuthoring.Outcome {
+    static func perform(_ a: AutomationRegistry.Action, scene: DocumentSnapshot, services: AutomationServices = .init()) throws -> AutomationAuthoring.Outcome {
         guard let rig = a.skeletonID, scene.skeletons[rig] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
         guard let wearer = scene.wearer(following: rig) else { throw AutomationError("\(a.op): no mesh follows this armature, so there is nobody to dress.") }
         func color(_ values: [Double]?, _ field: String) throws -> SIMD3<Double>? {
@@ -71,7 +71,9 @@ enum AutomationOutfit {
             request.trim = try color(a.trim, "trim")
             let made = try scene.dressCommand(request.wardrobe(from: scene.wardrobe(on: wearer)), on: wearer, triangles: a.triangles)
             let pieces: [[String: Any]] = made.pieces.map { ["piece": $0.kind.rawValue, "id": $0.id.uuidString, "triangles": $0.triangles] }
-            return .init(output: ["pieces": pieces, "triangles": made.pieces.reduce(0) { $0 + $1.triangles }], command: made.command)
+            // Braids that lie on other clothes swing in another way.
+            let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.flatMap { try services.swingHair?(made.command, $0.skeletonID, scene) } ?? made.command
+            return .init(output: ["pieces": pieces, "triangles": made.pieces.reduce(0) { $0 + $1.triangles }], command: command)
         } catch let error as AutomationError { throw error } catch { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 }

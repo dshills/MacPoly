@@ -18,7 +18,7 @@ enum AutomationRigging {
                           "translation", "turnDegrees", "moves", "style", "speed", "fps",
                           "hands", "handSize", "fingerLength", "fingerThickness", "knuckles", "nailLength", "nails"],
         "character.hands": ["skeletonID", "side", "pose", "toward", "amount", "curl", "spread", "thumb", "gripID", "wrist", "clipID", "frame"],
-        "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color", "layers", "picture", "swing", "stiffness", "ribbonColor"],
+        "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color", "layers", "picture", "swing", "stiffness", "overEyes", "ribbonColor"],
         "character.blink": ["id", "enabled"], "character.face": ["id", "preset", "settings", "look", "amount", "reset"],
         "character.ruffle": ["id", "skeletonID", "place", "settings"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
@@ -97,7 +97,7 @@ enum AutomationRigging {
         if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
         if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene, services: services) }
         if a.op == "character.hands" { return try AutomationHands.perform(a, scene: scene, services: services) }
-        if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
+        if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene, services: services) }
         if a.op == "character.strap" { return try AutomationStrap.perform(a, scene: scene) }
         if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene, services: services) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
