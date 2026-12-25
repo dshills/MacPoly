@@ -271,15 +271,19 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
 typedef struct {
     mp_number balconies; /* Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
     mp_number depth; /* Depth in meters. By default 8. */
+    mp_doubles door_color; /* Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1]. */
     mp_integer floors; /* Number of floors. By default 5. */
     mp_integer front; /* Windows in a row on the front and back. By default 5. */
+    mp_doubles glass_color; /* Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1]. */
     mp_doubles ground_color; /* Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
     mp_number height; /* Height of one floor in meters. By default 3.2. */
     mp_number lights; /* Share of the windows that are lit, 0 to 1. By default 0.35. */
+    mp_doubles lit_color; /* Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1]. */
     const char *name; /* Name of the new object. By default Building. */
     mp_integer panes_across; /* Panes of glass side by side in a window. By default 2. */
     mp_integer panes_down; /* Panes of glass above each other in a window. By default 1. */
     mp_vector position; /* Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
+    mp_doubles roof_color; /* Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1]. */
     mp_integer seed; /* Another number puts balconies and lights elsewhere. By default 4. */
     mp_integer side; /* Windows in a row on each side. By default 3. */
     mp_flag simple; /* True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
@@ -294,15 +298,19 @@ static inline mp_tool_reply mp_tool_building_add(mp_scene *scene, mp_tool_buildi
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "balconies", settings.balconies);
     mp_set_number(&w, "depth", settings.depth);
+    mp_set_numbers(&w, "doorColor", settings.door_color);
     mp_set_integer(&w, "floors", settings.floors);
     mp_set_integer(&w, "front", settings.front);
+    mp_set_numbers(&w, "glassColor", settings.glass_color);
     mp_set_numbers(&w, "groundColor", settings.ground_color);
     mp_set_number(&w, "height", settings.height);
     mp_set_number(&w, "lights", settings.lights);
+    mp_set_numbers(&w, "litColor", settings.lit_color);
     mp_set_text(&w, "name", settings.name);
     mp_set_integer(&w, "panesAcross", settings.panes_across);
     mp_set_integer(&w, "panesDown", settings.panes_down);
     mp_set_vector(&w, "position", settings.position);
+    mp_set_numbers(&w, "roofColor", settings.roof_color);
     mp_set_integer(&w, "seed", settings.seed);
     mp_set_integer(&w, "side", settings.side);
     mp_set_flag(&w, "simple", settings.simple);

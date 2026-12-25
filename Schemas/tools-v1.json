@@ -601,6 +601,17 @@
             "minimum" : 2,
             "type" : "number"
           },
+          "doorColor" : {
+            "description" : "Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "floors" : {
             "description" : "Number of floors. By default 5.",
             "maximum" : 64,
@@ -612,6 +623,17 @@
             "maximum" : 64,
             "minimum" : 1,
             "type" : "integer"
+          },
+          "glassColor" : {
+            "description" : "Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
           },
           "groundColor" : {
             "description" : "Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].",
@@ -636,6 +658,17 @@
             "minimum" : 0,
             "type" : "number"
           },
+          "litColor" : {
+            "description" : "Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "name" : {
             "description" : "Name of the new object. By default Building.",
             "type" : "string"
@@ -659,6 +692,17 @@
             },
             "maxItems" : 3,
             "minItems" : 3,
+            "type" : "array"
+          },
+          "roofColor" : {
+            "description" : "Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
             "type" : "array"
           },
           "seed" : {

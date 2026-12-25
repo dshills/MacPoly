@@ -286,16 +286,22 @@ type BuildingAddTool struct {
 	Balconies *float64 `json:"balconies,omitempty"`
 	// Depth in meters. By default 8.
 	Depth *float64 `json:"depth,omitempty"`
+	// Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
+	DoorColor *[4]float64 `json:"doorColor,omitempty"`
 	// Number of floors. By default 5.
 	Floors *int `json:"floors,omitempty"`
 	// Windows in a row on the front and back. By default 5.
 	Front *int `json:"front,omitempty"`
+	// Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
+	GlassColor *[4]float64 `json:"glassColor,omitempty"`
 	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
 	GroundColor *[4]float64 `json:"groundColor,omitempty"`
 	// Height of one floor in meters. By default 3.2.
 	Height *float64 `json:"height,omitempty"`
 	// Share of the windows that are lit, 0 to 1. By default 0.35.
 	Lights *float64 `json:"lights,omitempty"`
+	// Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
+	LitColor *[4]float64 `json:"litColor,omitempty"`
 	// Name of the new object. By default Building.
 	Name *string `json:"name,omitempty"`
 	// Panes of glass side by side in a window. By default 2.
@@ -304,6 +310,8 @@ type BuildingAddTool struct {
 	PanesDown *int `json:"panesDown,omitempty"`
 	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
 	Position *Vector `json:"position,omitempty"`
+	// Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
+	RoofColor *[4]float64 `json:"roofColor,omitempty"`
 	// Another number puts balconies and lights elsewhere. By default 4.
 	Seed *int `json:"seed,omitempty"`
 	// Windows in a row on each side. By default 3.

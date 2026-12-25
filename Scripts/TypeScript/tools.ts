@@ -178,16 +178,22 @@ export interface BuildingAddTool {
   readonly balconies?: number;
   /** Depth in meters. By default 8. */
   readonly depth?: number;
+  /** Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1]. */
+  readonly doorColor?: readonly [number, number, number, number];
   /** Number of floors. By default 5. */
   readonly floors?: number;
   /** Windows in a row on the front and back. By default 5. */
   readonly front?: number;
+  /** Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1]. */
+  readonly glassColor?: readonly [number, number, number, number];
   /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
   readonly groundColor?: readonly [number, number, number, number];
   /** Height of one floor in meters. By default 3.2. */
   readonly height?: number;
   /** Share of the windows that are lit, 0 to 1. By default 0.35. */
   readonly lights?: number;
+  /** Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1]. */
+  readonly litColor?: readonly [number, number, number, number];
   /** Name of the new object. By default Building. */
   readonly name?: string;
   /** Panes of glass side by side in a window. By default 2. */
@@ -196,6 +202,8 @@ export interface BuildingAddTool {
   readonly panesDown?: number;
   /** Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
   readonly position?: Vector;
+  /** Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1]. */
+  readonly roofColor?: readonly [number, number, number, number];
   /** Another number puts balconies and lights elsewhere. By default 4. */
   readonly seed?: number;
   /** Windows in a row on each side. By default 3. */

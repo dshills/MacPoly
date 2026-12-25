@@ -343,16 +343,22 @@ pub struct BuildingAddTool<'a> {
     pub balconies: Option<f64>,
     /// Depth in meters. By default 8.
     pub depth: Option<f64>,
+    /// Color of the front door, \[r,g,b,a\] from 0 to 1. By default \[0.02, 0.12, 0.1, 1\].
+    pub door_color: Option<&'a [f64]>,
     /// Number of floors. By default 5.
     pub floors: Option<i64>,
     /// Windows in a row on the front and back. By default 5.
     pub front: Option<i64>,
+    /// Color of windows without light, \[r,g,b,a\] from 0 to 1. By default \[0.03, 0.055, 0.09, 1\].
+    pub glass_color: Option<&'a [f64]>,
     /// Color of the ground floor, \[r,g,b,a\] from 0 to 1. By default \[0.33, 0.29, 0.23, 1\].
     pub ground_color: Option<&'a [f64]>,
     /// Height of one floor in meters. By default 3.2.
     pub height: Option<f64>,
     /// Share of the windows that are lit, 0 to 1. By default 0.35.
     pub lights: Option<f64>,
+    /// Color of lit windows, \[r,g,b,a\] from 0 to 1. By default \[1, 0.62, 0.2, 1\].
+    pub lit_color: Option<&'a [f64]>,
     /// Name of the new object. By default Building.
     pub name: Option<&'a str>,
     /// Panes of glass side by side in a window. By default 2.
@@ -361,6 +367,8 @@ pub struct BuildingAddTool<'a> {
     pub panes_down: Option<i64>,
     /// Where the middle of its ground floor stands, \[x,y,z\] in meters. By default the origin.
     pub position: Option<Vector>,
+    /// Color of the roof, \[r,g,b,a\] from 0 to 1. By default \[0.07, 0.07, 0.08, 1\].
+    pub roof_color: Option<&'a [f64]>,
     /// Another number puts balconies and lights elsewhere. By default 4.
     pub seed: Option<i64>,
     /// Windows in a row on each side. By default 3.
@@ -382,15 +390,19 @@ impl Fields for BuildingAddTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.optional("balconies", &self.balconies);
         out.optional("depth", &self.depth);
+        out.optional("doorColor", &self.door_color);
         out.optional("floors", &self.floors);
         out.optional("front", &self.front);
+        out.optional("glassColor", &self.glass_color);
         out.optional("groundColor", &self.ground_color);
         out.optional("height", &self.height);
         out.optional("lights", &self.lights);
+        out.optional("litColor", &self.lit_color);
         out.optional("name", &self.name);
         out.optional("panesAcross", &self.panes_across);
         out.optional("panesDown", &self.panes_down);
         out.optional("position", &self.position);
+        out.optional("roofColor", &self.roof_color);
         out.optional("seed", &self.seed);
         out.optional("side", &self.side);
         out.optional("simple", &self.simple);

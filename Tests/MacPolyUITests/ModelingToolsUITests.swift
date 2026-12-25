@@ -444,7 +444,8 @@ final class ModelingToolsUITests: XCTestCase {
         let slider = app.sliders.matching(NSPredicate(format: "label BEGINSWITH 'Thickness'")).firstMatch
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
         slider.adjust(toNormalizedSliderPosition: 1)
-        XCTAssertFalse(element("macpoly.status.message").label.contains("wider than the face"))
+        let message = element("macpoly.status.message")
+        XCTAssertFalse(message.exists && message.label.contains("wider than the face"))
         apply()
         waitForParts("3", 30, "Every face must have a border of four.")
         undo("Inset Faces")

@@ -254,7 +254,7 @@ public struct InspectorView: View {
                             onChange: @escaping @MainActor @Sendable (Double) -> Void) -> some View {
         let binding = Binding(get: { value }, set: { onChange($0) })
         return HStack {
-            Text(title)
+            Text(title).fixedSize()
             Slider(value: binding, in: range).accessibilityLabel(title)
             TextField(title, value: binding, format: .number.precision(.fractionLength(0...5)))
                 .textFieldStyle(.roundedBorder)
@@ -294,14 +294,8 @@ public struct InspectorView: View {
                     editFactor("Thickness (\(unit.symbol))", unit.fromMeters(thick), range: unit.fromMeters(widest / 200)...unit.fromMeters(widest)) {
                         editorState.updateInsetPreview(thickness: unit.toMeters($0), depth: depth)
                     }
-                    HStack {
-                        Text("Depth")
-                        Slider(value: Binding(
-                            get: { depth },
-                            set: { editorState.updateInsetPreview(thickness: thick, depth: $0) }
-                        ), in: -1.0...1.0)
-                        Text(editorState.snapshot.displayUnit.format(depth))
-                            .font(.caption.monospacedDigit())
+                    editFactor("Depth (\(unit.symbol))", unit.fromMeters(depth), range: unit.fromMeters(-1)...unit.fromMeters(1)) {
+                        editorState.updateInsetPreview(thickness: thick, depth: unit.toMeters($0))
                     }
                     Toggle("Each Face", isOn: Binding(
                         get: { each },
