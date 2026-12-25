@@ -54,6 +54,7 @@ struct HairSection: View {
             slider("Swing", swing.swing, 0...1) { $0.swing = HairSwing(swing: $1, stiffness: swing.stiffness) }.help("How far braids and long locks swing behind the head")
             slider("Stiffness", swing.stiffness, 0...1) { $0.swing = HairSwing(swing: swing.swing, stiffness: $1) }.help("From loose and slow to springy and quick")
             if layers.contains(where: \.hasRibbon) { ribbon(style, pair) }
+            if let hair = pair.hair { HairDrawButton(editor: editor, hair: hair) }
             HairLayerList(layers: layers, dragging: { drag($0) }) { edit in change { edit(&$0.layers) } }
         } else { plainSettings(style) }
         colorsAndCount(style, pair)
