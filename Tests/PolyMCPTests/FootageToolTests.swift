@@ -25,7 +25,7 @@ final class FootageToolTests: XCTestCase {
         XCTAssertEqual(made["sizeIsGuessed"]?.boolValue, true)
         XCTAssertEqual(made["cameraHeight"]?.doubleValue ?? 0, 1.5, accuracy: 0.1)
         let after = await host.readSnapshot(), id = try XCTUnwrap(made["cameraID"]?.stringValue.flatMap(UUID.init(uuidString:)))
-        XCTAssertNotNil(after.objects[id]?.camera)
+        guard case .camera? = after.objects[ObjectID(rawValue: id)]?.kind else { return XCTFail("No camera") }
         XCTAssertEqual(after.objects.count, before.objects.count + 1)
         _ = try await host.undo()
         let back = await host.readSnapshot()
