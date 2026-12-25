@@ -49,6 +49,8 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 
 **Over the Eyes** says how much of the eyes the hair may cover. At 0 every lock that would hide an eye ends above it, and long locks bend around it. At 1 the hair falls exactly as drawn. It looks at the head that wears the hair, so a fringe made for one face also fits another with larger or lower eyes. Single fine hairs may cross the eyes, unless the setting is 0. New drawn styles start at 0.3, and scripts and agents set it with `overEyes`.
 
+**Hats and clothes:** when you dress a figure, its drawn hair follows by itself, in the same undo step. Under a hat it lies flat inside the crown and comes out below the brim. Braids and long locks lie on top of a jacket, and their bones go along, so they swing over it. Take the hat or the jacket off, and the hair is back as it was. Hair whose shape you changed by hand stays as you made it.
+
 Drawn hair starts with clean tones and ink lines, as in a hand-drawn film. Change or switch that off under **Anime Look** in the Surface panel. **Ribbon** picks the color of all ribbons, and scripts and agents set it with `ribbonColor`.
 
 The band of light and the darker tone are materials of their own, **Hair Shine** and **Hair Shade**. They follow the hair color, also through the palette, until you give them another color. They are part of the shape and not a picture, so they stay sharp from close by and go into game files.
