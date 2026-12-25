@@ -120,8 +120,8 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             func row(_ name: String, _ turns: [Double], _ top: Double, _ end: Double, _ lift: Double, _ seed: UInt64) -> HairLayer {
                 var layer = HairLayer(name, guides: turns.enumerated().map { i, turn in
                     // Neighbors end at different heights, so that no straight edge runs around the head.
-                    let end = end - [0.0, 13, 5, 18][i % 4]
-                    return [parting(1, 0.6), over(turn, 70, 0.12), over(turn, (top + end) / 2 + 12, 0.13 + lift), over(turn, end + 18, 0.09 + lift), over(turn - 5, end, 0.17 + lift)]
+                    let end = end - [0.0, 19, 7, 27][i % 4]
+                    return [parting(1, 0.6), over(turn, 70, 0.12), over(turn, (top + end) / 2 + 12, 0.13 + lift), over(turn, end + 18, 0.10 + lift), over(turn - 5, end, 0.125 + lift)]
                 })
                 (layer.isMirrored, layer.locks, layer.width, layer.thickness, layer.taper, layer.bend, layer.split, layer.shine, layer.mess, layer.seed) = (true, 1, 0.135, 0.058, 0.55, 0.2, 2, 0.9, 0.2, seed)
                 return layer
@@ -130,10 +130,10 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             // Longer locks follow the neck and flick out below, so that the outline narrows from the ears down.
             nape.guides = [104.0, 120, 136, 152, 167, 180].enumerated().map { i, turn in
                 let a = turn * .pi / 180, low = -0.80 - 0.10 * Double((i * 2) % 3)
-                return [over(turn, 20, 0.06), over(turn, -6, 0.07), over(turn, -28, 0.045), [sin(a) * 0.27, -0.56, cos(a) * 0.25 - 0.11], [sin(a) * 0.30, low + 0.10, cos(a) * 0.27 - 0.15], [sin(a - 0.1) * 0.40, low, cos(a - 0.1) * 0.34 - 0.19]]
+                return [over(turn, 20, 0.05), over(turn, -6, 0.075), over(turn, -28, 0.055), [sin(a) * 0.27, -0.56, cos(a) * 0.25 - 0.11], [sin(a) * 0.30, low + 0.10, cos(a) * 0.27 - 0.15], [sin(a - 0.1) * 0.40, low, cos(a - 0.1) * 0.34 - 0.19]]
             }
             (nape.width, nape.thickness, nape.taper, nape.bend, nape.mess) = (0.105, 0.045, 0.55, 0.2, 0.3)
-            return plain([nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -30, -0.04, 6), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 8, 0.045, 7), sides, cover, swept, below, fringe, small, loose])
+            return plain([nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -30, -0.04, 6), row("Middle Row", [88, 103, 119, 134, 150, 165, 180], 64, -14, -0.005, 9), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 12, 0.03, 7), sides, cover, swept, below, fringe, small, loose])
         case .highPonytail:
             // All hair runs up into one place high at the back, and falls from there.
             let knot = over(180, 46, 0.09), away = simd_normalize(knot)
