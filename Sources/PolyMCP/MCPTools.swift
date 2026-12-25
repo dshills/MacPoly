@@ -116,10 +116,10 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_open",
-            description: "Open a .macpoly project from disk.",
+            description: "Open a .macpoly project from disk, or an example that comes with MacPoly by its name, such as Blacksmith's Forge.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "path": MCPSchemaBuilder.string("Path of the .macpoly project.")
+                    "path": MCPSchemaBuilder.string("Path of the .macpoly project, or the name of an example.")
                 ],
                 required: ["path"]
             )
@@ -3057,7 +3057,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_apply_studio_look",
-            description: "1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean').",
+            description: "Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "look": MCPSchemaBuilder.string("Curated studio mood preset.", enumValues: ["mediterraneanSunset", "cyberNoir", "nordicForest", "marsFrontier", "palaceCandlelight", "studioClean"])
@@ -5192,8 +5192,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleSceneOpen(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let path = try requireString("path", in: args)
-        let url = resolvePathURL(path)
+        let url = try projectOrExample(requireString("path", in: args))
         let loaded = try PackageReader().read(at: url)
         try await host.replaceDocument(snapshot: loaded.snapshot.carryingFigures(), selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
         // A project that was already open may hold edits that are not in the file.
@@ -5208,7 +5207,7 @@ internal struct MCPToolRegistry: Sendable {
             "requiresRepair": .bool(loaded.requiresRepair),
             "semanticHash": .string(current.semanticHash()),
             "diagnostics": .array(loaded.diagnostics.map(JSONValue.from))
-        ]))
+        ].merging(url.isInsideAnApp ? ["note": .string("This example is part of MacPoly. To keep changes, give scene_save a path of your own.")] : [:]) { a, _ in a }))
     }
 
     private func handleSceneSave(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

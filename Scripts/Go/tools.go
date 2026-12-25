@@ -4217,6 +4217,8 @@ type CompositeGraphTool struct {
 	From *string `json:"from,omitempty"`
 	// For render. Default follows the width.
 	Height *int `json:"height,omitempty"`
+	// Put the picture in the reply. For look the default is true, for render only without path.
+	IncludeImage *bool `json:"includeImage,omitempty"`
 	// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
 	Input  *string        `json:"input,omitempty"`
 	Inputs map[string]any `json:"inputs,omitempty"`
@@ -4236,11 +4238,11 @@ type CompositeGraphTool struct {
 	Nodes []CompositeGraphNodes `json:"nodes,omitempty"`
 	// Objects of an objectMask, or what the look objectInColor keeps.
 	Objects []string `json:"objects,omitempty"`
-	// For activate and mute. Default true.
+	// For activate and mute, default true. For look: whether renders use it. Default is yes, unless activate switched the graph off.
 	On *bool `json:"on,omitempty"`
 	// Operation type from the operations action, such as glare or colorBalance.
 	Operation *string `json:"operation,omitempty"`
-	// PNG file to write, for render.
+	// PNG file to write, for render. Without it the picture comes back in the reply.
 	Path *string `json:"path,omitempty"`
 	// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
 	Picture *string `json:"picture,omitempty"`
@@ -4265,7 +4267,7 @@ type CompositeGraphTool struct {
 	Y *float64 `json:"y,omitempty"`
 }
 
-// CompositeGraph: Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+// CompositeGraph: Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
 func (t Tools) CompositeGraph(settings CompositeGraphTool) (*ToolReply, error) {
 	return t.scene.Tool("composite_graph", settings)
 }
@@ -9424,7 +9426,7 @@ type SceneApplyStudioLookTool struct {
 	Look string `json:"look"`
 }
 
-// SceneApplyStudioLook: 1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean').
+// SceneApplyStudioLook: Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph.
 func (t Tools) SceneApplyStudioLook(settings SceneApplyStudioLookTool) (*ToolReply, error) {
 	return t.scene.Tool("scene_apply_studio_look", settings)
 }

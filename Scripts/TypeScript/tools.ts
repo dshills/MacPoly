@@ -2944,6 +2944,8 @@ export interface CompositeGraphTool {
   readonly from?: string;
   /** For render. Default follows the width. */
   readonly height?: number;
+  /** Put the picture in the reply. For look the default is true, for render only without path. */
+  readonly includeImage?: boolean;
   /** Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs. */
   readonly input?: string;
   readonly inputs?: Json;
@@ -2963,11 +2965,11 @@ export interface CompositeGraphTool {
   readonly nodes?: readonly ({ readonly name: string; readonly operation: string; readonly inputs?: Json; readonly materials?: readonly string[]; readonly muted?: boolean; readonly objects?: readonly string[]; readonly settings?: Json; })[];
   /** Objects of an objectMask, or what the look objectInColor keeps. */
   readonly objects?: readonly string[];
-  /** For activate and mute. Default true. */
+  /** For activate and mute, default true. For look: whether renders use it. Default is yes, unless activate switched the graph off. */
   readonly on?: boolean;
   /** Operation type from the operations action, such as glare or colorBalance. */
   readonly operation?: string;
-  /** PNG file to write, for render. */
+  /** PNG file to write, for render. Without it the picture comes back in the reply. */
   readonly path?: string;
   /** For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
   readonly picture?: string;
@@ -8824,7 +8826,7 @@ export class Tools {
     return this.session.tool("group_edit", settings);
   }
 
-  /** Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
+  /** Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
   compositeGraph(settings: CompositeGraphTool): Promise<ToolReply> {
     return this.session.tool("composite_graph", settings);
   }
@@ -9774,7 +9776,7 @@ export class Tools {
     return this.session.tool("scene_clone_object_grid", settings);
   }
 
-  /** 1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). */
+  /** Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph. */
   sceneApplyStudioLook(settings: SceneApplyStudioLookTool): Promise<ToolReply> {
     return this.session.tool("scene_apply_studio_look", settings);
   }

@@ -2445,7 +2445,7 @@ export class Commands extends Session {
     return (await this.command("composite.get")) as unknown as CompositeGetResult;
   }
 
-  /** Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5. */
+  /** Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5. */
   async compositeLook(fields: CompositeLookFields): Promise<void> {
     await this.command("composite.look", fields);
   }

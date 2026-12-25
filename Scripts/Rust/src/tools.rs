@@ -4980,6 +4980,8 @@ pub struct CompositeGraphTool<'a> {
     pub from_: Option<&'a str>,
     /// For render. Default follows the width.
     pub height: Option<i64>,
+    /// Put the picture in the reply. For look the default is true, for render only without path.
+    pub include_image: Option<bool>,
     /// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
     pub input: Option<&'a str>,
     pub inputs: Option<&'a Json>,
@@ -4999,11 +5001,11 @@ pub struct CompositeGraphTool<'a> {
     pub nodes: Option<&'a Json>,
     /// Objects of an objectMask, or what the look objectInColor keeps.
     pub objects: Option<&'a [&'a str]>,
-    /// For activate and mute. Default true.
+    /// For activate and mute, default true. For look: whether renders use it. Default is yes, unless activate switched the graph off.
     pub on: Option<bool>,
     /// Operation type from the operations action, such as glare or colorBalance.
     pub operation: Option<&'a str>,
-    /// PNG file to write, for render.
+    /// PNG file to write, for render. Without it the picture comes back in the reply.
     pub path: Option<&'a str>,
     /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
     pub picture: Option<&'a str>,
@@ -5040,6 +5042,7 @@ impl Fields for CompositeGraphTool<'_> {
         out.optional("frame", &self.frame);
         out.optional("from", &self.from_);
         out.optional("height", &self.height);
+        out.optional("includeImage", &self.include_image);
         out.optional("input", &self.input);
         out.optional("inputs", &self.inputs);
         out.optional("layer", &self.layer);
@@ -14720,7 +14723,7 @@ impl Tools<'_> {
         self.0.tool("group_edit", &settings)
     }
 
-    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
     pub fn composite_graph(&self, settings: CompositeGraphTool) -> Result<ToolReply> {
         self.0.tool("composite_graph", &settings)
     }
@@ -15670,7 +15673,7 @@ impl Tools<'_> {
         self.0.tool("scene_clone_object_grid", &settings)
     }
 
-    /// 1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean').
+    /// Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph.
     pub fn scene_apply_studio_look(&self, settings: SceneApplyStudioLookTool) -> Result<ToolReply> {
         self.0.tool("scene_apply_studio_look", &settings)
     }

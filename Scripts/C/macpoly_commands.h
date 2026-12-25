@@ -1762,7 +1762,7 @@ typedef struct {
     mp_texts object_i_ds; /* optional */
     mp_number distance; /* optional */
 } mp_composite_look_fields;
-/* Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5. */
+/* Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5. */
 void mp_cmd_composite_look(mp_scene *scene, mp_composite_look_fields fields);
 
 typedef struct {
