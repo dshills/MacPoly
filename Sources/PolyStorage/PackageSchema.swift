@@ -1454,7 +1454,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1561,6 +1561,7 @@ public enum PackageCodec {
             if let particles = o.particles { oObj["particles"] = try encodeEffect(particles, member: member, limits: limits) }
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
+            if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -2285,6 +2286,17 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed hair settings on \(oName).")
                 }
             }
+            let garment = try oObj["garment"].map { value in
+                do {
+                    let garment = try JSONDecoder().decode(Garment.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard garment.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Clothing settings out of range.") }
+                    return garment
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed clothing settings on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2304,7 +2316,8 @@ public enum PackageCodec {
                 volume: volume,
                 particles: particles,
                 forceField: force,
-                hair: hair
+                hair: hair,
+                garment: garment
             )
             objectOrder.append(oid)
 
@@ -3539,7 +3552,7 @@ public enum PackageCodec {
             }
         }
         return ShapeKey(id: id, name: name, weight: weight, vertexDeltas: deltas, range: tools.range,
-                        isMuted: tools.muted, isSolo: tools.solo, basis: tools.basis)
+                        isMuted: tools.muted, isSolo: tools.solo, basis: tools.basis, area: tools.area)
     }
 
     // MARK: - Procedural Node Graph Codecs (V1.6 / Track C)

@@ -5,6 +5,16 @@ extension DocumentSnapshot {
     /// The shape keys as other programs can hold them: names, order and weights that already include muting, showing a
     /// key alone and face sliders that stand still. Sliders that move are sampled with the rest of the animation.
     func deliveringShapeKeys() -> DocumentSnapshot {
+        // Other programs get each shape as it shows, with its area and soft edge worked in.
+        if objects.values.contains(where: { $0.kind.meshData?.shapeKeys.contains { $0.area != nil } == true }) {
+            var scene = self
+            for (id, object) in objects {
+                guard var data = object.kind.meshData else { continue }
+                data.shapeKeys = data.shownShapeKeys()
+                scene.objects[id]?.kind = .mesh(data)
+            }
+            return scene.deliveringShapeKeys()
+        }
         guard objects.values.contains(where: { object in
             guard let data = object.kind.meshData else { return false }
             return !data.faceControls.isEmpty || data.shapeKeys.contains { $0.isMuted || $0.isSolo }

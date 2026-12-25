@@ -431,7 +431,7 @@ struct PhysicsSetup {
     /// Shape keys and bones. Nothing for a mesh without them.
     private func feedPose(_ data: MeshObjectData, feed: (String) -> Void, encode: (any Encodable) throws -> Void) throws {
         // These dictionaries have no order of their own.
-        for key in data.shapeKeys {
+        for key in data.shownShapeKeys() {
             feed("\(key.id.uuidString) \(key.weight)")
             for id in key.vertexDeltas.keys.sorted() { feed("\(id) \(key.vertexDeltas[id]!)") }
         }

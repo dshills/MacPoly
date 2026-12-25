@@ -249,6 +249,7 @@ public indirect enum DocumentCommand: Sendable {
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
     /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
     case setHairStyle(objectID: ObjectID, HairStyle?)
+    case setGarment(objectID: ObjectID, Garment?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -391,6 +392,7 @@ public indirect enum DocumentCommand: Sendable {
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
+        case .setGarment(_, let garment): return garment == nil ? "Keep Clothes as Mesh" : "Edit Clothes"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -699,7 +701,8 @@ public enum DocumentReducer {
                         volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 },
                         particles: src.particles?.remapping(oldToNewObject),
                         forceField: src.forceField,
-                        hair: src.hair
+                        hair: src.hair,
+                        garment: src.garment
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -2204,6 +2207,9 @@ public enum DocumentReducer {
                         guard case .group(let id)? = modifier.reach?.source, !left.contains(id) else { continue }
                         throw PolyCoreError.invalidOperation("\(modifier.name) works on this vertex group. Choose another area for it first.")
                     }
+                    if let key = data.shapeKeys.first(where: { key in key.area.map { !left.contains($0.group) } ?? false }) {
+                        throw PolyCoreError.invalidOperation("‘\(key.name)’ is limited to this vertex group. Choose another area for it first.")
+                    }
                     data.vertexGroups = groups
                     next.objects[objectID]?.kind = .mesh(data)
                     affectedObjectIDs = [objectID]
@@ -2254,6 +2260,7 @@ public enum DocumentReducer {
                     // A known ID takes the place of its key, so that an edit can update it.
                     if let index = mData.shapeKeys.firstIndex(where: { $0.id == shapeKey.id }) { mData.shapeKeys[index] = shapeKey }
                     else { mData.shapeKeys.append(shapeKey) }
+                    try mData.validateShapeAreas()
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -2340,6 +2347,13 @@ public enum DocumentReducer {
                 try ensureUnlocked(objectID, in: next)
                 if let problem = style?.problem { throw PolyCoreError.invalidOperation(problem) }
                 next.objects[objectID]?.hair = style
+                affectedObjectIDs = [objectID]
+
+            case .setGarment(let objectID, let garment):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("Clothes need a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = garment?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.garment = garment
                 affectedObjectIDs = [objectID]
 
             case .setObjectPhysics(let settings):

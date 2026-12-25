@@ -92,8 +92,11 @@ final class SceneImportSession {
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private let store: UserDefaults
 
-    init(_ files: [URL], store: UserDefaults = StudioSectionStore.defaults) {
+    private let projectRate: Int?
+
+    init(_ files: [URL], projectRate: Int? = nil, store: UserDefaults = StudioSectionStore.defaults) {
         self.store = store
+        self.projectRate = projectRate
         settings = store.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(SceneImportSettings.self, from: $0) } ?? .init()
         add(files)
     }
@@ -155,12 +158,12 @@ final class SceneImportSession {
         readers[file]?.cancel()
         items[index].state = .reading
         pictures.forget(file)
-        let settings = settings, folder = folder, variants = items[index].variants, before = last
+        let settings = settings, folder = folder, variants = items[index].variants, rate = projectRate, before = last
         let task = Task { [weak self] in
             await before?.value
             guard !Task.isCancelled else { return }
             let worker = Task.detached(priority: .userInitiated) {
-                let result = try settings.read(file, folder: folder, variants: variants)
+                let result = try settings.read(file, folder: folder, variants: variants, projectRate: rate)
                 try Task.checkCancellation()
                 return (result, SceneImportSummary(result))
             }
