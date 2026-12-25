@@ -44,6 +44,8 @@ final class InkPipelines: @unchecked Sendable {
         let drawn = MTLFunctionConstantValues()
         var yes = true
         drawn.setConstantValue(&yes, type: .bool, index: 9)
+        var no = false
+        for index in [1, 10] { drawn.setConstantValue(&no, type: .bool, index: index) }
         let ready = Made(guide: guide, marks: try library.device.makeRenderPipelineState(descriptor: descriptor),
                          edges: try library.device.makeComputePipelineState(function: function("ink_edges_kernel")),
                          lines: try library.device.makeComputePipelineState(function: function("ink_lines_kernel")),

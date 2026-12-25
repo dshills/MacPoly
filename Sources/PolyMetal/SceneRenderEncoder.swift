@@ -2454,7 +2454,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         turn: Float = 0,
         scale: Float = 1,
         fewerSamples: Bool = false,
-        drawnParts: (any MTLTexture)? = nil
+        drawnParts: (any MTLTexture)? = nil,
+        lighting: SoftShadeScene? = nil
     ) -> any MTLTexture {
         let pp = effects ?? packet.environment.postProcess
         let width = linearSource.width
@@ -2506,7 +2507,23 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if pp.ssaoEnabled && pp.ssaoIntensity > 1e-4 {
             if let enc = commandBuffer.makeComputeCommandEncoder() {
                 enc.label = "MacPoly.Post.SSAO"
-                if let drawnParts, let shading = try? pipelines.ink.pipelines().shading {
+                if pp.ssaoSurroundingsOnly, let lighting, let shading = try? pipelines.softShade.pipeline(drawn: drawnParts != nil) {
+                    enc.setComputePipelineState(shading)
+                    if let drawnParts { enc.setTexture(drawnParts, index: 3) }
+                    var frame = lighting.frame
+                    enc.setBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                    lighting.lights.withUnsafeBytes { raw in
+                        if let base = raw.baseAddress { enc.setBytes(base, length: raw.count, index: ShaderBufferIndex.lights) }
+                    }
+                    let sky = lighting.sky ?? cache.hdriTexture(for: packet.environment, images: packet.images)
+                    let soft = lighting.preparesSkyLight ? skyLight.texture(for: sky, queue: commandBuffer.commandQueue, pipelines: pipelines, cache: cache) : nil
+                    enc.setTexture(sky, index: ShaderTextureIndex.hdriEnv)
+                    enc.setTexture(soft ?? fallbackSkyLight, index: ShaderTextureIndex.skyLight)
+                    enc.setTexture((lighting.shadowMap ?? fallbackShadowTexture).asShadows(layered: true), index: ShaderTextureIndex.shadowMap)
+                    pipelines.clearShadows.bind(lighting.shadowMap != nil && frame.shadowUse.z > 0.5, to: enc)
+                    enc.setSamplerState(pipelines.shadowCompareSampler, index: 5)
+                    enc.setSamplerState(cache.hdriSampler, index: 6)
+                } else if let drawnParts, let shading = try? pipelines.ink.pipelines().shading {
                     enc.setComputePipelineState(shading)
                     enc.setTexture(drawnParts, index: 3)
                 } else {

@@ -280,6 +280,9 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var ssaoEnabled: Bool
     public var ssaoIntensity: Double
     public var ssaoRadius: Double
+    /// Darkened corners take only light of the surroundings. Sun, lamps and glow stay bright. Off darkens all light alike, as projects
+    /// did that were saved with the effect on before this existed.
+    public var ssaoSurroundingsOnly: Bool
     public var bloomEnabled: Bool
     public var bloomThreshold: Double
     public var bloomIntensity: Double
@@ -302,6 +305,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         ssaoEnabled: Bool = false,
         ssaoIntensity: Double = 0.65,
         ssaoRadius: Double = 0.45,
+        ssaoSurroundingsOnly: Bool = true,
         bloomEnabled: Bool = false,
         bloomThreshold: Double = 1.0,
         bloomIntensity: Double = 0.28,
@@ -317,6 +321,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         self.ssaoEnabled = ssaoEnabled
         self.ssaoIntensity = max(0.0, min(2.0, ssaoIntensity))
         self.ssaoRadius = max(0.05, min(4.0, ssaoRadius))
+        self.ssaoSurroundingsOnly = ssaoSurroundingsOnly
         self.bloomEnabled = bloomEnabled
         self.bloomThreshold = max(0.1, min(10.0, bloomThreshold))
         self.bloomIntensity = max(0.0, min(2.0, bloomIntensity))
@@ -331,7 +336,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity, bloomSpread
+        case ssaoEnabled, ssaoIntensity, ssaoRadius, ssaoSurroundingsOnly, bloomEnabled, bloomThreshold, bloomIntensity, bloomSpread
         case fxaaEnabled, vignetteIntensity, toneMapper, anamorphicGlare, chromaticAberration
         case colorLook, filmGrain
     }
@@ -341,6 +346,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         ssaoEnabled = try c.decodeIfPresent(Bool.self, forKey: .ssaoEnabled) ?? false
         ssaoIntensity = try c.decodeIfPresent(Double.self, forKey: .ssaoIntensity) ?? 0.65
         ssaoRadius = try c.decodeIfPresent(Double.self, forKey: .ssaoRadius) ?? 0.45
+        ssaoSurroundingsOnly = try c.decodeIfPresent(Bool.self, forKey: .ssaoSurroundingsOnly) ?? !ssaoEnabled
         bloomEnabled = try c.decodeIfPresent(Bool.self, forKey: .bloomEnabled) ?? false
         bloomThreshold = try c.decodeIfPresent(Double.self, forKey: .bloomThreshold) ?? 1.0
         bloomIntensity = try c.decodeIfPresent(Double.self, forKey: .bloomIntensity) ?? 0.28

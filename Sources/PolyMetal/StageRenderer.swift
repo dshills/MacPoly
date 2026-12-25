@@ -72,6 +72,7 @@ public struct StageFrame {
         guard !own.ssaoEnabled, !own.bloomEnabled, own.vignetteIntensity <= 1e-4 else { return own }
         var effects = own
         effects.ssaoEnabled = true
+        effects.ssaoSurroundingsOnly = false
         effects.ssaoIntensity = 0.8
         effects.ssaoRadius = max(0.05, min(4, Double(uniforms.center.w) * 0.2))
         effects.bloomEnabled = true

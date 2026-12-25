@@ -372,7 +372,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 bloomHalfA: bloomA,
                 bloomHalfB: bloomB,
                 packet: packet,
-                drawnParts: drawnParts
+                drawnParts: drawnParts,
+                lighting: SoftShadeScene(frame: baseSetup.frame, lights: baseSetup.lights, shadowMap: shadowMap)
             )
         }
 

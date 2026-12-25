@@ -1733,6 +1733,10 @@ public enum PackageCodec {
                 "fxaaEnabled": .bool(pp.fxaaEnabled),
                 "vignetteIntensity": .double(pp.vignetteIntensity)
             ]
+            // Left out where it says what a file without it means: the old way with the effect on, the new way otherwise.
+            if pp.ssaoSurroundingsOnly == pp.ssaoEnabled {
+                ppDict["ssaoSurroundingsOnly"] = .bool(pp.ssaoSurroundingsOnly)
+            }
             if pp.bloomSpread > 1e-5 {
                 ppDict["bloomSpread"] = .double(pp.bloomSpread)
             }
@@ -2483,6 +2487,7 @@ public enum PackageCodec {
                 ssaoEnabled: ppObj["ssaoEnabled"]?.boolValue ?? false,
                 ssaoIntensity: ppObj["ssaoIntensity"]?.doubleValue ?? 0.65,
                 ssaoRadius: ppObj["ssaoRadius"]?.doubleValue ?? 0.45,
+                ssaoSurroundingsOnly: ppObj["ssaoSurroundingsOnly"]?.boolValue ?? !(ppObj["ssaoEnabled"]?.boolValue ?? false),
                 bloomEnabled: ppObj["bloomEnabled"]?.boolValue ?? false,
                 bloomThreshold: ppObj["bloomThreshold"]?.doubleValue ?? 1.0,
                 bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,

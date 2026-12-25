@@ -197,6 +197,8 @@ struct EffectsPanel: View {
                         if post.ssaoEnabled {
                             slider("Strength", post.ssaoIntensity, 0...1.8) { value in edit { $0.ssaoIntensity = value } }
                             slider("Reach (m)", post.ssaoRadius, 0.1...2) { value in edit { $0.ssaoRadius = value } }
+                            toggle("Keep sunlit places bright", post.ssaoSurroundingsOnly) { value in edit { $0.ssaoSurroundingsOnly = value } }
+                                .help("Darkens only the soft light of the surroundings. Off darkens sun and lamps too, as in projects saved earlier.")
                         }
                         toggle("Glow around bright areas", post.bloomEnabled) { value in edit { $0.bloomEnabled = value } }
                         if post.bloomEnabled {

@@ -1548,6 +1548,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("postProcess")
             feedBool(pp.ssaoEnabled); feedDouble(pp.ssaoIntensity); feedDouble(pp.ssaoRadius)
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
+            if pp.ssaoSurroundingsOnly == pp.ssaoEnabled { feedTag(pp.ssaoEnabled ? "ssao-surroundings" : "ssao-all") }
             if pp.bloomSpread > 0 { feedTag("bloomSpread"); feedDouble(pp.bloomSpread) }
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }

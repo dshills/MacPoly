@@ -4690,6 +4690,58 @@ inline float postHash21(uint2 p) {
 
 constant bool kDrawn [[function_constant(9)]]; // some surfaces have the anime look
 constant bool kDrawnParts = is_function_constant_defined(kDrawn) && kDrawn;
+constant bool kSkyOnly [[function_constant(10)]]; // darkened corners take light of the surroundings only, never sun or lamps
+constant bool kSoftSky = is_function_constant_defined(kSkyOnly) && kSkyOnly;
+
+// How bright sun and lamps make a white, dull surface here. A short form of the loop in pbr_fragment_instanced: only the share
+// of the light is needed, so rectangles count as one place and highlights not at all.
+inline float lampLight(float3 place, float3 N, float2 pixel, constant FrameUniforms& frame, constant LightUniform* lights,
+                       depth2d_array<float> shadowMap, texture2d_array<float> clearLight, texture2d_array<float> clearDepth, sampler shadowSampler) {
+    const float3 eye = float3(0.2126f, 0.7152f, 0.0722f);
+    float sum = 0.0f;
+    bool shadowUsed = false;
+    for (uint i = 0u; i < min(frame.lightCount, kMaxLights); ++i) {
+        LightUniform light = lights[i];
+        uint kind = uint(light.positionAndKind.w + 0.5f);
+        float power = max(light.colorAndIntensity.w, 0.0f);
+        if ((frame.flags & 8u) != 0u) power = radiantIntensity(kind, power, light.spotParams.xy);
+        float3 color = light.colorAndIntensity.rgb, axis = safeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+        if (kind == 0u) {
+            bool shadows = !shadowUsed && light.spotParams.z > 0.5f;
+            shadowUsed = shadowUsed || shadows;
+            float facing = dot(N, -axis);
+            if (facing <= 0.0f || power <= 0.0f) continue;
+            if (shadows) color *= sampleShadowPCF(place, N, -axis, pixel, frame, shadowMap, clearLight, clearDepth, shadowSampler);
+            sum += dot(color, eye) * power * facing;
+            continue;
+        }
+        float3 from = light.positionAndKind.xyz;
+        float2 size = max(light.spotParams.xy, 1e-3f);
+        if (kind == 3u) {
+            float3 baseT, baseB;
+            makeOrthoBasis(axis, baseT, baseB);
+            float c = cos(light.spotParams.w), s = sin(light.spotParams.w);
+            float3 right = baseT * c + baseB * s, up = -baseT * s + baseB * c;
+            from += right * clamp(dot(place - from, right), -0.5f * size.x, 0.5f * size.x) + up * clamp(dot(place - from, up), -0.5f * size.y, 0.5f * size.y);
+        }
+        float3 way = from - place;
+        float squared = max(dot(way, way), kind == 3u ? 1e-3f : 1e-4f), away = sqrt(squared), part = 1.0f / squared;
+        float3 L = way / away;
+        if (kind == 3u) {
+            part = max(dot(-L, axis), 0.0f) * size.x * size.y / (squared + 0.25f * size.x * size.y);
+        } else if (kind == 2u) {
+            float inner = light.spotParams.x, outer = light.spotParams.y, along = dot(-L, axis);
+            part *= inner > outer + 1e-5f ? smoothstep(outer, inner, along) : (along >= outer ? 1.0f : 0.0f);
+        }
+        float range = light.directionAndRange.w;
+        if (range > 0.0f) {
+            float r = away / range, window = saturate(1.0f - r * r * r * r);
+            part *= window * window;
+        }
+        sum += dot(color, eye) * power * part * max(dot(N, L), 0.0f);
+    }
+    return sum / kPI;
+}
 
 kernel void post_ssao_kernel(
     uint2 gid [[thread_position_in_grid]],
@@ -4697,7 +4749,16 @@ kernel void post_ssao_kernel(
     texture2d<float, access::read> hdrIn [[texture(0)]],
     texture2d<float, access::read> depthIn [[texture(1)]],
     texture2d<float, access::write> hdrOut [[texture(2)]],
-    texture2d<uint, access::read> guide [[texture(3), function_constant(kDrawnParts)]]
+    texture2d<uint, access::read> guide [[texture(3), function_constant(kDrawnParts)]],
+    constant FrameUniforms& frame [[buffer(1), function_constant(kSoftSky)]],
+    constant LightUniform* lights [[buffer(4), function_constant(kSoftSky)]],
+    depth2d_array<float> shadowMapTex [[texture(5), function_constant(kSoftSky)]],
+    texture2d<float> skyTex [[texture(6), function_constant(kSoftSky)]],
+    texture2d_array<float> skyLightTex [[texture(8), function_constant(kSoftSky)]],
+    texture2d_array<float> clearShadowLight [[texture(14), function_constant(kSoftSky)]],
+    texture2d_array<float> clearShadowDepth [[texture(15), function_constant(kSoftSky)]],
+    sampler shadowSampler [[sampler(5), function_constant(kSoftSky)]],
+    sampler skySampler [[sampler(6), function_constant(kSoftSky)]]
 ) {
     if (gid.x >= pp.width || gid.y >= pp.height) {
         return;
@@ -4792,6 +4853,16 @@ kernel void post_ssao_kernel(
 
     float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity * fade);
     ao = max(ao, 0.18f);
+    // The color is finished, so the share of the surroundings in it is an estimate from the lights, their shadow and the sky.
+    // They can add no more than a white surface would show. What is brighter, such as glow and highlights, came from elsewhere.
+    if (kSoftSky && ao < 0.999f) {
+        float4 lifted = frame.invViewProjMatrix * float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, centerDepth, 1.0f);
+        float3 N = safeNormalize(float3(dot(frame.viewMatrix[0].xyz, viewN), dot(frame.viewMatrix[1].xyz, viewN), dot(frame.viewMatrix[2].xyz, viewN)), float3(0.0f, 1.0f, 0.0f));
+        const float3 eye = float3(0.2126f, 0.7152f, 0.0722f);
+        float sky = dot(skyDiffuse(skyTex, skyLightTex, skySampler, N, frame.hdriParams.x), eye) * max(frame.hdriParams.w, 0.0f);
+        float lamps = lampLight(lifted.xyz / lifted.w, N, float2(gid) + 0.5f, frame, lights, shadowMapTex, clearShadowLight, clearShadowDepth, shadowSampler);
+        ao = 1.0f - (1.0f - ao) * min(sky / max(sky + lamps, 1e-6f), sky / max(dot(src.rgb, eye), 1e-6f));
+    }
     hdrOut.write(float4(src.rgb * ao, src.a), gid);
 }
 

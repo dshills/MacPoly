@@ -1174,6 +1174,7 @@ internal struct MCPToolRegistry: Sendable {
                     "ssaoEnabled": MCPSchemaBuilder.boolean("Enable real-time depth-based Screen-Space Ambient Occlusion."),
                     "ssaoIntensity": MCPSchemaBuilder.number("SSAO strength [0..2]."),
                     "ssaoRadius": MCPSchemaBuilder.number("SSAO world-space hemisphere radius in meters [0.05..4]."),
+                    "ssaoSurroundingsOnly": MCPSchemaBuilder.boolean("Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do."),
                     "bloomEnabled": MCPSchemaBuilder.boolean("Enable linear HDR physically-based bloom."),
                     "bloomThreshold": MCPSchemaBuilder.number("Linear HDR luminance threshold for bloom [0.1..10]."),
                     "bloomIntensity": MCPSchemaBuilder.number("Bloom blend strength [0..2]."),
@@ -9501,6 +9502,7 @@ internal struct MCPToolRegistry: Sendable {
         }
         if let v = args["ssaoEnabled"]?.boolValue { env.postProcess.ssaoEnabled = v }
         if let v = args["ssaoIntensity"]?.doubleValue { env.postProcess.ssaoIntensity = max(0.0, min(2.0, v)) }
+        if let v = args["ssaoSurroundingsOnly"]?.boolValue { env.postProcess.ssaoSurroundingsOnly = v }
         if let v = args["ssaoRadius"]?.doubleValue { env.postProcess.ssaoRadius = max(0.05, min(4.0, v)) }
         if let v = args["bloomEnabled"]?.boolValue { env.postProcess.bloomEnabled = v }
         if let v = args["bloomThreshold"]?.doubleValue { env.postProcess.bloomThreshold = max(0.1, min(10.0, v)) }
@@ -9536,6 +9538,7 @@ internal struct MCPToolRegistry: Sendable {
             "ssaoEnabled": .bool(pp.ssaoEnabled),
             "ssaoIntensity": .double(pp.ssaoIntensity),
             "ssaoRadius": .double(pp.ssaoRadius),
+            "ssaoSurroundingsOnly": .bool(pp.ssaoSurroundingsOnly),
             "bloomEnabled": .bool(pp.bloomEnabled),
             "bloomThreshold": .double(pp.bloomThreshold),
             "bloomIntensity": .double(pp.bloomIntensity),

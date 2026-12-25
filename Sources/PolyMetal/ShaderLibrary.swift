@@ -106,6 +106,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     public let device: any MTLDevice
     public let library: any MTLLibrary
     let ink: InkPipelines
+    let softShade: SoftShade
     public let libraryOrigin: ShaderLibraryOrigin
 
     // Depth / shadow pass
@@ -188,6 +189,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         glass = LiveGlass(library: loaded.library)
         clearShadows = ClearShadows(library: loaded.library)
         ink = InkPipelines(library: loaded.library)
+        softShade = SoftShade(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLFunction {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple
@@ -460,6 +462,8 @@ public final class PipelineCatalog: @unchecked Sendable {
         let undrawn = MTLFunctionConstantValues()
         var drawnParts = false
         undrawn.setConstantValue(&drawnParts, type: .bool, index: 9)
+        undrawn.setConstantValue(&drawnParts, type: .bool, index: 1) // no stage
+        undrawn.setConstantValue(&drawnParts, type: .bool, index: 10) // the old way, all light alike
         self.postSSAOPipeline = try device.makeComputePipelineState(function: loaded.library.makeFunction(name: "post_ssao_kernel", constantValues: undrawn))
         self.postBloomExtractPipeline = try buildCompute("post_bloom_extract_kernel")
         self.postBloomBlurPipeline = try buildCompute("post_bloom_blur_kernel")

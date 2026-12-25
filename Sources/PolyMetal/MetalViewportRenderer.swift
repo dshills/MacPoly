@@ -984,7 +984,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     turn: refiner?.turn ?? 0,
                     scale: Float(lastSceneScale),
                     fewerSamples: fewerSamples,
-                    drawnParts: drawnParts
+                    drawnParts: drawnParts,
+                    lighting: SoftShadeScene(frame: setup.frame, lights: setup.lights, shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
+                                             sky: stageFrame?.panorama, preparesSkyLight: preparesSkyLight)
                 )
             }
             if let refiner {
