@@ -33,3 +33,25 @@ struct ReliefTurner {
 
     static func unreadable(_ name: String) -> String { "The relief picture ‘\(name)’ could not be read, so its bumps may look like dents." }
 }
+
+/// Turns the relief pictures of an export. One that cannot be read travels as it is, because the rest of the scene is still worth exporting.
+struct ReliefExport {
+    private var made = [ImageID: ImageResource]()
+    private var unreadable = [String]()
+
+    /// Nil when the picture cannot be read.
+    mutating func turned(_ image: ImageResource) -> ImageResource? {
+        if let known = made[image.id] { return known.sha256 == image.sha256 ? nil : known }
+        let result = try? image.turningRelief()
+        made[image.id] = result ?? image
+        if result == nil { unreadable.append(image.name) }
+        return result
+    }
+
+    var warnings: [DiagnosticItem] {
+        guard !unreadable.isEmpty else { return [] }
+        return [.init(code: "exchange.relief", severity: .warning,
+                      message: "These relief pictures could not be read and were exported as they are, so their bumps may look like dents in other programs: \(FBXImporter.list(unreadable.sorted())).",
+                      suggestedAction: "Relink or replace them under Materials.")]
+    }
+}

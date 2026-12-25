@@ -117,10 +117,11 @@ public enum ExchangeRegistry {
     private static func check(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
                               selection: SelectionState?, frame: Int?, sidecars: Bool, expandObjectSelection: Bool,
                               dracoBits: Int?, gameAssets: GameAssetConvention?, joinsColors: Bool) -> ExchangeConversionReport {
-        if let gameAssets, !GameAssetConvention.supported(by: format).contains(gameAssets) {
+        let conventions = GameAssetConvention.supported(by: format)
+        if let gameAssets, !conventions.contains(gameAssets) {
             return .init(errors: [.init(code: "exchange.profile", severity: .error,
                 message: "\(gameAssets.displayName) detail levels and collision are not available for \(format.rawValue.uppercased()).",
-                suggestedAction: "Use GLB, glTF or FBX.")])
+                suggestedAction: conventions.isEmpty ? "Use GLB, glTF or FBX." : "Choose \(conventions.map(\.displayName).formatted(.list(type: .or).locale(Locale(identifier: "en_US")))), or export GLB or glTF.")])
         }
         if dracoBits != nil, format != .glb, format != .gltf {
             return .init(errors: [.init(code: "exchange.profile", severity: .error,

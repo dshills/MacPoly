@@ -121,7 +121,7 @@ final class ReliefDirectionTests: XCTestCase {
     }
 
     func testFBXFollowsItsEngineAndComesBackTheSame() throws {
-        for engine in GameAssetConvention.allCases {
+        for engine in GameAssetConvention.supported(by: .fbx) {
             let root = try folder(), url = root.appendingPathComponent("Relief.fbx")
             _ = try ExchangeRegistry.write(.fbx, snapshot: scene(), to: url, approved: every, gameAssets: engine)
             let file = try FBXDocument(Data(contentsOf: url)), video = try XCTUnwrap(file.objects.values.first { $0.kind == "Video" })
@@ -130,6 +130,37 @@ final class ReliefDirectionTests: XCTestCase {
             XCTAssertEqual(shown, engine == .unreal ? .down : .up, "\(engine)")
             try expectDome(ExchangeRegistry.read(.fbx, from: url, authorizedRoot: root).snapshot, strength: nil, "FBX for \(engine)")
         }
+    }
+
+    func testFBXSaysWhichEnginesItKnows() throws {
+        let error = try XCTUnwrap(ExchangeRegistry.preflight(.fbx, snapshot: scene(), gameAssets: .gltf).errors.first)
+        XCTAssertEqual(error.suggestedAction, "Choose Unreal Engine, Unity, or Godot, or export GLB or glTF.")
+        let other = try XCTUnwrap(ExchangeRegistry.preflight(.obj, snapshot: scene(), gameAssets: .gltf).errors.first)
+        XCTAssertEqual(other.suggestedAction, "Use GLB, glTF or FBX.")
+    }
+
+    /// One broken picture must not hold back a whole scene. It travels as it is, and the report names it.
+    func testAnUnreadablePictureTravelsUnchangedWithAWarning() throws {
+        var doc = try scene()
+        let id = try XCTUnwrap(doc.images.keys.first), broken = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4])
+        doc.images[id] = PolyCore.ImageResource(id: id, name: "Torn", format: .png, width: Self.side, height: Self.side, encodedBytes: broken)
+        func check(_ report: ExchangeConversionReport, _ what: String) {
+            XCTAssertEqual(report.warnings.filter { $0.code == "exchange.relief" && $0.message.contains("Torn") }.count, 1, what)
+        }
+        let glb = try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: every))
+        check(glb.report, "GLB")
+        XCTAssertNotNil(glb.data.range(of: broken))
+        let usd = try USDExporter.exportUSDA(snapshot: doc, options: .init(approvedLosses: every))
+        check(usd.report, "USD")
+        XCTAssertTrue(usd.textures.values.contains(broken))
+        for engine in GameAssetConvention.supported(by: .fbx) {
+            let url = try folder().appendingPathComponent("Torn.fbx"), report = try ExchangeRegistry.write(.fbx, snapshot: doc, to: url, approved: every, gameAssets: engine)
+            // Unreal reads green as MacPoly does, so nothing had to be turned.
+            if engine != .unreal { check(report, "FBX for \(engine)") } else { XCTAssertFalse(report.warnings.contains { $0.code == "exchange.relief" }) }
+            XCTAssertNotNil(try Data(contentsOf: url).range(of: broken))
+        }
+        let whole = try GLBExporter.exportGLB(snapshot: scene(), options: .init(approvedLosses: every)).report
+        XCTAssertFalse(whole.warnings.contains { $0.code == "exchange.relief" })
     }
 
     func testAPictureShowsItsOwnDirection() throws {
@@ -153,6 +184,12 @@ final class ReliefDirectionTests: XCTestCase {
         let picture = try Self.picture(greenUp: true), twice = try picture.turningRelief().turningRelief()
         XCTAssertEqual(ColorService.decodeRGBA8(data: twice.encodedBytes, isSRGB: false)?.bytes, Self.pixels(greenUp: true))
         XCTAssertEqual(twice.name, "Dome")
+        for (isSRGB, alpha) in [(true, true), (true, false), (false, true), (false, false)] {
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(Self.pixels(greenUp: true)), width: Self.side, height: Self.side, isSRGB: isSRGB, preserveAlpha: alpha).get()
+            let own = PolyCore.ImageResource(name: "Own", format: .png, width: Self.side, height: Self.side, encodedBytes: png), once = try own.turningRelief()
+            XCTAssertNotEqual(once.encodedBytes, png)
+            XCTAssertEqual(try once.turningRelief().encodedBytes, png, "Our own pictures come back as the same files.")
+        }
     }
 
     /// Reads or writes a picture with 16 bits per color, without going through 8.

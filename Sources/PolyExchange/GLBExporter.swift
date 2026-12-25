@@ -56,7 +56,7 @@ public enum GLBExporter {
         options: GLBExportOptions = GLBExportOptions()
     ) throws -> (data: Data, report: ExchangeConversionReport) {
         let plan = prepareExportPlan(snapshot: snapshot, options: options)
-        let report = plan.report
+        var report = plan.report
 
         if report.isBlocked {
             throw ExchangeError.blocked(report)
@@ -66,7 +66,8 @@ public enum GLBExporter {
             throw ExchangeError.unapprovedLosses(unapproved, report)
         }
 
-        let data = try encodeGLB(plan: plan)
+        let (data, warnings) = try encodeGLB(plan: plan)
+        report.warnings += warnings
         return (data: data, report: report)
     }
 
@@ -2268,7 +2269,7 @@ public enum GLBExporter {
         let uniqueOwnerObjectID: ObjectID?
     }
 
-    private static func encodeGLB(plan: ExportPlan) throws -> Data {
+    private static func encodeGLB(plan: ExportPlan) throws -> (data: Data, warnings: [DiagnosticItem]) {
         var builder = BufferBuilder()
 
         var imagesJSON: [[String: Any]] = []
@@ -2291,15 +2292,13 @@ public enum GLBExporter {
         var extensionsUsed = Set<String>()
         let lightMaps = plan.snapshot.bakedLightMaps
 
-        var turnedRelief: [ImageID: ImageResource] = [:]
+        var relief = ReliefExport()
 
         func ensureTexture(_ binding: TextureBinding?, isRelief: Bool = false) throws -> Int? {
             guard let binding, var img = plan.snapshot.images[binding.imageID] else { return nil }
             if isRelief {
                 // Our green points down the picture and that of glTF points up.
-                let turned = try turnedRelief[img.id] ?? img.turningRelief()
-                turnedRelief[img.id] = turned
-                img = turned
+                img = relief.turned(img) ?? img
             }
             let imageIdx: Int
             if let existing = imageIndexBySHA[img.sha256] {
@@ -2998,7 +2997,7 @@ public enum GLBExporter {
             glb.append(builder.binData)
         }
 
-        return glb
+        return (glb, relief.warnings)
     }
 
     static let bakedLightExtension = "MOZ_lightmap"
