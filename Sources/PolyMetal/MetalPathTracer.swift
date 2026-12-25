@@ -504,9 +504,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         let start = ProcessInfo.processInfo.systemUptime
         var metrics = PathTraceTileMetrics()
         let shader = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
+        let groups = LightGroupPasses(packet: packet, enabled: settings.enableAOVExport)
         let previous = blasLock.withLock { Set($0.entries.keys) }
         let recovery = TraceRecovery(wait: recoveryWait)
-        let prepared = try prepareScene(packet: packet, forRender: true, transport: plan.transport,
+        let prepared = try prepareScene(packet: packet, forRender: true, transport: plan.transport, groups: groups,
                                         recovery: recovery, isCancelled: isCancelled)
         let hashes = Set((packet.instances + packet.instanceBatches.map(\.prototype)).compactMap {
             $0.renderVisible ? packet.meshes[$0.contentKey]?.renderCacheKey : nil
@@ -540,7 +541,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let width = min(plan.width + plan.overscan, work.filmX + work.width + halo) - left
             let height = min(plan.height + plan.overscan, work.filmY + work.height + halo) - top
             let pixels = width * height
-            let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*shader.outputs.count : 0
+            let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*(shader.outputs.count + groups.passes.count) : 0
             let auditBytes = settings.enableAOVExport && prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
             let gpu = pixels * (80 + passBytes) + auditBytes + 512 * 1024
             let cpu = pixels * (128 + 2 * passBytes)
@@ -678,7 +679,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
                                   calibrated: packet.calibratedLighting || resident.plan.calibrated,
-                                  shader: resident.shader)
+                                  shader: resident.shader, groups: LightGroupPasses(packet: packet, enabled: settings.enableAOVExport))
         }
 
         let accumBeauty = try makeTexture(
@@ -1234,12 +1235,12 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Without `recovery`, as in the viewport, a failed build is thrown at once.
-    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(),
+    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(), groups: LightGroupPasses? = nil,
                               priority: ResourcePriority? = nil, recovery: TraceRecovery? = nil,
                               isCancelled: () -> Bool = { false }) throws -> PreparedScene {
         let uploadPriority = priority ?? (forRender ? .background : .foreground)
         return try GPUResourceCache.checkingUploads(for: packet.documentID, priority: uploadPriority) {
-            try encodeSceneResources(packet: packet, forRender: forRender, transport: transport) { step in
+            try encodeSceneResources(packet: packet, forRender: forRender, transport: transport, groups: groups) { step in
                 guard let recovery else { return try step() }
                 try recovery.run(cancelled: isCancelled, step)
                 recovery.progress()
@@ -1248,7 +1249,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// `build` runs one structure build. It may run it again after a reset.
-    private func encodeSceneResources(packet: RenderPacket, forRender: Bool, transport: TransportOptions,
+    private func encodeSceneResources(packet: RenderPacket, forRender: Bool, transport: TransportOptions, groups: LightGroupPasses?,
                                       build: (() throws -> Void) throws -> Void) throws -> PreparedScene {
         guard let maps = resourceCache.maps(packet) else {
             throw PolyMetalError.commandExecutionFailed("Failed to prepare path tracer material bindings.")
@@ -1259,7 +1260,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let lights = buildLights(packet: packet, forRender: forRender)
         let shapes = LightShapes(packet.environment.studioPreviewOverride ? [] : LightShapes.used(in: packet, forRender: forRender), images: packet.images)
         let (shapeWords, lightMasks) = shapes.packed(for: packet.instances.map(\.objectID) + packet.instanceBatches.map(\.prototype.objectID)
-                                                         + packet.volumes.map(\.objectID), transport: transport)
+                                                         + packet.volumes.map(\.objectID), transport: transport, groups: groups)
         // The kernel for shaped lights counts mask rows from 1, and the first one holds every light.
         let everyLight: UInt32 = shapeWords == nil ? .max : 1
         let lightBuffer = try makeSharedBuffer(array: lights.isEmpty ? [LightUniform()] : lights, label: "MacPoly.PT.Lights")
@@ -1860,6 +1861,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
         var needs: TracingKernel.Needs = prepared.hasOverlaps ? .settlingTies : []
         if prepared.lightShapes != nil { needs.insert(.shapedLights) }
+        if !(passes?.groups?.names.isEmpty ?? true) { needs.insert(.lightGroups) }
         let pipeline = try rows.pipeline(for: needs)
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")

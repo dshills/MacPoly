@@ -672,6 +672,13 @@ inline float3 ptIndirect(float3 value, float limit, float survival) {
     return energy > bound ? value * (bound / energy) : value;
 }
 
+// How much of `value` ptIndirect keeps.
+inline float ptIndirectShare(float3 value, float limit, float survival) {
+    if (limit <= 0.0f) return 1.0f;
+    float energy = dot(abs(value), float3(1.0f)), bound = 3.0f * limit * survival;
+    return energy > bound ? bound / energy : 1.0f;
+}
+
 inline float ptDistributionGGX(float NdotH, float alpha, bool calibrated) {
     float a2 = alpha * alpha;
     float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
@@ -2948,6 +2955,9 @@ inline void ptAreaFrame(float3 normal, float roll, thread float3& right, thread 
 
 // ---- Light size, outline, patterns, reach and long lists of lights. Scenes without them use a kernel without this code.
 constant bool kShapedLights [[function_constant(1)]];
+// Records the light of each light group in planes of its own. Comes with kShapedLights.
+constant bool kLightGroups [[function_constant(2)]];
+constant uint kPTLightGroups = 8u;
 
 // Matches LightShapes.swift (20 words)
 struct PTLightShape {
@@ -2957,14 +2967,14 @@ struct PTLightShape {
     uint start;      // first word of the pattern
     uint columns;
     uint rows;
-    uint group;
+    uint group;      // counts from 1. 0 = none
     float spread;    // spot: tangent of the outer angle, which a picture fills
     packed_float3 ahead, across, above;
     float pad[3];
 };
 
 // lightExtra starts with: words in a mask row, first word of the masks, first word of the shapes, the longest list that is used whole,
-// number of clusters, first word of the clusters.
+// number of clusters, first word of the clusters, number of light group planes. The last plane is for all other light.
 inline device const PTLightShape& ptLightShape(device const uint* extra, uint light) {
     return ((device const PTLightShape*)(extra + extra[2]))[light];
 }
@@ -2972,6 +2982,11 @@ inline device const PTLightShape& ptLightShape(device const uint* extra, uint li
 // `row` counts from 1. 0 receives no light.
 inline bool ptReceives(device const uint* extra, uint row, uint light) {
     return row != 0u && (extra[extra[1] + (row - 1u) * extra[0] + (light >> 5u)] & (1u << (light & 31u))) != 0u;
+}
+
+inline void ptAddToGroup(thread float3* parts, device const uint* extra, uint light, float3 value) {
+    uint group = ptLightShape(extra, light).group;
+    if (group != 0u && group <= kPTLightGroups) parts[group - 1u] += value;
 }
 
 inline float ptPanelShare(device const PTLightShape& shape) { return shape.outline == 1u ? 0.25f * M_PI_F : 1.0f; }
@@ -3133,7 +3148,7 @@ inline PTLightChoice ptChooseLights(device const uint* extra, device const PTLig
 // are already in throughput. A rectangle contributes its radiance, with
 // no additional cosine, inverse square or solid-angle factors.
 inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float firstHit,
-    device const PTLightUniform* lights, device const uint* lightExtra, uint count, uint mask) {
+    device const PTLightUniform* lights, device const uint* lightExtra, uint count, uint mask, thread float3* parts) {
     float3 sum = 0.0f;
     for (uint i = 0; i < count; ++i) {
         if (kShapedLights ? !ptReceives(lightExtra, mask, i) : (mask & (1u << i)) == 0u) continue;
@@ -3164,6 +3179,7 @@ inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float first
             le *= w*w;
         }
         sum += light.colorAndIntensity.rgb * le;
+        if (kLightGroups) ptAddToGroup(parts, lightExtra, i, light.colorAndIntensity.rgb * le);
     }
     return sum;
 }
@@ -3282,12 +3298,26 @@ inline float3 ptEvalPass(device const PTShaderWord* code, uint count,
     return r[count-1u].xyz;
 }
 
+// The last plane takes what the groups leave of `color`, so all planes add up to the picture.
+inline void ptRecordGroups(device float4* planes, constant PTFrameUniforms& params, uint2 gid, uint first, uint count,
+                           thread const float3* parts, float3 color, float scale) {
+    float weight = 1.0f / float(params.sampleIndex + 1u);
+    float3 rest = color;
+    for (uint i = 0u; i < count; ++i) {
+        float3 part = i + 1u < count ? parts[i] * scale : rest;
+        if (!all(isfinite(part))) part = float3(0.0f);
+        rest -= part;
+        uint index = (first + i) * params.passInfo.y + gid.y * params.width + gid.x;
+        planes[index] = params.sampleIndex == 0u ? float4(part, 0.0f) : mix(planes[index], float4(part, 0.0f), weight);
+    }
+}
+
 inline void ptShaderPasses(device float4* planes, device const PTShaderWord* code,
                            constant PTFrameUniforms& params, uint2 gid, bool visible,
-                           uint material, float3 base, float3 emission, float metallic,
+                           uint material, uint end, float3 base, float3 emission, float metallic,
                            float roughness, float2 uv, float3 position, float3 normal) {
     float weight = 1.f / float(params.sampleIndex+1u);
-    for (uint i=12u; i<params.passInfo.x; ++i) {
+    for (uint i=12u; i<end; ++i) {
         uint4 h = code[i-12u].op;
         float4 v = float4(0);
         if (visible && (!h.y || h.y == material)) {
@@ -3314,14 +3344,14 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                            device const PTVertex* vertices, device const uint* indices, device const PTSubmeshMeta* submeshes,
                            device const PTInstanceMeta* instances, device const PTMaterial* materials, device const PTLightUniform* lights,
                            device const uint* lightExtra, device const float2* coordinates, device const uint2* tiles,
-                           texture2d_array<float, access::sample> baseColorArray, sampler texSampler, thread uint& random) {
+                           texture2d_array<float, access::sample> baseColorArray, sampler texSampler, thread uint& random, thread float3* parts) {
     intersector<triangle_data, instancing> inter;
     inter.assume_geometry_type(geometry_type::triangle);
     inter.force_opacity(forced_opacity::opaque);
     inter.accept_any_intersection(params.hasAlphaMask == 0u);
     float3 sum = float3(0.0f);
     PTLightChoice choice;
-    if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, set.volumes[index].mask.x, calibrated, position, float3(0.0f), 4u, smokeRandom(random));
+    if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, set.volumes[index].mask.x, calibrated, position, float3(0.0f), 4u, params.lightCount > lightExtra[3] ? smokeRandom(random) : 0.0f);
     const uint rounds = kShapedLights && choice.some ? choice.count : min(params.lightCount, 16u);
     for (uint n = 0u; n < rounds; ++n) {
         const uint li = kShapedLights && choice.some ? choice.light[n] : n;
@@ -3410,7 +3440,9 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
             }
             if (any(through > 0.0f)) through *= smokeThrough(set, density, position, L, reach, random);
         }
-        sum += light.colorAndIntensity.rgb * through * (power * smokePhase(set.volumes[index].hot.w, dot(direction, L)));
+        float3 value = light.colorAndIntensity.rgb * through * (power * smokePhase(set.volumes[index].hot.w, dot(direction, L)));
+        sum += value;
+        if (kLightGroups) ptAddToGroup(parts, lightExtra, li, value);
     }
     return sum;
 }
@@ -3577,6 +3609,9 @@ kernel void pathtrace_rows_kernel(
     float nearRay = calibrated ? 5e-5f : 1e-3f;
     bool record = params.passInfo.x >= 12u;
     bool wroteShaderPasses = false;
+    const uint groupCount = kLightGroups ? min(lightExtra[6], kPTLightGroups + 1u) : 0u, groupStart = params.passInfo.x - groupCount;
+    float3 parts[kPTLightGroups];
+    if (kLightGroups) { for (uint i = 0u; i < kPTLightGroups; ++i) parts[i] = float3(0.0f); }
     PTContributions layers = {};
 
     intersector<triangle_data, instancing> inter;
@@ -3693,14 +3728,20 @@ kernel void pathtrace_rows_kernel(
         if (transmissionMask != 0u) {
             // Only score refraction here. Reflection and diffuse are already
             // estimated by the next-event sampler at the previous surface.
+            float3 seen[kPTLightGroups];
+            if (kLightGroups) { for (uint i = 0u; i < kPTLightGroups; ++i) seen[i] = float3(0.0f); }
 #if MACPOLY_VOLUMES
-            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, lights, lightExtra, params.lightCount, transmissionMask);
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, lights, lightExtra, params.lightCount, transmissionMask, seen);
 #else
             float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.distance : 1e6f,
-                                                   lights, lightExtra, params.lightCount, transmissionMask);
+                                                   lights, lightExtra, params.lightCount, transmissionMask, seen);
 #endif
             float3 value = throughput * incoming;
             radiance += bounce == 1u ? value : ptIndirect(value, indirectLimit, survival);
+            if (kLightGroups) {
+                float kept = bounce == 1u ? 1.0f : ptIndirectShare(value, indirectLimit, survival);
+                for (uint i = 0u; i < kPTLightGroups; ++i) parts[i] += throughput * seen[i] * kept;
+            }
             if (bounce == 1u) {
                 layers.direct += value;
                 layers.directTransmission += value;
@@ -3755,9 +3796,15 @@ kernel void pathtrace_rows_kernel(
                 float peak = max(throughput.x, max(throughput.y, throughput.z)); \
                 survival = min(survival, sqrt(survival * peak * rouletteEta)); \
             } \
+            float3 seen[kPTLightGroups]; \
+            if (kLightGroups) { for (uint i = 0u; i < kPTLightGroups; ++i) seen[i] = float3(0.0f); } \
             float3 lit = throughput * ptLightSmoke(smokes, smokeDensities, uint(smokeIndex), smokePlace, smokeWay, calibrated, nearRay, params, tlas, \
-                vertices, indices, submeshes, instances, materials, lights, lightExtra, coordinates, tiles, baseColorArray, texSampler, smokeState); \
+                vertices, indices, submeshes, instances, materials, lights, lightExtra, coordinates, tiles, baseColorArray, texSampler, smokeState, seen); \
             radiance += ptIndirect(lit, limit, survival); \
+            if (kLightGroups) { \
+                float kept = ptIndirectShare(lit, limit, survival); \
+                for (uint i = 0u; i < kPTLightGroups; ++i) parts[i] += throughput * seen[i] * kept; \
+            } \
             if (bounce == 0u) layers.volume += lit; \
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta; \
             if (peak <= 1e-5f) break; \
@@ -3994,7 +4041,7 @@ kernel void pathtrace_rows_kernel(
                     float2 hitUV = float2(v0.positionAndU.w,v0.normalAndV.w)*w0
                                  + float2(v1.positionAndU.w,v1.normalAndV.w)*w1
                                  + float2(v2.positionAndU.w,v2.normalAndV.w)*w2;
-                    ptShaderPasses(passes,shaderCode,params,gid,true,sm.pad0,baseColor,emissive,
+                    ptShaderPasses(passes,shaderCode,params,gid,true,sm.pad0,groupStart,baseColor,emissive,
                                    metallic,roughness,hitUV,layers.position,N);
                     wroteShaderPasses = true;
                 }
@@ -4076,7 +4123,8 @@ kernel void pathtrace_rows_kernel(
         bool allowNEE = frontFace && (calibrated || transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
         if (allowNEE && params.lightCount > 0u) {
             PTLightChoice choice;
-            if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, sm.lightMask, calibrated, worldP, N, bounce == 0u ? 8u : 4u, rngNextFloat(rng));
+            if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, sm.lightMask, calibrated, worldP, N, bounce == 0u ? 8u : 4u,
+                                                     params.lightCount > lightExtra[3] ? rngNextFloat(rng) : 0.0f);
             const uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
             for (uint n = 0u; n < rounds; ++n) {
                 const uint li = kShapedLights && choice.some ? choice.light[n] : n;
@@ -4163,6 +4211,7 @@ kernel void pathtrace_rows_kernel(
 #endif
                                 if (!blocked) {
                                     radiance += ptIndirect(reflected, limit, survival);
+                                    if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(reflected, limit, survival));
                                     if (bounce == 0u) layers.direct += reflected;
                                 } else if (bounce == 0u) layers.shadow += reflected;
                             }
@@ -4247,6 +4296,7 @@ kernel void pathtrace_rows_kernel(
                         subsurface *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
 #endif
                     radiance += ptIndirect(subsurface, limit, survival);
+                    if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(subsurface, limit, survival));
                     if (bounce == 0u) { layers.direct += subsurface; layers.diffuse += subsurface; }
                     continue;
                 }
@@ -4381,6 +4431,7 @@ kernel void pathtrace_rows_kernel(
                     float3 visibility = occluded ? float3(0) : shadowTransmittance;
                     float3 direct = throughput * brdfNdotL * lightColor * visibility * (intensity * attenuation);
                     radiance += ptIndirect(direct, limit, survival);
+                    if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(direct, limit, survival));
                     if (bounce == 0u) {
                         layers.direct += direct;
                         layers.diffuse += throughput * diffuseBRDF * lightColor * visibility * (intensity * attenuation);
@@ -4624,10 +4675,11 @@ kernel void pathtrace_rows_kernel(
     // Progressive running average accumulation into RGBA32Float beauty & AOV textures
     // aovAlbedo.a tracks a running MAD-based standard deviation proxy for V3.7 Adaptive Sampling
     if (!wroteShaderPasses && params.passInfo.x > 12u) {
-        ptShaderPasses(passes,shaderCode,params,gid,false,0u,float3(0),float3(0),
+        ptShaderPasses(passes,shaderCode,params,gid,false,0u,groupStart,float3(0),float3(0),
                        0.f,0.f,float2(0),float3(0),float3(0));
     }
     if (record) ptRecordPasses(passes, params, gid, layers, radiance, passScale);
+    if (kLightGroups && record) ptRecordGroups(passes, params, gid, groupStart, groupCount, parts, radiance, passScale);
     float4 sampleBeauty = float4(radiance, alpha);
     if (params.sampleIndex == 0u) {
         accumBeauty.write(sampleBeauty, gid);

@@ -172,10 +172,11 @@ struct LightShapes: Sendable {
     }
 
     /// The words for the shader and the light mask of each object. The words are nil when every light is plain.
-    func packed(for objects: some Sequence<ObjectID>, transport: TransportOptions) -> (words: [UInt32]?, masks: [ObjectID: UInt32]) {
+    func packed(for objects: some Sequence<ObjectID>, transport: TransportOptions, groups: LightGroupPasses? = nil) -> (words: [UInt32]?, masks: [ObjectID: UInt32]) {
         let chooses = !transport.links.isEmpty || lights.contains { $0.shaping.reach != .everything }
         let objects = chooses ? Set(objects) : []
-        guard isNeeded else {
+        let planes = groups?.passes.count ?? 0
+        guard isNeeded || planes > 0 else {
             // Bits without a light stay set, as they always were.
             let unused = lights.count >= 32 ? 0 : UInt32.max << UInt32(lights.count)
             return (nil, Dictionary(uniqueKeysWithValues: objects.map { ($0, mask($0, transport)[0] | unused) }))
@@ -190,14 +191,14 @@ struct LightShapes: Sendable {
             masks[object] = UInt32(rows.count)
         }
         let clusterStart = 8 + rows.count * count, first = clusterStart + clusters.count * 8, shapeWords = 20
-        var words: [UInt32] = [UInt32(count), 8, UInt32(first), UInt32(ShaderConstants.maxLights), UInt32(clusters.count), UInt32(clusterStart), 0, 0]
+        var words: [UInt32] = [UInt32(count), 8, UInt32(first), UInt32(ShaderConstants.maxLights), UInt32(clusters.count), UInt32(clusterStart), UInt32(planes), 0]
         for row in rows { words += row }
         for cluster in clusters {
             for number in [cluster.center.x, cluster.center.y, cluster.center.z, cluster.radius, cluster.power, cluster.range] { words.append(number.bitPattern) }
             words += [UInt32(cluster.first), UInt32(cluster.count)]
         }
         var cells = [UInt32]()
-        for shape in shapes {
+        for (shape, light) in zip(shapes, lights) {
             let start = UInt32(first + shapes.count * shapeWords + cells.count)
             var kind = 0, columns = 0, height = 0
             switch shape.pattern {
@@ -209,7 +210,7 @@ struct LightShapes: Sendable {
                 (kind, columns, height) = (2, wide, high)
                 cells += picture
             }
-            let numbers: [UInt32] = [shape.size.bitPattern, shape.isEllipse ? 1 : 0, UInt32(kind), start, UInt32(columns), UInt32(height), 0, shape.spread.bitPattern]
+            let numbers: [UInt32] = [shape.size.bitPattern, shape.isEllipse ? 1 : 0, UInt32(kind), start, UInt32(columns), UInt32(height), UInt32((groups?.index(of: light) ?? -1) + 1), shape.spread.bitPattern]
             words += numbers
             for axis in [shape.ahead, shape.across, shape.above] { words += [axis.x.bitPattern, axis.y.bitPattern, axis.z.bitPattern] }
             words += [0, 0, 0]

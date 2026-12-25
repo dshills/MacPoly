@@ -10,14 +10,16 @@ final class PTTransportPasses: @unchecked Sendable {
                         "Shadow", "Diffuse", "Position", "Vector", "ObjectID", "MaterialID"]
     static let bytesPerPixel = names.count * MemoryLayout<SIMD4<Float>>.stride
     let outputs: [ShaderAOV]
+    let groups: LightGroupPasses?
     let program: MTLBuffer?
     let buffer: MTLBuffer
     let info: SIMD4<UInt32>
 
     init(device: MTLDevice, width: Int, height: Int, enabled: Bool, calibrated: Bool,
-         shader: ShaderPassProgram? = nil) throws {
+         shader: ShaderPassProgram? = nil, groups: LightGroupPasses? = nil) throws {
+        self.groups = enabled ? groups : nil
         outputs = enabled ? (shader?.outputs ?? []) : []
-        let planeCount = Self.names.count + outputs.count
+        let planeCount = Self.names.count + outputs.count + (self.groups?.passes.count ?? 0)
         let bytesPerPixel = planeCount * MemoryLayout<SIMD4<Float>>.stride
         if let shader, !shader.words.isEmpty, enabled {
             guard let code = shader.words.withUnsafeBytes({ raw in
@@ -46,7 +48,7 @@ final class PTTransportPasses: @unchecked Sendable {
         let n = Int(info.y)
         let base = buffer.contents().assumingMemoryBound(to: SIMD4<Float>.self)
         var output = [String:[SIMD4<Float>]]()
-        for (i,name) in (Self.names + outputs.map(\.name)).enumerated() {
+        for (i,name) in (Self.names + outputs.map(\.name) + (groups?.passes ?? [])).enumerated() {
             output[name] = Array(UnsafeBufferPointer(start: base.advanced(by: i * n), count: n))
         }
         return output
