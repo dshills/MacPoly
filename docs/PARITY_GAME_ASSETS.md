@@ -24,7 +24,7 @@ macpoly exchange preflight Asset.macpoly --format fbx --engine unreal
 macpoly exchange export Asset.macpoly --format fbx --engine unreal --output Crate.fbx --allow-loss lighting
 ```
 
-In the app, choose **File → Exchange Profiles**, then GLB, GLTF or FBX. **Detail levels and collision** selects the engine once the scene has any. **Collection Batch** writes one FBX per asset.
+In the app, choose **File → Exchange Profiles**, then GLB, GLTF or FBX. **Game engine** appears once the scene has detail levels or collision, and for FBX also with pictures of roughness, metal or occlusion. **Collection Batch** writes one FBX per asset.
 
 ## Why each engine gets its own spelling
 
