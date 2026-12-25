@@ -129,6 +129,76 @@ final class NightStarsTests: XCTestCase {
         return SIMD2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
     }
 
+    func testNightSkiesLightObjectsMoreStronglyAndOtherSkiesStayAsTheyWere() {
+        func glow(_ ambient: Double, _ change: (inout EnvironmentSettings) -> Void) -> Double {
+            var environment = EnvironmentSettings(ambientIntensity: ambient)
+            change(&environment)
+            return environment.forRendering.ambientIntensity
+        }
+        func angle(_ elevation: Double, starry: Bool = true) -> (inout EnvironmentSettings) -> Void {
+            { $0.sunSky = SunSky(placement: .angles(elevation: elevation, azimuth: 40), starryNight: starry) }
+        }
+        let aurora: (inout EnvironmentSettings) -> Void = { $0.preset = .auroraNight; $0.softAurora = true }
+        for deep in [angle(-40), aurora] {
+            XCTAssertEqual(glow(0.35, deep), 0.875, accuracy: 1e-9)
+            XCTAssertEqual(glow(0.6, deep), 1, accuracy: 1e-9)
+            XCTAssertEqual(glow(1.7, deep), 1.7, accuracy: 1e-9)
+            XCTAssertEqual(glow(0, deep), 0)
+        }
+        XCTAssertEqual(glow(0.35, angle(-8)), 0.6125, accuracy: 1e-9)
+        XCTAssertEqual(glow(0.35, angle(-40, starry: false)), 0.35)
+        XCTAssertEqual(glow(0.35, angle(20)), 0.35)
+        XCTAssertEqual(glow(0.35) { $0.preset = .auroraNight }, 0.35, "Projects from before the gentle aurora keep their light.")
+        XCTAssertEqual(glow(0.35) { $0.preset = .daylight }, 0.35)
+    }
+
+    /// White, gray and orange balls whose dark sides face the camera. Set MACPOLY_NIGHT_PICTURES to a folder to keep the pictures.
+    func testTheDarkSidesOfObjectsShowTheGlowOfTheNightSky() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let folder = ProcessInfo.processInfo.environment["MACPOLY_NIGHT_PICTURES"].map { URL(fileURLWithPath: $0) }
+        let width = folder == nil ? 192 : 480, height = width * 9 / 16
+        let raster = try OffscreenRenderer(device: device), tracer = device.supportsRaytracing ? try MetalPathTracer(device: device) : nil
+        let colors: [SIMD4<Double>] = [[0.8, 0.8, 0.8, 1], [0.2, 0.2, 0.2, 1], [0.8, 0.28, 0.06, 1]]
+        for name in ["moon", "aurora"] {
+            let scene = sky(.auroraNight) { scene in
+                if name == "moon" {
+                    scene.environment.sunSky = SunSky(placement: .angles(elevation: -40, azimuth: 197), starryNight: true)
+                } else {
+                    scene.environment.softAurora = true
+                }
+                let ball = MeshHandle.uvSphere(radius: 0.55, segments: 64, rings: 32)
+                scene.meshes[ball.meshID] = ball
+                for (n, color) in colors.enumerated() {
+                    let material = MaterialResource(name: "Ball \(n)", baseColorFactor: color, roughnessFactor: 0.6)
+                    scene.materials[material.id] = material
+                    let object = SceneObject(name: "Ball \(n)", collectionID: scene.rootCollectionID,
+                                             transform: Transform(translation: [Double(n) * 1.35 - 1.35 + 0.3 * 4, 0.75 * 4, -4]),
+                                             kind: .mesh(.init(meshID: ball.meshID, materialSlots: [material.id])))
+                    scene.objects[object.id] = object
+                    scene.objectOrder.append(object.id)
+                    scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+                }
+            }
+            let shot = packet(scene, width, height)
+            var frames = [("live", try raster.renderFrame(packet: shot, settings: RenderSettings(width: width, height: height)))]
+            if let tracer {
+                frames.append(("final", try tracer.renderFrame(packet: shot, width: width, height: height,
+                                                               settings: PathTracerSettings(samplesPerPixel: 64, maxBounces: 3, enableDenoiser: false))))
+            }
+            for (kind, frame) in frames {
+                if let folder { try frame.pngData.write(to: folder.appendingPathComponent("\(name)-\(kind).png")) }
+                let light = brightness(frame.rgba8SRGBBytes)
+                let balls = shot.instances.map { instance -> Int in
+                    let p = Self.project(simd_normalize(SIMD3<Double>(instance.worldMatrix.columns.3.x, instance.worldMatrix.columns.3.y, instance.worldMatrix.columns.3.z)), shot)
+                    return light[Int(p.y * Double(height)) * width + Int(p.x * Double(width))]
+                }
+                print("NIGHT \(name) \(kind): balls \(balls)")
+                XCTAssertEqual(balls.count, 3)
+                XCTAssertGreaterThan(balls.min() ?? 0, 20, "\(name) \(kind) has a black object: \(balls)")
+            }
+        }
+    }
+
     func testOnlyNightSkiesHaveStars() {
         XCTAssertEqual(EnvironmentPreset.allCases.filter { NightStars.number(of: $0) > 0 }.count, 5)
         var dusk = sky(.studio).environment

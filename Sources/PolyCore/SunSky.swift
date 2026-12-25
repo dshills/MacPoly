@@ -87,14 +87,26 @@ public extension EnvironmentSettings {
 
     /// What the renderers read. A calculated sky stands in for the preset, the picture and their rotation.
     var forRendering: EnvironmentSettings {
-        guard let sunSky else { return self }
+        guard let sunSky else {
+            guard showsSoftAurora else { return self }
+            var next = self
+            next.ambientIntensity = nightGlow(1)
+            return next
+        }
         var next = self
+        next.ambientIntensity = nightGlow(sunSky.nightAmount)
         let height = sunSky.sunAngles.elevation
         // The live view takes its simple fill colors from a preset, so choose the closest one.
         next.preset = height > 10 ? .daylight : height > -4 ? .sunset : .imperialTwilight
         next.hdriImageID = nil
         next.hdriRotationDegrees = 0
         return next
+    }
+
+    /// Eyes that are used to the dark see more of the glow of a night sky, so it lights objects up to two and a half times as strongly.
+    /// It never gets brighter on them than the sky itself, a stronger setting stays, and the visible sky does not change.
+    private func nightGlow(_ night: Double) -> Double {
+        ambientIntensity + (max(ambientIntensity, min(1, ambientIntensity * 2.5)) - ambientIntensity) * night
     }
 }
 
