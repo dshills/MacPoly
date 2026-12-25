@@ -443,6 +443,7 @@ public enum ShaderTextureIndex {
     public static let hdriEnv: Int = 6
     public static let skyLight: Int = 8 // Smoke's shadow is at 7.
     public static let bakedLight: Int = 9
+    static let clearShadow = 14, clearShadowDepth = 15
     static let behindGlass = 10, behindGlassDepth = 11, glassExit = 12, glassExitDepth = 13
 }
 
@@ -479,6 +480,11 @@ public struct FrameUniforms: Sendable {
     public var diagnosticMode: UInt32
     /// bit0 = xRay, bit1 = studioPreviewOverride, bit2 = highContrast.
     public var flags: UInt32
+    /// Sharper shadow pictures around what the camera sees: xy = corner in the first picture, z = how much sharper, or 0 for none,
+    /// w = size of a pixel in meters. See `ShadowWindows`.
+    var shadowWindow0 = SIMD4<Float>.zero, shadowWindow1 = SIMD4<Float>.zero
+    /// x = shadow depth per meter, y = size of a pixel of the first picture in meters, z = 1 when some surfaces let light pass.
+    var shadowUse = SIMD4<Float>.zero
 
     public static let flagXRay: UInt32 = 1 << 0
     public static let flagStudioOverride: UInt32 = 1 << 1

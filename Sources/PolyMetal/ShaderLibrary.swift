@@ -65,6 +65,7 @@ public enum ShaderLibraryLoader {
         let required = [
             "shadow_vertex",
             "shadow_fragment",
+            "clear_shadow_fragment",
             "studio_vertex",
             "studio_fragment",
             "mesh_vertex_instanced",
@@ -122,6 +123,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     let stagePipelines: SurfacePipelines
     let pointColors: PointColorPipelines
     let glass: LiveGlass
+    let clearShadows: ClearShadows
     public let wireframeHDRPipeline: any MTLRenderPipelineState
 
     // Accumulation pass (RGBA32Float additive)
@@ -181,6 +183,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         let meshV = try loaded.library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: loaded.library)
         glass = LiveGlass(library: loaded.library)
+        clearShadows = ClearShadows(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLFunction {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple

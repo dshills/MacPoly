@@ -19,6 +19,8 @@ final class SurfaceBinding: @unchecked Sendable {
     let isPlain: Bool
     /// Glass and water, which the live view draws after everything solid. See `LiveGlass`.
     let isClear: Bool
+    /// Glass, water and see-through surfaces take only some of the light. See `ClearShadows`.
+    var letsLight: Bool { isBlend || isClear }
     /// Clear, but not perfectly smooth.
     let isFrosted: Bool
 
