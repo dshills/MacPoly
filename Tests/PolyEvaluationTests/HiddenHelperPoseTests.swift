@@ -87,4 +87,15 @@ final class HiddenHelperPoseTests: XCTestCase {
         XCTAssertTrue(other.withHiddenHelpers([body]).isDisjoint(with: arm))
         XCTAssertTrue(other.withHiddenHelpers(Set(other.joints.map(\.id)).subtracting(other.hiddenBones)).isDisjoint(with: arm))
     }
+
+    /// The face sliders step aside for a bone below the neck, and need to know which bones are above it.
+    func testWhatBelongsToTheHead() throws {
+        let empty = DocumentSnapshot.makeEmpty(), made = try empty.characterCommand(CharacterBody(.hero, detail: .medium), name: "Figure", moves: .init(moves: []))
+        var rig = try XCTUnwrap(DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot.skeletons[made.skeletonID])
+        let head = try XCTUnwrap(rig.joints.first { $0.name == "Head" })
+        rig.joints.append(JointNode(name: "Braid 1", parentJointID: head.id))
+        let found = try XCTUnwrap(rig.headBones)
+        XCTAssertEqual(Set(rig.joints.filter { found.contains($0.id) }.map(\.name)), ["Neck", "Head", "Braid 1"])
+        XCTAssertNil(SkeletonResource(name: "Crane", joints: [JointNode(name: "Boom")]).headBones)
+    }
 }

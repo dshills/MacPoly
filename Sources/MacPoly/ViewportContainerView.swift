@@ -113,7 +113,7 @@ struct ViewportContainerView: View {
                     }
                     if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
-                    if !editorState.shapes.shown(editorState).isEmpty { FaceControlOverlay(editor: editorState) }
+                    if !editorState.shapes.onCanvas(editorState).isEmpty { FaceControlOverlay(editor: editorState) }
 
                     StudioCanvasControls(editor: editorState, chrome: chrome) {
                         if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
@@ -171,6 +171,7 @@ struct ViewportContainerView: View {
                 }
             }
         }
+        .coordinateSpace(.named(RigHUD.canvas))
         // Not wider than the narrowest place it gets, beside the map in Unwrap, or its right edge is cut off.
         .frame(minWidth: 440, minHeight: 312)
         .background(colors.window)

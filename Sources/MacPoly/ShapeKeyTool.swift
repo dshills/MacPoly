@@ -21,7 +21,8 @@ final class ShapeKeyTool {
     /// Sliders can be dragged to another place instead of moved.
     var arrangesSliders = false
 
-    @ObservationIgnored private var isSliding = false
+    /// Observed, so that sliders that stayed only for the hand on them step aside when it lets go.
+    private(set) var isSliding = false
     @ObservationIgnored private var slideFailed = false
     @ObservationIgnored private var signatures: [ShapeKeyID: (revision: UInt64, text: String)] = [:]
     @ObservationIgnored private var bones: [UUID: (revision: UInt64, joint: JointID?)] = [:]

@@ -45,6 +45,11 @@ final class RigTool {
     @ObservationIgnored private var startWorlds: [ObjectID: simd_double4x4]?
     @ObservationIgnored private var refused: String?
     @ObservationIgnored private var preparing: Task<Void, Never>?
+    /// Where the pose bar is on the canvas. See PoseRoom.swift.
+    @ObservationIgnored var barFrame = CGRect.zero
+    @ObservationIgnored var wantsHeadRoom = false
+    @ObservationIgnored var knownHead: (rig: SkeletonID, revision: UInt64, bones: Set<JointID>?)?
+    @ObservationIgnored var roomMove: Task<Void, Never>?
 
     /// One clipboard for every open document, so that a pose moves between characters with the same bone names.
     /// It is observed, so that Paste turns on in every window.
@@ -134,6 +139,9 @@ final class RigTool {
         prepare(editor)
         if editor.activeGizmoTool == .select { editor.setActiveGizmoTool(.rotate) }
         redraw(editor)
+        // A new bar reports its place once it is laid out. One that stays from another figure does not.
+        wantsHeadRoom = true
+        makeRoomForHead(editor)
     }
 
     func startWeights(bone: JointID? = nil, editor: DocumentEditorState) {
@@ -201,6 +209,7 @@ final class RigTool {
         job?.work.cancel()
         job = nil
         preparing?.cancel()
+        roomMove?.cancel()
         weights.stop()
         human.stop()
         trails.stop()
