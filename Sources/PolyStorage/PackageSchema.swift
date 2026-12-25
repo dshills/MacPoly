@@ -1707,6 +1707,9 @@ public enum PackageCodec {
                 "fxaaEnabled": .bool(pp.fxaaEnabled),
                 "vignetteIntensity": .double(pp.vignetteIntensity)
             ]
+            if pp.bloomSpread > 1e-5 {
+                ppDict["bloomSpread"] = .double(pp.bloomSpread)
+            }
             if pp.toneMapper != .aces {
                 ppDict["toneMapper"] = .string(pp.toneMapper.rawValue)
             }
@@ -2422,6 +2425,7 @@ public enum PackageCodec {
                 bloomEnabled: ppObj["bloomEnabled"]?.boolValue ?? false,
                 bloomThreshold: ppObj["bloomThreshold"]?.doubleValue ?? 1.0,
                 bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,
+                bloomSpread: ppObj["bloomSpread"]?.doubleValue ?? 0.0,
                 fxaaEnabled: ppObj["fxaaEnabled"]?.boolValue ?? false,
                 vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0,
                 toneMapper: tm,

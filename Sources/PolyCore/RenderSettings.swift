@@ -243,6 +243,8 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var bloomEnabled: Bool
     public var bloomThreshold: Double
     public var bloomIntensity: Double
+    /// How far the glow reaches, as a share of the picture's height. 0 is a narrow glow of a few pixels.
+    public var bloomSpread: Double
     public var fxaaEnabled: Bool
     public var vignetteIntensity: Double
     /// V4.2 Active cinema view transform (default `.aces`).
@@ -263,6 +265,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         bloomEnabled: Bool = false,
         bloomThreshold: Double = 1.0,
         bloomIntensity: Double = 0.28,
+        bloomSpread: Double = 0.0,
         fxaaEnabled: Bool = false,
         vignetteIntensity: Double = 0.0,
         toneMapper: ToneMapperMode = .aces,
@@ -277,6 +280,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         self.bloomEnabled = bloomEnabled
         self.bloomThreshold = max(0.1, min(10.0, bloomThreshold))
         self.bloomIntensity = max(0.0, min(2.0, bloomIntensity))
+        self.bloomSpread = max(0.0, min(0.5, bloomSpread))
         self.fxaaEnabled = fxaaEnabled
         self.vignetteIntensity = max(0.0, min(1.0, vignetteIntensity))
         self.toneMapper = toneMapper
@@ -287,7 +291,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity
+        case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity, bloomSpread
         case fxaaEnabled, vignetteIntensity, toneMapper, anamorphicGlare, chromaticAberration
         case colorLook, filmGrain
     }
@@ -300,6 +304,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         bloomEnabled = try c.decodeIfPresent(Bool.self, forKey: .bloomEnabled) ?? false
         bloomThreshold = try c.decodeIfPresent(Double.self, forKey: .bloomThreshold) ?? 1.0
         bloomIntensity = try c.decodeIfPresent(Double.self, forKey: .bloomIntensity) ?? 0.28
+        bloomSpread = max(0.0, min(0.5, try c.decodeIfPresent(Double.self, forKey: .bloomSpread) ?? 0.0))
         fxaaEnabled = try c.decodeIfPresent(Bool.self, forKey: .fxaaEnabled) ?? false
         vignetteIntensity = try c.decodeIfPresent(Double.self, forKey: .vignetteIntensity) ?? 0.0
         toneMapper = try c.decodeIfPresent(ToneMapperMode.self, forKey: .toneMapper) ?? .aces

@@ -237,6 +237,58 @@ final class AnimeLookTests: XCTestCase {
         }
     }
 
+    /// A drawn card keeps its picked color behind clear glass too, where the film curve cannot be undone afterwards.
+    func testDrawnColorsStayBehindGlass() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let tracer = try MetalPathTracer(device: device), size = 32
+        func middle(glass: Bool, curve: ToneMapperMode) throws -> [Int] {
+            let card = drawn("Card", [0.45, 0.2, 0.1], .flat), pane = MaterialResource(name: "Pane", baseColorFactor: .one, roughnessFactor: 0.04, transmissionFactor: 1)
+            var made = scene([(.cube(size: [6, 6, 0.1]), .identity, card)] + (glass ? [(.cube(size: [6, 6, 0.05]), Transform(translation: [0, 0, 1]), pane)] : []), sun: [0, 0, 6])
+            made.environment.postProcess.toneMapper = curve
+            let bytes = try tracer.renderFrame(packet: packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), width: size, height: size,
+                                               settings: .init(samplesPerPixel: 128, maxBounces: 8, enableDenoiser: false)).rgba8SRGBBytes
+            // The mean of the middle, because reflections on the glass are chosen by chance.
+            return (0..<3).map { c in (12..<20).flatMap { y in (12..<20).map { Int(bytes[(y * size + $0) * 4 + c]) } }.reduce(0, +) / 64 }
+        }
+        for curve in ToneMapperMode.allCases {
+            let plain = try middle(glass: false, curve: curve), seen = try middle(glass: true, curve: curve)
+            print("ANIME behind glass, \(curve): \(plain) \(seen)")
+            for c in 0..<3 { XCTAssertEqual(seen[c], plain[c], accuracy: 16, "\(curve)") }
+        }
+    }
+
+    /// Glow makes a pane brighter than its paint, in both views alike.
+    func testGlow() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        func light(_ glow: Double) throws -> [Int] {
+            let made = scene([(.cube(size: [6, 6, 0.1]), .identity, drawn("Pane", [0.4, 0.2, 0.08], .flat) { $0.glow = glow })], sun: [0, 0, 6])
+            let shot = packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), at = (16 * 32 + 16) * 4
+            return [Int(try OffscreenRenderer(device: device).renderFrame(packet: shot, settings: RenderSettings(width: 32, height: 32)).rgba8SRGBBytes[at]),
+                    Int(try MetalPathTracer(device: device).renderFrame(packet: shot, width: 32, height: 32, settings: .init(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes[at])]
+        }
+        let plain = try light(0), glowing = try light(1)
+        XCTAssertEqual(plain[0], plain[1], accuracy: 3)
+        XCTAssertEqual(glowing[0], glowing[1], accuracy: 3)
+        XCTAssertGreaterThan(glowing[0], plain[0] + 40)
+    }
+
+    /// A wide glow reaches as far in a small picture as in a large one, and a spread of 0 stays narrow.
+    func testGlowReach() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device)
+        func halo(_ spread: Double, _ size: Int) throws -> Int {
+            var made = scene([(.cube(size: [1, 1, 0.1]), .identity, drawn("Pane", [0.9, 0.5, 0.2], .flat) { $0.glow = 3 })], sun: [0, 0, 6])
+            made.environment.backgroundColor = SIMD3(0.01, 0.01, 0.01)
+            made.environment.postProcess = PostProcessSettings(bloomEnabled: true, bloomIntensity: 1, bloomSpread: spread)
+            let bytes = try live.renderFrame(packet: packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            return Int(bytes[(size / 2 * size + size * 22 / 100) * 4])
+        }
+        let narrow = try halo(0, 512), small = try halo(0.2, 256), large = try halo(0.2, 1024)
+        print("ANIME halo: narrow \(narrow), small \(small), large \(large)")
+        XCTAssertGreaterThan(large, narrow + 15)
+        XCTAssertEqual(small, large, accuracy: 8)
+    }
+
     /// A tiny face with a nose: calm shading leaves no shadow beside the nose.
     func testPictures() throws {
         let environment = ProcessInfo.processInfo.environment

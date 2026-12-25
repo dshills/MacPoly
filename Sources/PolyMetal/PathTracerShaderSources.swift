@@ -96,6 +96,7 @@ struct AnimeLook {
     bool borders;
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
+    float glow;          // light beyond the painted color
     float innerTint;     // how far inner lines take the color of their surface
     float speckle, speckleSize, lamps, bounce, contact, contactSize;
     float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
@@ -109,6 +110,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.shine = (r[0].x >> 4u) & 0xFu;
     a.borders = (r[0].x & 0x100u) != 0u;
     a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
+    a.glow = float(r[0].x >> 24u) * (4.0f / 255.0f);
     a.material = r[0].y;
     a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
     a.accent = float3(as_type<float>(r[2].y), as_type<float>(r[3].x), as_type<float>(r[3].y));
@@ -216,7 +218,7 @@ template <typename Lights>
 inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
                            Lights lights, uint count, int key, uint linked, float cast, float painted) {
     base = animeSpeckle(a, base, grain, seen);
-    if (a.tones <= 1u) return base;
+    if (a.tones <= 1u) return base * (1.0f + a.glow);
     float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f);
     if (key >= 0) {
         float3 c = lights[key].colorAndIntensity.xyz;
@@ -277,7 +279,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
         c += (base * 0.8f + 0.06f) * mix(float3(1.0f), sun, 0.5f) * a.rim * animeStep(0.90f - 0.45f * a.rimWidth, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
     }
-    return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f);
+    return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
 }
 
 // MARK: Real size
@@ -598,6 +600,7 @@ struct PTFrameUniforms {
     uint4 passInfo;    // plane count, local pixels, sample offset, 1 = real-world light units, 2 = realistic surfaces
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
+    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -1160,6 +1163,58 @@ inline float3 ptLinearToSRGB(float3 c) {
 }
 
 // How far apart neighboring pixels look, in radians, or in meters without perspective.
+inline float3 agxDefaultContrastApprox(float3 x) {
+    float3 x2 = x * x;
+    float3 x4 = x2 * x2;
+    return 15.5f * x4 * x2
+         - 40.14f * x4 * x
+         + 31.96f * x4
+         - 6.868f * x2 * x
+         + 0.4298f * x2
+         + 0.1191f * x
+         - 0.00232f;
+}
+
+// The light that a film curve turns into `shown`, as in the shaders of the working view.
+inline float3 beforeToneMap(float3 shown, uint toneMapperCode) {
+    // Brighter than white fades to white and keeps its hue on the way.
+    float peak = max(shown.r, max(shown.g, shown.b));
+    if (peak > 1.0f) shown = mix(shown / peak, float3(1.0f), min(0.22f * (peak - 1.0f), 0.85f));
+    float3 y = clamp(shown, 0.0f, 0.995f);
+    if (toneMapperCode == 1u) {
+        const float3x3 agxMat = float3x3(
+            float3(0.842479062253094f, 0.0423282422610123f, 0.0423756549057051f),
+            float3(0.0784335999999992f, 0.878468636469772f, 0.0784336f),
+            float3(0.0792237451477643f, 0.0791661274605434f, 0.879142973793104f));
+        const float3x3 agxMatInv = float3x3(
+            float3(1.19687900512017f, -0.0528968517574562f, -0.0529716355144438f),
+            float3(-0.0980208811401368f, 1.15190312990417f, -0.0980434501171241f),
+            float3(-0.0990297440797205f, -0.0989611768448433f, 1.15107367264116f));
+        float3 want = agxMat * pow(y, float3(1.0f / 2.32f)), low = float3(0.0f), high = float3(1.0f);
+        for (uint k = 0u; k < 14u; ++k) {
+            float3 middle = 0.5f * (low + high);
+            bool3 less = agxDefaultContrastApprox(middle) < want;
+            low = select(low, middle, less);
+            high = select(middle, high, less);
+        }
+        return max(agxMatInv * exp2(0.5f * (low + high) * (4.026069f + 12.47393f) - 12.47393f), 0.0f);
+    }
+    if (toneMapperCode == 2u) {
+        // Close to full brightness this curve always adds white. A strong color stays a little darker there and keeps its hue.
+        float top = max(y.r, max(y.g, y.b)), pale = min(y.r, min(y.g, y.b)) / max(top, 1e-4f);
+        float most = 1.0f - 0.0576f / (pale / (0.15f * max(1.0f - pale, 1e-3f)) + 0.24f);
+        if (top > most) { y *= most / top; top = most; }
+        if (top >= 0.76f) {
+            float was = 0.24f * 0.24f / (1.0f - top) - 0.24f + 0.76f, g = 1.0f - 1.0f / (0.15f * (was - top) + 1.0f);
+            y = max((y - top * g) / (1.0f - g), 0.0f) * was / top;
+        }
+        float least = min(y.r, min(y.g, y.b));
+        return y + (least < 0.04f ? sqrt(least / 6.25f) - least : 0.04f);
+    }
+    float3 a = 2.51f - 2.43f * y, b = 0.03f - 0.59f * y;
+    return (sqrt(b * b + 4.0f * a * 0.14f * y) - b) / (2.0f * a);
+}
+
 inline float ptPixelStep(constant PTFrameUniforms& params) {
     float4 a = params.invViewProjMatrix * float4(0.0f, 0.0f, 1.0f, 1.0f);
     float4 b = params.invViewProjMatrix * float4(0.0f, 2.0f / float(max(params.tileInfo.w, 1u)), 1.0f, 1.0f);
@@ -3610,6 +3665,7 @@ kernel void pathtrace_rows_kernel(
     // an additional surface or collect an extra environment bounce.
     uint crossings = 0u;
     float travelled = 0.0f;
+    bool clearView = true; // nothing but glass and mirrors so far
 #if MACPOLY_VOLUMES
     // A stream of its own keeps the draws of surfaces, which the visibility check repeats, in their places.
     uint smokeState = pcgHash(rng ^ 0x5b0c3a71u);
@@ -4065,7 +4121,9 @@ kernel void pathtrace_rows_kernel(
                 cast = shadowInter.intersect(test, tlas, 0xFFu).type == intersection_type::none ? 1.0f : 0.0f;
             }
             float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
-                (isOrtho ? 1.0f : travelled) * ptPixelStep(params), 0.0f, lights, params.lightCount, key, sm.lightMask, cast, paintedShade);
+                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, lights, params.lightCount, key, sm.lightMask, cast, paintedShade);
+            // Lines and film curve of what the camera sees directly follow later. Seen through glass or in a mirror, it keeps its picked color here.
+            if (bounce > 0u && clearView && params.film.y >= 0.0f) color = beforeToneMap(color * params.film.x, uint(params.film.y)) / max(params.film.x, 1e-6f);
             radiance += ptIndirect(throughput * color, limit, survival);
             if (bounce == 0u) {
                 layers.emission += throughput * color;
@@ -4548,6 +4606,7 @@ kernel void pathtrace_rows_kernel(
 
                 if (uOpaque < pSpec) {
                     if (bounce == 0u) layers.lobe = 1u;
+                    if (roughness > 0.25f) clearView = false;
                     // GGX VNDF microfacet specular reflection
                     float alpha = max(roughness * roughness, 0.0025f);
                     float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
@@ -4564,6 +4623,7 @@ kernel void pathtrace_rows_kernel(
                     throughput *= (energy.rgb * Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
                     if (fibrous) throughput *= fibers.y;
                 } else {
+                    clearView = false;
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
                     float pSSS = sssFactor * 0.46f;

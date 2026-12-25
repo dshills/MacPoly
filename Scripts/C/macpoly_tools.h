@@ -597,6 +597,7 @@ typedef struct {
     mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
     mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
     mp_number folds; /* How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
+    mp_number glow; /* Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
     mp_number gradient; /* A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
     mp_doubles ink_color; /* The color of the lines. Linear red, green and blue, 0 to 1. */
     mp_number inner_line; /* Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
@@ -638,6 +639,7 @@ static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_mate
     mp_set_number(&w, "foldShade", settings.fold_shade);
     mp_set_number(&w, "foldSize", settings.fold_size);
     mp_set_number(&w, "folds", settings.folds);
+    mp_set_number(&w, "glow", settings.glow);
     mp_set_number(&w, "gradient", settings.gradient);
     mp_set_numbers(&w, "inkColor", settings.ink_color);
     mp_set_number(&w, "innerLine", settings.inner_line);
@@ -4449,6 +4451,7 @@ typedef struct {
     mp_number anamorphic_glare; /* Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
     mp_flag bloom_enabled; /* Enable linear HDR physically-based bloom. */
     mp_number bloom_intensity; /* Bloom blend strength [0..2]. */
+    mp_number bloom_spread; /* How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern. */
     mp_number bloom_threshold; /* Linear HDR luminance threshold for bloom [0.1..10]. */
     mp_number chromatic_aberration; /* Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
     const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook. */
@@ -4469,6 +4472,7 @@ static inline mp_tool_reply mp_tool_configure_post_process(mp_scene *scene, mp_t
     mp_set_number(&w, "anamorphicGlare", settings.anamorphic_glare);
     mp_set_flag(&w, "bloomEnabled", settings.bloom_enabled);
     mp_set_number(&w, "bloomIntensity", settings.bloom_intensity);
+    mp_set_number(&w, "bloomSpread", settings.bloom_spread);
     mp_set_number(&w, "bloomThreshold", settings.bloom_threshold);
     mp_set_number(&w, "chromaticAberration", settings.chromatic_aberration);
     mp_set_text(&w, "colorLook", settings.color_look);

@@ -2459,29 +2459,29 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
                 enc.endEncoding()
             }
-            // Horizontal blur: bloomHalfA -> bloomHalfB
-            uniforms.params1.z = scale
-            uniforms.params1.w = 0.0
-            if let enc = commandBuffer.makeComputeCommandEncoder() {
-                enc.label = "MacPoly.Post.BloomBlurH"
-                enc.setComputePipelineState(pipelines.postBloomBlurPipeline)
-                enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
-                enc.setTexture(bloomHalfA, index: 0)
-                enc.setTexture(bloomHalfB, index: 1)
-                enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
-                enc.endEncoding()
+            // Each round blurs from A to B and back. One round of step 1 is the narrow glow. Wider ones double the step, which
+            // smooths far without more samples, and stop where the glow has the width that was asked for.
+            let wanted = Float(pp.bloomSpread) * Float(height) / 4, one: Float = 3.38
+            var steps = [scale]
+            if wanted > one * scale {
+                var next: Float = 2, sum: Float = 1
+                while one * scale * sum.squareRoot() < wanted, steps.count < 9 { steps.append(scale * next); sum += next * next; next *= 2 }
+                let fit = wanted / (one * scale * sum.squareRoot())
+                steps = steps.map { max($0 * fit, scale) }
             }
-            // Vertical blur: bloomHalfB -> bloomHalfA
-            uniforms.params1.z = 0.0
-            uniforms.params1.w = scale
-            if let enc = commandBuffer.makeComputeCommandEncoder() {
-                enc.label = "MacPoly.Post.BloomBlurV"
-                enc.setComputePipelineState(pipelines.postBloomBlurPipeline)
-                enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
-                enc.setTexture(bloomHalfB, index: 0)
-                enc.setTexture(bloomHalfA, index: 1)
-                enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
-                enc.endEncoding()
+            for step in steps {
+                for (label, way, from, to) in [("MacPoly.Post.BloomBlurH", SIMD2<Float>(step, 0), bloomHalfA, bloomHalfB), ("MacPoly.Post.BloomBlurV", SIMD2<Float>(0, step), bloomHalfB, bloomHalfA)] {
+                    uniforms.params1.z = way.x
+                    uniforms.params1.w = way.y
+                    guard let enc = commandBuffer.makeComputeCommandEncoder() else { continue }
+                    enc.label = label
+                    enc.setComputePipelineState(pipelines.postBloomBlurPipeline)
+                    enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
+                    enc.setTexture(from, index: 0)
+                    enc.setTexture(to, index: 1)
+                    enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
+                    enc.endEncoding()
+                }
             }
         }
 

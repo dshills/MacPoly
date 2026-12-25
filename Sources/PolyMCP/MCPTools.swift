@@ -1175,6 +1175,7 @@ internal struct MCPToolRegistry: Sendable {
                     "bloomEnabled": MCPSchemaBuilder.boolean("Enable linear HDR physically-based bloom."),
                     "bloomThreshold": MCPSchemaBuilder.number("Linear HDR luminance threshold for bloom [0.1..10]."),
                     "bloomIntensity": MCPSchemaBuilder.number("Bloom blend strength [0..2]."),
+                    "bloomSpread": MCPSchemaBuilder.number("How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern."),
                     "fxaaEnabled": MCPSchemaBuilder.boolean("Enable FXAA 3.11 post-tonemap edge anti-aliasing."),
                     "vignetteIntensity": MCPSchemaBuilder.number("Subtle radial studio vignette [0..1]."),
                     "toneMapper": MCPSchemaBuilder.string("View transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
@@ -9514,6 +9515,7 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["ssaoRadius"]?.doubleValue { env.postProcess.ssaoRadius = max(0.05, min(4.0, v)) }
         if let v = args["bloomEnabled"]?.boolValue { env.postProcess.bloomEnabled = v }
         if let v = args["bloomThreshold"]?.doubleValue { env.postProcess.bloomThreshold = max(0.1, min(10.0, v)) }
+        if let v = args["bloomSpread"]?.doubleValue { env.postProcess.bloomSpread = max(0.0, min(0.5, v)) }
         if let v = args["bloomIntensity"]?.doubleValue { env.postProcess.bloomIntensity = max(0.0, min(2.0, v)) }
         if let v = args["fxaaEnabled"]?.boolValue { env.postProcess.fxaaEnabled = v }
         if let v = args["vignetteIntensity"]?.doubleValue { env.postProcess.vignetteIntensity = max(0.0, min(1.0, v)) }
@@ -9548,6 +9550,7 @@ internal struct MCPToolRegistry: Sendable {
             "bloomEnabled": .bool(pp.bloomEnabled),
             "bloomThreshold": .double(pp.bloomThreshold),
             "bloomIntensity": .double(pp.bloomIntensity),
+            "bloomSpread": .double(pp.bloomSpread),
             "fxaaEnabled": .bool(pp.fxaaEnabled),
             "vignetteIntensity": .double(pp.vignetteIntensity),
             "toneMapper": .string(pp.toneMapper.rawValue),

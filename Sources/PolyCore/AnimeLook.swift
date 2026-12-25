@@ -46,6 +46,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public var bounce = 0.4
     public var contact = 0.6
     public var contactSize = 0.05
+    public var glow = 0.0
     public var ink = SIMD3(0.014, 0.006, 0.008)
     /// Draw a line where this material meets another one on the same object. Both materials have to agree.
     public var borders = true
@@ -131,7 +132,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     }
 
     /// Settings that came later, with the value a project without them has.
-    public static let later = ["innerTint": 0.0, "speckle": 0.0, "speckleSize": 0.006, "lampLight": 1.0, "bounce": 0.0, "contact": 0.0, "contactSize": 0.05]
+    public static let later = ["innerTint": 0.0, "speckle": 0.0, "speckleSize": 0.006, "lampLight": 1.0, "bounce": 0.0, "contact": 0.0, "contactSize": 0.05, "glow": 0.0]
 
     public static var settings: [Setting] { [
         .init(key: "shadowEdge", path: \.shadowEdge, range: -1...1, title: "Shadow start",
@@ -166,6 +167,8 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         .init(key: "bounce", path: \.bounce, range: 0...1, title: "Bounce light", help: "Warm light from the ground on the shadow side."),
         .init(key: "contact", path: \.contact, range: 0...1, title: "Soft shade", help: "Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth."),
         .init(key: "contactSize", path: \.contactSize, range: 0.001...10, title: "Shade reach", help: "How far the soft shade reaches, in meters.", meters: true),
+        .init(key: "glow", path: \.glow, range: 0...4, title: "Glow",
+              help: "Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it."),
     ] }
 
     public struct Tint {
@@ -211,6 +214,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     /// The record for the shaders. `center` and `half` describe the part that has this material, in the object's own space.
     public func record(center: SIMD3<Double>, half: SIMD3<Double>, material: UInt32 = 0) -> [SIMD2<UInt32>] {
         let flags = UInt32(tones) | shine.code << 4 | (borders ? 1 << 8 : 0) | UInt32((min(max(innerTint, 0), 1) * 255).rounded()) << 16
+            | UInt32((min(max(glow, 0), 4) / 4 * 255).rounded()) << 24
         let values = [shadow.x, shadow.y, shadow.z, accent.x, accent.y, accent.z, shadowEdge, accentEdge, softness, receivedShadow,
                       shineStrength, shineSize, rim, rimWidth, calm, paper, line, innerLine, folds, ink.x, ink.y, ink.z,
                       center.x, center.y, center.z, half.x, half.y, half.z, fade, gradient, foldShade, foldSize, speckle, speckleSize, lampLight, bounce, contact, contactSize]

@@ -817,6 +817,8 @@ pub struct MaterialAnimeTool<'a> {
     pub fold_size: Option<f64>,
     /// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
     pub folds: Option<f64>,
+    /// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+    pub glow: Option<f64>,
     /// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
     pub gradient: Option<f64>,
     /// The color of the lines. Linear red, green and blue, 0 to 1.
@@ -880,6 +882,7 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("foldShade", &self.fold_shade);
         out.optional("foldSize", &self.fold_size);
         out.optional("folds", &self.folds);
+        out.optional("glow", &self.glow);
         out.optional("gradient", &self.gradient);
         out.optional("inkColor", &self.ink_color);
         out.optional("innerLine", &self.inner_line);
@@ -6139,6 +6142,8 @@ pub struct ConfigurePostProcessTool<'a> {
     pub bloom_enabled: Option<bool>,
     /// Bloom blend strength \[0..2\].
     pub bloom_intensity: Option<f64>,
+    /// How far the glow reaches, as a share of the picture height \[0..0.5\]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
+    pub bloom_spread: Option<f64>,
     /// Linear HDR luminance threshold for bloom \[0.1..10\].
     pub bloom_threshold: Option<f64>,
     /// Radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
@@ -6171,6 +6176,7 @@ impl Fields for ConfigurePostProcessTool<'_> {
         out.optional("anamorphicGlare", &self.anamorphic_glare);
         out.optional("bloomEnabled", &self.bloom_enabled);
         out.optional("bloomIntensity", &self.bloom_intensity);
+        out.optional("bloomSpread", &self.bloom_spread);
         out.optional("bloomThreshold", &self.bloom_threshold);
         out.optional("chromaticAberration", &self.chromatic_aberration);
         out.optional("colorLook", &self.color_look);
