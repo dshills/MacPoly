@@ -578,6 +578,9 @@ targets:
       # Read from the test's own bundle, because macOS asks before an app reads a removable drive.
       - path: Fixtures/Parity/usd/motion.usda
         buildPhase: resources
+      - path: Fixtures/Parity/cad
+        type: group
+        buildPhase: resources
     dependencies:
       - target: MacPoly
 
