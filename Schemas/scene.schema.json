@@ -1715,7 +1715,17 @@
                   "type": { "const": "reduced" }, "ratio": { "type": "number", "minimum": 0.02, "maximum": 0.99 }, "preserveBoundaries": { "type": "boolean" } } },
                 { "type": "object", "required": ["type", "objectID"], "properties": {
                   "type": { "const": "authored" }, "objectID": { "$ref": "#/$defs/uuid" } } }
-              ] }
+              ] },
+              "picture": {
+                "description": "The authored object is a set of flat cards drawn from the owner. Requires the far-pictures.v1 package feature.",
+                "type": "object", "required": ["cards", "fromAbove", "pixels", "madeFrom"],
+                "properties": {
+                  "cards": { "description": "Upright cards, each with a picture for its front and its back.", "type": "integer", "minimum": 1, "maximum": 3 },
+                  "fromAbove": { "description": "One more card for a camera that looks down.", "type": "boolean" },
+                  "pixels": { "description": "Points of the images along the longest side of the object.", "type": "integer", "minimum": 16, "maximum": 8192 },
+                  "madeFrom": { "description": "Fingerprint of the look that was drawn. A different one marks the cards as out of date.", "type": "string" }
+                }
+              }
             }
           }
         },

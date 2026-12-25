@@ -2557,6 +2557,22 @@ static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_g
 }
 
 typedef struct {
+    mp_texts objects; /* Required. Mesh objects, each drawn on its own. */
+    mp_number below; /* Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images. */
+    mp_integer cards; /* Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round. */
+    mp_flag from_above; /* Add a card for a camera that looks down. Default false. */
+} mp_tool_game_asset_far_picture_settings;
+/* Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step. */
+static inline mp_tool_reply mp_tool_game_asset_far_picture(mp_scene *scene, mp_tool_game_asset_far_picture_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_number(&w, "below", settings.below);
+    mp_set_integer(&w, "cards", settings.cards);
+    mp_set_flag(&w, "fromAbove", settings.from_above);
+    return mp_tool(scene, "game_asset_far_picture", mp_end(&w));
+}
+
+typedef struct {
     mp_texts objects; /* Required. Mesh objects, each fitted on its own. */
     mp_flag keep_others; /* Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all. */
     mp_integer limit; /* Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough. */

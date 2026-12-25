@@ -72,6 +72,21 @@ An image with more points than the screen can show costs memory and looks no bet
 
 Agents set the pixels with `screenPixels` in `game_asset_set`, see `textureMB` and `tooBig` in `game_asset_check`, and bring the images down with `game_asset_textures`. The setting is saved under the `screen-size.v1` feature.
 
+## Far-away pictures
+
+A tree at the end of the road covers a few pixels. **Add > Far-Away Picture** draws the object from several sides onto flat cards and uses them as the last detail level. Other programs call them impostors or billboards. The cards are an ordinary mesh with ordinary images, so they travel wherever detail levels do, without a special shader.
+
+- **Two upright cards** cross each other, with a picture for each of their four sides. That makes 8 triangles. One card suits a sign or a fence, three suit a round tree. **Card From Above** adds one for a camera that looks down.
+- **What the pictures hold:** color, outline, roughness, metal, small bumps, the shade of baked corners, and glow. They hold no light, so a game lights the cards like the object. Baked light is left out.
+- **Outlines** are cut at half coverage. The cut moves a little so that thin railings and twigs keep the area they really cover. See-through surfaces are drawn as a fine pattern that averages out.
+- **Size:** the pictures have as many points as the object covers pixels at the size where the cards take over, on a screen of 1080 lines. Points left over in the image make them sharper.
+- **Out of date** appears when the shape, a material, an image, the scale or the way up changes, or when the cards take over at a much larger size. The round arrow draws them again and keeps the same object, mesh and material.
+- The cards stand beside the object, hidden in renders. A flat side, such as the edge of a sign, gets no card.
+- **Godot** builds its own detail levels on import and shows only LOD0 of a file, so it does not use the cards by itself. Export the card object on its own, and set Visibility Range on both nodes in Godot.
+- **Limits:** cards show steps when a camera circles the object closely, so keep them small on screen. Parts that hang below an object as separate objects are not drawn. Join them first. A pose is not drawn either, only the object at rest. Patterns with a real size in meters become one color. Glass is drawn as if it were half there.
+
+Agents and scripts use `game_asset_far_picture`. `game_asset_check` lists `farPicture` under `outOfDate`. How the cards were drawn is saved under the `far-pictures.v1` feature.
+
 ## Join plain colors into one material
 
 A game draws an object once for every material on it. A low-poly figure with nine plain colors takes nine draw calls. **Join plain colors into one material** in the export window puts the colors into one small picture, points the texture coordinates at them and writes one material. It is off by default, and the window says what it would save. Only the file changes.

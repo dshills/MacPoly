@@ -211,6 +211,8 @@ A box, sphere or capsule that follows its mesh adds the required feature `follow
 
 A Game Asset with its own value for **Closest on screen** adds the required feature `screen-size.v1`, also with reader 1.17.0. The default of 1080 pixels is not written.
 
+A far-away picture adds the required feature `far-pictures.v1`, also with reader 1.17.0. It keeps how the cards were drawn. The cards themselves are an ordinary object that every version can show.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

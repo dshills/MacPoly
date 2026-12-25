@@ -8,6 +8,7 @@ struct GameAssetSection: View {
     let object: SceneObject
     @State private var busy = false
     @State private var isOutdated = false
+    @State private var isPictureOutdated = false
     @State private var budget = TextureBudget()
 
     private var spec: GameAssetSpec { object.gameAsset ?? GameAssetSpec() }
@@ -64,6 +65,11 @@ struct GameAssetSection: View {
                         ForEach(candidates, id: \.id) { mesh in Button(mesh.name) { addLevel { _ in .authored(mesh.id) } } }
                     }
                     .disabled(candidates.isEmpty)
+                    if !spec.hasFarPicture {
+                        Divider()
+                        Button("Far-Away Picture") { drawFarPicture() }
+                            .accessibilityIdentifier("macpoly.inspector.gameAsset.farPicture")
+                    }
                 } label: { Label("Add", systemImage: "plus") }
                 .controlSize(.mini).fixedSize()
                 .disabled(spec.levels.count >= GameAssetSpec.maximumLevels)
@@ -74,7 +80,7 @@ struct GameAssetSection: View {
             }
             ForEach(Array(spec.levels.enumerated()), id: \.element.id) { index, level in
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack {
+                    if let picture = level.picture { farPicture(index, level, picture) } else { HStack {
                         Text("LOD\(index + 1)").font(.caption.monospacedDigit())
                         switch level.source {
                         case .reduced(let ratio, let preserve):
@@ -97,7 +103,7 @@ struct GameAssetSection: View {
                         } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).fixedSize()
                         .accessibilityLabel("LOD\(index + 1) actions")
-                    }
+                    } }
                     PercentField(title: "Below", value: level.screenCoverage) { value in edit { $0.levels[index].screenCoverage = value } }
                         .help("Shown when the object is smaller than this share of the screen height")
                 }
@@ -111,13 +117,86 @@ struct GameAssetSection: View {
     }
 
     private func addLevel(_ source: (Double) -> DetailLevel.Source) {
-        let last = spec.levels.last
+        // Far-away pictures stay behind the levels that have a shape.
+        let place = spec.levels.firstIndex { $0.picture != nil } ?? spec.levels.count
+        let before = place > 0 ? spec.levels[place - 1].screenCoverage : 1
+        let after = place < spec.levels.count ? spec.levels[place].screenCoverage : spec.cullCoverage
         var ratio = 1.0
         for case .reduced(let value, _) in spec.levels.map(\.source) { ratio = min(ratio, value) }
-        // Stay between the previous level and the size at which the object disappears.
-        let coverage = max((last?.screenCoverage ?? 1) / 2, ((last?.screenCoverage ?? 1) + spec.cullCoverage) / 2)
+        // Stay between the previous level and the next, or the size at which the object disappears.
+        let coverage = max(before / 2, (before + after) / 2)
         let level = DetailLevel(source: source(ratio / 2), screenCoverage: coverage)
-        edit { $0.levels.append(level) }
+        edit { $0.levels.insert(level, at: place) }
+    }
+
+    // MARK: - Far-away picture
+
+    private func farPicture(_ index: Int, _ level: DetailLevel, _ picture: FarPicture) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            if let sheet = cardImage(level) {
+                Image(nsImage: sheet).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .padding(4).frame(width: 54, height: 44)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Far-Away Picture").lineLimit(1).minimumScaleFactor(0.85)
+                if isPictureOutdated {
+                    Label("Out of date", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(1)
+                        .help("The object looks different now, or appears larger than its cards were drawn for")
+                } else {
+                    let count = picture.cards + (picture.fromAbove ? 1 : 0)
+                    Text("LOD\(index + 1), \(count) \(count == 1 ? "card" : "cards")").monospacedDigit()
+                        .foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Button { drawFarPicture() } label: { Image(systemName: "arrow.clockwise").font(.caption2) }
+                .buttonStyle(.plain).foregroundStyle(isPictureOutdated ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .help("Draw the cards again from the object as it is now").accessibilityLabel("Draw the far-away picture again")
+            Menu {
+                Picker("Upright Cards", selection: Binding(get: { picture.cards }, set: { drawFarPicture(cards: $0) })) {
+                    ForEach(Array(FarPicture.cardRange), id: \.self) { Text($0 == 1 ? "1 Card" : "\($0) Cards").tag($0) }
+                }
+                Toggle("Card From Above", isOn: Binding(get: { picture.fromAbove }, set: { drawFarPicture(fromAbove: $0) }))
+                Divider()
+                Button("Remove", role: .destructive) { removeFarPicture(level) }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("Far-away picture actions")
+        }
+        .help("Flat cards that show the object from several sides. They cost a game almost nothing.")
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.inspector.gameAsset.farPictureRow")
+        .task(id: Moment(object: object.id, revision: editor.snapshot.revision)) { await lookForNewLook() }
+    }
+
+    private func cardImage(_ level: DetailLevel) -> NSImage? {
+        guard let id = level.source.objectID, let slots = editor.snapshot.objects[id]?.kind.meshData?.materialSlots, let material = slots.first.flatMap({ $0 }),
+              let binding = editor.snapshot.materials[material]?.baseColorTexture else { return nil }
+        return editor.snapshot.images[binding.imageID].flatMap { NSImage(data: $0.encodedBytes) }
+    }
+
+    private func drawFarPicture(cards: Int? = nil, fromAbove: Bool? = nil) {
+        run { snapshot, owner in try FarPictureMaker.command(for: owner, cards: cards, fromAbove: fromAbove, in: snapshot) }
+    }
+
+    private func removeFarPicture(_ level: DetailLevel) {
+        var copy = spec
+        copy.levels.removeAll { $0.id == level.id }
+        if copy.levels.isEmpty { copy.cullCoverage = 0 }
+        var commands = [DocumentCommand.setGameAsset(objectID: object.id, spec: copy.isEmpty ? nil : copy)]
+        if let cards = level.source.objectID, editor.snapshot.objects[cards] != nil { commands.append(.deleteObjects(objectIDs: [cards], keepChildren: true)) }
+        _ = editor.commit(.batch(commands: commands, label: "Remove Far-Away Picture"))
+    }
+
+    /// Waits for a pause, because looking evaluates the mesh.
+    private func lookForNewLook() async {
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        let snapshot = editor.snapshot, owner = object.id
+        let found = await Task.detached(priority: .utility) { FarPictureMaker.isOutdated(owner, in: snapshot) }.value
+        if !Task.isCancelled { isPictureOutdated = found }
     }
 
     private func makeEditable(_ id: UUID) {

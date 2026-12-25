@@ -39,6 +39,8 @@ public struct GameAssetRealization: Sendable {
     public private(set) var errors = [DiagnosticItem]()
     /// Owners whose mesh changed after their hulls were fitted.
     public private(set) var outdated = Set<ObjectID>()
+    /// Owners that look different from their far-away pictures.
+    public private(set) var outdatedPictures = Set<ObjectID>()
     private var unlitMaterials = [MaterialID: MaterialID]()
 
     /// - Parameter collisionBesideOwner: Place collision next to the owner instead of below it.
@@ -69,6 +71,10 @@ public struct GameAssetRealization: Sendable {
             if spec.hasOutdatedHulls(for: base) {
                 outdated.insert(id)
                 warn(owner, "changed after its collision was fitted. Fit it again with the round arrow in Game Asset, or with game_asset_hollow.")
+            }
+            if spec.hasFarPicture, FarPictureMaker.isOutdated(id, in: source, evaluator: evaluator) {
+                outdatedPictures.insert(id)
+                warn(owner, "changed after its far-away picture was drawn. Draw it again with the round arrow in Game Asset, or with game_asset_far_picture.")
             }
             let around = spec.collisions.contains(where: \.followsMesh) ? Self.points(base) : []
             for (offset, stored) in spec.collisions.enumerated() {
@@ -280,7 +286,7 @@ public struct GameAssetRealization: Sendable {
             transform.scale = other.transform.scale / owner.transform.scale
             let old = base.bounds, new = mesh.bounds.transformed(by: transform.matrix)
             let size = simd_length(old.max - old.min)
-            if simd_distance((old.min + old.max) / 2, (new.min + new.max) / 2) > size * 0.25
+            if level.picture == nil, simd_distance((old.min + old.max) / 2, (new.min + new.max) / 2) > size * 0.25
                 || abs(simd_length(new.max - new.min) - size) > size * 0.25 {
                 warn(owner, "LOD\(index) from ‘\(other.name)’ differs in size or pivot. Apply its transform so both meshes share one origin.")
             }

@@ -87,7 +87,10 @@ extension MCPToolRegistry {
             let object = try resolveMeshObject(id.uuidString, in: scene).0
             var spec = object.gameAsset ?? GameAssetSpec()
             if let given = args["levels"] {
+                let known = spec.levels
                 spec.levels = try assetLevels(given, in: scene)
+                // Naming the same cards again keeps what is known about them.
+                for i in spec.levels.indices { spec.levels[i].picture = known.first { $0.picture != nil && $0.source == spec.levels[i].source }?.picture }
                 if spec.levels.isEmpty { spec.cullCoverage = 0 }
             }
             if let given = args["hideBelow"] {
@@ -251,6 +254,9 @@ extension MCPToolRegistry {
                     case .reduced(let ratio, _): entry["share"] = .double(ratio)
                     case .authored(let id): entry["object"] = .string(scene.objects[id]?.name ?? "")
                     }
+                    if let picture = level.picture {
+                        entry["farPicture"] = .object(["cards": .int(Int64(picture.cards)), "fromAbove": .bool(picture.fromAbove), "pixels": .int(Int64(picture.pixels))])
+                    }
                     if let levels = built?.levels, levels.indices.contains(index) { entry["triangles"] = triangles(levels[index].objectID) }
                     return .object(entry)
                 }),
@@ -260,7 +266,7 @@ extension MCPToolRegistry {
             ]
             item["triangles"] = triangles(id)
             let bakes = old.filter { $0.objectIDs.contains(id) }
-            let late = (made.outdated.contains(id) ? ["collision"] : []) + (bakes.contains { !$0.isLight } ? ["textures"] : []) + (bakes.contains(where: \.isLight) ? ["light"] : [])
+            let late = (made.outdated.contains(id) ? ["collision"] : []) + (made.outdatedPictures.contains(id) ? ["farPicture"] : []) + (bakes.contains { !$0.isLight } ? ["textures"] : []) + (bakes.contains(where: \.isLight) ? ["light"] : [])
             if !late.isEmpty { item["outOfDate"] = .array(late.map { .string($0) }) }
             if spec.cullCoverage > 0 { item["hideBelow"] = .double(spec.cullCoverage) }
             if let pixels = spec.screenPixels { item["screenPixels"] = .int(Int64(pixels)) }

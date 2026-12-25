@@ -37,6 +37,8 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
     public var isEmpty: Bool { !hasParts && screenPixels == nil }
     /// Whether there is anything to export beside the object itself.
     public var hasParts: Bool { !levels.isEmpty || !collisions.isEmpty }
+    /// Whether a level shows flat cards drawn from the object.
+    public var hasFarPicture: Bool { levels.contains { $0.picture != nil } }
     public var hasFittedHulls: Bool { collisions.contains { $0.geometry.isFittedHull } }
 
     /// True when the mesh changed after the hulls were fitted. Projects from before this was noted say false.
@@ -107,6 +109,7 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
         guard levels.count <= Self.maximumLevels, collisions.count <= Self.maximumCollisions else {
             throw fail("Use at most \(Self.maximumLevels) extra detail levels and \(Self.maximumCollisions) collision shapes.")
         }
+        guard levels.count(where: { $0.picture != nil }) <= 1 else { throw fail("Use one far-away picture.") }
         guard Set(levels.map(\.id)).count == levels.count, Set(collisions.map(\.id)).count == collisions.count else {
             throw fail("Duplicate detail level or collision ID.")
         }
@@ -123,6 +126,11 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
             previous = level.screenCoverage
             if case .reduced(let ratio, _) = level.source, !(ratio.isFinite && (0.02...0.99).contains(ratio)) {
                 throw fail("LOD\(index + 1) needs a triangle ratio from 0.02 to 0.99.")
+            }
+            if let picture = level.picture {
+                guard level.source.objectID != nil, FarPicture.cardRange.contains(picture.cards), Self.screenPixelRange.contains(picture.pixels) else {
+                    throw fail("LOD\(index + 1) needs an object with 1 to 3 cards for its far-away picture.")
+                }
             }
         }
         let authored = levels.compactMap(\.source.objectID)
@@ -161,11 +169,35 @@ public struct DetailLevel: Codable, Hashable, Sendable, Identifiable {
     /// This level replaces the previous one when the object's bounds cover less than
     /// this fraction of the screen height.
     public var screenCoverage: Double
+    /// Set when the authored object is a set of flat cards that MacPoly drew from the owner.
+    public var picture: FarPicture?
 
-    public init(id: UUID = UUID(), source: Source, screenCoverage: Double) {
+    public init(id: UUID = UUID(), source: Source, screenCoverage: Double, picture: FarPicture? = nil) {
         self.id = id
         self.source = source
         self.screenCoverage = screenCoverage
+        self.picture = picture
+    }
+}
+
+/// Flat cards with pictures of an object from several sides, which stand in for it far away. This remembers how they were drawn.
+public struct FarPicture: Codable, Hashable, Sendable {
+    public static let cardRange = 1...3
+
+    /// Upright cards, each with a picture for its front and its back.
+    public var cards: Int
+    /// One more card for a camera that looks down.
+    public var fromAbove: Bool
+    /// Points of the images along the longest side of the object.
+    public var pixels: Int
+    /// Fingerprint of the look that was drawn. Another one means that the cards are out of date.
+    public var madeFrom: String
+
+    public init(cards: Int, fromAbove: Bool, pixels: Int, madeFrom: String) {
+        self.cards = cards
+        self.fromAbove = fromAbove
+        self.pixels = pixels
+        self.madeFrom = madeFrom
     }
 }
 

@@ -2888,6 +2888,23 @@ func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error)
 	return t.scene.Tool("game_asset_export", settings)
 }
 
+// GameAssetFarPictureTool holds the settings of Tools.GameAssetFarPicture.
+type GameAssetFarPictureTool struct {
+	// Mesh objects, each drawn on its own.
+	Objects []string `json:"objects"`
+	// Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images.
+	Below *float64 `json:"below,omitempty"`
+	// Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round.
+	Cards *int `json:"cards,omitempty"`
+	// Add a card for a camera that looks down. Default false.
+	FromAbove *bool `json:"fromAbove,omitempty"`
+}
+
+// GameAssetFarPicture: Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+func (t Tools) GameAssetFarPicture(settings GameAssetFarPictureTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_far_picture", settings)
+}
+
 // GameAssetHollowTool holds the settings of Tools.GameAssetHollow.
 type GameAssetHollowTool struct {
 	// Mesh objects, each fitted on its own.

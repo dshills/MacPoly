@@ -2084,6 +2084,17 @@ export interface GameAssetExportTool {
   readonly overwrite?: boolean;
 }
 
+export interface GameAssetFarPictureTool {
+  /** Mesh objects, each drawn on its own. */
+  readonly objects: readonly string[];
+  /** Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images. */
+  readonly below?: number;
+  /** Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round. */
+  readonly cards?: number;
+  /** Add a card for a camera that looks down. Default false. */
+  readonly fromAbove?: boolean;
+}
+
 export interface GameAssetHollowTool {
   /** Mesh objects, each fitted on its own. */
   readonly objects: readonly string[];
@@ -7758,6 +7769,11 @@ export class Tools {
   /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
+  }
+
+  /** Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step. */
+  gameAssetFarPicture(settings: GameAssetFarPictureTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_far_picture", settings);
   }
 
   /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step. */
