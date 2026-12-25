@@ -486,78 +486,93 @@ def label(path, width=360, height=230):
 
 
 # ---- Crust -------------------------------------------------------------------------
-CRUST_WIDE, CRUST_DEEP, CRUST_STRIPS = 1024, 128, 10  # nine turns of dough, and one strip for loose sheets
+CRUST_WIDE, CRUST_DEEP, CRUST_STRIPS = 1280, 144, 11  # the middle turn takes two strips, the other eight turns one each, and one is for loose sheets
 
 
-def crust_uv(strip, u, q): return (.004 + .992 * clamp(u), (strip + .02 + .96 * clamp(q)) / CRUST_STRIPS)
+def crust_uv(part, u, q):
+    """part 0 is the middle turn, 1 to 8 are the others, 9 the loose sheets."""
+    return .004 + .992 * clamp(u), (.02 + 1.96 * clamp(q) if part == 0 else part + 1.02 + .96 * clamp(q)) / CRUST_STRIPS
 
 
 def crust(folder):
-    """Every turn of dough gets a strip: U runs round it, V from under the turn before to its own lip."""
+    """U runs round a turn, V across it, from under the turn before to its own lip.
+    Every layer line is a tear of its own: a small step with a torn pale edge and a thin shadow. Contour lines of a noise would look like wood."""
     width, deep, height = CRUST_WIDE, CRUST_DEEP, CRUST_DEEP * CRUST_STRIPS
     rng, total = random.Random(8), width * height
     h, stain, rough = array("f", bytes(4 * total)), array("f", bytes(4 * total)), array("f", bytes(4 * total))
-    for _ in range(1500):  # blisters, most of them tiny
-        r = rng.triangular(1.6, 9, 2.4)
-        def blister(i, d, k=rng.uniform(.5, 1.2)):
-            h[i] += k * r * .55 * (1 - d * d) ** .7
-            stain[i] += .10 * k * (1 - d * d) - (.10 * k if d > .8 else 0)
-        spot(h, width, height, rng.randrange(width), rng.randrange(height), r * rng.uniform(1, 2.2), r, rng.uniform(-.3, .3), blister)
-    for _ in range(170):  # flakes of the top layer that baked darker, or came off and left a pale place
-        r, k = rng.triangular(3, 13, 5), rng.choice((.08, .06, -.06, -.09))
-        def flake(i, d, k=k, cut_=rng.uniform(.75, .95)):
-            if d < cut_: stain[i] += k; h[i] += 2.0 if k > 0 else -1.8
-            elif k > 0: stain[i] -= .08
-        spot(h, width, height, rng.randrange(width), rng.randrange(height), r * rng.uniform(2.5, 6), r * rng.uniform(.4, .7), rng.uniform(-.12, .12), flake)
-    # Every turn has its own seam: how wide it is, how much it slants, and how dark the ridge after it bakes. The tips are the darkest.
-    bands = [(rng.uniform(.10, .19), rng.uniform(-.08, .08), rng.uniform(-.03, .03) + .045 * ((k + 1) // 2 if k < 9 else 0), rng.uniform(0, tau)) for k in range(CRUST_STRIPS)]
-    stops = hexes("fbeac0 f5d797 eebd6c e2a04a cd8234 ae6424 87471a 5c2d12")
+    parts = [(0, 2 * deep)] + [((k + 1) * deep, (k + 2) * deep) for k in range(1, 10)]
+    reach = range(-13, 6)
+    profile = []  # for each quarter of a pixel: height and tone across a tear
+    for f in range(4):
+        profile.append([(exp(e / 5.0), -1.15 * exp(e / 1.9)) if e <= 0 else (-.45 * exp(-e / 1.6), exp(-((e - .7) / 1.2) ** 2)) for e in (d - f / 4 for d in reach)])
+    def tear(x0, y0, long, slope, step, dark, side, low, high):
+        bow, turns, start, jag, mark = rng.uniform(.5, 3.2), rng.uniform(.4, 1.3), rng.uniform(0, tau), 0.0, rng.uniform(0, 900)
+        for i in range(int(long)):
+            strong = min(1.0, i / (.18 * long), (long - i) / (.18 * long)) * smoothstep(-.42, -.12, noise(i * .035, mark))  # it breaks off and goes on
+            jag = clamp(jag + rng.uniform(-.55, .55), -1.7, 1.7)
+            if strong < .04: continue
+            y = y0 + slope * (i - long / 2) + bow * sin(tau * turns * i / long + start) + jag
+            whole = int(y)
+            shape, x = profile[int((y - whole) * 4)], (x0 + i) % width
+            for d, (up, tone_) in zip(reach, shape):
+                yy = whole + d * side
+                if low <= yy < high:
+                    at = yy * width + x
+                    h[at] += step * strong * up; stain[at] += dark * strong * tone_
+    for part, (low, high) in enumerate(parts):
+        size = high - low
+        for _ in range({0: 620, 9: 210}.get(part, 340)):
+            pick = rng.random()  # most of them close to the lip, like the pages of a book
+            v = 1 - .24 * rng.random() ** 1.5 if pick < .46 else .05 + .22 * rng.random() if pick < .64 else rng.uniform(.2, .85)
+            if part == 0: v = .5 + .5 * v * rng.choice((-1, 1)) if pick < .46 else rng.uniform(.08, .92)
+            near = pick < .46 or part == 9
+            tear(rng.randrange(width), low + v * size, rng.triangular(40, 520, 110) if near else rng.triangular(20, 300, 50), rng.gauss(0, .016), rng.uniform(.6, 1.0 + 2.6 * rng.random() ** 2) * (1.25 if near else .75),
+                 rng.uniform(.05, .10 + .20 * rng.random() ** 2) * (1.15 if near else .85), (1 if v > .5 else -1) if part == 0 else 1 if rng.random() < .85 else -1, low, high)
+    for n in range(4600):  # tiny blisters in the egg wash, and a few big bubbles
+        big = n < 230
+        r, k = (rng.triangular(3.5, 11, 4.5), rng.uniform(.35, .8)) if big else (rng.triangular(.9, 2.8, 1.3), rng.uniform(.5, 1.3))
+        def blister(i, d, k=k, r=r, big=big):
+            h[i] += k * r * .55 * (1 - d * d)
+            stain[i] -= (.05 if big else .13) * k * (1 - d * d)
+        spot(h, width, height, rng.randrange(width), rng.randrange(height), r * rng.uniform(1.2, 1.9), r * .8, rng.uniform(-.2, .2), blister)
+    tints = [.0] + [rng.uniform(-.03, .03) + .035 * ((k + 1) // 2) for k in range(1, 9)] + [0]
+    stops = hexes("f3d79e e8bc72 d89c4a c27e33 a55f21 854516 65300f 48200b")
     table = [tuple(int(c) for c in mix(stops[min(6, int(i / 1023 * 7))], stops[min(6, int(i / 1023 * 7)) + 1], i / 1023 * 7 - min(6, int(i / 1023 * 7)))) for i in range(1024)]
-    plates = [rng.uniform(-1, 1) for _ in range(997)]
-    # Patches as wide as they are high: long thin ones would look like wood.
-    makers = [layer(width, height, *a) for a in ((64, 190, 1), (46, 74, 2), (11, 15, 3), (30, 44, 4), (7, 22, 5), (78, 98, 6), (20, 30, 7), (340, 420, 8), (17, 34, 9))]
+    # A pixel is nearly twice as wide across a turn as along it, so round things are drawn flat.
+    makers = [layer(width, height, *a) for a in ((7, 90, 1), (30, 420, 2), (9, 26, 3), (32, 74, 4), (86, 200, 5), (270, 600, 6), (22, 46, 7))]
     def rows():
         for y in range(height):
-            strip, q = y // deep, (y % deep + .5) / deep
-            wrinkle, lump, blotch, patch, sweep, crackle, butter, fine, sway = (next(m) for m in makers)
-            low, high = (-.5, 1.5) if strip in (7, 8) else (-.3, 1.3)
-            first, slant, tint, phase = bands[strip]
-            ridge = smoothstep(.62, .97, q)
-            if strip == 0: q = .30 + .70 * abs(2 * q - 1)
-            if strip in (7, 8): q *= .93
+            part = max(0, y // deep - 1)
+            low, high = parts[part]
+            q = (y - low + .5) / (high - low)
+            streak, thread, blot, swell, lump, grain, wet = (next(m) for m in makers)
+            first, last = (-.5, 1.5) if part in (7, 8) else (-.3, 1.3)
+            lip = abs(2 * q - 1) if part == 0 else q * .93 if part in (7, 8) else q
+            seam = 1 if part == 0 else q
+            crown = smoothstep(.10, .34, seam) * (1 - .45 * smoothstep(.80, 1, lip))
+            across_ = (.5 + abs(q - .5)) if part == 0 else q  # where the turn stands highest it bakes to chestnut
+            fold = .40 * smoothstep(.10, .02, seam) - .10 * smoothstep(.06, .12, seam) * smoothstep(.30, .15, seam) + .15 * smoothstep(.93, 1, lip)
             start, out = y * width, bytearray(width * 3)
             hs, st, rs = h[start:start + width], stain[start:start + width], rough[start:start + width]
             colors = []
-            for x, (a, l, n, p, sw, c, bu, f, wa) in enumerate(zip(wrinkle, lump, blotch, patch, sweep, crackle, butter, fine, sway)):
-                top = .5 + .62 * sin(pi * (low + (high - low) * x / width))
-                top = 0 if top < 0 else 1 if top > 1 else top
-                place = q + .05 * sw + .04 * wa + slant * (x / width - .5) + .04 * sin(tau * x / width + phase) + .05 * p + .03 * l
-                # The part brushed with egg bakes golden. On both sides the pale layers of the dough lie open.
-                glaze = smoothstep(first, first + .17, place) if strip != 9 else 0
-                bark = 1 - glaze
-                step = (q * (15 if strip != 9 else 7) + 1.7 * sw + 1.6 * wa + .8 * l + .3 * a) % 1
-                t = .27 + .05 * n + .06 * p + .03 * a + .03 * f + st[x] * .6 + glaze * (.08 + tint + .13 * top + .11 * n + .22 * ridge * top)
-                # Thin layers: each ends in a fine ragged line that wanders round the ridge, breaks off and starts again.
-                along = q * 9.5 + 1.2 * wa + 1.0 * sw + .42 * p + .34 * l + .18 * a
-                whole = int(along + 40)
-                leaf_ = along + 40 - whole
-                show = glaze * smoothstep(-.10, .35, bu + .35 * n + .10)
-                t += show * ((.15 if leaf_ < .055 else -.07 * smoothstep(.40, .055, leaf_)) + .055 * plates[(whole * 31 + strip * 101) % 997])
-                t += bark * ((.13 if step < .09 else -.08 * (1 - step) if step < .5 else .05 * step) * (.7 + .5 * p)) - .04 * (1 - top) * bark
-                t += .10 * smoothstep(.06, .0, q)
-                lift = .7 * a + .9 * l + .45 * f + show * 3.0 * leaf_ + hs[x] * (.6 + .4 * bark) + bark * 5.0 * step
-                if -.045 < c < .045 and p + .6 * bu > .22: t += .10; lift -= 1.3  # short cracks
-                t = int(1023 * (0 if t < 0 else 1 if t > 1 else t))
-                colors.append(table[t])
-                hs[x] = lift
-                rs[x] = .80 - glaze * (.17 + .24 * max(0, min(1, .5 + 1.2 * bu + .4 * n))) + .06 * f + (.10 * show if leaf_ < .10 else 0)
+            for x, (a, b, n, s, l, g, w) in enumerate(zip(streak, thread, blot, swell, lump, grain, wet)):
+                top = clamp(.5 + .62 * sin(pi * (first + (last - first) * x / width)))
+                if part == 9: t, shiny = .34 + .20 * smoothstep(.70, 1, q) + .16 * smoothstep(.72, .50, q) + .16 * n + .12 * a + .07 * b + .05 * g + 1.2 * st[x], 0
+                else:
+                    edge = across_ + .16 * n + .09 * w + .055 * s + .03 * l + .05 * a
+                    baked = crown * (smoothstep(.36, .66, edge) * (1 - .55 * smoothstep(.82, 1.0, edge)) if part else .25 + .75 * smoothstep(.62, .86, edge)) * (.22 + .78 * top) * clamp(.80 + .55 * n + .25 * a)
+                    t = .22 + fold + crown * (.08 + tints[part] + .07 * top) + .47 * baked + .045 * a + .075 * b + .05 * s + .04 * l + .05 * g + st[x] * (1 - .3 * baked)
+                    shiny = baked * clamp(.5 + 1.1 * w)
+                hs[x] += 2.0 * s + 1.5 * l + .75 * g
+                rs[x] = .63 - .17 * shiny + .04 * g + .03 * l
+                colors.append(table[int(1023 * clamp(t))])
             for c in range(3): out[c::3] = bytes([v[c] for v in colors])
             h[start:start + width] = hs; rough[start:start + width] = rs
             yield out
     rows_png(folder / "crust.png", width, height, rows())
-    jpeg(folder / "crust.png", 70)
-    bumps(folder / "crust-bumps.png", width, height, h, .12, .12, 54)
-    shine(folder / "crust-shine.png", width, height, rough, 78)
+    jpeg(folder / "crust.png", 62)
+    bumps(folder / "crust-bumps.png", width, height, h, .13, .13, 49)
+    shine(folder / "crust-shine.png", width, height, rough, 55)
 
 
 # ---- Fruit -----------------------------------------------------------------------
@@ -873,7 +888,7 @@ def croissant(seed=3):
         return sizes[way, e] + (lean * cos(a - phase) + .020 * noise(a * 2.2, mark, 1.7) + .009 * noise(a * 7, mark, 5)) * (1 - .55 * e)
     def lift(k, side, q, a):
         """How high the turn stands over the roll: it rises from its seam and ends in a step."""
-        up = .062 * puffs[k, side] * (1 - .20 * k / 4) * (1 + .22 * noise(a * 1.3, k * 5 + side, 3))
+        up = .070 * puffs[k, side] * (1 - .20 * k / 4) * (1 + .22 * noise(a * 1.3, k * 5 + side, 3))
         if k == 0: return up * (1 - .22 * (1 - q) ** 2) - .010 * smoothstep(.86, 1, q)
         up = -.040 * (1 - smoothstep(0, .3, q)) + up * smoothstep(-.05, .72, q) - .010 * smoothstep(.86, 1, q)
         return up * (1 - .95 * smoothstep(.45, .97, q)) if k == 4 else up
@@ -895,7 +910,7 @@ def croissant(seed=3):
                     outer = edge(edges[k], a, side) if k < 4 else 1.0
                     s = side * lerp(inner, outer, q)
                 r = body(s, a) + lift(k, way, q, a)
-                r += noise(s * 9, a * 1.7, tag) * .006 + noise(s * 6, a * 3.4, tag + 9) * .009 - .026 * under
+                r += noise(s * 9, a * 1.7, tag) * .006 + noise(s * 6, a * 3.4, tag + 9) * .009 - .036 * under
                 row.append(place(s - way * .022 * under, a, r))
             rows.append(row)
             v = (.5 + .5 * way * q) if k == 0 else q
@@ -921,7 +936,7 @@ def croissant(seed=3):
                 row = []
                 for j in range(n + 1):
                     a = lerp(low, high, j / n)
-                    out = .010 * (i + 1) * (1 + .75 * noise(a * 2.6, mark, i * 7)) + .012 * noise(a * 8.5, mark, i * 5 + 2) + .006 * rng.uniform(-1, 1) * (q == 1)
+                    out = .0058 * (i + 1) * (1 + .75 * noise(a * 2.6, mark, i * 7)) + .010 * noise(a * 8.5, mark, i * 5 + 2) + .006 * rng.uniform(-1, 1) * (q == 1)
                     s = way * (edge(e, a, way) + lerp(-.035, out, q) * (1 - .30 * e))
                     top = body(s, a) + lift(k, way, 1, a) - thick * (i + .7)
                     curl = .010 * max(0.0, noise(a * 3.4, mark, i * 11 + 4) - .1) * (q == 1) - .003 * q
@@ -929,16 +944,17 @@ def croissant(seed=3):
                 rows.append(row)
             m.rows(rows, lambda r, j, p: crust_uv(9, (offset + .55 * j / n) % 1 if (offset + .55) < 1 else offset * .45 + .55 * j / n, (.04, .5, .97)[r]), flip=way > 0)
     # A few larger flakes that came loose on top.
-    for way, e, a0, wide, long, up in ((1, .17, 1.30, .30, .085, .016), (-1, .17, 1.05, .22, .070, .012), (1, .40, 1.75, .26, .080, .014), (-1, .40, 1.45, .34, .075, .015), (1, .60, 1.2, .30, .06, .012), (-1, .60, 1.9, .3, .06, .010),
-                                       (1, .17, .75, .20, .060, .030), (-1, .17, 1.62, .18, .055, .026), (1, .40, 1.15, .17, .050, .028), (-1, .40, .95, .20, .060, .030), (1, .60, 1.7, .22, .045, .022),
-                                       (1, .17, 1.05, .16, .050, .040), (-1, .17, 1.38, .13, .045, .036), (1, .40, 1.42, .14, .045, .038), (-1, .40, 1.20, .15, .050, .040), (1, .60, 1.42, .13, .040, .030), (-1, .60, 1.35, .14, .040, .032)):
+    for way, e, a0, wide, long, up in ((1, .17, 1.30, .34, .070, .015), (-1, .17, 1.05, .26, .060, .012), (1, .40, 1.75, .30, .065, .013), (-1, .40, 1.45, .38, .060, .012), (1, .60, 1.2, .32, .055, .011), (-1, .60, 1.9, .3, .05, .009),
+                                       (1, .17, .75, .24, .050, .018), (-1, .17, 1.62, .20, .048, .016), (1, .40, 1.15, .20, .045, .017), (-1, .40, .95, .24, .050, .018), (1, .60, 1.7, .22, .042, .014),
+                                       (1, .17, 1.02, .15, .040, .024), (-1, .17, 1.38, .16, .040, .012), (1, .40, 1.42, .17, .040, .022), (-1, .40, 1.20, .18, .042, .012), (1, .60, 1.42, .16, .038, .018), (-1, .60, 1.35, .17, .038, .011),
+                                       (1, .17, .42, .20, .045, .017), (-1, .17, .55, .18, .045, .016), (1, .40, .60, .18, .042, .016), (-1, .40, .40, .18, .042, .016)):
         k, rows = edges.index(e), []
         for q in (0, .35, .7, 1):
             row = []
             for j in range(8):
                 u = j / 7 * 2 - 1
                 a = a0 + u * wide * .62 * (1 - .25 * q + .12 * noise(q * 5, u * 3, a0))
-                s = way * (edge(e, a, way) - .06 + long * (1 - q) * -1 + .012 * noise(j * 1.9, a0, q * 3))
+                s = way * (edge(e, a, way) - .06 + long * (1 - q) * -1 + .024 * q * noise(j * 1.9, a0 * 7, q * 3))
                 span = 1 - long / max(.1, e - (edges[k - 1] if k else 0)) * (1 - q)
                 row.append(place(s, a, body(s, a) + lift(k, way, clamp(span - .2), a) + .004 + up * q ** 2 * (1 - .6 * u * u) - .006 * (abs(u) > .8)))
             rows.append(row)
