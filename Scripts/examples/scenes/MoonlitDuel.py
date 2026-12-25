@@ -174,7 +174,12 @@ def build(s):
     s.material("Red Maple Leaf", (1, 1, 1), .5, doubleSided=True, emissive=[.12, .010, .003])
     s.material("Pine Bark", (1, 1, 1), .95)
     s.material("Pine Needles", (1, 1, 1), .6, doubleSided=True, emissive=[.004, .013, .009])
-    put(s, "Ridge", ridge(), "Ridge Earth")
+    # Outside the main view the hill's foot turns from dark turf into the color of the mist.
+    picture(s, "Turf Fading", 4, 64, lambda i, j: mix((.012, .026, .022), (0, 0, 0), smoothstep(.45, .97, (j + .5) / 64)))
+    picture(s, "Mist Rising", 4, 64, lambda i, j: mul(add(SOFT, (.045, .115, .122)), smoothstep(.30, .97, (j + .5) / 64)))
+    glowing(s, "Turf into Mist", "Mist Rising")
+    s.tool("build_steps", label="Turf into Mist", steps=[{"op": "material.texture", "materialID": "Turf into Mist", "channel": "baseColor", "imageID": "Turf Fading"}, {"op": "material.set", "materialID": "Turf into Mist", "settings": {"baseColor": [1, 1, 1, 1], "ior": 1.03}}])
+    ridge(s)
     rng = random.Random(21)
     tall, low = [], []
     def bend(x, z): return -atan2(z * .35 + .10, x + .05) * 180 / pi if abs(x) > .02 else 0
