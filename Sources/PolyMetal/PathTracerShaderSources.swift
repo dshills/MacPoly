@@ -403,7 +403,7 @@ struct PTFrameUniforms {
     uint seed;
     uint hasAlphaMask;
     uint4 tileInfo;    // tile origin and full film dimensions
-    uint4 passInfo;    // plane count, local pixels, sample offset, calibrated lighting
+    uint4 passInfo;    // plane count, local pixels, sample offset, 1 = real-world light units, 2 = realistic surfaces
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
 };
@@ -736,6 +736,22 @@ inline float ptVisibilityAshikhmin(float NdotV, float NdotL) {
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
+// How much of an even sky the fibers of cloth send back: the Charlie lobe with Ashikhmin's visibility, integrated and
+// fitted to within 0.016 from roughness 0.2 up. Keep the live view and the ray tracer alike.
+inline float ptSheenReach(float nv, float roughness) {
+    float m = saturate(nv), s = sqrt(m), i = 1.0f / roughness;
+    float3 p = float3(1.0f, i, i * i);
+    return exp(dot(p, float3(-0.878f, 0.473f, -0.030f)) + s * dot(p, float3(-0.496f, -0.160f, 0.015f))
+        + m * dot(p, float3(0.111f, -0.572f, -0.099f)) + m * m * dot(p, float3(0.589f, -1.003f, 0.145f)));
+}
+
+// x = the brake on the fiber lobe, which alone would return more light than it gets at the very edge,
+// y = what the fibers leave for the surface below, z = the share of an even sky they return.
+inline float3 ptSheenBalance(float nv, float roughness, float strength) {
+    float reach = ptSheenReach(nv, roughness), share = min(reach, 1.0f);
+    return float3(share / reach, saturate(1.0f - strength * share), share);
+}
+
 // Heitz 2018 GGX Visible Normal Distribution Function (VNDF) importance sampling in tangent space (Z = normal)
 inline float3 sampleGGXVNDF(float3 Ve, float alpha, float u1, float u2) {
     float3 Vh = ptSafeNormalize(float3(alpha * Ve.x, alpha * Ve.y, max(Ve.z, 1e-5f)), float3(0.0f, 0.0f, 1.0f));
@@ -840,6 +856,11 @@ inline float3 evaluateDirectBRDF(
         float Vsh = ptVisibilityAshikhmin(NdotV, NdotL);
         float3 sheenLobe = sheenColor * (Dsh * Vsh);
         float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+        if (calibrated) {
+            float3 fibers = ptSheenBalance(NdotV, sheenRoughness, sheenMax);
+            sheenLobe *= fibers.x;
+            sheenScale = fibers.y;
+        }
         brdf = brdf * sheenScale + sheenLobe;
         diffuse *= sheenScale;
     }
@@ -3125,7 +3146,7 @@ inline void ptShaderPasses(device float4* planes, device const PTShaderWord* cod
 #if MACPOLY_VOLUMES
 // Light from every lamp that smoke at `position` scatters along a path that travels in `direction`. Surfaces and other
 // smoke on the way to a lamp shade it. At most sixteen lamps, eight cut-outs and `set.info.z` steps per volume.
-inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index, float3 position, float3 direction, bool calibrated,
+inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index, float3 position, float3 direction, bool units,
                            float nearRay, constant PTFrameUniforms& params, instance_acceleration_structure tlas,
                            device const PTVertex* vertices, device const uint* indices, device const PTSubmeshMeta* submeshes,
                            device const PTInstanceMeta* instances, device const PTMaterial* materials, device const PTLightUniform* lights,
@@ -3141,7 +3162,7 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
         PTLightUniform light = lights[li];
         uint kind = uint(light.positionAndKind.w + 0.5f);
         float power = light.colorAndIntensity.w;
-        if (calibrated) power = radiantIntensity(kind, power, light.spotParams.xy);
+        if (units) power = radiantIntensity(kind, power, light.spotParams.xy);
         if (power <= 0.0f) continue;
         float3 axis = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f)), L = -axis;
         float reach = 1e5f;
@@ -3194,7 +3215,7 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                     float clear = saturate(mat.coatTransParams.z) * (1.0f - saturate(mat.pbrParams.x));
                     if ((mat.materialFlags & kPTBlend) != 0u) through *= 1.0f - saturate(base.a);
                     else if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u && base.a < mat.emissiveAndCutoff.w) {}
-                    else if (!calibrated && clear > 0.05f) {
+                    else if (!units && clear > 0.05f) {
                         through *= sqrt(max(saturate(mix(float3(1.0f), base.rgb * 1.25f, 0.92f) * (0.28f + 0.72f * clear)), float3(0.005f)));
                     } else through = float3(0.0f);
                     if (all(through < 0.01f)) { through = float3(0.0f); break; }
@@ -3254,8 +3275,11 @@ kernel void pathtrace_rows_kernel(
 
     // At a glass interface the first few samples can all transmit and
     // appear noiseless. Allow a full stratified block before early exit.
-    bool calibrated = params.passInfo.w != 0u;
-    uint minAdaptiveSamples = calibrated ? 256u :
+    // Real-world light units always come with realistic surfaces, but surfaces can be realistic with simple light too.
+    // Then lamps, the backdrop and shadows through glass keep the brightness of simple light.
+    const bool units = (params.passInfo.w & 1u) != 0u;
+    const bool calibrated = params.passInfo.w != 0u;
+    uint minAdaptiveSamples = units ? 256u :
         ((params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u);
 #if MACPOLY_VOLUMES
     // Samples that all miss thin smoke look finished. Stopping there would leave dark specks.
@@ -3295,7 +3319,7 @@ kernel void pathtrace_rows_kernel(
 
     // 1. Primary camera ray generation with stratified subpixel jitter + camera motion blur + thin-lens DoF
     float2 jitter = stratifiedSubpixelJitter(pixel, sequence, params.seed);
-    if (params.passInfo.w != 0u) jitter = ptCameraResponse(jitter);
+    if (units) jitter = ptCameraResponse(jitter);
     float2 uv = (float2(as_type<int2>(pixel)) + jitter) / float2(film);
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
 
@@ -3368,7 +3392,7 @@ kernel void pathtrace_rows_kernel(
     // A millimeter-scale bias can skip a thin pane or lift a contact shadow.
     // Use the CPU minimum on secondary rays, scaling the launch offset below
     // to cover float position roundoff far from the camera.
-    float nearRay = calibrated ? 5e-5f : 1e-3f;
+    float nearRay = units ? 5e-5f : 1e-3f;
     bool record = params.passInfo.x >= 12u;
     bool wroteShaderPasses = false;
     PTContributions layers = {};
@@ -3386,7 +3410,7 @@ kernel void pathtrace_rows_kernel(
     uint maxBounces = clamp(params.maxBounces, 1u, 16u);
 
     float rouletteEta = 1.0f;
-    float indirectLimit = calibrated ? params.cameraWorld.w : 0.0f;
+    float indirectLimit = units ? params.cameraWorld.w : 0.0f;
     float survival = 1.0f;
     float minAlpha = 0.0f;
     uint transmissionMask = 0u;
@@ -3555,7 +3579,7 @@ kernel void pathtrace_rows_kernel(
                 float peak = max(throughput.x, max(throughput.y, throughput.z)); \
                 survival = min(survival, sqrt(survival * peak * rouletteEta)); \
             } \
-            float3 lit = throughput * ptLightSmoke(smokes, smokeDensities, uint(smokeIndex), smokePlace, smokeWay, calibrated, nearRay, params, tlas, \
+            float3 lit = throughput * ptLightSmoke(smokes, smokeDensities, uint(smokeIndex), smokePlace, smokeWay, units, nearRay, params, tlas, \
                 vertices, indices, submeshes, instances, materials, lights, coordinates, tiles, baseColorArray, texSampler, smokeState); \
             radiance += ptIndirect(lit, limit, survival); \
             if (bounce == 0u) layers.volume += lit; \
@@ -3598,7 +3622,7 @@ kernel void pathtrace_rows_kernel(
                 primaryNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
                 primaryDepth = 0.0f;
             } else {
-                float envScale = calibrated ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
+                float envScale = units ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
                 float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) * envScale;
                 if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
                     float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
@@ -3760,7 +3784,7 @@ kernel void pathtrace_rows_kernel(
         float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b);
         float ior = max(mat.coatTransParams.w, 1.01f);
         float3 sheenColor = max(mat.sheenParams.rgb, float3(0.0f));
-        float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);
+        float sheenRoughness = clamp(mat.sheenParams.w, calibrated ? 0.2f : 0.05f, 1.0f);
         float iridFactor = saturate(mat.iridescenceFactor);
         float iridThicknessNM = clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f);
         float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission);
@@ -3870,8 +3894,8 @@ kernel void pathtrace_rows_kernel(
         }
         float3 magnitude = abs(worldP);
         float scale = max(max(magnitude.x,magnitude.y),max(magnitude.z,hit.distance));
-        float offset = calibrated ? max(nearRay, scale * 1e-6f) : max(1e-3f, hit.distance * 1e-4f);
-        float insideOffset = calibrated ? offset : max(1.5e-3f, hit.distance * 1.5e-4f);
+        float offset = units ? max(nearRay, scale * 1e-6f) : max(1e-3f, hit.distance * 1e-4f);
+        float insideOffset = units ? offset : max(1.5e-3f, hit.distance * 1.5e-4f);
         float3 shadowOrigin = worldP + Ng * offset;
         bool allowNEE = frontFace && (calibrated || transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
         if (allowNEE && params.lightCount > 0u) {
@@ -3881,7 +3905,7 @@ kernel void pathtrace_rows_kernel(
                 uint kind = uint(light.positionAndKind.w + 0.5f);
                 float3 lightColor = light.colorAndIntensity.rgb;
                 float intensity = light.colorAndIntensity.w;
-                if (calibrated) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
+                if (units) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
                 if (intensity <= 0.0f) {
                     continue;
                 }
@@ -3900,8 +3924,8 @@ kernel void pathtrace_rows_kernel(
                     L = ptSafeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 } else if (kind == 3u) {
                     // V1.8 Physical Rectangular Softbox Area Light (Monte Carlo emitter sampling -> soft penumbra shadows)
-                    float areaW = max(light.spotParams.x, calibrated ? 1e-4f : 1e-3f);
-                    float areaH = max(light.spotParams.y, calibrated ? 1e-4f : 1e-3f);
+                    float areaW = max(light.spotParams.x, units ? 1e-4f : 1e-3f);
+                    float areaH = max(light.spotParams.y, units ? 1e-4f : 1e-3f);
                     float rollRad = light.spotParams.w;
                     float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
                     float3 areaRight, areaUp;
@@ -3967,7 +3991,7 @@ kernel void pathtrace_rows_kernel(
                     }
                     areaPDF = distSq/(cosLight*areaW*areaH);
                     // Solid-angle weighted radiance with physical area scaling
-                    attenuation = (cosLight * areaW * areaH) / (calibrated ? distSq : max(distSq, 1e-3f));
+                    attenuation = (cosLight * areaW * areaH) / (units ? distSq : max(distSq, 1e-3f));
                     float range = light.directionAndRange.w;
                     if (range > 0.0f) {
                         float ratio = dist / range;
@@ -4086,7 +4110,7 @@ kernel void pathtrace_rows_kernel(
                             }
                             // V5.9 Physical Colored Transparent & Procedural Stained-Glass Caustic Shadow Filtering
                             float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMat.pbrParams.x));
-                            if (!calibrated && sTrans > 0.05f) {
+                            if (!units && sTrans > 0.05f) {
                                 float3 sCol = sMat.baseColor.rgb;
                                 float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);
                                 if (sMat.baseColorTexIndex >= 0) {
@@ -4271,7 +4295,7 @@ kernel void pathtrace_rows_kernel(
                         if (bounce == 0u) layers.lobe = 2u;
                         if (calibrated) {
                             if (dot(nextDir, Ng) >= 0.0f) break;
-                            if (params.lightCount > 0u) transmissionMask = sm.lightMask;
+                            if (units && params.lightCount > 0u) transmissionMask = sm.lightMask;
                             // Ignore reversible eta² scaling in path termination.
                             rouletteEta /= eta*eta;
                         }
@@ -4297,7 +4321,11 @@ kernel void pathtrace_rows_kernel(
                 float3 diffuseView = calibrated && iridFactor == 0.0f ? float3(energy.w) : Fview;
                 float specW = max(ptLuminance(Fview), 1e-4f);
                 float diffW = (1.0f - metallic) * max(ptLuminance(baseColor * (1.0f - diffuseView)), 1e-4f);
-                float pSpec = (metallic > 0.99f) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
+                float fiberPeak = calibrated ? max(sheenColor.r, max(sheenColor.g, sheenColor.b)) : 0.0f;
+                bool fibrous = fiberPeak > 1e-5f;
+                float3 fibers = fibrous ? ptSheenBalance(NdotV, sheenRoughness, fiberPeak) : float3(1.0f, 1.0f, 0.0f);
+                if (fibrous) diffW += ptLuminance(sheenColor) * fibers.z;
+                float pSpec = (metallic > 0.99f && !fibrous) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
 
                 if (uOpaque < pSpec) {
                     if (bounce == 0u) layers.lobe = 1u;
@@ -4315,6 +4343,7 @@ kernel void pathtrace_rows_kernel(
                         ? ptSurfaceFresnel(VdotH, baseColor, metallic, ior) : ptFresnelSchlick(VdotH, F0);
                     float gRatio = ptGGXG2OverG1(NdotV, NdotL, alpha);
                     throughput *= (energy.rgb * Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
+                    if (fibrous) throughput *= fibers.y;
                 } else {
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
@@ -4348,7 +4377,12 @@ kernel void pathtrace_rows_kernel(
                         float3 diffColor = kD * baseColor;
 
                         float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
-                        if (sheenMax > 1e-5f) {
+                        if (fibrous) {
+                            // The same lobe as for lamps, over the density of the direction drawn, dot(N, L) / pi.
+                            float lobe = ptDistributionCharlie(max(dot(N, H), 0.0f), sheenRoughness)
+                                * ptVisibilityAshikhmin(NdotV, max(dot(N, nextDir), 0.0f)) * kPTPi;
+                            diffColor = diffColor * fibers.y + sheenColor * (lobe * fibers.x);
+                        } else if (sheenMax > 1e-5f) {
                             float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
                             diffColor = diffColor * sheenScale + sheenColor * (0.25f + 0.5f * pow(1.0f - NdotV, 2.0f));
                         }
@@ -4389,7 +4423,7 @@ kernel void pathtrace_rows_kernel(
     } else {
         radiance = max(radiance, float3(0.0f));
         float maxC = max(radiance.r, max(radiance.g, radiance.b));
-        if (!calibrated && maxC > kPTFireflyMax) {
+        if (!units && maxC > kPTFireflyMax) {
             passScale = kPTFireflyMax / maxC;
             radiance *= passScale;
         }

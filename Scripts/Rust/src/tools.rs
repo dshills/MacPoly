@@ -5961,6 +5961,8 @@ pub struct ConfigurePostProcessTool<'a> {
     pub fxaa_enabled: Option<bool>,
     /// Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
     pub preset: Option<&'a str>,
+    /// Physically right reflections in final pictures. New scenes have it on.
+    pub realistic_surfaces: Option<bool>,
     /// Enable real-time depth-based Screen-Space Ambient Occlusion.
     pub ssao_enabled: Option<bool>,
     /// SSAO strength \[0..2\].
@@ -5984,6 +5986,7 @@ impl Fields for ConfigurePostProcessTool<'_> {
         out.optional("filmGrain", &self.film_grain);
         out.optional("fxaaEnabled", &self.fxaa_enabled);
         out.optional("preset", &self.preset);
+        out.optional("realisticSurfaces", &self.realistic_surfaces);
         out.optional("ssaoEnabled", &self.ssao_enabled);
         out.optional("ssaoIntensity", &self.ssao_intensity);
         out.optional("ssaoRadius", &self.ssao_radius);

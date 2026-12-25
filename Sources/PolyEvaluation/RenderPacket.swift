@@ -502,6 +502,7 @@ public struct RenderPacket: Sendable {
     public let shaderAOVs: [ShaderAOV]
     public let filmColor: FilmColorConfiguration?
     public let calibratedLighting: Bool
+    public let realisticSurfaces: Bool
     public let environment: EnvironmentSettings
     public let meshes: [String: EvaluatedRenderMesh]
     public let instances: [RenderInstance]
@@ -537,6 +538,7 @@ public struct RenderPacket: Sendable {
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
+        realisticSurfaces: Bool = false,
         meshes: [String: EvaluatedRenderMesh],
         instances: [RenderInstance],
         pickIDToObjectID: [UInt32: ObjectID],
@@ -566,6 +568,7 @@ public struct RenderPacket: Sendable {
         self.lights = lights
         self.environment = environment
         self.calibratedLighting = calibratedLighting
+        self.realisticSurfaces = realisticSurfaces
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
         self.meshes = meshes

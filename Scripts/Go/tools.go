@@ -5087,6 +5087,8 @@ type ConfigurePostProcessTool struct {
 	FxaaEnabled *bool `json:"fxaaEnabled,omitempty"`
 	// Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
 	Preset *string `json:"preset,omitempty"`
+	// Physically right reflections in final pictures. New scenes have it on.
+	RealisticSurfaces *bool `json:"realisticSurfaces,omitempty"`
 	// Enable real-time depth-based Screen-Space Ambient Occlusion.
 	SsaoEnabled *bool `json:"ssaoEnabled,omitempty"`
 	// SSAO strength [0..2].

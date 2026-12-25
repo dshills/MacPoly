@@ -325,6 +325,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
     public var calibratedLighting: Bool
+    /// Final pictures reflect light the physically right way. New scenes have it. Files from before keep their look.
+    /// Real-world light units bring it along, whatever this says.
+    public var realisticSurfaces: Bool
     public var compositeGraph: CompositeGraph?
     public var propertyAnimation: PropertyAnimation?
     public var tracking: TrackingProject?
@@ -378,6 +381,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
+        realisticSurfaces: Bool = false,
         compositeGraph: CompositeGraph? = nil,
         propertyAnimation: PropertyAnimation? = nil,
         tracking: TrackingProject? = nil,
@@ -421,6 +425,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
         self.calibratedLighting = calibratedLighting
+        self.realisticSurfaces = realisticSurfaces
         self.compositeGraph = compositeGraph
         self.propertyAnimation = propertyAnimation
         self.tracking = tracking
@@ -543,6 +548,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
             environment: EnvironmentSettings(),
             renderSettings: renderSettings
         )
+    }
+
+    /// The same scene with what every new project starts with. Tests and helpers that only need a container leave it out.
+    public func asNewScene() -> Self {
+        var scene = self
+        scene.realisticSurfaces = true
+        return scene
     }
 
     /// Empty scene template with only a root collection.
@@ -903,6 +915,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
         }
         if calibratedLighting { feedTag("calibrated-lighting.v1") }
+        if realisticSurfaces { feedTag("realistic-surfaces.v1") }
         if let filmColor {
             feedTag("film-color.v1")
             for (key, value) in filmColor.metadata.sorted(by: { $0.key < $1.key }) {

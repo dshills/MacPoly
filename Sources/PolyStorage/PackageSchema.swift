@@ -1441,7 +1441,7 @@ public enum PackageCodec {
     private static let sceneKnownKeys: Set<String> = [
         "textBlocks", "referencePictures", "palettes", "nodeGroups", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting", "realisticSurfaces",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1754,6 +1754,7 @@ public enum PackageCodec {
                 data: JSONEncoder().encode(snapshot.shaderAOVs), memberName: member, limits: limits)
         }
         if snapshot.calibratedLighting { sceneObj["calibratedLighting"] = .bool(true) }
+        if snapshot.realisticSurfaces { sceneObj["realisticSurfaces"] = .bool(true) }
         if !snapshot.textBlocks.isEmpty {
             try TextBlock.validate(snapshot.textBlocks)
             sceneObj["textBlocks"] = .array(snapshot.textBlocks.map { text in
@@ -1847,6 +1848,7 @@ public enum PackageCodec {
         let filmColor: FilmColorConfiguration?
         let shaderAOVs: [ShaderAOV]
         let calibratedLighting: Bool
+        let realisticSurfaces: Bool
         let compositeGraph: CompositeGraph?
         let propertyAnimation: PropertyAnimation?
         let tracking: TrackingProject?
@@ -2528,6 +2530,9 @@ public enum PackageCodec {
         if let flag = dict["calibratedLighting"], flag.boolValue == nil {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid lighting units.")
         }
+        if let flag = dict["realisticSurfaces"], flag.boolValue == nil {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid choice of realistic surfaces.")
+        }
         if let item = dict["compositeGraph"] {
             do {
                 let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
@@ -2687,6 +2692,7 @@ public enum PackageCodec {
             libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
+            realisticSurfaces: dict["realisticSurfaces"]?.boolValue ?? false,
             compositeGraph: compositeGraph,
             propertyAnimation: propertyAnimation,
             tracking: tracking,

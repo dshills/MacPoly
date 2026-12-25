@@ -36,7 +36,7 @@ public final class MacPolyMCPServer: Sendable {
                 return
             }
         }
-        let host = InMemoryMCPDocumentHost(initialSnapshot: DocumentSnapshot.makeDefault(), fileURL: initialFileURL)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: DocumentSnapshot.makeDefault().asNewScene(), fileURL: initialFileURL)
         self.init(host: host, listsAllTools: listsAllTools)
     }
 

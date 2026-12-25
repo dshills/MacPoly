@@ -532,7 +532,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v6" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v7" : (packet.realisticSurfaces ? "v7-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -677,7 +677,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil ? .shared : .private
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
-                                  calibrated: packet.calibratedLighting || resident.plan.calibrated,
+                                  calibrated: packet.calibratedLighting || resident.plan.calibrated, surfaces: packet.realisticSurfaces,
                                   shader: resident.shader)
         }
 
@@ -1845,7 +1845,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             seed: seed,
             hasAlphaMask: prepared.hasAlphaMask,
             tileInfo: SIMD4(0, 0, UInt32(width), UInt32(height)),
-            passInfo: SIMD4(0, 0, 0, packet.calibratedLighting ? 1 : 0),
+            passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse
         )

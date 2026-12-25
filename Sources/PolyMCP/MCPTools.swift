@@ -1182,7 +1182,8 @@ internal struct MCPToolRegistry: Sendable {
                     "chromaticAberration": MCPSchemaBuilder.number("Radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
                     "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
                     "filmGrain": MCPSchemaBuilder.number("Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
-                    "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
+                    "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6]."),
+                    "realisticSurfaces": MCPSchemaBuilder.boolean("Physically right reflections in final pictures. New scenes have it on.")
                 ]
             )
         ),
@@ -5130,9 +5131,9 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot: DocumentSnapshot
         switch template {
         case "default":
-            snapshot = DocumentSnapshot.makeDefault(name: name)
+            snapshot = DocumentSnapshot.makeDefault(name: name).asNewScene()
         case "empty":
-            snapshot = DocumentSnapshot.makeEmpty(name: name)
+            snapshot = DocumentSnapshot.makeEmpty(name: name).asNewScene()
         default:
             throw MCPToolError(
                 code: "INVALID_TEMPLATE",
@@ -9530,7 +9531,10 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["filmGrain"]?.doubleValue { env.postProcess.filmGrain = max(0.0, min(1.0, v)) }
         if let ev = args["exposureStops"]?.doubleValue { env.exposureStops = max(-6.0, min(6.0, ev)) }
 
-        let (updatedSnap, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Post-Process")
+        let realistic = args["realisticSurfaces"]?.boolValue ?? snapshot.realisticSurfaces
+        let change = realistic == snapshot.realisticSurfaces ? DocumentCommand.updateEnvironment(env)
+            : .batch(commands: [.updateEnvironment(env), .setRealisticSurfaces(realistic)], label: "Configure Post-Process")
+        let (updatedSnap, _, _) = try await host.applyCommand(change, label: "Configure Post-Process")
         let hist = await host.readHistorySummary()
         let pp = env.postProcess
         return .json(.object([
@@ -9549,6 +9553,7 @@ internal struct MCPToolRegistry: Sendable {
             "colorLook": .string(pp.colorLook.rawValue),
             "filmGrain": .double(pp.filmGrain),
             "exposureStops": .double(env.exposureStops),
+            "realisticSurfaces": .bool(updatedSnap.realisticSurfaces),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))

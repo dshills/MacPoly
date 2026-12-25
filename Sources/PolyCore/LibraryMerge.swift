@@ -228,7 +228,7 @@ public enum LibraryService {
         var asset = wanted
         if case .resync(let id) = mode { asset = destination.libraryLinks.first { $0.id == id }?.asset }
         let extract = try asset.map { try AssetExtract($0,from:project) }
-        var source = extract?.snapshot ?? project
+        var source = try extract?.snapshot ?? RealMaterialLibrary.finish(project)
         // Marks describe what the library offers. They stay there, with their pictures.
         source.replaceAssets(with:[])
         source.nodeGroups = []

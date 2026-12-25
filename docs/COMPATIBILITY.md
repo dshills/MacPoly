@@ -197,6 +197,10 @@ A project with a palette has the required feature `project-palette.v1`, and earl
 
 A project with [particles](PARTICLES.md) or [force fields or shattered pieces](FORCES_AND_SHATTERING.md) has the required feature `particles.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before.
 
+### 2.17 Realistic surfaces need reader 1.17.0
+
+New projects have the field `realisticSurfaces` in `scene.json` and the required feature `realistic-surfaces.v1`, so earlier versions of MacPoly refuse to open them. Final pictures then use the same surface model as projects with real-world light units, while lamps keep their simple brightness. A project without the field keeps its older look, bit for bit. Turn it on or off in **Film** settings with **Realistic surfaces**, or with `realisticSurfaces` of the tool `configure_post_process`. A project saved with it off opens in earlier versions, unless it needs something else.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

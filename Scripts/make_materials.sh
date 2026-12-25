@@ -5,7 +5,7 @@
 set -euo pipefail
 tool=$1 out=$2
 cd "$(dirname "$0")/.."
-version=$(cat Sources/PolyGeometry/src/pg_synth*.?pp Sources/PolyCore/RealMaterials.swift Sources/PolyCore/RealMaterialLibrary.swift \
+version=$(cat Sources/PolyGeometry/src/pg_synth*.?pp Sources/PolyGeometry/src/pg_jpeg.cpp Sources/PolyCore/RealMaterials.swift Sources/PolyCore/RealMaterialLibrary.swift \
   Sources/PolyCore/RealSize.swift Sources/MacPolyCLI/MaterialsCommand.swift | shasum -a 256 | cut -c1-16)
 cache="$HOME/Library/Caches/MacPoly/Materials" made="$HOME/Library/Caches/MacPoly/Materials/$version"
 mkdir -p "$cache" "$out"

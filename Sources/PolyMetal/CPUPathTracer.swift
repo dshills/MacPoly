@@ -292,6 +292,9 @@ private struct CPUIntegrator: Sendable {
     let inverse: simd_double4x4
     let surfaces: [MaterialID:Surface]
     let maps: [ImageID:TexturePaintCanvas]
+    /// Real-world light units, which always come with realistic surfaces.
+    let units: Bool
+    /// Realistic surfaces and their sampling.
     let calibrated: Bool
     let portals: [MaterialID: RayPortal]
     let shaderPasses: ShaderPassProgram
@@ -307,7 +310,8 @@ private struct CPUIntegrator: Sendable {
         self.settings = settings
         self.plan = plan
         volumes = try CPUVolumeTracer(packet: packet)
-        self.calibrated = packet.calibratedLighting || plan.calibrated
+        units = packet.calibratedLighting || plan.calibrated
+        calibrated = units || packet.realisticSurfaces
         hasAreaLight = packet.lights.contains { light in
             if case .area = light.kind { return light.renderVisible && light.intensity > 0 }
             return false
@@ -344,7 +348,7 @@ private struct CPUIntegrator: Sendable {
     func ray(_ x: Int, _ y: Int, _ sample: Int, _ rng: inout RaySampler) -> (RGB,RGB) {
         let u = rng.unit(), v = rng.unit()
         var jitter = SIMD2(Double(u),Double(v))
-        if calibrated {
+        if units {
             let film = CalibratedGloss.filmSample(sample, x:x, y:y)
             jitter = SIMD2(CalibratedGloss.camera(film.x),CalibratedGloss.camera(film.y))
         }
@@ -371,7 +375,7 @@ private struct CPUIntegrator: Sendable {
     func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> LampSample? {
         var draw = SIMD2<Float>.zero
         if case .area = l.kind { draw = rng.pair() }
-        return LampSample(l, at: p, draw: draw, calibrated: calibrated)
+        return LampSample(l, at: p, draw: draw, calibrated: units)
     }
 
     private func interfaceReflectance(_ cosine: Float, eta: Float) -> Float {
@@ -414,7 +418,7 @@ private struct CPUIntegrator: Sendable {
                 } else if scene.intersect(origin: origin, direction: d, near: 0.00005,
                                           far: t - 0.00005) != nil { continue }
             }
-            var le = Float(light.intensity) / (.pi * width * height)
+            var le = units ? Float(light.intensity) / (.pi * width * height) : Float(light.intensity)
             if let limit = light.range, limit > 0 {
                 let q = t / Float(limit)
                 let w = max(0,1-q*q*q*q)
@@ -953,7 +957,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? "cpu-v7" : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v7" : "cpu-v7-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count

@@ -161,6 +161,7 @@ public indirect enum DocumentCommand: Sendable {
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
     case setCalibratedLighting(Bool)
+    case setRealisticSurfaces(Bool)
     case setCompositeGraph(CompositeGraph?)
     case setPropertyAnimation(PropertyAnimation?)
     case setTracking(TrackingProject?)
@@ -338,6 +339,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setShaderAOVs: return "Change Separate Layers"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
+        case .setRealisticSurfaces: return "Change Realistic Surfaces"
         case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
         case .setTracking: return "Edit Tracking and Masks"
@@ -1261,6 +1263,9 @@ public enum DocumentReducer {
 
                 case .setCalibratedLighting(let enabled):
                     next.calibratedLighting = enabled
+
+                case .setRealisticSurfaces(let enabled):
+                    next.realisticSurfaces = enabled
 
                 case .setCompositeGraph(let graph):
                     try graph?.validate()
@@ -2285,7 +2290,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setIsolation, .setRenderIncluded,
-                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting, .setRealisticSurfaces,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection, .arrangeScene,
                  .setCollectionFlags, .setDisplayUnit:
