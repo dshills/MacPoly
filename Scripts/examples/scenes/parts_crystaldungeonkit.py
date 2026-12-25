@@ -714,10 +714,10 @@ def chest():
         stone(m, brick(-w + .05, w - .05, y0, y1, d - .05, d), .022, "x- x+", rng, "wood", 0, "z-"); stone(m, brick(-w + .05, w - .05, y0, y1, -d, -d + .05), .022, "x- x+", rng, "wood", 0, "z+")
         for s in (-1, 1): x = sorted((s * w, s * (w - .05))); stone(m, brick(*x, y0, y1, -d + .05, d - .05), .022, "z- z+", rng, "wood", 0, f"x{'-' if s > 0 else '+'}")
     q = [m.point((x * .92, h - .10, z * .9)) for x, z in out]; t = m.point((.05, h + .10, -.02)); m_ = [m.point((x * .5, h + .03, z * .5)) for x, z in out]
-    for i in range(4): j = (i + 1) % 4; m.face((q[i], q[j], m_[j], m_[i]), "gold"); m.face((m_[i], m_[j], t), "gold")
+    for i in range(4): j = (i + 1) % 4; m.face((q[i], q[j], m_[j], m_[i]), "hoard"); m.face((m_[i], m_[j], t), "hoard")
     for i in range(7):  # coins on the pile
         a = i * 2.4; c = [(0, 0)] ; r = .062
-        coin = Mesh(); stack(coin, [[(r * cos(tau * j / 6), y, r * sin(tau * j / 6)) for j in range(6)] for y in (0, .02)], "gold")
+        coin = Mesh(); stack(coin, [[(r * cos(tau * j / 6), y, r * sin(tau * j / 6)) for j in range(6)] for y in (0, .02)], "coin")
         m.join(coin, (.36 * cos(a) * (.5 + .07 * i), h + .015 + .01 * (i % 3), .20 * sin(a)), (18 * cos(a), 0, 20 * sin(a)))
     shard(m, .30, .06, (-.22, h - .06, .02), (10, 0, 28), 5, 90); shard(m, .24, .05, (.27, h - .05, .08), (22, 0, -20), 5, 91)
     return m
@@ -890,7 +890,7 @@ SHEET = 2048  # pixels
 # Regions of the shared picture: first corner, size of one cell, cells across and down. Pixels, from the top left.
 CELLS = {"stone": (0, 0, 512, 320, 4, 2), "damp": (0, 640, 512, 256, 4, 1), "trim": (0, 896, 1024, 128, 2, 2), "floor": (0, 1152, 512, 320, 4, 1), "carving": (0, 1472, 512, 320, 2, 1),
          "cloth": (1024, 1472, 1024, 320, 1, 1), "wood": (0, 1792, 512, 128, 1, 2), "iron": (512, 1792, 256, 256, 1, 1), "gold": (768, 1792, 256, 256, 1, 1), "crystal": (1024, 1792, 64, 256, 8, 1),
-         "flame": (1536, 1792, 64, 256, 4, 1), "coal": (1792, 1792, 256, 256, 1, 1)}
+         "flame": (1536, 1792, 64, 256, 4, 1), "coal": (1792, 1792, 256, 128, 1, 1), "hoard": (1792, 1920, 128, 128, 1, 1), "coin": (1920, 1920, 128, 128, 1, 1)}
 EDGE = .10  # this much of every stone, in meters, uses the border of its cell, so worn edges are equally wide on all stones
 
 
@@ -1144,16 +1144,32 @@ def glow_cell(kind, w, h, seed):
     return rows
 
 
+def hoard_cell(w, h, single):
+    """A heap of coins, or one large coin. Gold that glows a little by itself."""
+    rng = random.Random(41)
+    coins = [(w / 2, h / 2, w * .49, 1)] if single else [(rng.uniform(0, w), rng.uniform(0, h), rng.uniform(9, 13), .45 + .55 * i / 150) for i in range(150)]
+    rows = [[(120, 52, 8, .1, .5, .6, 60, 18, 0)] * w for _ in range(h)]
+    for cx, cy, r, top in coins:  # later coins lie on earlier ones
+        tone = rng.uniform(.86, 1)
+        for y in range(max(0, int(cy - r)), min(h, int(cy + r) + 1)):
+            for x in range(max(0, int(cx - r)), min(w, int(cx + r) + 1)):
+                d = hypot(x - cx, y - cy) / r
+                if d > 1: continue
+                rim = smoothstep(.62, .74, d) * (1 - smoothstep(.90, 1, d)); k = tone * (.74 + .26 * rim) * (1 - .55 * smoothstep(.90, 1, d)) * (.75 + .25 * top)
+                rows[y][x] = (250 * k, 205 * k, 30 * k, top * (.72 + .22 * rim), .34, .6, 140 * k, 104 * k, 4 * k)
+    return rows
+
+
 def pictures(folder):
     """Paints the picture set: color with 2048 pixels, and relief, gloss and glow with 1024."""
     color = [bytearray(SHEET * 3) for _ in range(SHEET)]
     half = SHEET // 2
-    relief, gloss, glow = ([bytearray(fill * half) for _ in range(half)] for fill in (b"\x80\x80\xff", b"\xff\xcc\x00", b"\0\0\0"))
+    relief, gloss, glow, dusk = ([bytearray(fill * half) for _ in range(half)] for fill in (b"\x80\x80\xff", b"\xff\xcc\x00", b"\0\0\0", b"\0\0\0"))
     for kind, (x0, y0, w, h, across, down) in CELLS.items():
         for n in range(across * down):
             left, top = x0 + n % across * w, y0 + n // across * h
-            rows = cloth_cell(w, h) if kind == "cloth" else glow_cell(kind, w, h, n) if kind in ("crystal", "flame") else stone_cell(kind, w, h, sum(map(ord, kind)) * 10 + n)
-            strong = {"gold": 1.6, "iron": 2.0, "crystal": 0, "flame": 0, "cloth": 2.2, "wood": 2.6}.get(kind, 4.2)
+            rows = hoard_cell(w, h, kind == "coin") if kind in ("hoard", "coin") else cloth_cell(w, h) if kind == "cloth" else glow_cell(kind, w, h, n) if kind in ("crystal", "flame") else stone_cell(kind, w, h, sum(map(ord, kind)) * 10 + n)
+            strong = {"gold": 1.6, "iron": 2.0, "hoard": 2.4, "coin": 2.4, "crystal": 0, "flame": 0, "cloth": 2.2, "wood": 2.6}.get(kind, 4.2)
             for y, row in enumerate(rows):
                 color[top + y][left * 3:(left + w) * 3] = bytes(0 if c < 0 else 255 if c > 255 else int(c) for p in row for c in p[:3])
                 if y % 2: continue
@@ -1169,37 +1185,71 @@ def pictures(folder):
                 yy, i, j = (top + y) // 2, left // 2 * 3, (left + w) // 2 * 3
                 relief[yy][i:j], gloss[yy][i:j] = a, b
                 if c: glow[yy][i:j] = c
-    return {name: png(folder / f"{name}.png", rows) for name, rows in (("Dungeon Color", color), ("Dungeon Relief", relief), ("Dungeon Gloss", gloss), ("Dungeon Glow", glow))}
+                if kind == "crystal":  # the same crystals in the dark, lit only at their tips
+                    k = .05 + .95 * smoothstep(.50, 1, 1 - y / h) ** 2
+                    dusk[yy][i:j] = bytes(int(q * k) for q in c)
+    return {name: png(folder / f"{name}.png", rows) for name, rows in (("Dungeon Color", color), ("Dungeon Relief", relief), ("Dungeon Gloss", gloss), ("Dungeon Glow", glow), ("Dungeon Dusk Glow", dusk))}
 
 
 # ---- The stage: a cave drawn tight around the hall --------------------------------
-def seen(x, y, z):
-    """How clearly the cave shows at a place, from 0 to 1. Walls and ground sink into the dark towards the open front."""
-    if y < -.7: return smoothstep(12.5, 7, z) * smoothstep(14, 9, abs(x))
-    return smoothstep(2.5, -1.5, z) * smoothstep(13.5, 11, abs(x)) * smoothstep(9.8, 5.5, y) if abs(x) > 8.7 or z < -9.8 or y > 5.5 else 1.0
+# Crystals of the kit that stand in the dark, away from the hall: (piece, place, turn, size). The rock around them is painted with their light.
+FAR = (("Crystal Large", (-11.7, -2.0, 11.6), 75, .9), ("Crystal Large", (-11.0, -1.3, 1.4), 40, .85), ("Crystal Medium", (-12.4, -1.9, 9.0), 160, 1.2), ("Crystal Large", (11.9, -1.9, 9.9), 280, .9), ("Crystal Large", (11.3, -1.3, .6), 130, .85),
+       ("Crystal Medium", (-10.3, -1.6, 8.9), 30, .9), ("Crystal Small", (-9.6, -1.3, 7.4), 80, 1.3), ("Crystal Small", (-12.6, -1.3, 3.2), 200, 1.5), ("Crystal Medium", (-9.9, -1.15, .6), 120, .8), ("Crystal Small", (-11.9, -1.7, 10.4), 10, 1.4),
+       ("Crystal Medium", (11.0, -1.45, 6.6), 200, 1.1), ("Crystal Small", (9.4, -1.3, 7.6), 20, 1.2), ("Crystal Small", (12.4, -1.3, 1.6), 140, 1.6), ("Crystal Medium", (10.2, -1.15, -.8), 60, .8), ("Crystal Small", (12.7, -1.7, 10.6), 300, 1.5))
+PILLARS = ((-10.9, 4.9, 1.15, 5), (-13.0, 9.6, 1.0, 6), (-12.2, -2.6, 1.3, 7), (11.6, 3.9, 1.2, 8), (13.0, 8.8, 1.0, 9), (11.9, -4.2, 1.2, 10))
+
+
+def ground(x, z):
+    """Height of the cave floor. Level where the kit stands, then it breaks away towards the edges."""
+    out = max(0, z - 6.9, (abs(x) - 8.3) * .55)
+    return -1.0 - .62 * out ** .85 if out else -1.0
 
 
 def cave():
-    """Walls and ground, all facing the hall."""
-    m, rng = Mesh(), random.Random(77)
-    n, rows = 40, []
+    """The walls: around the back, then straight forward on both sides."""
+    m, rng, n = Mesh(), random.Random(77), 46
+    path = [(13.9, 15.7 - 2.1 * i) for i in range(8)] + [(13.9 * cos(pi * i / 31), -.7 - 10.4 * sin(pi * i / 31)) for i in range(1, 32)] + [(-13.9, 1.0 + 2.1 * i) for i in range(8)]
+    rows = []
     for j in range(9):
-        y, row = -1.2 + 1.35 * j, []
-        for i in range(n + 1):
-            a = lerp(-.18 * pi, 1.18 * pi, i / n)  # from the right front around the back to the left front
-            r = 1 + .16 * noise(cos(a) * 3, y * .42, sin(a) * 3, 5) + .05 * noise(cos(a) * 9, y * 1.3, sin(a) * 9, 6) - .016 * j
-            flare = max(0, 4 - min(i, n - i)) * (1 if cos(a) > 0 else -1)  # the open ends bend outward, away from the camera's view
-            row.append((12.4 * r * cos(a) + 1.1 * flare + rng.uniform(-.2, .2), y + (rng.uniform(-.35, .35) if 0 < j else 0), -.6 - 10.6 * r * sin(a) - .9 * abs(flare) + rng.uniform(-.2, .2)))
+        y, row = -4.2 + 1.72 * j, []
+        for x, z in path:
+            r = 1 - .11 * abs(noise(x * .33, y * .42, z * .33, 5)) - .05 * noise(x * .9, y * 1.1, z * .9, 6) - .012 * j
+            row.append((x * r + rng.uniform(-.2, .2), y + rng.uniform(-.35, .35), -.6 + (z + .6) * (r if z < 0 else 1) + rng.uniform(-.2, .2)))
         rows.append(row)
-    for a, b in zip(rows, rows[1:]):
-        for i in range(n):
+    for j, (a, b) in enumerate(zip(rows, rows[1:])):
+        for i in range(len(path) - 1):
             p = [m.point(q) for q in (a[i], a[i + 1], b[i + 1], b[i])]
-            for f in (((0, 1, 2), (0, 2, 3)) if (i + rows.index(a)) % 2 else ((0, 1, 3), (1, 2, 3))): m.face(tuple(p[k] for k in f))
-    if m.normal(m.faces[n])[2] < 0: m.faces = [f[::-1] for f in m.faces]
-    ground = [[(-14 + 28 * i / 26 + (rng.uniform(-.3, .3) if 0 < i < 26 else 0), -1.05 + .10 * noise(i * .9, j * .9, 1, 3), -11 + 25 * j / 24 + rng.uniform(-.3, .3)) for i in range(27)] for j in range(25)]
-    ids = m.grid(ground, False, 0, False)
-    if m.normal(m.faces[-1])[1] < 0: k = 26 * 24; m.faces[-k:] = [f[::-1] for f in m.faces[-k:]]
+            for f in (((0, 1, 2), (0, 2, 3)) if (i + j) % 2 else ((0, 1, 3), (1, 2, 3))): m.face(tuple(p[k] for k in f), "rock")
+    if m.normal(m.faces[len(path)])[2] < 0: m.faces = [f[::-1] for f in m.faces]
+    for x, z, r, seed in PILLARS:  # stalagmites that have met their stalactites
+        rows = []
+        for j in range(11):
+            y = ground(x, z) - .5 + 1.12 * j
+            q = r * (.52 + .62 * ((j - 5) / 5) ** 2)
+            rows.append([(x + q * (1 + .20 * noise(k * 1.7, y * .8, seed, 3)) * cos(tau * k / 9 + .2 * j), y, z + q * (1 + .20 * noise(k * 1.7, y * .8, seed, 4)) * sin(tau * k / 9 + .2 * j)) for k in range(9)])
+        for j, (a, b) in enumerate(zip(rows, rows[1:])):
+            for k in range(9):
+                p = [m.point(q) for q in (a[(k + 1) % 9], a[k], b[k], b[(k + 1) % 9])]
+                for f in ((0, 1, 2), (0, 2, 3)): m.face(tuple(p[c] for c in f), "rock")
+    tunnel(m, (-12.35, 6.7), (3.4, 20.6))
     return m
+
+
+def tunnel(m, at, eye):
+    """The mouth of a far tunnel in the wall: rings of rock, each one closer to the light at its end."""
+    d = unit((eye[0] - at[0], 0, eye[1] - at[1])); side, foot = (d[2], 0, -d[0]), ground(*at) - .1
+    def ring(k, back):
+        rng, out = random.Random(90 + k), []
+        w, h = (1.75, 1.32, .98, .66, .36)[k], (4.1, 3.3, 2.65, 2.0, 1.35)[k]
+        for i in range(12):
+            u, v = ((-1.1, 0), (-1.0, .26), (-1.08, .50), (-.82, .66), (-.70, .86), (-.25, .90), (.05, 1.0), (.42, .84), (.80, .80), (.88, .52), (1.08, .30), (1.12, 0))[i]
+            u, v = u * w * rng.uniform(.93, 1.05) + .16 * k, v * h * rng.uniform(.95, 1.04) + .08 * k
+            out.append(m.point((at[0] + side[0] * u - d[0] * back, foot + v, at[1] + side[2] * u - d[2] * back)))
+        return out
+    rings = [ring(k, b) for k, b in enumerate((-.45, .0, .35, .62, .80))]
+    for k, (a, b) in enumerate(zip(rings, rings[1:])):
+        for i in range(12): j = (i + 1) % 12; m.face((a[i], a[j], b[j], b[i])[::-1], f"tunnel{k}" if k else "rock")
+    m.face(tuple(rings[-1][::-1]), "tunnel4")
 
 
 def crag(m, x0, x1, y0, y1, z0, z1, rough_=.22):
@@ -1220,37 +1270,84 @@ def crag(m, x0, x1, y0, y1, z0, z1, rough_=.22):
             for j in range(n[v]):
                 for i in range(n[u]):
                     a, b, c, d = ids[j][i], ids[j][i + 1], ids[j + 1][i + 1], ids[j + 1][i]
-                    for f in (((a, b, c), (a, c, d)) if (i + j) % 2 else ((a, b, d), (b, c, d))): m.face(f if (side == 1) == (k != 1) else f[::-1])
+                    for f in (((a, b, c), (a, c, d)) if (i + j) % 2 else ((a, b, d), (b, c, d))): m.face(f if (side == 1) == (k != 1) else f[::-1], "rock")
+
+
+def boulder(m, at, r, seed, squash=.75): m.join(rough(r, seed, "slab", squash), at, (seed * 37 % 50 - 25, seed * 71 % 360, seed * 53 % 40 - 20))
 
 
 def ground_rock():
-    m = Mesh()
-    for box_ in ((-8.6, -6.04, -1.2, -.07, -6.8, 1.96), (6.04, 8.6, -1.2, -.07, -6.8, 1.96), (-7.4, -6.04, -.2, .93, -6.9, -4.05), (6.04, 7.4, -.2, .93, -6.9, -4.05),
+    """The floor of broken slabs, boulders on it, and the rock that carries the raised floors of the hall."""
+    m, rng = Mesh(), random.Random(78)
+    nx, nz, step = 22, 18, 1.42
+    knots = [[(-15.4 + 30.8 * i / nx + (rng.uniform(-.42, .42) if 0 < i < nx else 0), -11.4 + 26.4 * j / nz + (rng.uniform(-.42, .42) if 0 < j < nz else 0)) for i in range(nx + 1)] for j in range(nz + 1)]
+    for j in range(nz):
+        for i in range(nx):
+            q = [knots[j][i], knots[j + 1][i], knots[j + 1][i + 1], knots[j][i + 1]]
+            cx, cz = sum(p[0] for p in q) / 4, sum(p[1] for p in q) / 4
+            if abs(cx) < 7.2 and -8 < cz < 1: continue  # under the hall nobody looks
+            parts_ = [q] if rng.random() < .45 else [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] if rng.random() < .5 else [[q[0], q[1], q[3]], [q[1], q[2], q[3]]]
+            for poly in parts_:
+                a, b = sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly)
+                calm = abs(a) < 8.3 and b < 6.9  # crystals and rubble of the hall stand here
+                top, tip = ground(a, b) + (rng.uniform(-.05, .02) if calm else rng.uniform(-.30, .24)), .015 if calm else .075
+                lean = (rng.uniform(-tip, tip), rng.uniform(-tip, tip))
+                gap = lambda p, by: (p[0] + (a - p[0]) * by, p[1] + (b - p[1]) * by)
+                rows = []
+                for by, down in ((.045, 1.7), (.045, .10), (.10, 0)):
+                    rows.append([m.point((x, top - down + (x - a) * lean[0] + (z - b) * lean[1], z)) for x, z in (gap(p, by) for p in poly)])
+                k = len(poly)
+                for low, high, slot in ((rows[0], rows[1], "side"), (rows[1], rows[2], "edge")):
+                    for c in range(k): e = (c + 1) % k; m.face((low[c], low[e], high[e], high[c]), slot)
+                m.face(tuple(rows[-1]), "slab")
+    for k, (x, z, r) in enumerate(((-8.4, 6.9, .62), (-7.7, 7.7, .34), (-9.6, 4.9, .80), (-9.0, 3.9, .42), (-11.9, 6.0, .7), (-10.7, 10.2, .85), (-9.4, 9.4, .4), (-2.7, 7.6, .36), (-3.4, 8.3, .24), (3.3, 7.8, .30), (-10.6, 2.3, .5),
+                                   (8.2, 5.2, .58), (8.9, 6.1, .32), (7.7, 7.4, .46), (9.9, 4.6, .78), (10.6, 8.7, .85), (9.3, 9.6, .45), (12.2, 5.6, .7), (9.8, 1.4, .55), (8.6, 2.9, .36), (12.0, -.9, .8), (-12.0, .4, .8), (7.5, 1.6, .85), (8.4, .9, .62), (7.6, .1, .9), (6.7, 2.0, .5), (8.2, -1.4, .8), (7.4, -2.8, .95), (-7.6, 1.5, .85), (-6.7, 1.9, .5), (-8.5, .7, .6), (-7.7, -.1, .8), (6.9, 8.6, .26))):
+        boulder(m, (x, ground(x, z) + r * .30, z), r, 200 + k)
+    for box_ in ((-7.0, -6.04, -1.2, -.07, -6.8, 1.7), (6.04, 7.0, -1.2, -.07, -6.8, 1.7), (-7.4, -6.04, -.2, .93, -6.9, -4.05), (6.04, 7.4, -.2, .93, -6.9, -4.05),
                  (-6.9, -2.06, -1.2, .93, -8.6, -6.04), (2.06, 6.9, -1.2, .93, -8.6, -6.04), (-3.3, 3.0, -1.2, 5.4, -9.9, -8.35), (-3.0, -2.08, -1, 5.1, -8.7, -6.56), (3.0, 6.9, .8, 5.3, -9.6, -8.0),
                  (-8.9, -7.2, -1, 3.2, -3.6, 1.0)): crag(m, *box_)
     return m
 
 
 BACK = (.010, .012, .030)  # the dark behind the cave, linear
+STAGE = 256  # pixels of the stage pictures: four bands of 64 lines, from the top rock, slabs, edges and tunnel
 
 
 def stage_picture(path, glow):
-    """Left dark, right clear. From the bottom, where crystals light the rock, up to the blue dark.
-    At the left the rock takes no light and only shines in the color of the background, so no edge shows."""
-    rng, rows = random.Random(3), []
-    deep, up = (.026, .024, .066), (.013, .023, .052)
+    """Each band runs from the far dark at the left to clear at the right. Down the band the light of nearby crystals grows."""
+    rows = []
+    shine = ((0, (.007, .010, .026)), (.35, (.014, .016, .055)), (.7, (.040, .034, .150)), (1, (.070, .085, .300)))
+    color = ((.030, .034, .066), (.058, .062, .098), (.088, .095, .145))
+    mouth = ((0, (.012, .012, .026)), (.3, (.040, .026, .030)), (.6, (.22, .105, .045)), (.85, (.75, .36, .12)), (1, (1, .62, .26)))
     curve = lambda c: 255 * (12.92 * c if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055)
-    for y in range(128):
-        t, row = 1 - y / 127, bytearray()
-        for x in range(128):
-            k, rock = smoothstep(0, 1, x / 127), mix(deep, up, t)
-            c = mix(BACK, mul(rock, .55), k) if glow else mul(rock, k)
-            row += bytes(int(clamp(curve(q) + rng.random(), 0, 255)) for q in c)
+    for y in range(STAGE):
+        band, t, row = y // 64, y % 64 / 63, bytearray()
+        for x in range(STAGE):
+            k = smoothstep(0, 1, x / (STAGE - 1))
+            if band == 3: c = mix(BACK, ramp(mouth, t), k) if glow else (0, 0, 0)
+            elif glow: c = mix(BACK, mul(ramp(shine, t), (1, .55, .9)[band]), k)
+            else: c = mul(color[band], k)
+            row += bytes(int(clamp(curve(q) + .5, 0, 255)) for q in c)  # no grain: stretched over a wall it would draw lines
         rows.append(bytes(row))
     return png(path, rows)
 
 
 def stage_uvs(m):
-    """Places the corners of the stage on its picture."""
-    m.corner_uvs = lambda: (w for f in m.faces for i in f for p in (m.points[i],) for w in (.02 + .96 * seen(*p), .98 - .96 * clamp((p[1] + 1.2) / 8)))
+    """Places the corners of the stage on its pictures and leaves one material."""
+    lit = [(x, y + .6, z, 2.3 * k if "Medium" in name else 1.5 * k) for name, (x, y, z), _, k in FAR] + [(-4.3, -.6, 4, 2.2), (5.9, -.6, 4, 2.2), (-7.2, -.6, 3.2, 1.6), (0, 2.4, -7.6, 2.0)]
+    def place(p, slot):
+        clear = smoothstep(16, 13, p[2]) * (smoothstep(11.0, 7.5, p[1]) if slot == "rock" else 1)
+        if slot.startswith("tunnel"): return 1.0, 3, 0
+        t = sum(.85 * max(0, 1 - length(sub(p, q[:3])) / (q[3] * 2.4)) ** 2 for q in lit)
+        if slot == "rock" and p[0] < -7: t += .30 * smoothstep(-6, 4, p[2])  # the moon does not reach this side
+        return clear, {"rock": 0, "slab": 1, "side": 0, "edge": 2}[slot], 1 - 1 / (1 + 1.6 * t)
+    out = []
+    for n, (f, slot) in enumerate(zip(m.faces, m.slots)):
+        shade = (n * 7919 % 97 / 97 - .5) * (.24 if slot == "rock" else .10)
+        for c, i in enumerate(f):
+            u, band, t = place(m.points[i], slot)
+            if band == 3: k = int(slot[6]); t = (.08, .22, .42, .72, 1, 1)[k + (0 if c > 1 else 1)]
+            out += [.01 + .98 * u, (band * 64 + 2 + 60 * clamp(t + (shade if band < 3 else 0))) / STAGE]
+    m.slots = [0] * len(m.faces)
+    m.corner_uvs = lambda: iter(out)
     return m

@@ -4,8 +4,13 @@ import json
 from kit import *
 from scenes import parts_crystaldungeonkit as parts
 
-SLOTS = {"crystal": 1, "flame": 2}  # everything else uses the first material
+SLOTS = {"crystal": 1, "hoard": 1, "coin": 1, "flame": 2}  # everything else uses the first material
 MATERIALS = ["Dungeon Kit", "Dungeon Crystal", "Dungeon Flame"]
+
+
+def dusk(s, made, name):
+    """Crystals far from the treasure are darker and more violet. They share the mesh and only wear another material."""
+    s.tool("material_assign", object=made, material="Dungeon Crystal Dusk", slot=0 if name == "Crystal Small" else 1)
 
 
 def add_mesh(s, name, m, at=(0, 0, 0), turn=0.0):
@@ -25,9 +30,13 @@ def piece(s, name, at=(0, 0, 0), turn=0.0):
     return name
 
 
+def in_the_dark(at): return at[1] < 0 and at[2] > 2.5
+
+
 def hall(s):
     for name, at, turn in parts.hall():
-        piece(s, name, at, turn)
+        made = piece(s, name, at, turn)
+        if name.startswith("Crystal") and in_the_dark(at): dusk(s, made, name)
         if name in parts.STEPS:
             moving, off, pose = parts.STEPS[name]
             at = add(rotate(off, (0, turn, 0)), at)
@@ -95,7 +104,8 @@ def clips(s):
         for f in range(0, LONG + 1, 12):
             k = 1 + .22 * sin(tau * f / LONG)
             for c, v in zip(("emissionRed", "emissionGreen", "emissionBlue"), GLOW): s.tool("animation_edit", operation="insert", clip=clip, object="Dungeon Crystal", channel=c, frame=f, newValue=round(v * k, 4), interpolation="cubicHermite")
-            s.tool("keyframe_insert", clip=clip, object="Archway Crystal Light", channel="lightIntensity", frame=f, value=round(13 * k, 3))
+            s.tool("keyframe_insert", clip=clip, object="Chasm Light Left", channel="lightIntensity", frame=f, value=round(26 * k, 3))
+            s.tool("keyframe_insert", clip=clip, object="Chasm Light Right", channel="lightIntensity", frame=f, value=round(22 * k, 3))
     for clip in ("Treasure Hall", "Banner Sway"):
         for i, name in enumerate(["Banner", "Banner 2", "Banner 3", "Banner 4"]):
             for wave, shift in (("Sway", 0), ("Ripple", pi / 2)):
@@ -105,7 +115,8 @@ def clips(s):
 
 GLOW = (2.7, 2.7, 2.7)
 FLAME, CAVE = 1.35, .87  # the background color ignores the exposure, so the cave shines weaker by just that
-FIRE, CYAN, VIOLET = (1, .46, .13), (.22, .74, 1), (.42, .30, 1)
+DUSK, DUSK_GLOW = (.76, .33, .74), (2.3, .85, 1.8)  # crystals in the dark
+FIRE, VIOLET, GOLD = (1, .46, .13), (.42, .30, 1), (1, .74, .24)
 
 
 def surfaces(s):
@@ -115,17 +126,20 @@ def surfaces(s):
     for name in ("Stage Colors", "Stage Glow"): s.tool("image_add", name=name, path=parts.stage_picture(folder / f"{name}.png", name == "Stage Glow"))
     s.material("Dungeon Kit", (1, 1, 1), 1, 1)
     s.material("Dungeon Crystal", (1, 1, 1), 1, 1, emissive=list(GLOW))
+    s.material("Dungeon Crystal Dusk", DUSK, 1, 1, emissive=list(DUSK_GLOW))
     s.material("Dungeon Flame", (1, 1, 1), 1, 1, emissive=[FLAME] * 3)
     s.material("Stage Rock", (1, 1, 1), 1, 0, ior=1.0, emissive=[CAVE] * 3)
     maps = {"baseColor": "Dungeon Color", "metallicRoughness": "Dungeon Gloss"}
     s.tool("build_steps", label="Surfaces", steps=[
         *({"op": "material.texture", "materialID": m, "channel": c, "imageID": i} for m in MATERIALS for c, i in maps.items()),
         *({"op": "material.texture", "materialID": m, "channel": "emissive", "imageID": "Dungeon Glow"} for m in MATERIALS[1:]),
+        *({"op": "material.texture", "materialID": "Dungeon Crystal Dusk", "channel": c, "imageID": i} for c, i in (*maps.items(), ("emissive", "Dungeon Dusk Glow"))),
         {"op": "material.texture", "materialID": MATERIALS[0], "channel": "normal", "imageID": "Dungeon Relief"},
         *({"op": "material.texture", "materialID": "Stage Rock", "channel": c, "imageID": i} for c, i in (("baseColor", "Stage Colors"), ("emissive", "Stage Glow")))])
 
 
 def stage(s):
+    for i, (name, at, turn, size) in enumerate(parts.FAR): s.instance(name, f"Stage Crystal {i + 1}", at, (0, turn, 0), size)
     s.mesh("Stage Cave", parts.stage_uvs(parts.cave().clean()), "Stage Rock")
     s.mesh("Stage Rocks", parts.stage_uvs(parts.ground_rock().clean()), "Stage Rock")
 
@@ -135,12 +149,12 @@ def lamp(s, name, at, color, intensity, reach): s.tool("object_add_light", name=
 
 def lights(s):
     s.tool("environment_set", preset="studio", backgroundColor=list(parts.BACK), exposureStops=.2, ambientIntensity=.24, hdriVisibleInBackground=False)
-    s.tool("object_add_light", name="Moonlight", kind="directional", position=[-6.5, 15.5, 13], target=[0, 0, 0], intensity=3.7, color=[.70, .82, 1], castsShadows=True)
+    s.tool("object_add_light", name="Moonlight", kind="directional", position=[-6.5, 15.5, 13], target=[0, 0, 0], intensity=3.0, color=[.70, .82, 1], castsShadows=True)
     for i, (x, y, z) in enumerate(((-1.72, 1, -5.25), (1.72, 1, -5.25), (-2.9, 0, 1.2))): lamp(s, f"Brazier Light {i + 1}", (x, y + 1.75, z + .25), FIRE, 15, 7)
-    lamp(s, "Archway Crystal Light", (0, 2.9, -5.9), CYAN, 13, 7)
-    lamp(s, "Chasm Light Left", (-2.6, .5, 4.7), VIOLET, 11, 8)
-    lamp(s, "Chasm Light Right", (4.0, .5, 4.7), CYAN, 9, 8)
-    s.tool("object_add_light", name="Treasure Light", kind="spot", position=[.9, 6.6, 1.6], target=[0, 1.3, -4.4], intensity=210, range=14, innerConeDegrees=5, outerConeDegrees=17, color=[1, .76, .44], castsShadows=False)
+    lamp(s, "Chasm Light Left", (-8.4, 1.6, 6.9), VIOLET, 26, 12)
+    lamp(s, "Chasm Light Right", (8.6, 1.6, 6.6), VIOLET, 22, 12)
+    lamp(s, "Treasure Light", (0, 2.8, -4.1), GOLD, 7, 6.5)
+    s.tool("object_add_light", name="Path Light", kind="spot", position=[.9, 6.6, 1.6], target=[0, 1.3, -4.2], intensity=95, range=14, innerConeDegrees=5, outerConeDegrees=17, color=[1, .76, .44], castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="neutral")
 
 
