@@ -204,16 +204,15 @@ final class StrapTests: XCTestCase {
         let skin = try XCTUnwrap(beltFirst.objects[belt]?.kind.meshData?.skinBinding), rig = try XCTUnwrap(beltFirst.skeletons[skin.skeletonID])
         let hooks = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Hook ") }), legs = try beltFirst.strapSurface(of: id).body.legSides.reduce(Set<Int>()) { $0.union($1) }
         XCTAssertGreaterThan(hooks.count, 3)
-        XCTAssertEqual(rig.relations.count, hooks.count, "laying a belt again leaves no old ones behind")
+        XCTAssertEqual(rig.relations.count, hooks.count * 2, "laying a belt again leaves no old ones behind")
         for hook in hooks {
             let own = skin.vertexWeights.values.filter { pull in (0..<4).contains { pull.weights[$0] > 0 && Int(pull.jointIndices[$0]) == hook } }
             XCTAssertFalse(own.isEmpty, rig.joints[hook].name)
             XCTAssertEqual(Set(own).count, 1, rig.joints[hook].name)
             let turns = rig.relations.filter { $0.jointID == rig.joints[hook].id }
-            XCTAssertEqual(turns.count, 1, rig.joints[hook].name)
+            XCTAssertEqual(turns.map(\.name), ["Lie on the Cloth", "Hang Down"], rig.joints[hook].name)
             let leg = try XCTUnwrap(rig.joints.indices.first { rig.joints[$0].id == turns.first?.kind.sourceJoint }), rest = rig.restWorldMatrices()
-            // A bag keeps to the hips more than to the leg, and has their axes.
-            XCTAssertEqual(legs.contains(leg), turns.first?.name == "Lie on the Cloth", rig.joints[hook].name)
+            XCTAssertTrue(legs.contains(leg))
             for axis in [V(1, 0, 0), V(0, 1, 0)] {
                 XCTAssertEqual(simd_distance(try XCTUnwrap(rest[rig.joints[hook].id]).transformDirection(axis), try XCTUnwrap(rest[rig.joints[leg].id]).transformDirection(axis)), 0, accuracy: 1e-6)
             }
@@ -249,6 +248,27 @@ final class StrapTests: XCTestCase {
                 for set in StrapSet.allCases {
                     XCTAssertNoThrow(try scene.strapSetCommand(set, on: id), "\(set) on \(build), \(body.height) m tall, \(body.width) wide")
                     XCTAssertNoThrow(full = try apply(full.strapSetCommand(set, on: id).command, full), "\(set) with the others on \(build), \(body.height) m tall, \(body.width) wide")
+                }
+            }
+        }
+    }
+
+    func testClothThatFliesDoesNotCarryABeltAway() throws {
+        for build in [CharacterBody.Build.hero, .realistic] {
+            var (scene, id) = try figure(build)
+            scene = try apply(scene.ruffleCommand(Ruffle(.waist), on: id).command, scene)
+            var flying = Ruffle(.waist, layers: 1)
+            (flying.lift, flying.swirl) = (0.9, 0.6)
+            scene = try apply(scene.ruffleCommand(flying, on: id).command, scene)
+            let legs = try scene.strapSurface(of: id).body.legSides.reduce(Set<Int>()) { $0.union($1) }, tall = try scene.strapSurface(of: id).body.height
+            for height in [0.6, 0.78, 0.92] {
+                let route = Strap.Route(around: .hips, height: height, tilt: 13)
+                let over = try scene.strapSurface(of: id, overSkirt: true).around(route, part: .hips, width: 0.05, count: 24), under = try scene.strapSurface(of: id)
+                for spot in over {
+                    let away = under.layers.compactMap { $0.index.nearest(to: spot.place).map { simd_distance($0.point, spot.place) } }.min() ?? 0
+                    XCTAssertLessThan(away, tall * 0.045, "\(build) at \(height)")
+                    let share = (0..<4).reduce(0.0) { legs.contains(Int(spot.pull.jointIndices[$1])) ? $0 + Double(spot.pull.weights[$1]) : $0 }
+                    if height > 0.9 { XCTAssertLessThan(share, 0.5, "\(build) at \(height)") }
                 }
             }
         }

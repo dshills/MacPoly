@@ -41,9 +41,10 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
                 Strap(route: .init(up: left ? .leftShoulder : .rightShoulder, from: 0.70, span: 0.45), width: 0.022, thickness: 0.003, overlap: 0.05, holes: 3, fittings: [.init(.buckle, at: 0.10), .init(.rivet, at: 0.02, size: 0.8)])
             }
         case .belt:
-            return [("Belt", Strap(route: .init(around: .hips, height: 0.78, tilt: 12, turn: 20), width: 0.050, thickness: 0.005, overlap: 0.20, holes: 5,
+            // What hangs on it stays in front, where a hanging arm does not reach it. StrapArmTests measures that.
+            return [("Belt", Strap(route: .init(around: .hips, height: 0.92, tilt: 12, turn: 57), width: 0.050, thickness: 0.005, overlap: 0.20, holes: 5,
                                    fittings: [.init(.buckle), .init(.loop, at: 0.065), .init(.rivet, at: 0.30, count: 4, spacing: 0.1),
-                                              .init(.tail, at: 0.10, size: 0.68), .init(.pouch, at: 0.78), .init(.vial, at: 0.855), .init(.key, at: 0.88), .init(.watch, at: 0.91)]))]
+                                              .init(.tail, at: 0.06, size: 0.68), .init(.pouch, at: 0.822, size: 0.9), .init(.vial, at: 0.903), .init(.key, at: 0.925), .init(.watch, at: 0.948)]))]
         case .thigh:
             return [0.42, 0.58].enumerated().map { i, height in
                 ("Thigh Strap \(i + 1)", Strap(route: .init(around: .leftThigh, height: height, tilt: 4, turn: 25), width: 0.026, thickness: 0.003, overlap: 0.07, holes: 3,

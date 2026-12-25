@@ -21,12 +21,12 @@ struct StrapSection: View {
     var body: some View {
         if let wearer {
             let worn = editor.snapshot.straps(on: wearer)
-            StudioSection("Leather", systemImage: "buckle", count: worn.count, open: object.strap != nil, identifier: object.strap == nil ? "macpoly.inspector.straps" : "macpoly.inspector.straps.piece") {
+            StudioSection("Leather", systemImage: "handbag", count: worn.count, open: object.strap != nil, identifier: object.strap == nil ? "macpoly.inspector.straps" : "macpoly.inspector.straps.piece") {
                 VStack(alignment: .leading, spacing: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                         ForEach(StrapSet.allCases) { set in
                             let own = editor.snapshot.straps(of: set, on: wearer)
-                            StudioTile(title: set.title, key: "straps.\(set.rawValue)", symbol: "buckle", height: 64, chosen: !own.isEmpty, help: own.isEmpty ? "Put on: \(set.title.lowercased())" : "Change the \(set.title.lowercased())") {
+                            StudioTile(title: set.title, key: "straps.\(set.rawValue)", symbol: "handbag", height: 64, chosen: !own.isEmpty, help: own.isEmpty ? "Put on: \(set.title.lowercased())" : "Change the \(set.title.lowercased())") {
                                 .filling({ try StrapSample.scene(set) }, aspect: 1)
                             } action: { if let first = own.first { choose(first) } else { put(on: set, wearer) } }
                             .accessibilityIdentifier("macpoly.straps.\(set.rawValue)")

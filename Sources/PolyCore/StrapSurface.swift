@@ -8,6 +8,8 @@ struct StrapSurface {
         var points: [V], faces: [[Int]]
         /// How much each point follows an arm, a leg and the head.
         var arm: [Double], leg: [Double], head: [Double]
+        /// A gathered skirt. A belt goes over it, but follows the body, and lets cloth that flies go its own way.
+        var isSkirt = false
         var index: MeshSurfaceIndex
         /// What moves the point at each corner of a face, by the ID of the corner, because that is what a search finds.
         var pulls: [UInt64: VertexSkinInfluence]
@@ -76,7 +78,9 @@ struct StrapSurface {
         let hull: (Double) -> [SIMD2<Double>]
         let center: SIMD2<Double>
 
-        func reach(_ hull: [SIMD2<Double>], _ angle: Double) -> Double {
+        func reach(_ hull: [SIMD2<Double>], _ angle: Double) -> Double { Self.reach(hull, from: center, angle) }
+
+        static func reach(_ hull: [SIMD2<Double>], from center: SIMD2<Double>, _ angle: Double) -> Double {
             let way = SIMD2(cos(angle), sin(angle))
             var far = 0.0
             for k in hull.indices {
@@ -102,7 +106,7 @@ struct StrapSurface {
         let front = simd_normalize(ahead - up * simd_dot(ahead, up)), left = simd_cross(up, front)
         let isLeg = [.leftThigh, .rightThigh, .leftShin, .rightShin].contains(part)
         func outline(_ lift: Double) -> [SIMD2<Double>] {
-            var cut = [SIMD2<Double>]()
+            var cut = [SIMD2<Double>](), loose = [SIMD2<Double>]()
             let level = limb.middle + up * lift
             for layer in layers {
                 let heights = layer.points.map { simd_dot($0 - level, up) }
@@ -115,13 +119,25 @@ struct StrapSurface {
                             let arm = layer.arm[before] + (layer.arm[now] - layer.arm[before]) * share
                             // A shirt that hangs over the thigh does not belong under a strap around the thigh.
                             let follows = !isLeg || layer.leg[before] + (layer.leg[now] - layer.leg[before]) * share > 0.6
-                            if follows, simd_distance(p, level) < limb.limit, limb.keeps(p, arm) { cut.append([simd_dot(p - level, front), simd_dot(p - level, left)]) }
+                            if follows, simd_distance(p, level) < limb.limit, limb.keeps(p, arm) {
+                                let q = SIMD2(simd_dot(p - level, front), simd_dot(p - level, left))
+                                if layer.isSkirt { loose.append(q) } else { cut.append(q) }
+                            }
                         }
                         before = now
                     }
                 }
             }
-            return Self.hull(cut)
+            let tight = Self.hull(cut)
+            guard !loose.isEmpty, tight.count >= 3 else { return tight.isEmpty ? Self.hull(loose) : tight }
+            // Gathers lie under a belt. What stands out further, as cloth that flies, does not carry it away.
+            let center = tight.reduce(.zero, +) / Double(tight.count), most = body.height * 0.032
+            return Self.hull(tight + loose.map { p in
+                let away = p - center, far = simd_length(away)
+                guard far > 1e-9 else { return p }
+                let least = Slicer.reach(tight, from: center, atan2(away.y, away.x)) + most
+                return far > least ? center + away / far * least : p
+            })
         }
         let middle = outline(0)
         guard middle.count >= 3 else { throw PolyCoreError.invalidOperation("There is nothing to go around at this height of the \(part.title.lowercased()). Choose another height.") }
@@ -292,9 +308,10 @@ struct StrapSurface {
     }
 
     /// What moves the outermost thing at a place, which may be a jacket and not the skin below it.
-    func layerPull(near p: V) -> VertexSkinInfluence? {
+    /// Without `skirts`, gathered cloth does not count, so that a belt follows the body below it.
+    func layerPull(near p: V, skirts: Bool = true) -> VertexSkinInfluence? {
         var best: (away: Double, hit: SurfaceHit, layer: Int)?
-        for (i, layer) in layers.enumerated() {
+        for (i, layer) in layers.enumerated() where skirts || !layer.isSkirt {
             guard let hit = layer.index.nearest(to: p, maxDistance: body.height * 0.12) else { continue }
             let away = simd_distance(hit.point, p)
             if best.map({ away < $0.away }) ?? true { best = (away, hit, i) }
@@ -350,7 +367,7 @@ struct StrapSurface {
             if i > 0 { way += simd_distance(line[i], line[i - 1]) }
             let along = tangent(line, i, isClosed), across = (high[i] - low[i]).normalized() ?? body.up
             let facing = (simd_cross(along, across)).normalized() ?? body.forward
-            let pull = layerPull(near: line[i]) ?? body.pull(near: line[i], among: near) ?? body.pull(near: line[i], among: Array(body.faces.indices)) ?? body.pulls[0]
+            let pull = layerPull(near: line[i], skirts: false) ?? body.pull(near: line[i], among: near) ?? body.pull(near: line[i], among: Array(body.faces.indices)) ?? body.pulls[0]
             made.append(Spot(place: line[i], along: along, across: across, out: facing, low: low[i], high: high[i], pull: pull, way: way))
         }
         return made

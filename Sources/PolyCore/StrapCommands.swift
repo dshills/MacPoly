@@ -39,7 +39,7 @@ public extension DocumentSnapshot {
             let index = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) })
             layers.append(.init(points: vertices.map { place.transformPoint(SIMD3(pgVec3d: $0.position)) },
                                 faces: mesh.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } },
-                                arm: vertices.map { weights[$0.id].map { body.shares($0).arm } ?? 0 }, leg: vertices.map { weights[$0.id].map { body.shares($0).leg } ?? 0 }, head: head, index: try mesh.makeSurfaceIndex(targetToSource: place.inverse).get(),
+                                arm: vertices.map { weights[$0.id].map { body.shares($0).arm } ?? 0 }, leg: vertices.map { weights[$0.id].map { body.shares($0).leg } ?? 0 }, head: head, isSkirt: object.ruffle != nil, index: try mesh.makeSurfaceIndex(targetToSource: place.inverse).get(),
                                 pulls: Dictionary(uniqueKeysWithValues: corners.compactMap { corner in weights[corner.vertexID].map { (corner.id, $0) } })))
         }
         let size = simd_length(world.transformDirection(body.up))
@@ -104,8 +104,7 @@ public extension DocumentSnapshot {
         if let old, before?.strap == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not a strap with settings.") }
         let owner = before?.name ?? name ?? figure.name, swings = made.swings(over: surface), hung = try hookBones(made.hooks, swings: swings, of: before, title: owner, on: wearer, in: rig)
         var strapMesh = made
-        let places = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, $0) })
-        strapMesh.hang(on: hung.indices, with: swings, above: rig.joints.enumerated().reduce(into: [:]) { all, joint in all[joint.offset] = joint.element.parentJointID.flatMap { places[$0] } })
+        strapMesh.hang(on: hung.indices, with: swings)
         let (mesh, pulls) = try strapMesh.mesh(id: before?.kind.meshData?.meshID ?? MeshID())
         var commands = [DocumentCommand](), slots = [MaterialID](), taken = Set(materials.values.map { $0.name.lowercased() })
         // Each name is there once, so that a material can be found by it.
