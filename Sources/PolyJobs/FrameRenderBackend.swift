@@ -524,6 +524,7 @@ public final class MockFrameRenderBackend: FrameRenderBackend {
         if packet.environment.softAurora { feedString("soft-aurora") }
         if packet.environment.waterLight != 0 { feedString("water-light"); feedDouble(packet.environment.waterLight) }
         if packet.environment.fullSkyLight { feedString("full-sky-light") }
+        if packet.environment.sunShafts != 0 { feedString("sun-shafts"); feedDouble(packet.environment.sunShafts) }
         feedDouble(packet.environment.backgroundColor.x)
         feedDouble(packet.environment.backgroundColor.y)
         feedDouble(packet.environment.backgroundColor.z)

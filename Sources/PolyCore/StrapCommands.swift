@@ -15,16 +15,21 @@ public extension DocumentSnapshot {
     }
 
     /// The body and everything that lies under a strap: clothes and other shapes that follow the same armature, but no hair and no other straps, except of the forms that are named. A gathered skirt, collar or sleeve hangs loose, so it counts only with `overSkirt`, and then only the skirt.
-    internal func strapSurface(of wearer: ObjectID, over forms: Set<Strap.Form> = [], overSkirt: Bool = false, beneath upper: Strap? = nil) throws -> StrapSurface {
+    internal func strapSurface(of wearer: ObjectID, over forms: Set<Strap.Form> = [], overSkirt: Bool = false, beneath upper: Strap? = nil, ground: StrapGround? = nil) throws -> StrapSurface {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID] else { throw PolyCoreError.invalidOperation("Choose a character to put a strap on.") }
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("“\(figure.name)” follows no armature. A strap needs a character with bones.")
         }
-        let world = matrix(of: wearer, asSeenBy: rig), back = world.inverse, body = try FittingBody(mesh, binding: binding, rig: rig, world: world)
+        let world = matrix(of: wearer, asSeenBy: rig), back = world.inverse, body = try ground?.body(of: figure, mesh, rig) ?? FittingBody(mesh, binding: binding, rig: rig, world: world)
+        ground?.keep(body, of: figure, mesh, rig)
         var layers = [StrapSurface.Layer]()
         for id in objectOrder {
             guard let object = objects[id], object.hair == nil, object.ruffle.map({ overSkirt && $0.place == .waist }) ?? true, object.strap.map({ forms.contains($0.form) || upper?.goesOver($0) == true }) ?? true, let data = object.kind.meshData, let mesh = meshes[data.meshID], mesh.faceCount > 0,
                   id == wearer || object.viewportVisible else { continue }
+            if let known = ground?.layer(of: object, mesh) {
+                if let layer = known.layer { layers.append(layer) }
+                continue
+            }
             let vertices = mesh.vertices, corners = mesh.corners, place: simd_double4x4, weights: [UInt64: VertexSkinInfluence]
             if let skin = data.skinBinding, skin.skeletonID == rig.id {
                 (place, weights) = (back * matrix(of: id, asSeenBy: rig), skin.vertexWeights)
@@ -32,15 +37,23 @@ public extension DocumentSnapshot {
                 place = held.place
                 let whole = VertexSkinInfluence(jointIndices: [UInt16(held.bone), 0, 0, 0])
                 weights = Dictionary(uniqueKeysWithValues: vertices.map { ($0.id, whole) })
-            } else { continue }
+            } else {
+                ground?.keep(nil, of: object, mesh)
+                continue
+            }
             // A hat, a bow or long hair moves with the head and not with what a strap lies on.
             let head = vertices.map { vertex in weights[vertex.id].map { pull in (0..<4).reduce(0.0) { body.headBones.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } ?? 0 }
-            guard id == wearer || head.reduce(0, +) < 0.5 * Double(max(1, head.count)) else { continue }
+            guard id == wearer || head.reduce(0, +) < 0.5 * Double(max(1, head.count)) else {
+                ground?.keep(nil, of: object, mesh)
+                continue
+            }
             let index = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) })
-            layers.append(.init(points: vertices.map { place.transformPoint(SIMD3(pgVec3d: $0.position)) },
+            let layer = StrapSurface.Layer(points: vertices.map { place.transformPoint(SIMD3(pgVec3d: $0.position)) },
                                 faces: mesh.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } },
                                 arm: vertices.map { weights[$0.id].map { body.shares($0).arm } ?? 0 }, leg: vertices.map { weights[$0.id].map { body.shares($0).leg } ?? 0 }, head: head, isSkirt: object.ruffle != nil, index: try mesh.makeSurfaceIndex(targetToSource: place.inverse).get(),
-                                pulls: Dictionary(uniqueKeysWithValues: corners.compactMap { corner in weights[corner.vertexID].map { (corner.id, $0) } })))
+                                pulls: Dictionary(uniqueKeysWithValues: corners.compactMap { corner in weights[corner.vertexID].map { (corner.id, $0) } }))
+            ground?.keep(layer, of: object, mesh)
+            layers.append(layer)
         }
         let size = simd_length(world.transformDirection(body.up))
         return StrapSurface(body: body, layers: layers, meter: size > 0 ? 1 / size : 1, corset: straps(on: wearer).lazy.compactMap { objects[$0]?.strap }.first { $0.form == .corset })
@@ -52,10 +65,17 @@ public extension DocumentSnapshot {
         let worn = straps(on: wearer).filter { !onlyHips || objects[$0]?.strap?.route.part == .hips && objects[$0]?.strap?.form == .strap }
         guard !worn.isEmpty else { return [] }
         var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: "Dress"), to: self, selection: .init()).get().snapshot, laid = [DocumentCommand]()
+        // Boots with a block heel bring a sole of their own, and a toe cap that stays free of laces.
+        let isHeeled = scene.wardrobe(on: wearer).contains(where: \.isHeeled)
+        if isHeeled, case let soles = worn.filter({ objects[$0]?.strap?.form == .sole }), !soles.isEmpty {
+            laid.append(scene.strapRemovalCommand(soles))
+            scene = try DocumentReducer.apply(command: laid[0], to: scene, selection: .init()).get().snapshot
+        }
+        let ground = StrapGround()
         for form in [Strap.Form.corset, .lacing, .sole, .strap] {
             for id in worn.sorted(by: { (objects[$0]?.strap?.width ?? 0) > (objects[$1]?.strap?.width ?? 0) }) {
                 // A strap that finds no place any more stays as it is, so that nothing gets lost.
-                guard let strap = scene.objects[id]?.strap, strap.form == form, let again = try? scene.strapCommand(strap, on: wearer, replacing: id) else { continue }
+                guard let strap = scene.objects[id]?.strap, strap.form == form, let again = try? scene.strapCommand(isHeeled ? StrapSet.shortened(strap) : strap, on: wearer, replacing: id, ground: ground) else { continue }
                 scene = try DocumentReducer.apply(command: again.command, to: scene, selection: .init()).get().snapshot
                 laid.append(again.command)
             }
@@ -98,7 +118,12 @@ public extension DocumentSnapshot {
 
     /// Puts a strap or a lacing on a figure, or changes one, in one undo step. The leather, metal and thread of other straps in the same color are shared.
     func strapCommand(_ strap: Strap, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID(), name: String? = nil) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
-        let surface = try strapSurface(of: wearer, over: strap.form == .strap ? [.lacing, .corset] : strap.form == .lacing ? [.corset] : [], overSkirt: strap.form == .strap && strap.route.part == .hips, beneath: strap), made = try StrapMesh(strap, on: surface)
+        try strapCommand(strap, on: wearer, replacing: old, objectID: objectID, name: name, ground: nil)
+    }
+
+    /// The same, with a ground that several straps in a row share.
+    internal func strapCommand(_ strap: Strap, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID(), name: String? = nil, ground: StrapGround?) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
+        let surface = try strapSurface(of: wearer, over: strap.form == .strap ? [.lacing, .corset] : strap.form == .lacing ? [.corset] : [], overSkirt: strap.form == .strap && strap.route.part == .hips, beneath: strap, ground: ground), made = try StrapMesh(strap, on: surface)
         guard let figure = objects[wearer], let binding = figure.kind.meshData?.skinBinding, let rig = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
         let before = old.flatMap { objects[$0] }, id = old ?? objectID
         if let old, before?.strap == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not a strap with settings.") }
@@ -162,4 +187,27 @@ extension StrapMesh.Stuff {
         case .clear: ("Glass", [0.80, 0.86, 0.88], 0, 0.04)
         }
     }
+}
+
+/// What straps lie on, measured once for several straps that are laid one after another. Anything that has changed in between is measured again.
+final class StrapGround {
+    private var figure: (object: SceneObject, mesh: MeshHandle, rig: SkeletonResource, body: FittingBody)?
+    private var layers = [ObjectID: (object: SceneObject, mesh: MeshHandle, layer: StrapSurface.Layer?)]()
+
+    /// The body, unless the figure or a bone is different now. Then nothing that was measured on it counts any more.
+    func body(of object: SceneObject, _ mesh: MeshHandle, _ rig: SkeletonResource) -> FittingBody? {
+        if let figure, figure.mesh === mesh, figure.object == object, figure.rig == rig { return figure.body }
+        (figure, layers) = (nil, [:])
+        return nil
+    }
+
+    func keep(_ body: FittingBody, of object: SceneObject, _ mesh: MeshHandle, _ rig: SkeletonResource) { if figure == nil { figure = (object, mesh, rig, body) } }
+
+    /// A layer that is nil inside is known to lie under no strap.
+    func layer(of object: SceneObject, _ mesh: MeshHandle) -> (layer: StrapSurface.Layer?, Void)? {
+        guard let known = layers[object.id], known.mesh === mesh, known.object == object else { return nil }
+        return (known.layer, ())
+    }
+
+    func keep(_ layer: StrapSurface.Layer?, of object: SceneObject, _ mesh: MeshHandle) { layers[object.id] = (object, mesh, layer) }
 }

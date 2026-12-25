@@ -38,7 +38,7 @@ def loft(sections, n=26, power=2.6, slot=0, taper=.0):
     ids = m.grid(rows, True, slot, True)
     m.face(ids[0][::-1], slot, True)
     m.face(ids[-1], slot, True)
-    return m
+    return m.turned()
 
 
 def smooth_path(points, n=8):

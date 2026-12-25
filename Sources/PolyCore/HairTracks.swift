@@ -25,13 +25,20 @@ public extension DocumentSnapshot {
             let known = Dictionary(rig.joints.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), worlds = rig.restWorldMatrices()
             let chains = HairSwing.chains(for: layers, place: place, head: body.head, in: rig).compactMap { chain -> HairSwing.Chain? in
                 var chain = chain
-                // Hair from before its ends had bones swings without them.
-                let line = chain.line, ends = chain.bones.dropFirst(line).compactMap { known[$0.id] }
-                if ends.count < chain.fans.count { (chain.bones, chain.fans) = (Array(chain.bones.prefix(line)), []) }
-                let bones = chain.bones.prefix(line).compactMap { known[$0.id] }
-                guard bones.count == line, let last = bones.last, let end = worlds[last.id] else { return nil }
-                chain.bones = bones + (chain.fans.isEmpty ? [] : ends)
+                // Some bones can be gone: hair from before its ends had bones has none there, and a game version does without others.
+                let line = chain.line, stays = (0..<line).filter { known[chain.bones[$0].id] != nil }, ends = chain.fans.indices.filter { known[chain.bones[line + $0].id] != nil }
+                let bones = stays.compactMap { known[chain.bones[$0].id] }
+                guard let last = bones.last, let end = worlds[last.id] else { return nil }
+                let isLighter = stays.count < line || ends.count < chain.fans.count
+                chain.marks = stays.map { chain.marks[$0] } + [chain.marks[line]]
+                chain.bones = bones + ends.compactMap { known[chain.bones[line + $0].id] }
+                chain.fans = ends.map { chain.fans[$0] }
+                if isLighter { chain.loose = ends }
                 chain.points = bones.compactMap { worlds[$0.id]?.transformPoint(.zero) } + [end.transformPoint([0, last.boneLength, 0])]
+                if stays.count < line {
+                    let aims = bones.indices.map { i in simd_normalize((worlds[bones[i].id] ?? end).inverse.transformDirection(chain.points[i + 1] - chain.points[i])) }
+                    if aims.contains(where: { $0.y < 0.999_999 }) { chain.aims = aims }
+                }
                 return chain
             }
             let numbers = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, UInt16(clamping: $0)) }), mine = Set(chains.flatMap { $0.bones.compactMap { numbers[$0.id] } })

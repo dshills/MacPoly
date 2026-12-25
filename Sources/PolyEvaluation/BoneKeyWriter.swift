@@ -51,7 +51,9 @@ struct BoneKeyWriter {
         for joint in before.joints {
             guard let between = bridged[joint.id], (between + [joint.id]).contains(where: { lanes[$0] != nil }) else { continue }
             let own = lanes[joint.id] ?? [:]
-            let made = between.contains { lanes[$0] != nil } ? try sampled(joint.id, between, lanes, clip) : try carried(joint.id, between, own, lanes, clip)
+            var made = between.contains { lanes[$0] != nil } ? try sampled(joint.id, between, lanes, clip) : try carried(joint.id, between, own, lanes, clip)
+            // What came from the swing of hair and skirts still does, so that it can be worked out anew.
+            if (between + [joint.id]).allSatisfy({ (lanes[$0] ?? [:]).values.allSatisfy(\.track.isSwing) }) { for i in made.indices { made[i].lane.track = made[i].lane.track.markedAsSwing() } }
             for channel in Channel.allCases {
                 let track = made.first { $0.channel == channel }?.lane, was = own[channel]?.track.id
                 if let was, let i = next.tracks.firstIndex(where: { $0.id == was }) {

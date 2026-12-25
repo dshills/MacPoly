@@ -1454,6 +1454,8 @@ export interface CharacterHairTool {
 export interface CharacterDressTool {
   /** Name or UUID of the character, its armature or a piece of its clothing. */
   readonly character: string;
+  /** For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe. */
+  readonly bootShape?: "soft" | "heeled";
   /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
   readonly color?: string;
   /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */
@@ -3092,6 +3094,10 @@ export interface CharacterRuffleTool {
   readonly character: string;
   /** Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
   readonly bloomers?: boolean;
+  /** How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9. */
+  readonly bloomersLength?: number;
+  /** How wide a border in the second color runs along the hem, and along the open edges of a coat or an overskirt. 0 leaves it out. 0.0 to 1.0. */
+  readonly border?: number;
   /** The cloth, such as #f0e6d2. */
   readonly color?: string;
   /** Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0. */
@@ -3144,8 +3150,8 @@ export interface CharacterRuffleTool {
   readonly stiffness?: number;
   /** A line of stitches above the edge. */
   readonly stitches?: boolean;
-  /** Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. */
-  readonly style?: "layeredSkirt" | "cardSkirt" | "overskirt" | "heavyCloth" | "collar" | "sleeves" | "cuffs";
+  /** Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind. */
+  readonly style?: "layeredSkirt" | "cardSkirt" | "overskirt" | "heavyCloth" | "coatTails" | "collar" | "sleeves" | "cuffs";
   /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
   readonly swing?: number;
   /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
@@ -3154,8 +3160,10 @@ export interface CharacterRuffleTool {
   readonly symbolRows?: number;
   /** How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
   readonly symbolSize?: number;
-  /** Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
+  /** Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1), size (0.3 to 2) and, if you like, width (0.4 to 1.5, 1 is usual), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
   readonly symbols?: readonly string[];
+  /** Splits a single layer behind into two tails, like those of a coat: how far up the split goes. Points then gives each tail one tip. 0.0 to 0.9. */
+  readonly tails?: number;
   /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
   readonly top?: number;
   /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
@@ -3791,6 +3799,8 @@ export interface EnvironmentSetTool {
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
   /** Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
   readonly softAurora?: boolean;
+  /** Sunbeams in haze and fog, 0 to 1. Needs fog and a sun that casts shadows. */
+  readonly sunShafts?: number;
   /** Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33. */
   readonly waterLight?: number;
 }
@@ -8366,7 +8376,7 @@ export class Tools {
     return this.session.tool("material_relief", settings);
   }
 
-  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
+  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Lace and stitches of a ruffle are drawn along with its cloth when they have no look yet, and alsoDrawn names them. Pass figures instead of materials to draw a whole character in one step. */
   materialAnime(settings: MaterialAnimeTool): Promise<ToolReply> {
     return this.session.tool("material_anime", settings);
   }

@@ -144,6 +144,20 @@ public struct AnimeFigure: Sendable {
 }
 
 public extension DocumentSnapshot {
+    /// Lace, stitches and other trim on ruffles whose cloth is one of these materials, as long as it has no drawn look of its own.
+    /// Each comes with the cloth it belongs to. Drawing the cloth alone would leave them gray beside it.
+    func undrawnTrim(of cloths: [MaterialID]) -> [(trim: MaterialID, cloth: MaterialID)] {
+        var found: [(trim: MaterialID, cloth: MaterialID)] = [], seen = Set(cloths)
+        for id in objectOrder {
+            guard let object = objects[id], object.ruffle != nil, let slots = object.kind.meshData?.materialSlots, let first = slots.first, let cloth = first, cloths.contains(cloth) else { continue }
+            for case let trim? in slots.dropFirst() {
+                guard let material = materials[trim], material.anime == nil, material.transmissionFactor <= 0.3, seen.insert(trim).inserted else { continue }
+                found.append((trim, cloth))
+            }
+        }
+        return found
+    }
+
     /// One change that draws the chosen characters, or takes them back to realistic light. Colors and pictures stay. With `again`,
     /// parts that are drawn already start afresh as well. Nil when nothing would change.
     func animeFigureCommand(_ figure: AnimeFigure, remove: Bool = false, again: Bool = false) throws -> DocumentCommand? {

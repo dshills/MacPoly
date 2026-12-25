@@ -227,6 +227,9 @@ struct EffectsPanel: View {
                         if air.isActive {
                             slider("Thins with height", air.fogHeightFalloff, 0...1.5) { value in change { $0.atmosphere.fogHeightFalloff = value } }
                             slider("Starts at (m)", air.fogStartDistance, 0...10) { value in change { $0.atmosphere.fogStartDistance = value } }
+                            slider("Sunbeams", env.sunShafts, 0...1) { value in change { $0.sunShafts = value } }
+                                .help("The sun draws beams in the fog, and things throw shadows into it. Needs a sun that casts shadows.")
+                                .accessibilityIdentifier("macpoly.look.fog.sunbeams")
                         }
                     }
                 }

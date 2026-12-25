@@ -2140,7 +2140,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step."
+      "summary" : "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Lace and stitches of a ruffle are drawn along with its cloth when they have no look yet, and alsoDrawn names them. Pass figures instead of materials to draw a whole character in one step."
     },
     {
       "changes" : false,
@@ -5438,6 +5438,14 @@
       "name" : "character_dress",
       "settings" : {
         "properties" : {
+          "bootShape" : {
+            "description" : "For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe.",
+            "enum" : [
+              "soft",
+              "heeled"
+            ],
+            "type" : "string"
+          },
           "character" : {
             "description" : "Name or UUID of the character, its armature or a piece of its clothing.",
             "type" : "string"
@@ -10961,6 +10969,14 @@
             "description" : "Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.",
             "type" : "boolean"
           },
+          "bloomersLength" : {
+            "description" : "How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9.",
+            "type" : "number"
+          },
+          "border" : {
+            "description" : "How wide a border in the second color runs along the hem, and along the open edges of a coat or an overskirt. 0 leaves it out. 0.0 to 1.0.",
+            "type" : "number"
+          },
           "character" : {
             "description" : "Name or UUID of the character, its armature or something it wears.",
             "type" : "string"
@@ -11089,12 +11105,13 @@
             "type" : "boolean"
           },
           "style" : {
-            "description" : "Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds.",
+            "description" : "Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind.",
             "enum" : [
               "layeredSkirt",
               "cardSkirt",
               "overskirt",
               "heavyCloth",
+              "coatTails",
               "collar",
               "sleeves",
               "cuffs"
@@ -11118,12 +11135,16 @@
             "type" : "number"
           },
           "symbols" : {
-            "description" : "Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.",
+            "description" : "Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1), size (0.3 to 2) and, if you like, width (0.4 to 1.5, 1 is usual), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.",
             "items" : {
               "description" : "Such as heart 1 -20 0.5 0.8.",
               "type" : "string"
             },
             "type" : "array"
+          },
+          "tails" : {
+            "description" : "Splits a single layer behind into two tails, like those of a coat: how far up the split goes. Points then gives each tail one tip. 0.0 to 0.9.",
+            "type" : "number"
           },
           "top" : {
             "description" : "How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.",
@@ -13197,6 +13218,10 @@
           "softAurora" : {
             "description" : "Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.",
             "type" : "boolean"
+          },
+          "sunShafts" : {
+            "description" : "Sunbeams in haze and fog, 0 to 1. Needs fog and a sun that casts shadows.",
+            "type" : "number"
           },
           "waterLight" : {
             "description" : "Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.",

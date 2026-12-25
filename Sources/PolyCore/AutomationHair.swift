@@ -47,7 +47,9 @@ enum AutomationHair {
                 style = try style.tied(with: [color[0], color[1], color[2]])
             }
             let made = try scene.hairCommand(style, on: wearer, replacing: old == nil ? nil : id, objectID: id)
-            return .init(output: reply(style, made.triangles), command: try services.swingHair?(made.command, rig, scene) ?? made.command)
+            var output = reply(style, made.triangles)
+            output["newBones"] = made.newBones.count
+            return .init(output: output, command: try services.swingHair?(made.command, rig, scene) ?? made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 }

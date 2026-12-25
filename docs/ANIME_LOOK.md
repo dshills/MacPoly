@@ -54,7 +54,7 @@ In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine a
 | `paper` | A quiet, uneven pigment as on paper. From 0.0 to 1.0. |
 | `receivedShadow` | How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. |
 | `rim` | A bright edge on the side away from the main light, where a form turns away. Low-poly forms count as round. Flat faces, such as a floor or the side of a crate, get none. From 0.0 to 1.0. |
-| `rimWidth` | How far the rim light reaches in. From 0.0 to 1.0. |
+| `rimWidth` | How far the rim light reaches in. Cloth and leather start at 0.25, because a wide rim fills the sides of folds and pleats. From 0.0 to 1.0. |
 | `shadowColor` | The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. |
 | `shadowEdge` | Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. |
 | `shine` | Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. |

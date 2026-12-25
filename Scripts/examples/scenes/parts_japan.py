@@ -548,6 +548,7 @@ def koi(length_z=0.6, seed=1, sway=0.12):
         c = m.points[f[0]]
         if c[1] > -l * .09 and noise(c[0] * 9 / l + seed * 5, c[2] * 4.5 / l, 0, seed) > -.05: m.slots[k] = 1
     m.face([m.point(p) for p in rows[0]][::-1], 0)
+    m.turned()
     def fin(points, slot=0): m.face([m.point(p) for p in points], slot); m.face([m.point(p) for p in points][::-1], slot)
     b, e = bend(.92), bend(1.12)
     z = l * (.5 - .92)

@@ -270,8 +270,8 @@ public enum ScriptingAPI {
               "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id wrist:flag clipID:id frame:integer",
               returns: "touching:records! clips:texts! notes:texts!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
-                  + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.",
-              "skeletonID:id! outfit:" + choice(Outfit.self) + " pieces:texts takeOff:texts looseness:number length:number sleeves:number color:color trim:color triangles:integer replace:flag",
+                  + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. bootShape heeled gives boots a block heel, a slim ankle and a worn toe. Colors are linear.",
+              "skeletonID:id! outfit:" + choice(Outfit.self) + " pieces:texts takeOff:texts looseness:number length:number sleeves:number bootShape:" + choice(Garment.BootShape.self) + " color:color trim:color triangles:integer replace:flag",
               returns: "pieces:records! triangles:integer!"),
         .init("character.strap", .edit, "Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. "
                   + "strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. "

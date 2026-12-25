@@ -622,6 +622,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if scene.environment.postProcess == PostProcessSettings() { scene.environment.postProcess = .newScene }
         scene.environment.waterLight = 1
         scene.environment.fullSkyLight = true
+        scene.environment.sunShafts = 1
         guard !imported else { return scene }
         for (id, object) in scene.objects {
             guard let light = object.kind.lightData else { continue }
@@ -1620,6 +1621,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if environment.softAurora { feedTag("soft-aurora.v1") }
         if environment.waterLight != 0 { feedTag("water-light.v1"); feedDouble(environment.waterLight) }
         if environment.fullSkyLight { feedTag("full-sky-light.v1") }
+        if environment.sunShafts != 0 { feedTag("sun-shafts.v1"); feedDouble(environment.sunShafts) }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")

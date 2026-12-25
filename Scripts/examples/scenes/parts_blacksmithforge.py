@@ -190,7 +190,7 @@ def tongs(long=.50, spread=.05, jaw=0):
             a = curve([(0, .0075), (.12, .0065), (.40, .0135), (.5, .0085), (1, .0048)], t)
             b = curve([(0, .008), (.12, .0065), (.40, .0048), (.5, .0055), (1, .0048)], t)
             rows.append([add(p, add(mul(side, a * cos(tau * k / 7)), (0, 0, b * sin(tau * k / 7)))) for k in range(7)])
-        ringed(m, rows)
+        m.join(ringed(Mesh(), rows).turned())
     m.join(cylinder(.0085, .026, 8), (0, 0, -.013), (90, 0, 0))
     return m
 

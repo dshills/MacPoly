@@ -210,6 +210,10 @@ internal struct PTFrameUniforms: Sendable {
     var rayOriginOffset: SIMD4<Float> = .zero
     /// x = samples in one go, y = step between their numbers.
     var sampling = SIMD4<UInt32>(1, 1, 0, 0)
+    /// How much more of a night sky reaches matte surfaces than mirrors.
+    var nightSky = SIMD4<Float>.zero
+    /// x = strength of sunbeams in haze.
+    var air = SIMD4<Float>.zero
 }
 
 internal struct PTDenoiseUniforms: Sendable {
@@ -333,6 +337,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         let materialBuffer: any MTLBuffer
         let lightBuffer: any MTLBuffer
         let lightCount: UInt32
+        /// The lamps as the kernels see them.
+        var lights: [LightUniform] {
+            Array(UnsafeBufferPointer(start: lightBuffer.contents().bindMemory(to: LightUniform.self, capacity: max(1, Int(lightCount))), count: Int(lightCount)))
+        }
         let hasGeometry: Bool
         let hasAlphaMask: UInt32
         /// Some surfaces lie in the same place.
@@ -2226,7 +2234,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             camForwardAndOrthoFlag: SIMD4<Float>(camForward, isOrtho ? 1.0 : 0.0),
             backgroundAndAlpha: SIMD4<Float>(bgRGB, transparentBackground ? 1.0 : 0.0),
             hdriParams: SIMD4<Float>(hdriRot, hdriVisible, ambientIntensity, exposureLinear),
-            shutterParams: SIMD4<Float>(effectiveShutter, 0.0, 0.0, 0.0),
+            shutterParams: SIMD4<Float>(effectiveShutter, 0, 0, 0),
             fogColorAndDensity: fogColorAndDensity,
             fogHeightParams: fogHeightParams,
             width: UInt32(width),
@@ -2242,7 +2250,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             cameraWorld: SIMD4(SIMD3<Float>(prepared.anchorWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse,
             film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds),
-            rayOriginOffset: SIMD4<Float>(rayOffset, 0)
+            rayOriginOffset: SIMD4<Float>(rayOffset, 0),
+            nightSky: SIMD4(Float(env.nightLift - 1), 0, 0, 0),
+            air: SIMD4(LightShafts.sun(packet, lights: prepared.lights) == nil ? 0 : Float(env.sunShafts), 0, 0, 0)
         )
     }
 
@@ -2281,7 +2291,8 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         // Dispatch through the Wavefront Path Tracer (dedicated RTU intersect/shadow kernels + 64-bin
         // octahedral ray sorting) whenever scene features are covered and no audit/pass/volume is active.
-        if usesQuickKernels, !asksEveryLamp,
+        // Only the full kernel draws sunbeams.
+        if usesQuickKernels, !asksEveryLamp, frameUniforms.air.x <= 0,
            prepared.volumes == nil,
            !prepared.hasRealSize,
            !prepared.hasDrawn,

@@ -317,7 +317,7 @@ def knife(put, at, turn, size):
         # The back edge lies lower, so that the flat of the blade mirrors the bright garden and not the dark above it.
         rows.append([(t * 1.05, y + lie, z + .018 * smoothstep(.2, 1, t)) for y, z in ((.004, -half), (.010, -half * .4), (.015, half * .5), (.0065, half), (.0015, half * .5), (0, -half * .4), (.0010, -half))])
     shades = (.45, .70, .98, .80, .2, .2, .3)
-    blade.rows([[mix(rows[0][0], rows[0][3], .5)] * 7] + rows + [[mix(rows[-1][0], rows[-1][3], .5)] * 7], lambda i, j, p: tone("steel", shades[j % 7]), True, flip=True)
+    blade.rows([[mix(rows[0][0], rows[0][3], .5)] * 7] + rows + [[mix(rows[-1][0], rows[-1][3], .5)] * 7], lambda i, j, p: tone("steel", shades[j % 7]), True)
     grip = pipe([(-.95, .050, 0), (-.91, .050, 0), (-.72, .052, 0), (-.45, .051, 0), (-.2, .049, 0), (-.03, .049, 0), (.03, .050, 0)], lambda t: .066 - .016 * smoothstep(.25, .9, t) - .022 * smoothstep(.06, 0, t), 12,
                 lambda t, k: board_uv(1, 1 + 1.05 * t, .12 + .55 * abs(2 * k - 1)), squash=.70, up=(0, 1, 0))
     put("Knife Blade", blade, "Brushed Steel", at, turn, (size,) * 3, smooth=1)

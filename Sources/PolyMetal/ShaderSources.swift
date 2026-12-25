@@ -55,7 +55,7 @@ struct FrameUniforms {
     float4x4 invViewProjMatrix;
     float4x4 lightViewProjMatrix;
     float4 backgroundColor;
-    float4 envSkyColor;
+    float4 envSkyColor; // x = how much more of a night sky reaches matte surfaces, 1 = no more, w = ambientIntensity
     float4 envGroundColor;
     float4 viewportParams;
     float4 shadowParams;
@@ -4476,10 +4476,12 @@ fragment float4 pbr_fragment_instanced(
             soft = soft * fibers.y + sheenColor * (fibers.z * (1.0f - transmissionFactor));
             share.rgb *= fibers.y;
         }
-        float3 iblBase = (soft * envDiff + envSpec * share.rgb) * (ambientIntensity * ao);
+        // Eyes used to the dark see matte things by a night sky's light. Mirrors go on showing the sky as it is.
+        const float night = frame.envSkyColor.x;
+        float3 iblBase = (soft * envDiff * night + envSpec * share.rgb * mix(1.0f, night, smoothstep(0.3f, 0.7f, clampedRoughness))) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
-            iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
+            iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity * night);
         }
 
         // Fresnel-weighted transmission / glass blend with refracted HDRI environment lookup
@@ -4517,7 +4519,7 @@ fragment float4 pbr_fragment_instanced(
             float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
             float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, geomN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
-            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao);
+            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao * mix(1.0f, night, smoothstep(0.3f, 0.7f, clearcoatRoughness)));
         }
 
         Lo += iblBase;
@@ -4763,6 +4765,135 @@ vertex FullscreenVaryings fullscreen_vertex(uint vid [[vertex_id]]) {
     out.position = float4(positions[vid], 0.0f, 1.0f);
     out.uv = uvs[vid];
     return out;
+}
+
+// ============================================================================
+// Sunbeams in haze and fog
+// ============================================================================
+
+struct ShaftUniforms {
+    float4 sun;    // rgb = light of the sun, w = strength of the beams
+    float4 toSun;  // xyz = direction to the sun, w = 1 when an empty background stays clear
+};
+
+// How strongly haze sends sunlight on toward the eye: half evenly, half forward. Realistic uses the same rule (ptHazePhase).
+inline float hazePhase(float cosine) {
+    const float g = 0.6f;
+    return (0.5f + 0.5f * (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 1e-3f), 1.5f)) / (4.0f * kPI);
+}
+
+// Half the size of the picture. Walks along the view through the haze and asks the shadow pictures where the sun gets in.
+// rgb = what the haze gains or loses, w = how far the view goes.
+kernel void shaft_gather_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant FrameUniforms& frame [[buffer(0)]],
+    constant ShaftUniforms& shaft [[buffer(1)]],
+    texture2d<float, access::read> depthIn [[texture(0)]],
+    texture2d<float, access::write> out [[texture(1)]],
+    depth2d_array<float> shadowMap [[texture(2)]],
+    texture2d_array<float> clearLight [[texture(14)]],
+    texture2d_array<float> clearDepth [[texture(15)]],
+    sampler shadowSampler [[sampler(0)]]
+) {
+    if (gid.x >= out.get_width() || gid.y >= out.get_height()) return;
+    const uint2 full = uint2(depthIn.get_width(), depthIn.get_height());
+    const uint2 pixel = min(gid * 2u, full - 1u);
+    const float z = depthIn.read(pixel).r;
+    const bool sky = z >= 1.0f;
+    const float3 place = clearToWorld(frame, (float2(pixel) + 0.5f) / float2(full), sky ? 0.5f : z);
+    const float3 ray = safeNormalize(place, float3(0.0f, 0.0f, -1.0f));
+    // The haze in front of the sky counts as this deep everywhere.
+    const float reach = sky ? 60.0f : length(place);
+    const float total = computeHeightFogFactor(float3(0.0f), ray, reach, frame.fogColorAndDensity, frame.fogHeightParams);
+    if (total < 1e-4f || (sky && shaft.toSun.w > 0.5f)) {
+        out.write(float4(0.0f, 0.0f, 0.0f, reach), gid);
+        return;
+    }
+    // Only this part of the way lies in the shadow pictures. The sun shines everywhere else.
+    const float3 start = shadowPlace(frame, float3(0.0f)), step = shadowPlace(frame, ray) - start;
+    const float3 inverse = 1.0f / select(step, float3(1e-9f), abs(step) < 1e-9f);
+    const float3 a = -start * inverse, b = (1.0f - start) * inverse, low = min(a, b), high = max(a, b);
+    const float from = clamp(max(low.x, max(low.y, low.z)), 0.0f, reach), to = clamp(min(high.x, min(high.y, high.z)), from, reach);
+    float3 lit = float3(total);
+    if (to - from > 1e-4f * reach) {
+        float before = computeHeightFogFactor(float3(0.0f), ray, from, frame.fogColorAndDensity, frame.fogHeightParams);
+        lit = float3(before + total - computeHeightFogFactor(float3(0.0f), ray, to, frame.fogColorAndDensity, frame.fogHeightParams));
+        // Neighbors look at different places, and the next step takes their average. Pictures that are averaged look at other places
+        // again. They differ by a part of a pixel, which picks these.
+        const float shift = fract(dot(float2(gid), float2(0.7548777f, 0.5698403f)) + 0.5f * frame.viewportParams.z * frame.viewportParams.x);
+        const uint looks = 14u;
+        for (uint i = 0u; i < looks; ++i) {
+            // Shorter steps near the eye, where beams are thin in the picture.
+            const float next = from + (to - from) * pow(float(i + 1u) / float(looks), 1.4f);
+            const float upTo = computeHeightFogFactor(float3(0.0f), ray, next, frame.fogColorAndDensity, frame.fogHeightParams);
+            const float share = upTo - before;
+            before = upTo;
+            if (share <= 0.0f) continue;
+            const float3 p = start + step * (from + (to - from) * pow((float(i) + shift) / float(looks), 1.4f));
+            float2 uv = p.xy;
+            uint layer = 0u;
+            for (uint k = 0u; k < 2u; ++k) {
+                const float4 one = frame.shadowWindows[k];
+                if (one.z > 0.0f && all(abs((p.xy - one.xy) * one.z - 0.5f) < 0.495f)) {
+                    uv = (p.xy - one.xy) * one.z;
+                    layer = k + 1u;
+                    break;
+                }
+            }
+            float3 sun = float3(shadowMap.sample_compare(shadowSampler, uv, layer, p.z - frame.shadowParams.z, level(0)));
+            if (frame.shadowUse.z > 0.5f && sun.x > 0.0f) sun *= clearShadow(clearLight, clearDepth, uv, p.z - frame.shadowParams.z, layer);
+            lit += sun * share;
+        }
+    }
+    const float3 gain = shaft.sun.rgb * hazePhase(dot(ray, shaft.toSun.xyz)) * lit;
+    const float3 loss = 0.5f * frame.fogColorAndDensity.rgb * max(total - lit, 0.0f);
+    out.write(float4(clamp((gain - loss) * shaft.sun.w, -6e4f, 6e4f), min(reach, 6e4f)), gid);
+}
+
+// How much two places count as neighbors by their distance. Never quite zero, so that thin things take the nearest there is.
+inline float shaftNear(float one, float other) { return exp(-10.0f * abs(one - other) / max(min(one, other), 1e-3f)) + 1e-4f; }
+
+// The average of the neighbors, with less of the outer ones. An even one leaves stripes on walls that run away from the eye.
+kernel void shaft_soft_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    texture2d<float, access::read> in [[texture(0)]],
+    texture2d<float, access::write> out [[texture(1)]]
+) {
+    if (gid.x >= out.get_width() || gid.y >= out.get_height()) return;
+    const int2 last = int2(out.get_width() - 1u, out.get_height() - 1u);
+    const float away = in.read(gid).w;
+    float4 sum = float4(0.0f);
+    for (int y = -2; y <= 2; ++y) {
+        for (int x = -2; x <= 2; ++x) {
+            const float4 one = in.read(uint2(clamp(int2(gid) + int2(x, y), int2(0), last)));
+            const float share = (abs(x) == 2 ? 0.5f : 1.0f) * (abs(y) == 2 ? 0.5f : 1.0f);
+            sum += float4(one.rgb, 1.0f) * (share * shaftNear(one.w, away));
+        }
+    }
+    out.write(float4(sum.rgb / sum.w, away), gid);
+}
+
+// Lays the beams over the picture at full size. The pipeline adds them.
+fragment float4 shaft_fragment(
+    FullscreenVaryings in [[stage_in]],
+    constant FrameUniforms& frame [[buffer(0)]],
+    texture2d<float, access::read> depthIn [[texture(0)]],
+    texture2d<float, access::read> beams [[texture(1)]]
+) {
+    const uint2 pixel = uint2(in.position.xy);
+    const float z = depthIn.read(min(pixel, uint2(depthIn.get_width(), depthIn.get_height()) - 1u)).r;
+    const float2 full = float2(depthIn.get_width(), depthIn.get_height());
+    const float away = z >= 1.0f ? 60.0f : length(clearToWorld(frame, (float2(pixel) + 0.5f) / full, z));
+    const float2 at = float2(pixel) * 0.5f, corner = floor(at), part = at - corner;
+    const int2 last = int2(beams.get_width() - 1u, beams.get_height() - 1u);
+    float4 sum = float4(0.0f);
+    for (uint k = 0u; k < 4u; ++k) {
+        const int2 next = int2(int(k & 1u), int(k >> 1u));
+        const float4 one = beams.read(uint2(clamp(int2(corner) + next, int2(0), last)));
+        const float2 weight = mix(1.0f - part, part, float2(next));
+        sum += float4(one.rgb, 1.0f) * ((weight.x * weight.y + 1e-4f) * shaftNear(one.w, away));
+    }
+    return float4(sum.rgb / sum.w, 0.0f);
 }
 
 fragment float4 accumulate_linear_fragment(
@@ -5166,7 +5297,7 @@ kernel void post_ssao_kernel(
         float4 lifted = frame.invViewProjMatrix * float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, centerDepth, 1.0f);
         float3 N = safeNormalize(float3(dot(frame.viewMatrix[0].xyz, viewN), dot(frame.viewMatrix[1].xyz, viewN), dot(frame.viewMatrix[2].xyz, viewN)), float3(0.0f, 1.0f, 0.0f));
         const float3 eye = float3(0.2126f, 0.7152f, 0.0722f);
-        float sky = dot(skyDiffuse(skyTex, skyLightTex, skySampler, N, frame.hdriParams.x), eye) * max(frame.hdriParams.w, 0.0f);
+        float sky = dot(skyDiffuse(skyTex, skyLightTex, skySampler, N, frame.hdriParams.x), eye) * max(frame.hdriParams.w * frame.envSkyColor.x, 0.0f);
         float lamps = lampLight(lifted.xyz / lifted.w, N, float2(gid) + 0.5f, frame, lights, shadowMapTex, clearShadowLight, clearShadowDepth, shadowSampler);
         ao = 1.0f - (1.0f - ao) * min(sky / max(sky + lamps, 1e-6f), sky / max(dot(src.rgb, eye), 1e-6f));
     }

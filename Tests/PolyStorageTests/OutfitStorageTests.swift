@@ -44,4 +44,19 @@ final class OutfitStorageTests: XCTestCase {
         manifest.requiredFeatures.removeAll { $0 == "outfits.v1" }
         XCTAssertThrowsError(try PackageFeature.validate(manifest: manifest, snapshot: scene, limits: .default))
     }
+
+    func testBlockHeelsSurviveSavingAndDeclareTheirFeature() throws {
+        func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+        let bare = try run(empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [])).command, empty)
+        let scene = try run(bare.dressCommand([Garment(.boots, boot: .heeled)], on: hero).command, bare), url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+        XCTAssertTrue(manifest.requiredFeatures.contains("boot-shapes.v1"))
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        let reopened = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(reopened.wardrobe(on: hero).first?.bootShape, .heeled)
+        XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
+        XCTAssertFalse(reopened.isReadOnly)
+    }
 }

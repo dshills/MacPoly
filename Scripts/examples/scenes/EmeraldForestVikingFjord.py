@@ -44,9 +44,9 @@ def dragon(size=1.0):
         for a, b in ((ids[0], base[1]), (base[1], ids[2]), (ids[2], base[0]), (base[0], ids[0])): m.face((a, b, tip), 1)
     def jaw(y0, y1, sections, slot=0):
         rows = [[(x, y + h * sin(tau * k / 12), w * cos(tau * k / 12)) for k in range(12)] for x, y, h, w in sections]
-        ids = m.grid(rows, True, slot)
-        m.face(ids[0][::-1], slot, True)
-        m.face(ids[-1], slot, True)
+        ids = m.grid(rows, True, slot, flip=True)
+        m.face(ids[0], slot, True)
+        m.face(ids[-1][::-1], slot, True)
     jaw(0, 0, [(.2, 1.86, .1, .08), (.3, 1.9, .14, .12), (.45, 1.92, .13, .125), (.6, 1.91, .085, .1), (.78, 1.91, .06, .075), (.92, 1.95, .055, .06), (.98, 1.99, .03, .03)])
     jaw(0, 0, [(.32, 1.79, .05, .08), (.5, 1.74, .045, .08), (.7, 1.7, .035, .06), (.84, 1.7, .025, .04)])
     tongue = curve([(.55, 1.78, 0), (.8, 1.78, 0), (1.0, 1.74, 0), (1.08, 1.8, 0)], 5)

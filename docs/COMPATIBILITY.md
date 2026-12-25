@@ -147,15 +147,18 @@ A project can remember whether its pictures use the light of the view. It then h
 
 Haze and fog of the air are saved with the project, which then has the required feature `haze.v1`. Earlier versions of MacPoly refuse to open such a project. They lost the haze on saving without a word, so it has to be set again in projects saved by them. Projects without haze are written as before.
 
-A calculated sky set to a time at night shows stars and a moon, and the project then has the required feature `starry-night.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had a calculated night sky keep their dark one until someone turns on Stars and Moon, or moves the sun up and down again, and are written as before.
+A calculated sky set to a time at night shows stars and a moon, and the project then has the required feature `starry-night.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had a calculated night sky keep their dark one until someone turns on Stars and Moon, or moves the sun up and down again, and are written as before. The glow of a starry night, and of the gentle northern lights, reaches objects much more strongly than its sky light setting says, so that shapes and colors can be made out. Mirrors and glass show the sky as it is. A setting of 0 stays 0.
 
 Ripples draw lines of sunlight under water in new scenes. A project that uses them has the required feature `water-light.v1`, and earlier versions of MacPoly refuse to open it. Projects from before keep their look until you turn on **Sunlight Patterns Under Water**. A Mac that draws Realistic on its processor leaves the lines out.
+
+In new scenes the sun draws beams in haze and fog. A project that has them switched on has the required feature `sun-shafts.v1`, and earlier versions of MacPoly refuse to open it. Projects from before keep their look until you turn up **Sunbeams** next to the fog. A Mac that draws Realistic on its processor leaves the beams out.
 
 Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
 
 Realistic pictures of new projects get all the light of a sun in the sky, and the project then has the required feature `full-sky-light.v1`. Earlier versions of MacPoly refuse to open such a project. They lost a part of that light, more than half of it in bright snow under a sunny sky picture. Projects saved by them keep their darker look, with "Full sunlight from the sky" turned off, and are written as before. Loading a new sky picture into one of them turns it on. Undo takes back both together.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. With gloves it also has `gloves.v1`. Earlier versions of MacPoly refuse to open such a project. Projects with gloves that were saved without `gloves.v1` still open, and get it with the next save.
+Boots with a block heel also need `boot-shapes.v1`. Soft boots are written as before.
 
 Imported objects remember the name of their file and how they looked when they came in, so that a changed file can replace them. The project then has the required feature `import-sources.v1`, and earlier versions of MacPoly refuse to open it. The folder of the file is not saved. Projects without imports, and those with imports from earlier versions, are written as before. Imported characters also remember short digests of their bones, skin weights, shape keys and moves, and so do other imported objects with shape keys. The project then has the required feature `import-figures.v1` as well.
 

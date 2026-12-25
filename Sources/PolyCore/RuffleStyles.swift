@@ -3,7 +3,7 @@ import simd
 
 /// Ruffles that look good at once, for the buttons of the panel.
 public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
-    case layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs
+    case layeredSkirt, cardSkirt, overskirt, heavyCloth, coatTails, collar, sleeves, cuffs
 
     public var id: String { rawValue }
     public var title: String {
@@ -12,6 +12,7 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
         case .cardSkirt: "Card Skirt"
         case .overskirt: "Overskirt"
         case .heavyCloth: "Heavy Cloth"
+        case .coatTails: "Coat Tails"
         case .collar: "Collar"
         case .sleeves: "Puff Sleeves"
         case .cuffs: "Cuffs"
@@ -47,6 +48,11 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
             var skirt = Self.overskirt.ruffle
             (skirt.length, skirt.fullness, skirt.depth, skirt.evenness, skirt.gathers, skirt.waves, skirt.seed) = (1.3, 2, 1, 0, 0.6, 0.6, 7)
             return skirt
+        case .coatTails:
+            // Two long panels that taper from the hips to a tip behind each leg.
+            var coat = Ruffle(.waist, layers: 1, length: 1.55, fullness: 1.25, depth: 0.3, evenness: 0.8, flare: 0, rise: 0.7, opening: 0.3, points: 1, spread: 1, gathers: 0, edge: .folded, isStitched: false, color: [0.05, 0.035, 0.09], trim: [0.62, 0.38, 0.10])
+            (coat.over, coat.tails, coat.border) = (1, 0.75, 0.3)
+            return coat
         case .collar: return Ruffle(.neck, length: 0.5, isStitched: false, color: cream)
         case .sleeves:
             var sleeves = Ruffle(.sleeves, layers: 1, length: 1.2, depth: 0.5, evenness: 0.2, flare: 0.5, gathers: 0.6, color: cream)
