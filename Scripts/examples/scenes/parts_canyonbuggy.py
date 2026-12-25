@@ -104,7 +104,7 @@ def wheel(r, w, lugs=10, spokes=5):
             for n in range(3):
                 f = (p[n], p[n + 1], q[n + 1], q[n])
                 step.face(f if e < 0 else f[::-1], RUBBER)
-        for f, turn in ((ids[0], e < 0), (ids[-1], e > 0)): step.face(f if turn else f[::-1], RUBBER)
+        for f, turn in ((ids[0], e > 0), (ids[-1], e < 0)): step.face(f if turn else f[::-1], RUBBER)
     for i in range(lugs): m.join(step, rot=(0, 360 * i / lugs, 0))
     m.join(lathe([(rim - .055, h * .30), (rim - .03, h * .84), (rim + .012, h * .90), (rim + .012, h * .70)][::-1], 20, CREAM, crease=30))
     m.join(lathe([(0, h * .16), (rim, h * .16)][::-1], 10, STEEL)).join(lathe([(0, -h * .5), (rim + .01, -h * .5)], 10, STEEL))
@@ -132,12 +132,12 @@ def hull():
     ids = [[side.point(p) for p in r] for r in rings]
     for k, (a, b) in enumerate(zip(ids, ids[1:])):
         for i in range(7): side.face((a[i], a[i + 1], b[i + 1], b[i]), BLACK if 6 <= k <= 8 and i < 2 else CREAM)
-    side.face(ids[0], CREAM), side.face(ids[-1][::-1], BLACK)
+    side.face(ids[0][::-1], CREAM), side.face(ids[-1], BLACK)
     twins(m, side)
     blade = [(1.00, .96), (.50, 1.04), (.36, 1.09), (.40, 1.19), (.62, 1.145), (.90, 1.055)]                              # A low blade on the ridge.
     m.join(prism([(-z, y) for z, y in blade], .055), rot=(0, 90, 0), slot=TEAL)
     twins(m, Part().join(prism([(-.46, .50), (.20, .47), (.32, .58), (.14, .66), (-.32, .68), (-.46, .62)], .16), slot=TEAL), (.61, 0, 0), (0, -90, 0))      # Side ledges.
-    def mouth(z, x0, x1, y0, y1, lean=0.0): return [(x0, y0, z - lean), (x0, y1, z + lean), (x1, y1 - .02, z + lean), (x1, y0 + .02, z - lean)]
+    def mouth(z, x0, x1, y0, y1, lean=0.0): return [(x1, y0 + .02, z - lean), (x1, y1 - .02, z + lean), (x0, y1, z + lean), (x0, y0, z - lean)]
     scoop = Part()                                                                                                       # Air scoops in front of the rear wheels.
     ring_loft(scoop, [mouth(-.62, .40, .43, .84, .96), mouth(-.44, .44, .635, .77, 1.01), mouth(-.22, .44, .655, .755, 1.015, .035), mouth(-.225, .46, .635, .78, .99, .035)], TEAL, (True, False))
     ring_loft(scoop, [mouth(-.225, .46, .635, .78, .99, .035), mouth(-.36, .48, .60, .81, .96)], BLACK, (False, True))
@@ -1272,23 +1272,68 @@ def track_mesh():
     return m
 
 
-def ripples(spots_):
-    """Patches of wind ripples: a slow rise and a steep fall, fading into the floor at their rim."""
+def top_of(*meshes):
+    """A function that tells how high the sand of these meshes really lies at a spot."""
+    cells = {}
+    for m in meshes:
+        for f in m.faces:
+            for g in ((f[0], f[1], f[2]), (f[0], *f[-2:])):
+                p = [m.points[i] for i in g]
+                for i in range(floor(min(q[0] for q in p)), floor(max(q[0] for q in p)) + 1):
+                    for j in range(floor(min(q[2] for q in p)), floor(max(q[2] for q in p)) + 1): cells.setdefault((i, j), []).append(p)
+    def top(x, z):
+        best = -9
+        for a, b, c in cells.get((floor(x), floor(z)), ()):
+            d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2])
+            if abs(d) < 1e-12: continue
+            u, w = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d, ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d
+            if min(u, w, 1 - u - w) > -1e-6: best = max(best, a[1] * u + b[1] * w + c[1] * (1 - u - w))
+        return best if best > -9 else ground(x, z)
+    return top
+
+
+def nests(top):
+    """Sand that the standing wheels have pressed down and pushed up into a low rim."""
+    m, n = Tinted(), 14
+    turn = CLIPS["Dune Bounce"][0](0, 1)["steer"]
+    for e in (1, -1):
+        for w, z0, a in ((FRONT, BASE, turn), (REAR, -BASE, 0)):
+            rows = []
+            for q, up, light_ in ((0, .021, .86), (.55, .021, .86), (.84, .024, .92), (1.06, .036, 1.04), (1.45, .017, 1.01), (2.0, .003, 1), (2.4, -.012, 1)):
+                row = []
+                for i in range(n if q else 1):
+                    b = tau * i / n
+                    k = q * (1 + .10 * noise(3 * cos(b) + 7 * e, 3 * sin(b), z0) * (q > .9))
+                    x, z = rotate(((w["w"] / 2 + .055) * k * cos(b), 0, .20 * k * sin(b)), (0, a, 0))[::2]
+                    x, z = e * w["x"] + x, z0 + z
+                    lift = up * (1 + .45 * noise(4 * cos(b) + 3 * e, 4 * sin(b) + z0, 5)) if up > 0 else up
+                    row.append(m.point((x, top(x, z) + lift, z), mul(sand(x, z), light_)))
+                rows.append(row)
+            for i in range(n):
+                m.face((rows[0][0], rows[1][(i + 1) % n], rows[1][i]))
+                for a_, b_ in zip(rows[1:], rows[2:]): m.face((a_[i], a_[(i + 1) % n], b_[(i + 1) % n], b_[i]))
+    return m
+
+
+def ripples(spots_, top):
+    """Patches of wind ripples: a slow rise and a steep fall, running out softly into the sand around them."""
     m = Tinted()
     for cx, cz, turn, long, wide, seed in spots_:
-        c, s_, wave, rows = cos(rad(turn)), sin(rad(turn)), .24, []
+        c, s_, wave, rows, seen_ = cos(rad(turn)), sin(rad(turn)), .24, [], set()
         for k in range(int(long / wave) * 3 + 1):
             u, crest = (k // 3 + (0, .62, .86)[k % 3]) * wave, (0, 1, .15)[k % 3]
             row = []
-            for i in range(8):
-                w = (i / 7 - .5) * wide
+            for i in range(11):
+                w = (i / 10 - .5) * wide
                 uu = u - long / 2 + .20 * noise(w * 1.1, u * .5, seed) + .05 * sin(w * 3 + seed)
                 x, z = cx + uu * c - w * s_, cz + uu * s_ + w * c
-                rim = smoothstep(1, .55, hypot(2 * uu / long, 2 * w / wide))
-                row.append(m.point((x, lerp(floor_at(x, z), max(floor_at(x, z), ground(x, z)), smoothstep(.1, .5, rim)) - .035 + min(1, 1.6 * rim) * .050 + rim * .042 * crest, z), mul(sand(x, z), 1 + rim * (.13 * crest - .11 * (k % 3 == 2)))))
+                rim = smoothstep(1, .30, hypot(2 * uu / long, 2 * w / wide)) * min(smoothstep(.40, .95, hypot(x - q, z - e * BASE)) for e in (1, -1) for q in (-.86, .86))      # None where a wheel stands.
+                if rim > 0: seen_.add(len(m.points))
+                row.append(m.point((x, top(x, z) - .012 + .020 * smoothstep(0, .35, rim) + rim * .046 * crest, z), mul(sand(x, z), 1 + rim * (.13 * crest - .11 * (k % 3 == 2)))))
             rows.append(row)
         for a, b in zip(rows, rows[1:]):
-            for i in range(7): m.face((a[i], a[i + 1], b[i + 1], b[i]))
+            for i in range(10):
+                if seen_ & {a[i], a[i + 1], b[i + 1], b[i]}: m.face((a[i], a[i + 1], b[i + 1], b[i]))
     for i, f in enumerate(m.faces):
         if m.normal(f)[1] < 0: m.faces[i] = f[::-1]
     return m
@@ -1614,9 +1659,12 @@ def canyon(s, clip="Dune Bounce", at=0):
     s.tool("build_steps", label="Stage mottling", steps=[{"op": "material.texture", "materialID": "Stage Sand", "channel": "baseColor", "imageID": "Stage Mottling"}])
     s.tool("automation_run", request=json.dumps({"version": 1, "label": "Dust", "commands": [{"op": "material.add", "materialID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}Stage Dust {k + 1}")), "name": f"Stage Dust {k + 1}", "settings": {
         "baseColor": [1, 1, 1, round(drift(clip, k, at)[1], 4)], "roughness": 1, "emissive": [.30, .17, .09], "alphaMode": "blend", "doubleSided": True}} for k in range(PUFFS)]}))
-    show(s, "Stage Ground", floor_mesh(), "Stage Sand", 2.3)
-    show(s, "Stage Track", track_mesh(), "Stage Sand", 2.3)
-    show(s, "Stage Ripples", ripples([(*seen(-15, 6.6)[::2], 25, 3.6, 3.0, 1), (*seen(13, 9.6)[::2], 40, 3.4, 2.8, 2), (*seen(-40, 7.0)[::2], 25, 3.8, 3.0, 3)]), "Stage Sand", 2.3)
+    wide = floor_mesh()
+    ruts = track_mesh()
+    show(s, "Stage Ground", wide, "Stage Sand", 2.3)
+    show(s, "Stage Track", ruts, "Stage Sand", 2.3)
+    waves_ = ripples([(*seen(-15, 6.6)[::2], 25, 3.6, 3.0, 1), (*seen(13, 9.6)[::2], 40, 3.4, 2.8, 2), (*seen(-40, 7.0)[::2], 25, 3.8, 3.0, 3)], top_of(wide, ruts))
+    show(s, "Stage Ripples", Tinted().join(waves_).join(nests(top_of(wide, ruts, waves_))), "Stage Sand", 2.3)
     show(s, "Stage Cliff Right", cliff(WALL_RIGHT, 8.4, 3), "Stage Rock")
     # The left wall is broken down where the sun comes through, so that its light reaches the buggy.
     def low(t): return 1 - .72 * smoothstep(.10, .26, t) * smoothstep(.70, .54, t)
