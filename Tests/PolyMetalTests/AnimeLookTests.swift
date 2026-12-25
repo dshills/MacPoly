@@ -193,7 +193,7 @@ final class AnimeLookTests: XCTestCase {
             return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
                     try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
         }
-        let plain = try both(0), shaded = try both(1), quiet = try both(0, .storybook)
+        let plain = try both(0), shaded = try both(1), dark = try both(2), quiet = try both(0, .storybook)
         // The front edge of the floor, far away from the box.
         let open = try XCTUnwrap((0..<size).last { Int(plain[0][($0 * size + 120) * 4]) > Int(plain[0][($0 * size + 120) * 4 + 2]) + 40 }) - 12
         for (view, k) in [("live", 0), ("final", 1)] {
@@ -201,6 +201,10 @@ final class AnimeLookTests: XCTestCase {
             print("ANIME soft shade \(view): up to \(drops.max()!), in the foreground \(drops[open])")
             XCTAssertGreaterThan(drops.max()!, 15, view)
             XCTAssertLessThan(drops[open], 4, "\(view): open ground stays as it is")
+            let deeper = (0..<size).map { Int(shaded[k][($0 * size + 120) * 4]) - Int(dark[k][($0 * size + 120) * 4]) }
+            print("ANIME grooves \(view): up to \(deeper.max()!) darker, in the foreground \(deeper[open])")
+            XCTAssertGreaterThan(deeper.max()!, 15, view)
+            XCTAssertLessThan(deeper[open], 4, view)
             let at = (open * size + 120) * 4, was = plain[k], now = quiet[k]
             XCTAssertLessThan(Int(now[at]) - Int(now[at + 2]), Int(was[at]) - Int(was[at + 2]), "\(view): storybook is quieter")
         }
