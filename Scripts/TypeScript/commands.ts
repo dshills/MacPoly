@@ -589,7 +589,7 @@ export interface ObjectAttachToBoneFields {
   ids: readonly string[];
   skeletonID: string;
   boneID: string;
-  place?: "keep" | "bone";
+  place?: "keep" | "bone" | "hand";
   clipID?: string;
   frame?: number;
 }
@@ -604,7 +604,7 @@ export interface ObjectPickUpFields {
   ids: readonly string[];
   skeletonID: string;
   boneID: string;
-  place?: "keep" | "bone";
+  place?: "keep" | "bone" | "hand";
   clipID?: string;
   frame?: number;
 }
@@ -765,6 +765,13 @@ export interface CharacterAddFields {
   pupils?: Color;
   brows?: Color;
   mouth?: Color;
+  nails?: Color;
+  hands?: "full" | "simple";
+  handSize?: number;
+  fingerLength?: number;
+  fingerThickness?: number;
+  knuckles?: number;
+  nailLength?: number;
   expressions?: boolean;
   blinks?: boolean;
   translation?: Vector;
@@ -818,22 +825,6 @@ export interface CharacterHairResult {
 /** The fields of character.face. */
 export interface CharacterFaceFields {
   id: string;
-  settings?: object;
-  look?: "calm" | "smirk" | "fierce";
-  amount?: number;
-  reset?: boolean;
-}
-
-/** What character.face returns. */
-export interface CharacterFaceResult {
-  id: string;
-  look: string;
-  settings: Json;
-}
-
-/** The fields of character.face. */
-export interface CharacterFaceFields {
-  id: string;
   preset?: "classic" | "fighter" | "gentle";
   settings?: object;
   look?: "calm" | "smirk" | "fierce";
@@ -864,7 +855,7 @@ export interface CharacterBlinkResult {
 export interface CharacterRuffleFields {
   id: string;
   skeletonID: string;
-  place?: "waist" | "neck" | "wrists";
+  place?: "waist" | "neck" | "sleeves" | "wrists";
   settings?: object;
 }
 
@@ -872,6 +863,29 @@ export interface CharacterRuffleFields {
 export interface CharacterRuffleResult {
   id: string;
   triangles: number;
+}
+
+/** The fields of character.hands. */
+export interface CharacterHandsFields {
+  skeletonID: string;
+  side?: "left" | "right" | "both";
+  pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  amount?: number;
+  curl?: number;
+  spread?: number;
+  thumb?: number;
+  gripID?: string;
+  wrist?: boolean;
+  clipID?: string;
+  frame?: number;
+}
+
+/** What character.hands returns. */
+export interface CharacterHandsResult {
+  touching: Json[];
+  clips: string[];
+  notes: string[];
 }
 
 /** The fields of character.dress. */
@@ -2108,7 +2122,7 @@ export class Commands extends Session {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
   }
 
-  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand. */
   async objectAttachToBone(fields: ObjectAttachToBoneFields): Promise<ObjectAttachToBoneResult> {
     return (await this.command("object.attachToBone", fields)) as unknown as ObjectAttachToBoneResult;
   }
@@ -2188,7 +2202,7 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
@@ -2208,12 +2222,17 @@ export class Commands extends Session {
     return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
   }
 
-  /** Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. */
+  /** Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.7), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
   async characterRuffle(fields: CharacterRuffleFields): Promise<CharacterRuffleResult> {
     return (await this.command("character.ruffle", fields)) as unknown as CharacterRuffleResult;
   }
 
-  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+  /** Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers. */
+  async characterHands(fields: CharacterHandsFields): Promise<CharacterHandsResult> {
+    return (await this.command("character.hands", fields)) as unknown as CharacterHandsResult;
+  }
+
+  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
   async characterDress(fields: CharacterDressFields): Promise<CharacterDressResult> {
     return (await this.command("character.dress", fields)) as unknown as CharacterDressResult;
   }

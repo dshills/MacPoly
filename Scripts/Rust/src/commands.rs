@@ -1418,7 +1418,7 @@ pub struct ObjectAttachToBoneFields<'a> {
     pub ids: &'a [&'a str],
     pub skeleton_id: &'a str,
     pub bone_id: &'a str,
-    /// keep, bone
+    /// keep, bone, hand
     pub place: Option<&'a str>,
     pub clip_id: Option<&'a str>,
     pub frame: Option<i64>,
@@ -1455,7 +1455,7 @@ pub struct ObjectPickUpFields<'a> {
     pub ids: &'a [&'a str],
     pub skeleton_id: &'a str,
     pub bone_id: &'a str,
-    /// keep, bone
+    /// keep, bone, hand
     pub place: Option<&'a str>,
     pub clip_id: Option<&'a str>,
     pub frame: Option<i64>,
@@ -1818,6 +1818,14 @@ pub struct CharacterAddFields<'a> {
     pub pupils: Option<Color>,
     pub brows: Option<Color>,
     pub mouth: Option<Color>,
+    pub nails: Option<Color>,
+    /// full, simple
+    pub hands: Option<&'a str>,
+    pub hand_size: Option<f64>,
+    pub finger_length: Option<f64>,
+    pub finger_thickness: Option<f64>,
+    pub knuckles: Option<f64>,
+    pub nail_length: Option<f64>,
     pub expressions: Option<bool>,
     pub blinks: Option<bool>,
     pub translation: Option<Vector>,
@@ -1853,6 +1861,13 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("pupils", &self.pupils);
         out.optional("brows", &self.brows);
         out.optional("mouth", &self.mouth);
+        out.optional("nails", &self.nails);
+        out.optional("hands", &self.hands);
+        out.optional("handSize", &self.hand_size);
+        out.optional("fingerLength", &self.finger_length);
+        out.optional("fingerThickness", &self.finger_thickness);
+        out.optional("knuckles", &self.knuckles);
+        out.optional("nailLength", &self.nail_length);
         out.optional("expressions", &self.expressions);
         out.optional("blinks", &self.blinks);
         out.optional("translation", &self.translation);
@@ -1959,45 +1974,6 @@ impl FromJson for CharacterHairResult {
 #[derive(Clone, Copy, Default)]
 pub struct CharacterFaceFields<'a> {
     pub id: &'a str,
-    pub settings: Option<&'a dyn Fields>,
-    /// calm, smirk, fierce
-    pub look: Option<&'a str>,
-    pub amount: Option<f64>,
-    pub reset: Option<bool>,
-}
-
-impl Fields for CharacterFaceFields<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("id", &self.id);
-        out.optional("settings", &self.settings);
-        out.optional("look", &self.look);
-        out.optional("amount", &self.amount);
-        out.optional("reset", &self.reset);
-    }
-}
-
-/// What character.face returns.
-#[derive(Clone, Debug)]
-pub struct CharacterFaceResult {
-    pub id: String,
-    pub look: String,
-    pub settings: Json,
-}
-
-impl FromJson for CharacterFaceResult {
-    fn from_json(json: &Json) -> Option<Self> {
-        Some(CharacterFaceResult {
-            id: needed(json, "id")?,
-            look: needed(json, "look")?,
-            settings: needed(json, "settings")?,
-        })
-    }
-}
-
-/// The fields of character.face.
-#[derive(Clone, Copy, Default)]
-pub struct CharacterFaceFields<'a> {
-    pub id: &'a str,
     /// classic, fighter, gentle
     pub preset: Option<&'a str>,
     pub settings: Option<&'a dyn Fields>,
@@ -2071,7 +2047,7 @@ impl FromJson for CharacterBlinkResult {
 pub struct CharacterRuffleFields<'a> {
     pub id: &'a str,
     pub skeleton_id: &'a str,
-    /// waist, neck, wrists
+    /// waist, neck, sleeves, wrists
     pub place: Option<&'a str>,
     pub settings: Option<&'a dyn Fields>,
 }
@@ -2097,6 +2073,61 @@ impl FromJson for CharacterRuffleResult {
         Some(CharacterRuffleResult {
             id: needed(json, "id")?,
             triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
+/// The fields of character.hands.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHandsFields<'a> {
+    pub skeleton_id: &'a str,
+    /// left, right, both
+    pub side: Option<&'a str>,
+    /// rest, relaxed, open, fist, point, hip, hold
+    pub pose: Option<&'a str>,
+    /// rest, relaxed, open, fist, point, hip, hold
+    pub toward: Option<&'a str>,
+    pub amount: Option<f64>,
+    pub curl: Option<f64>,
+    pub spread: Option<f64>,
+    pub thumb: Option<f64>,
+    pub grip_id: Option<&'a str>,
+    pub wrist: Option<bool>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for CharacterHandsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("side", &self.side);
+        out.optional("pose", &self.pose);
+        out.optional("toward", &self.toward);
+        out.optional("amount", &self.amount);
+        out.optional("curl", &self.curl);
+        out.optional("spread", &self.spread);
+        out.optional("thumb", &self.thumb);
+        out.optional("gripID", &self.grip_id);
+        out.optional("wrist", &self.wrist);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What character.hands returns.
+#[derive(Clone, Debug)]
+pub struct CharacterHandsResult {
+    pub touching: Vec<Json>,
+    pub clips: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for CharacterHandsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterHandsResult {
+            touching: needed(json, "touching")?,
+            clips: needed(json, "clips")?,
+            notes: needed(json, "notes")?,
         })
     }
 }
@@ -3492,7 +3523,7 @@ impl Scene {
         self.command("rigs.list", &NoFields)
     }
 
-    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand.
     pub fn object_attach_to_bone(&self, fields: ObjectAttachToBoneFields) -> Result<ObjectAttachToBoneResult> {
         self.command("object.attachToBone", &fields)
     }
@@ -3567,7 +3598,7 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
@@ -3587,12 +3618,17 @@ impl Scene {
         self.command("character.blink", &fields)
     }
 
-    /// Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones.
+    /// Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.7), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
     pub fn character_ruffle(&self, fields: CharacterRuffleFields) -> Result<CharacterRuffleResult> {
         self.command("character.ruffle", &fields)
     }
 
-    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+    /// Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.
+    pub fn character_hands(&self, fields: CharacterHandsFields) -> Result<CharacterHandsResult> {
+        self.command("character.hands", &fields)
+    }
+
+    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
     pub fn character_dress(&self, fields: CharacterDressFields) -> Result<CharacterDressResult> {
         self.command("character.dress", &fields)
     }

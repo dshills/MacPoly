@@ -14,6 +14,45 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
+    def character_face(self, *, character: str, amount: float | None = None, blush: float | None = None, brow_arch: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lash_tips: float | None = None, lashes: float | None = None, lip_color: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, lower_lashes: float | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_shade: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
+        """Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+
+        character: Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+        amount: How strong the look is, 0 to 1. Default 1.
+        blush: -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+        brow_arch: -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+        brow_height: -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+        brow_thickness: -1 to 1, 0 is the plain style. Thinner or stronger brows.
+        brow_tilt: -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+        cheeks: -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+        chin: -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+        eye_height: -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+        eye_level: -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+        eye_spacing: -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+        eye_tilt: -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+        eye_width: -1 to 1, 0 is the plain style. Narrower or wider eyes.
+        face_length: -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+        face_width: -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+        highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+        iris: -1 to 1, 0 is the plain style. A smaller or larger iris.
+        jaw: -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+        lash_tips: -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+        lashes: -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+        lip_color: -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+        lips: -1 to 1, 0 is the plain style. A thin line, or full lips.
+        look: An expression, set with the face sliders. calm puts every slider back to its middle.
+        lower_lashes: -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+        mouth_level: -1 to 1, 0 is the plain style. The mouth lower or higher.
+        mouth_width: -1 to 1, 0 is the plain style. A smaller or wider mouth.
+        nose_level: -1 to 1, 0 is the plain style. The nose lower or higher.
+        nose_shade: -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+        nose_size: -1 to 1, 0 is the plain style. A smaller or larger nose.
+        preset: A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.
+        reset: True starts from the plain style before the settings below are used. Default false: what is not named stays.
+        upper_lid: -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+        """
+        return self._run('character_face', {"character": character, "amount": amount, "blush": blush, "browArch": brow_arch, "browHeight": brow_height, "browThickness": brow_thickness, "browTilt": brow_tilt, "cheeks": cheeks, "chin": chin, "eyeHeight": eye_height, "eyeLevel": eye_level, "eyeSpacing": eye_spacing, "eyeTilt": eye_tilt, "eyeWidth": eye_width, "faceLength": face_length, "faceWidth": face_width, "highlight": highlight, "iris": iris, "jaw": jaw, "lashTips": lash_tips, "lashes": lashes, "lipColor": lip_color, "lips": lips, "look": look, "lowerLashes": lower_lashes, "mouthLevel": mouth_level, "mouthWidth": mouth_width, "noseLevel": nose_level, "noseShade": nose_shade, "noseSize": nose_size, "preset": preset, "reset": reset, "upperLid": upper_lid})
+
     def geo_nodes_create_forest(self, *, object: str, count: int | None = None, coverage: float | None = None, density: float | None = None, distance_min: float | None = None, growth: bool | None = None, seed: int | None = None) -> Any:
         """Attach a seeded tree prototype with editable density and coverage fields.
 
@@ -178,20 +217,24 @@ class Tools:
         """
         return self._run('geo_group_ungroup', {"node": node, "object": object})
 
-    def building_add(self, *, balconies: float | None = None, depth: float | None = None, floors: int | None = None, front: int | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
+    def building_add(self, *, balconies: float | None = None, depth: float | None = None, door_color: Sequence[float] | None = None, floors: int | None = None, front: int | None = None, glass_color: Sequence[float] | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, lit_color: Sequence[float] | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, roof_color: Sequence[float] | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
         """Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
 
         balconies: Share of the upper windows with a balcony, 0 to 1. By default 0.3.
         depth: Depth in meters. By default 8.
+        door_color: Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
         floors: Number of floors. By default 5.
         front: Windows in a row on the front and back. By default 5.
+        glass_color: Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
         ground_color: Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
         height: Height of one floor in meters. By default 3.2.
         lights: Share of the windows that are lit, 0 to 1. By default 0.35.
+        lit_color: Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
         name: Name of the new object. By default Building.
         panes_across: Panes of glass side by side in a window. By default 2.
         panes_down: Panes of glass above each other in a window. By default 1.
         position: Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
+        roof_color: Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
         seed: Another number puts balconies and lights elsewhere. By default 4.
         side: Windows in a row on each side. By default 3.
         simple: True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
@@ -201,7 +244,7 @@ class Tools:
         window_height: Height of a window in meters. By default 1.7.
         window_width: Width of a window in meters. By default 1.2.
         """
-        return self._run('building_add', {"balconies": balconies, "depth": depth, "floors": floors, "front": front, "groundColor": ground_color, "height": height, "lights": lights, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
+        return self._run('building_add', {"balconies": balconies, "depth": depth, "doorColor": door_color, "floors": floors, "front": front, "glassColor": glass_color, "groundColor": ground_color, "height": height, "lights": lights, "litColor": lit_color, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "roofColor": roof_color, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
 
     def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, braid: float | None = None, brush: Literal["comb", "grab", "slide", "pinch", "puff", "smooth", "grow", "trim", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, curl: float | None = None, frizz: float | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
@@ -875,7 +918,7 @@ class Tools:
         """
         return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
-    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, hands: Mapping[str, Any] | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
@@ -895,7 +938,7 @@ class Tools:
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "hands": hands, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
     def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
@@ -932,7 +975,7 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
         """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 
         character: Name or UUID of the character, its armature or its hair.
@@ -940,70 +983,86 @@ class Tools:
         curl: 0 straight to 1 curly.
         density: 0.3 to 4, where 1 is usual. More locks need more triangles.
         finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
+        layers: Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
         length: 0.3 to 3, where 1 is usual for the style.
         mess: 0 tidy to 1 wild.
         part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+        ribbon_color: For drawn styles: the color of the ribbons, such as #8c0f1e.
         seed: Another number lays the locks a little differently.
-        style: The cut. Default short. Another style brings its own curl, mess and part.
+        stiffness: For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+        style: The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.
+        swing: For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
         volume: 0.3 to 2.5, where 1 is usual for the style.
         """
-        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "layers": layers, "length": length, "mess": mess, "part": part, "ribbonColor": ribbon_color, "seed": seed, "stiffness": stiffness, "style": style, "swing": swing, "volume": volume})
 
-    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
+    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
         """Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 
         character: Name or UUID of the character, its armature or a piece of its clothing.
         color: Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
-        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
         looseness: 0 close to the body to 1 wide.
-        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat.
+        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat.
         pieces: Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
         replace: True takes off everything that is not named here. Default false.
-        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
         take_off: Pieces to take off.
         triangles: A limit for all clothes together. If it is too small, the reply names the smallest that works.
         trim: The color of collars, cuffs, soles and hat bands.
         """
         return self._run('character_dress', {"character": character, "color": color, "length": length, "looseness": looseness, "outfit": outfit, "pieces": pieces, "replace": replace, "sleeves": sleeves, "takeOff": take_off, "triangles": triangles, "trim": trim})
 
-    def character_face(self, *, character: str, amount: float | None = None, blush: float | None = None, brow_arch: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lash_tips: float | None = None, lashes: float | None = None, lip_color: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, lower_lashes: float | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_shade: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
-        """Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+    def character_hands(self, *, character: str, amount: float | None = None, clip: str | None = None, curl: float | None = None, frame: int | None = None, grip: str | None = None, pose: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, side: Literal["left", "right", "both"] | None = None, spread: float | None = None, thumb: float | None = None, toward: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, wrist: bool | None = None) -> Any:
+        """Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
 
-        character: Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
-        amount: How strong the look is, 0 to 1. Default 1.
-        blush: -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
-        brow_arch: -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
-        brow_height: -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
-        brow_thickness: -1 to 1, 0 is the plain style. Thinner or stronger brows.
-        brow_tilt: -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
-        cheeks: -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
-        chin: -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
-        eye_height: -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
-        eye_level: -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
-        eye_spacing: -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
-        eye_tilt: -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
-        eye_width: -1 to 1, 0 is the plain style. Narrower or wider eyes.
-        face_length: -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
-        face_width: -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
-        highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
-        iris: -1 to 1, 0 is the plain style. A smaller or larger iris.
-        jaw: -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
-        lash_tips: -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
-        lashes: -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
-        lip_color: -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
-        lips: -1 to 1, 0 is the plain style. A thin line, or full lips.
-        look: An expression, set with the face sliders. calm puts every slider back to its middle.
-        lower_lashes: -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
-        mouth_level: -1 to 1, 0 is the plain style. The mouth lower or higher.
-        mouth_width: -1 to 1, 0 is the plain style. A smaller or wider mouth.
-        nose_level: -1 to 1, 0 is the plain style. The nose lower or higher.
-        nose_shade: -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
-        nose_size: -1 to 1, 0 is the plain style. A smaller or larger nose.
-        preset: A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.
-        reset: True starts from the plain style before the settings below are used. Default false: what is not named stays.
-        upper_lid: -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+        character: Name or UUID of the character or its armature.
+        amount: How far to go toward it, 0 to 1. Default 0.5.
+        clip: Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+        curl: On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+        frame: With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+        grip: Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+        pose: The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.
+        side: Which hand. Default both. With grip, a hand that is not near the object only takes the pose.
+        spread: -1 presses the fingers together, 1 fans them out. Default 0.
+        thumb: -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+        toward: A second pose to blend with.
+        wrist: With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
         """
-        return self._run('character_face', {"character": character, "amount": amount, "blush": blush, "browArch": brow_arch, "browHeight": brow_height, "browThickness": brow_thickness, "browTilt": brow_tilt, "cheeks": cheeks, "chin": chin, "eyeHeight": eye_height, "eyeLevel": eye_level, "eyeSpacing": eye_spacing, "eyeTilt": eye_tilt, "eyeWidth": eye_width, "faceLength": face_length, "faceWidth": face_width, "highlight": highlight, "iris": iris, "jaw": jaw, "lashTips": lash_tips, "lashes": lashes, "lipColor": lip_color, "lips": lips, "look": look, "lowerLashes": lower_lashes, "mouthLevel": mouth_level, "mouthWidth": mouth_width, "noseLevel": nose_level, "noseShade": nose_shade, "noseSize": nose_size, "preset": preset, "reset": reset, "upperLid": upper_lid})
+        return self._run('character_hands', {"character": character, "amount": amount, "clip": clip, "curl": curl, "frame": frame, "grip": grip, "pose": pose, "side": side, "spread": spread, "thumb": thumb, "toward": toward, "wrist": wrist})
+
+    def character_ruffle(self, *, action: Literal["add", "change", "remove", "list"], character: str, color: str | None = None, depth: float | None = None, edge: Literal["plain", "folded", "lace"] | None = None, evenness: float | None = None, facing: float | None = None, flare: float | None = None, fullness: float | None = None, layers: int | None = None, length: float | None = None, lift: float | None = None, opening: float | None = None, place: Literal["waist", "neck", "sleeves", "wrists"] | None = None, points: float | None = None, print: Literal["none", "cardSuits", "trim", "dots", "stripes", "checks"] | None = None, rise: float | None = None, ruffle: str | None = None, seed: int | None = None, slit: float | None = None, spread: float | None = None, start: float | None = None, stitches: bool | None = None, swirl: float | None = None, top: float | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
+        """Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+
+        action: add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.
+        character: Name or UUID of the character, its armature or something it wears.
+        color: The cloth, such as #f0e6d2.
+        depth: How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+        edge: plain, a folded hem, or lace with holes.
+        evenness: 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+        facing: Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+        flare: 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
+        fullness: How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+        layers: Tiers above each other, 1 to 8.
+        length: How long it is, where 1 is usual for the place. 0.3 to 2.0.
+        lift: Lets the hems fly up, as in a turn. 0.0 to 1.0.
+        opening: How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
+        place: For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.
+        points: How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+        print: A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.
+        rise: How much shorter it is in front than behind. 0.0 to 0.8.
+        ruffle: Name or UUID of the ruffle to change or remove.
+        seed: Another number gives other folds, 0 to 1000000.
+        slit: Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+        spread: How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+        start: How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.
+        stitches: A line of stitches above the edge.
+        swirl: How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+        top: How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+        triangles: The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+        trim: Lace and stitches, such as #fff8e8.
+        """
+        return self._run('character_ruffle', {"action": action, "character": character, "color": color, "depth": depth, "edge": edge, "evenness": evenness, "facing": facing, "flare": flare, "fullness": fullness, "layers": layers, "length": length, "lift": lift, "opening": opening, "place": place, "points": points, "print": print, "rise": rise, "ruffle": ruffle, "seed": seed, "slit": slit, "spread": spread, "start": start, "stitches": stitches, "swirl": swirl, "top": top, "triangles": triangles, "trim": trim})
 
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
@@ -1510,7 +1569,7 @@ class Tools:
         """
         return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "group": group, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
-    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone"] | None = None) -> Any:
+    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone", "hand"] | None = None) -> Any:
         """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
 
         action: attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.
@@ -1519,7 +1578,7 @@ class Tools:
         clip: Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
         frame: pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
         object: Name or ID of the object to attach. Required except for list.
-        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.
+        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep.
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 

@@ -874,6 +874,13 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     if (fields.pupils.set) mp_put_numbers(&w, "pupils", (double[]){fields.pupils.red, fields.pupils.green, fields.pupils.blue, fields.pupils.opacity}, 4);
     if (fields.brows.set) mp_put_numbers(&w, "brows", (double[]){fields.brows.red, fields.brows.green, fields.brows.blue, fields.brows.opacity}, 4);
     if (fields.mouth.set) mp_put_numbers(&w, "mouth", (double[]){fields.mouth.red, fields.mouth.green, fields.mouth.blue, fields.mouth.opacity}, 4);
+    if (fields.nails.set) mp_put_numbers(&w, "nails", (double[]){fields.nails.red, fields.nails.green, fields.nails.blue, fields.nails.opacity}, 4);
+    mp_put_text(&w, "hands", fields.hands, false);
+    if (fields.hand_size.set) mp_put_double(&w, "handSize", fields.hand_size.value);
+    if (fields.finger_length.set) mp_put_double(&w, "fingerLength", fields.finger_length.value);
+    if (fields.finger_thickness.set) mp_put_double(&w, "fingerThickness", fields.finger_thickness.value);
+    if (fields.knuckles.set) mp_put_double(&w, "knuckles", fields.knuckles.value);
+    if (fields.nail_length.set) mp_put_double(&w, "nailLength", fields.nail_length.value);
     if (fields.expressions.set) mp_put_bool(&w, "expressions", fields.expressions.value);
     if (fields.blinks.set) mp_put_bool(&w, "blinks", fields.blinks.value);
     if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
@@ -929,23 +936,6 @@ mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_fac
     if (mp_failed(scene)) return result;
     mp_writer w = mp_begin(scene);
     mp_put_text(&w, "id", fields.id, true);
-    mp_put_json(&w, "settings", fields.settings);
-    mp_put_text(&w, "look", fields.look, false);
-    if (fields.amount.set) mp_put_double(&w, "amount", fields.amount.value);
-    if (fields.reset.set) mp_put_bool(&w, "reset", fields.reset.value);
-    const mp_json *reply = mp_command(scene, "character.face", mp_end(&w));
-    if (!reply) return result;
-    result.id = mp_text(mp_get(reply, "id"));
-    result.look = mp_text(mp_get(reply, "look"));
-    result.settings = mp_get(reply, "settings");
-    return result;
-}
-
-mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_face_fields fields) {
-    mp_character_face_result result = {0};
-    if (mp_failed(scene)) return result;
-    mp_writer w = mp_begin(scene);
-    mp_put_text(&w, "id", fields.id, true);
     mp_put_text(&w, "preset", fields.preset, false);
     mp_put_json(&w, "settings", fields.settings);
     mp_put_text(&w, "look", fields.look, false);
@@ -984,6 +974,30 @@ mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
     result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    return result;
+}
+
+mp_character_hands_result mp_cmd_character_hands(mp_scene *scene, mp_character_hands_fields fields) {
+    mp_character_hands_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "side", fields.side, false);
+    mp_put_text(&w, "pose", fields.pose, false);
+    mp_put_text(&w, "toward", fields.toward, false);
+    if (fields.amount.set) mp_put_double(&w, "amount", fields.amount.value);
+    if (fields.curl.set) mp_put_double(&w, "curl", fields.curl.value);
+    if (fields.spread.set) mp_put_double(&w, "spread", fields.spread.value);
+    if (fields.thumb.set) mp_put_double(&w, "thumb", fields.thumb.value);
+    mp_put_text(&w, "gripID", fields.grip_id, false);
+    if (fields.wrist.set) mp_put_bool(&w, "wrist", fields.wrist.value);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "character.hands", mp_end(&w));
+    if (!reply) return result;
+    result.touching = mp_get(reply, "touching");
+    result.clips = mp_take_texts(scene, mp_get(reply, "clips"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     return result;
 }
 

@@ -6,6 +6,114 @@ use crate::*;
 /// Objects are named by their ID or their name.
 pub struct Tools<'s>(pub(crate) &'s Scene);
 
+/// The settings of `Tools::character_face`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterFaceTool<'a> {
+    /// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+    pub character: &'a str,
+    /// How strong the look is, 0 to 1. Default 1.
+    pub amount: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+    pub blush: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+    pub brow_arch: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+    pub brow_height: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+    pub brow_thickness: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+    pub brow_tilt: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+    pub cheeks: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+    pub chin: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+    pub eye_height: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+    pub eye_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+    pub eye_spacing: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+    pub eye_tilt: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+    pub eye_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+    pub face_length: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+    pub face_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+    pub highlight: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or larger iris.
+    pub iris: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+    pub jaw: Option<f64>,
+    /// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+    pub lash_tips: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+    pub lashes: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+    pub lip_color: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A thin line, or full lips.
+    pub lips: Option<f64>,
+    /// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+    pub look: Option<&'a str>,
+    /// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+    pub lower_lashes: Option<f64>,
+    /// -1 to 1, 0 is the plain style. The mouth lower or higher.
+    pub mouth_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+    pub mouth_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. The nose lower or higher.
+    pub nose_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+    pub nose_shade: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or larger nose.
+    pub nose_size: Option<f64>,
+    /// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+    pub preset: Option<&'a str>,
+    /// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+    pub reset: Option<bool>,
+    /// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+    pub upper_lid: Option<f64>,
+}
+impl Fields for CharacterFaceTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("amount", &self.amount);
+        out.optional("blush", &self.blush);
+        out.optional("browArch", &self.brow_arch);
+        out.optional("browHeight", &self.brow_height);
+        out.optional("browThickness", &self.brow_thickness);
+        out.optional("browTilt", &self.brow_tilt);
+        out.optional("cheeks", &self.cheeks);
+        out.optional("chin", &self.chin);
+        out.optional("eyeHeight", &self.eye_height);
+        out.optional("eyeLevel", &self.eye_level);
+        out.optional("eyeSpacing", &self.eye_spacing);
+        out.optional("eyeTilt", &self.eye_tilt);
+        out.optional("eyeWidth", &self.eye_width);
+        out.optional("faceLength", &self.face_length);
+        out.optional("faceWidth", &self.face_width);
+        out.optional("highlight", &self.highlight);
+        out.optional("iris", &self.iris);
+        out.optional("jaw", &self.jaw);
+        out.optional("lashTips", &self.lash_tips);
+        out.optional("lashes", &self.lashes);
+        out.optional("lipColor", &self.lip_color);
+        out.optional("lips", &self.lips);
+        out.optional("look", &self.look);
+        out.optional("lowerLashes", &self.lower_lashes);
+        out.optional("mouthLevel", &self.mouth_level);
+        out.optional("mouthWidth", &self.mouth_width);
+        out.optional("noseLevel", &self.nose_level);
+        out.optional("noseShade", &self.nose_shade);
+        out.optional("noseSize", &self.nose_size);
+        out.optional("preset", &self.preset);
+        out.optional("reset", &self.reset);
+        out.optional("upperLid", &self.upper_lid);
+    }
+}
+
 /// The settings of `Tools::geo_nodes_create_forest`.
 #[derive(Clone, Copy, Default)]
 pub struct GeoNodesCreateForestTool<'a> {
@@ -343,16 +451,22 @@ pub struct BuildingAddTool<'a> {
     pub balconies: Option<f64>,
     /// Depth in meters. By default 8.
     pub depth: Option<f64>,
+    /// Color of the front door, \[r,g,b,a\] from 0 to 1. By default \[0.02, 0.12, 0.1, 1\].
+    pub door_color: Option<&'a [f64]>,
     /// Number of floors. By default 5.
     pub floors: Option<i64>,
     /// Windows in a row on the front and back. By default 5.
     pub front: Option<i64>,
+    /// Color of windows without light, \[r,g,b,a\] from 0 to 1. By default \[0.03, 0.055, 0.09, 1\].
+    pub glass_color: Option<&'a [f64]>,
     /// Color of the ground floor, \[r,g,b,a\] from 0 to 1. By default \[0.33, 0.29, 0.23, 1\].
     pub ground_color: Option<&'a [f64]>,
     /// Height of one floor in meters. By default 3.2.
     pub height: Option<f64>,
     /// Share of the windows that are lit, 0 to 1. By default 0.35.
     pub lights: Option<f64>,
+    /// Color of lit windows, \[r,g,b,a\] from 0 to 1. By default \[1, 0.62, 0.2, 1\].
+    pub lit_color: Option<&'a [f64]>,
     /// Name of the new object. By default Building.
     pub name: Option<&'a str>,
     /// Panes of glass side by side in a window. By default 2.
@@ -361,6 +475,8 @@ pub struct BuildingAddTool<'a> {
     pub panes_down: Option<i64>,
     /// Where the middle of its ground floor stands, \[x,y,z\] in meters. By default the origin.
     pub position: Option<Vector>,
+    /// Color of the roof, \[r,g,b,a\] from 0 to 1. By default \[0.07, 0.07, 0.08, 1\].
+    pub roof_color: Option<&'a [f64]>,
     /// Another number puts balconies and lights elsewhere. By default 4.
     pub seed: Option<i64>,
     /// Windows in a row on each side. By default 3.
@@ -382,15 +498,19 @@ impl Fields for BuildingAddTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.optional("balconies", &self.balconies);
         out.optional("depth", &self.depth);
+        out.optional("doorColor", &self.door_color);
         out.optional("floors", &self.floors);
         out.optional("front", &self.front);
+        out.optional("glassColor", &self.glass_color);
         out.optional("groundColor", &self.ground_color);
         out.optional("height", &self.height);
         out.optional("lights", &self.lights);
+        out.optional("litColor", &self.lit_color);
         out.optional("name", &self.name);
         out.optional("panesAcross", &self.panes_across);
         out.optional("panesDown", &self.panes_down);
         out.optional("position", &self.position);
+        out.optional("roofColor", &self.roof_color);
         out.optional("seed", &self.seed);
         out.optional("side", &self.side);
         out.optional("simple", &self.simple);
@@ -2069,6 +2189,7 @@ pub struct CharacterAddTool<'a> {
     pub face_style: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
+    pub hands: Option<&'a Json>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
     pub head: Option<f64>,
     /// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -2098,6 +2219,7 @@ impl Fields for CharacterAddTool<'_> {
         out.optional("expressions", &self.expressions);
         out.optional("faceStyle", &self.face_style);
         out.optional("fps", &self.fps);
+        out.optional("hands", &self.hands);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
         out.optional("legs", &self.legs);
@@ -2249,17 +2371,17 @@ pub struct CharacterDressTool<'a> {
     pub character: &'a str,
     /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
     pub color: Option<&'a str>,
-    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
     pub length: Option<f64>,
     /// 0 close to the body to 1 wide.
     pub looseness: Option<f64>,
-    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
     pub outfit: Option<&'a str>,
     /// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
     pub pieces: Option<&'a [&'a str]>,
     /// True takes off everything that is not named here. Default false.
     pub replace: Option<bool>,
-    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
     pub sleeves: Option<f64>,
     /// Pieces to take off.
     pub take_off: Option<&'a [&'a str]>,
@@ -2284,111 +2406,138 @@ impl Fields for CharacterDressTool<'_> {
     }
 }
 
-/// The settings of `Tools::character_face`.
+/// The settings of `Tools::character_hands`.
 #[derive(Clone, Copy, Default)]
-pub struct CharacterFaceTool<'a> {
-    /// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+pub struct CharacterHandsTool<'a> {
+    /// Name or UUID of the character or its armature.
     pub character: &'a str,
-    /// How strong the look is, 0 to 1. Default 1.
+    /// How far to go toward it, 0 to 1. Default 0.5.
     pub amount: Option<f64>,
-    /// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
-    pub blush: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
-    pub brow_arch: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
-    pub brow_height: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Thinner or stronger brows.
-    pub brow_thickness: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
-    pub brow_tilt: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
-    pub cheeks: Option<f64>,
-    /// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
-    pub chin: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
-    pub eye_height: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
-    pub eye_level: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
-    pub eye_spacing: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
-    pub eye_tilt: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Narrower or wider eyes.
-    pub eye_width: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
-    pub face_length: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
-    pub face_width: Option<f64>,
-    /// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
-    pub highlight: Option<f64>,
-    /// -1 to 1, 0 is the plain style. A smaller or larger iris.
-    pub iris: Option<f64>,
-    /// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
-    pub jaw: Option<f64>,
-    /// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
-    pub lash_tips: Option<f64>,
-    /// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
-    pub lashes: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
-    pub lip_color: Option<f64>,
-    /// -1 to 1, 0 is the plain style. A thin line, or full lips.
-    pub lips: Option<f64>,
-    /// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
-    pub look: Option<&'a str>,
-    /// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
-    pub lower_lashes: Option<f64>,
-    /// -1 to 1, 0 is the plain style. The mouth lower or higher.
-    pub mouth_level: Option<f64>,
-    /// -1 to 1, 0 is the plain style. A smaller or wider mouth.
-    pub mouth_width: Option<f64>,
-    /// -1 to 1, 0 is the plain style. The nose lower or higher.
-    pub nose_level: Option<f64>,
-    /// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
-    pub nose_shade: Option<f64>,
-    /// -1 to 1, 0 is the plain style. A smaller or larger nose.
-    pub nose_size: Option<f64>,
-    /// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
-    pub preset: Option<&'a str>,
-    /// True starts from the plain style before the settings below are used. Default false: what is not named stays.
-    pub reset: Option<bool>,
-    /// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
-    pub upper_lid: Option<f64>,
+    /// Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+    pub clip: Option<&'a str>,
+    /// On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+    pub curl: Option<f64>,
+    /// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+    pub frame: Option<i64>,
+    /// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+    pub grip: Option<&'a str>,
+    /// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+    pub pose: Option<&'a str>,
+    /// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
+    pub side: Option<&'a str>,
+    /// -1 presses the fingers together, 1 fans them out. Default 0.
+    pub spread: Option<f64>,
+    /// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+    pub thumb: Option<f64>,
+    /// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+    pub toward: Option<&'a str>,
+    /// With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+    pub wrist: Option<bool>,
 }
-impl Fields for CharacterFaceTool<'_> {
+impl Fields for CharacterHandsTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("character", &self.character);
         out.optional("amount", &self.amount);
-        out.optional("blush", &self.blush);
-        out.optional("browArch", &self.brow_arch);
-        out.optional("browHeight", &self.brow_height);
-        out.optional("browThickness", &self.brow_thickness);
-        out.optional("browTilt", &self.brow_tilt);
-        out.optional("cheeks", &self.cheeks);
-        out.optional("chin", &self.chin);
-        out.optional("eyeHeight", &self.eye_height);
-        out.optional("eyeLevel", &self.eye_level);
-        out.optional("eyeSpacing", &self.eye_spacing);
-        out.optional("eyeTilt", &self.eye_tilt);
-        out.optional("eyeWidth", &self.eye_width);
-        out.optional("faceLength", &self.face_length);
-        out.optional("faceWidth", &self.face_width);
-        out.optional("highlight", &self.highlight);
-        out.optional("iris", &self.iris);
-        out.optional("jaw", &self.jaw);
-        out.optional("lashTips", &self.lash_tips);
-        out.optional("lashes", &self.lashes);
-        out.optional("lipColor", &self.lip_color);
-        out.optional("lips", &self.lips);
-        out.optional("look", &self.look);
-        out.optional("lowerLashes", &self.lower_lashes);
-        out.optional("mouthLevel", &self.mouth_level);
-        out.optional("mouthWidth", &self.mouth_width);
-        out.optional("noseLevel", &self.nose_level);
-        out.optional("noseShade", &self.nose_shade);
-        out.optional("noseSize", &self.nose_size);
-        out.optional("preset", &self.preset);
-        out.optional("reset", &self.reset);
-        out.optional("upperLid", &self.upper_lid);
+        out.optional("clip", &self.clip);
+        out.optional("curl", &self.curl);
+        out.optional("frame", &self.frame);
+        out.optional("grip", &self.grip);
+        out.optional("pose", &self.pose);
+        out.optional("side", &self.side);
+        out.optional("spread", &self.spread);
+        out.optional("thumb", &self.thumb);
+        out.optional("toward", &self.toward);
+        out.optional("wrist", &self.wrist);
+    }
+}
+
+/// The settings of `Tools::character_ruffle`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterRuffleTool<'a> {
+    /// add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list.
+    pub action: &'a str,
+    /// Name or UUID of the character, its armature or something it wears.
+    pub character: &'a str,
+    /// The cloth, such as #f0e6d2.
+    pub color: Option<&'a str>,
+    /// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+    pub depth: Option<f64>,
+    /// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
+    pub edge: Option<&'a str>,
+    /// 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+    pub evenness: Option<f64>,
+    /// Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+    pub facing: Option<f64>,
+    /// 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
+    pub flare: Option<f64>,
+    /// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+    pub fullness: Option<f64>,
+    /// Tiers above each other, 1 to 8.
+    pub layers: Option<i64>,
+    /// How long it is, where 1 is usual for the place. 0.3 to 2.0.
+    pub length: Option<f64>,
+    /// Lets the hems fly up, as in a turn. 0.0 to 1.0.
+    pub lift: Option<f64>,
+    /// How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
+    pub opening: Option<f64>,
+    /// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
+    pub place: Option<&'a str>,
+    /// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+    pub points: Option<f64>,
+    /// A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks.
+    pub print: Option<&'a str>,
+    /// How much shorter it is in front than behind. 0.0 to 0.8.
+    pub rise: Option<f64>,
+    /// Name or UUID of the ruffle to change or remove.
+    pub ruffle: Option<&'a str>,
+    /// Another number gives other folds, 0 to 1000000.
+    pub seed: Option<i64>,
+    /// Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+    pub slit: Option<f64>,
+    /// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+    pub spread: Option<f64>,
+    /// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.
+    pub start: Option<f64>,
+    /// A line of stitches above the edge.
+    pub stitches: Option<bool>,
+    /// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+    pub swirl: Option<f64>,
+    /// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+    pub top: Option<f64>,
+    /// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+    pub triangles: Option<i64>,
+    /// Lace and stitches, such as #fff8e8.
+    pub trim: Option<&'a str>,
+}
+impl Fields for CharacterRuffleTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("depth", &self.depth);
+        out.optional("edge", &self.edge);
+        out.optional("evenness", &self.evenness);
+        out.optional("facing", &self.facing);
+        out.optional("flare", &self.flare);
+        out.optional("fullness", &self.fullness);
+        out.optional("layers", &self.layers);
+        out.optional("length", &self.length);
+        out.optional("lift", &self.lift);
+        out.optional("opening", &self.opening);
+        out.optional("place", &self.place);
+        out.optional("points", &self.points);
+        out.optional("print", &self.print);
+        out.optional("rise", &self.rise);
+        out.optional("ruffle", &self.ruffle);
+        out.optional("seed", &self.seed);
+        out.optional("slit", &self.slit);
+        out.optional("spread", &self.spread);
+        out.optional("start", &self.start);
+        out.optional("stitches", &self.stitches);
+        out.optional("swirl", &self.swirl);
+        out.optional("top", &self.top);
+        out.optional("triangles", &self.triangles);
+        out.optional("trim", &self.trim);
     }
 }
 
@@ -3697,7 +3846,7 @@ pub struct ObjectAttachToBoneTool<'a> {
     pub frame: Option<i64>,
     /// Name or ID of the object to attach. Required except for list.
     pub object: Option<&'a str>,
-    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand.
     pub place: Option<&'a str>,
 }
 impl Fields for ObjectAttachToBoneTool<'_> {
@@ -12887,6 +13036,11 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
 }
 
 impl Tools<'_> {
+    /// Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+    pub fn character_face(&self, settings: CharacterFaceTool) -> Result<ToolReply> {
+        self.0.tool("character_face", &settings)
+    }
+
     /// Attach a seeded tree prototype with editable density and coverage fields.
     pub fn geo_nodes_create_forest(&self, settings: GeoNodesCreateForestTool) -> Result<ToolReply> {
         self.0.tool("geo_nodes_create_forest", &settings)
@@ -13212,9 +13366,14 @@ impl Tools<'_> {
         self.0.tool("character_dress", &settings)
     }
 
-    /// Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
-    pub fn character_face(&self, settings: CharacterFaceTool) -> Result<ToolReply> {
-        self.0.tool("character_face", &settings)
+    /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+    pub fn character_hands(&self, settings: CharacterHandsTool) -> Result<ToolReply> {
+        self.0.tool("character_hands", &settings)
+    }
+
+    /// Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+    pub fn character_ruffle(&self, settings: CharacterRuffleTool) -> Result<ToolReply> {
+        self.0.tool("character_ruffle", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.

@@ -1,6 +1,75 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface CharacterFaceTool {
+  /** Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
+  readonly character: string;
+  /** How strong the look is, 0 to 1. Default 1. */
+  readonly amount?: number;
+  /** -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
+  readonly blush?: number;
+  /** -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
+  readonly browArch?: number;
+  /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
+  readonly browHeight?: number;
+  /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
+  readonly browThickness?: number;
+  /** -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
+  readonly browTilt?: number;
+  /** -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
+  readonly cheeks?: number;
+  /** -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
+  readonly chin?: number;
+  /** -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
+  readonly eyeHeight?: number;
+  /** -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
+  readonly eyeLevel?: number;
+  /** -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
+  readonly eyeSpacing?: number;
+  /** -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
+  readonly eyeTilt?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider eyes. */
+  readonly eyeWidth?: number;
+  /** -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
+  readonly faceLength?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
+  readonly faceWidth?: number;
+  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
+  readonly highlight?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger iris. */
+  readonly iris?: number;
+  /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
+  readonly jaw?: number;
+  /** -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
+  readonly lashTips?: number;
+  /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
+  readonly lashes?: number;
+  /** -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
+  readonly lipColor?: number;
+  /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
+  readonly lips?: number;
+  /** An expression, set with the face sliders. calm puts every slider back to its middle. */
+  readonly look?: "calm" | "smirk" | "fierce";
+  /** -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
+  readonly lowerLashes?: number;
+  /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
+  readonly mouthLevel?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
+  readonly mouthWidth?: number;
+  /** -1 to 1, 0 is the plain style. The nose lower or higher. */
+  readonly noseLevel?: number;
+  /** -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
+  readonly noseShade?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
+  readonly noseSize?: number;
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle";
+  /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
+  readonly reset?: boolean;
+  /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
+  readonly upperLid?: number;
+}
+
 export interface GeoNodesCreateForestTool {
   /** Host mesh object name or UUID. */
   readonly object: string;
@@ -178,16 +247,22 @@ export interface BuildingAddTool {
   readonly balconies?: number;
   /** Depth in meters. By default 8. */
   readonly depth?: number;
+  /** Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1]. */
+  readonly doorColor?: readonly [number, number, number, number];
   /** Number of floors. By default 5. */
   readonly floors?: number;
   /** Windows in a row on the front and back. By default 5. */
   readonly front?: number;
+  /** Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1]. */
+  readonly glassColor?: readonly [number, number, number, number];
   /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
   readonly groundColor?: readonly [number, number, number, number];
   /** Height of one floor in meters. By default 3.2. */
   readonly height?: number;
   /** Share of the windows that are lit, 0 to 1. By default 0.35. */
   readonly lights?: number;
+  /** Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1]. */
+  readonly litColor?: readonly [number, number, number, number];
   /** Name of the new object. By default Building. */
   readonly name?: string;
   /** Panes of glass side by side in a window. By default 2. */
@@ -196,6 +271,8 @@ export interface BuildingAddTool {
   readonly panesDown?: number;
   /** Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
   readonly position?: Vector;
+  /** Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1]. */
+  readonly roofColor?: readonly [number, number, number, number];
   /** Another number puts balconies and lights elsewhere. By default 4. */
   readonly seed?: number;
   /** Windows in a row on each side. By default 3. */
@@ -1197,7 +1274,7 @@ export interface CharacterAddTool {
   readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly nails?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
   /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
@@ -1206,6 +1283,7 @@ export interface CharacterAddTool {
   readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
+  readonly hands?: { readonly fingerLength?: number; readonly fingerThickness?: number; readonly kind?: "full" | "simple"; readonly knuckles?: number; readonly nailLength?: number; readonly size?: number; };
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
   readonly head?: number;
   /** Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1307,93 +1385,108 @@ export interface CharacterDressTool {
   readonly character: string;
   /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
   readonly color?: string;
-  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */
   readonly length?: number;
   /** 0 close to the body to 1 wide. */
   readonly looseness?: number;
-  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. */
+  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. */
   readonly outfit?: "everyday" | "explorer" | "rider" | "winter";
   /** Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
-  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** True takes off everything that is not named here. Default false. */
   readonly replace?: boolean;
-  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands. */
   readonly sleeves?: number;
   /** Pieces to take off. */
-  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** A limit for all clothes together. If it is too small, the reply names the smallest that works. */
   readonly triangles?: number;
   /** The color of collars, cuffs, soles and hat bands. */
   readonly trim?: string;
 }
 
-export interface CharacterFaceTool {
-  /** Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
+export interface CharacterHandsTool {
+  /** Name or UUID of the character or its armature. */
   readonly character: string;
-  /** How strong the look is, 0 to 1. Default 1. */
+  /** How far to go toward it, 0 to 1. Default 0.5. */
   readonly amount?: number;
-  /** -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
-  readonly blush?: number;
-  /** -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
-  readonly browArch?: number;
-  /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
-  readonly browHeight?: number;
-  /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
-  readonly browThickness?: number;
-  /** -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
-  readonly browTilt?: number;
-  /** -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
-  readonly cheeks?: number;
-  /** -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
-  readonly chin?: number;
-  /** -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
-  readonly eyeHeight?: number;
-  /** -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
-  readonly eyeLevel?: number;
-  /** -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
-  readonly eyeSpacing?: number;
-  /** -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
-  readonly eyeTilt?: number;
-  /** -1 to 1, 0 is the plain style. Narrower or wider eyes. */
-  readonly eyeWidth?: number;
-  /** -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
-  readonly faceLength?: number;
-  /** -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
-  readonly faceWidth?: number;
-  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
-  readonly highlight?: number;
-  /** -1 to 1, 0 is the plain style. A smaller or larger iris. */
-  readonly iris?: number;
-  /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
-  readonly jaw?: number;
-  /** -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
-  readonly lashTips?: number;
-  /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
-  readonly lashes?: number;
-  /** -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
-  readonly lipColor?: number;
-  /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
-  readonly lips?: number;
-  /** An expression, set with the face sliders. calm puts every slider back to its middle. */
-  readonly look?: "calm" | "smirk" | "fierce";
-  /** -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
-  readonly lowerLashes?: number;
-  /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
-  readonly mouthLevel?: number;
-  /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
-  readonly mouthWidth?: number;
-  /** -1 to 1, 0 is the plain style. The nose lower or higher. */
-  readonly noseLevel?: number;
-  /** -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
-  readonly noseShade?: number;
-  /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
-  readonly noseSize?: number;
-  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
-  readonly preset?: "classic" | "fighter" | "gentle";
-  /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
-  readonly reset?: boolean;
-  /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
-  readonly upperLid?: number;
+  /** Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
+  readonly clip?: string;
+  /** On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
+  readonly curl?: number;
+  /** With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
+  readonly frame?: number;
+  /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
+  readonly grip?: string;
+  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
+  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
+  readonly side?: "left" | "right" | "both";
+  /** -1 presses the fingers together, 1 fans them out. Default 0. */
+  readonly spread?: number;
+  /** -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
+  readonly thumb?: number;
+  /** A second pose to blend with. */
+  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+  readonly wrist?: boolean;
+}
+
+export interface CharacterRuffleTool {
+  /** add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. */
+  readonly action: "add" | "change" | "remove" | "list";
+  /** Name or UUID of the character, its armature or something it wears. */
+  readonly character: string;
+  /** The cloth, such as #f0e6d2. */
+  readonly color?: string;
+  /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
+  readonly depth?: number;
+  /** plain, a folded hem, or lace with holes. */
+  readonly edge?: "plain" | "folded" | "lace";
+  /** 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
+  readonly evenness?: number;
+  /** Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
+  readonly facing?: number;
+  /** 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
+  readonly flare?: number;
+  /** How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+  readonly fullness?: number;
+  /** Tiers above each other, 1 to 8. */
+  readonly layers?: number;
+  /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+  readonly length?: number;
+  /** Lets the hems fly up, as in a turn. 0.0 to 1.0. */
+  readonly lift?: number;
+  /** How much of the way around stays open in front, for an overskirt. 0.0 to 0.7. */
+  readonly opening?: number;
+  /** For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. */
+  readonly place?: "waist" | "neck" | "sleeves" | "wrists";
+  /** How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+  readonly points?: number;
+  /** A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. */
+  readonly print?: "none" | "cardSuits" | "trim" | "dots" | "stripes" | "checks";
+  /** How much shorter it is in front than behind. 0.0 to 0.8. */
+  readonly rise?: number;
+  /** Name or UUID of the ruffle to change or remove. */
+  readonly ruffle?: string;
+  /** Another number gives other folds, 0 to 1000000. */
+  readonly seed?: number;
+  /** Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
+  readonly slit?: number;
+  /** How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
+  readonly spread?: number;
+  /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0. */
+  readonly start?: number;
+  /** A line of stitches above the edge. */
+  readonly stitches?: boolean;
+  /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
+  readonly swirl?: number;
+  /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
+  readonly top?: number;
+  /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
+  readonly triangles?: number;
+  /** Lace and stitches, such as #fff8e8. */
+  readonly trim?: string;
 }
 
 export interface MoveTransferTool {
@@ -2194,8 +2287,8 @@ export interface ObjectAttachToBoneTool {
   readonly frame?: number;
   /** Name or ID of the object to attach. Required except for list. */
   readonly object?: string;
-  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
-  readonly place?: "keep" | "bone";
+  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. */
+  readonly place?: "keep" | "bone" | "hand";
 }
 
 export interface GameAssetSetTool {
@@ -7465,6 +7558,11 @@ export class Tools {
     this.session = session;
   }
 
+  /** Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
+  characterFace(settings: CharacterFaceTool): Promise<ToolReply> {
+    return this.session.tool("character_face", settings);
+  }
+
   /** Attach a seeded tree prototype with editable density and coverage fields. */
   geoNodesCreateForest(settings: GeoNodesCreateForestTool): Promise<ToolReply> {
     return this.session.tool("geo_nodes_create_forest", settings);
@@ -7790,9 +7888,14 @@ export class Tools {
     return this.session.tool("character_dress", settings);
   }
 
-  /** Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
-  characterFace(settings: CharacterFaceTool): Promise<ToolReply> {
-    return this.session.tool("character_face", settings);
+  /** Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
+  characterHands(settings: CharacterHandsTool): Promise<ToolReply> {
+    return this.session.tool("character_hands", settings);
+  }
+
+  /** Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+  characterRuffle(settings: CharacterRuffleTool): Promise<ToolReply> {
+    return this.session.tool("character_ruffle", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
