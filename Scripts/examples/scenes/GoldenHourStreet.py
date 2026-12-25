@@ -112,13 +112,17 @@ def materials(s):
     s.material("White Petals", (0.82, 0.76, 0.63), .55, doubleSided=True, emissive=[0.16, 0.125, 0.07])
     s.material("Bougainvillea Petals", (0.74, 0.06, 0.3), .6, doubleSided=True, emissive=[0.17, 0.012, 0.055])
     s.material("Bark", (.13, .09, .06), .85)
-    for i, c in enumerate(((.19, .165, .135), (.145, .132, .118), (.24, .205, .16), (.11, .102, .094), (.25, .14, .09))):
+    for i, c in enumerate(((.185, .172, .155), (.140, .134, .128), (.25, .228, .195), (.100, .098, .098), (.205, .150, .115))):
         s.material(f"Wet Granite {i + 1}", c, .34, clearcoat=.9, clearcoatRoughness=.16)
         dress(s, f"Wet Granite {i + 1}", baked["Granite"])
+    for i, c in enumerate(((.092, .085, .077), (.072, .069, .066), (.120, .109, .093), (.052, .051, .051), (.102, .076, .059))):
+        s.material(f"Soaked Granite {i + 1}", c, .24, clearcoat=1, clearcoatRoughness=.10)
+        dress(s, f"Soaked Granite {i + 1}", baked["Granite"])
+    s.material("Joint Moss", (.040, .062, .016), .85)
     s.material("Wet Slabs", (.23, .205, .17), .5, clearcoat=.35, clearcoatRoughness=.32)
     dress(s, "Wet Slabs", baked["Granite"])
     s.material("Wet Sand", (.045, .037, .029), .4)
-    s.material("Rain Water", (.030, .020, .012), .05, ior=1.6)
+    s.material("Rain Water", (.016, .012, .009), .03, ior=1.6)
     s.material("Canvas Cream", (.72, .62, .46), .85, doubleSided=True)
     s.material("Canvas Terracotta", (.62, .24, .11), .85, doubleSided=True)
     s.material("Marble Top", (.62, .59, .54), .18, clearcoat=.5, clearcoatRoughness=.1)
@@ -132,21 +136,24 @@ def materials(s):
     s.material("Board Wood", (.24, .12, .055), .6)
     s.material("Slate Board", (.022, .026, .025), .75)
     s.material("Chalk", (.75, .73, .66), .95)
-    s.material("Washing White", (0.74, 0.7, 0.62), .9, doubleSided=True, emissive=[0.36, 0.25, 0.13])
-    s.material("Washing Blue", (0.24, 0.42, 0.56), .9, doubleSided=True, emissive=[0.09, 0.12, 0.13])
-    s.material("Washing Rose", (0.72, 0.33, 0.23), .9, doubleSided=True, emissive=[0.26, 0.09, 0.045])
-    s.material("Washing Ochre", (0.76, 0.48, 0.13), .9, doubleSided=True, emissive=[0.33, 0.17, 0.03])
+    s.material("Washing White", (0.74, 0.7, 0.62), .9, doubleSided=True, emissive=[.17, .115, .06])
+    s.material("Washing Blue", (0.24, 0.42, 0.56), .9, doubleSided=True, emissive=[.045, .06, .065])
+    s.material("Washing Rose", (0.72, 0.33, 0.23), .9, doubleSided=True, emissive=[.13, .045, .022])
+    s.material("Washing Ochre", (0.76, 0.48, 0.13), .9, doubleSided=True, emissive=[.16, .08, .015])
     s.material("Rope", (.35, .29, .21), .9)
     s.material("Lamp Flame", (1, .8, .5), .4, emissive=[8, 4.2, 1.4])
     s.material("Copper", (.24, .115, .065), .45, .7)
+    s.material("Chain Guard Paint", (.05, .19, .19), .42)
     s.material("Bicycle Paint", (.05, .19, .19), .22, .1, clearcoat=1, clearcoatRoughness=.05)
     s.material("Bicycle Rubber", (.022, .02, .019), .7)
     s.material("Bicycle Steel", (.6, .58, .54), .22, 1)
     s.material("Saddle Leather", (.21, .085, .032), .4)
     s.material("Wicker", (.36, .22, .10), .7)
-    s.material("Ginger Fur", (1, 1, 1), .85, emissive=[.10, .045, .015])
-    s.material("Cat Eye", (.35, .40, .06), .06, clearcoat=1)
-    s.material("Cat Nose", (.45, .15, .12), .4)
+    s.material("Ginger Fur", (1, 1, 1), .85, emissive=[.05, .022, .008], doubleSided=True)
+    s.material("Cat Eye", (1, 1, 1), .06, clearcoat=1)
+    s.material("Cat Nose", (1, 1, 1), .5, doubleSided=True)
+    s.material("Cat Black", (1, 1, 1), .12)
+    s.material("Cat White", (1, 1, 1), .5, doubleSided=True)
     s.material("Swallow Feathers", (.018, .02, .035), .5, doubleSided=True)
     s.material("Tower Bronze", (1, 1, 1), .5, .5)
     s.material("Hill Far", (.10, .12, .085), .95)
@@ -158,25 +165,28 @@ def materials(s):
 
 def street(s):
     """Setts in arcs, slabs beside the houses and pools of rain. The setts near the camera carry a live bevel."""
-    setts = [f"Wet Granite {i + 1}" for i in range(5)]
+    setts = [f"Wet Granite {i + 1}" for i in range(5)] + ["Wet Sand", "Joint Moss"]
+    soaked = [f"Soaked Granite {i + 1}" for i in range(5)] + ["Wet Sand", "Joint Moss"]
     for i in range(40):
-        z, name = 8.25 - 1.5 * (39 - i), f"Cobbles {40 - i:02d}"
-        turn, mirror = i % 2, 1 if (i // 2) % 2 else -1
-        at, rot, scale = (0, ground(z), z), (-TILT, 180, 0) if turn else (TILT, 0, 0), (mirror, 1, 1)
-        for half in ("", " B"):
-            if not i and not half: put(s, name, cobbles(), setts, at, rot, scale)
-            else: s.instance("Cobbles 40", name + half, at, rot, scale if not half else (-mirror, 1, 1))
-            if z > -13: s.modifier(name + half, "bevel", width=.010, segments=2 if z > -5 else 1)
+        z, name = 8.25 - 1.5 * i, f"Cobbles {i + 1:02d}"
+        near, far = dip(z + .75), dip(z - .75)
+        at, rot, scale = (0, ground(z) - (near + far) / 2, z), (atan2(SLOPE * 1.5 + near - far, 1.5) * 180 / pi, 0, 0), (1 if i % 2 else -1, 1, 1)
+        if not i: put(s, name, cobbles(), setts, at, rot, scale)
+        else: s.instance("Cobbles 01", name, at, rot, scale)
+        if near + far > 0:
+            for slot in range(5): s.tool("material_assign", object=name, material=soaked[slot], slot=slot)
+    for i in range(19):         # Only now, because a copy takes over the modifiers its original already has.
+        z = 8.25 - 1.5 * i
+        s.modifier(f"Cobbles {i + 1:02d}", "bevel", width=.024, segments=3 if 3 > z > -1.5 else 2 if 3 > z > -7 else 1)
     for i in range(20):
         z = 7.5 - 3 * i
         for e, side in ((-1, "Left"), (1, "Right")):
             at, rot, name = (e * 2.985, ground(z), z), (-TILT, 180, 0) if (i + (e > 0)) % 2 else (TILT, 0, 0), f"Paving {side} {i + 1:02d}"
             if not i and e < 0: put(s, name, kerb_slabs(length=3.0).bend(lambda x, y, z_: (x, y + .083, z_)), "Wet Slabs", at, rot)
             else: s.instance("Paving Left 01", name, at, rot)
-    s.mesh("Street Bed", box(7.4, .3, 62), "Wet Sand", (0, ground(-21) - .328, -21), (TILT, 0, 0))
-    put(s, "Rain Pools", puddles(5.2, -15, 8.8, SLOPE), "Rain Water")
-    put(s, "Rain Pools Uphill", puddles(5.2, -51, -15, SLOPE, step=.55), "Rain Water")
-    for n in ("Rain Pools", "Rain Pools Uphill"): s.modifier(n, "subdivide", levels=1)
+    s.mesh("Street Bed", box(7.4, .3, 62), "Wet Sand", (0, ground(-21) - .378, -21), (TILT, 0, 0))
+    for i, (z, deep) in enumerate(DIPS.items()):
+        put(s, f"Puddle {i + 1}", puddle(i * 3.7, 1.75, 1.5), "Rain Water", ((.12, -.18, .1)[i % 3], ground(z) - deep + .024, z), (TILT, 0, 0))
 
 
 def far_house(s, name, side, z0, w, floors, colour, trim, seed, front=3, balconies=.4, height=3.0):
@@ -270,7 +280,7 @@ def build(s):
     # ---- Cafe terrace.
     s_ = SLOPE * 4.2
     put(s, "Cafe Awning", awning(), ["Canvas Cream", "Canvas Terracotta", "Wrought Iron"], cafe.world(4.2, 3.62, .06), (0, cafe.yaw, 0))
-    def street_y(x, z): return ground(z) + (.083 if abs(x) > 2.6 else camber(x))
+    def street_y(x, z): return ground(z) + (.083 if abs(x) > 2.6 else camber(x) - dip(z))
     tables = [(-1.95, -2.5), (-2.15, -5.3)]
     for i, (x, z) in enumerate(tables):
         y = street_y(x, z)
@@ -298,17 +308,17 @@ def build(s):
     steps = Tinted()
     steps.join(box(1.9, .47, .80, .02, 2), (0, -.30, .40), ink=(.40, .35, .28)).join(box(1.6, .16, .42, .02, 2), (0, .17, .21), ink=(.46, .41, .33))
     put(s, "Door Steps", steps, "Wet Slabs", (dx, y0 - .02, dz), (0, -90, 0))
-    put(s, "Ginger Cat", cat(), ["Ginger Fur", "Cat Eye", "Cat Nose"], (dx - .24, y0 + .31, dz + .55), (0, -112, 0), 1.2, colour=True), s.modifier("Ginger Cat", "subdivide", levels=1)
+    put(s, "Ginger Cat", cat(), ["Ginger Fur", "Cat Eye", "Cat Nose", "Cat Black", "Cat White"], (dx - .24, y0 + .312, dz + .55), (0, -70, 0), 1.2, colour=True)
     put(s, "Geranium Pot", flower_pot(.34, .19, 1), flowers, (dx - .24, y0, dz - 1.95), (0, 30, 0), .95)
     s.instance("Geranium Pot", "White Flower Pot", (dx - .30, y0, dz - 1.25), (0, 200, 0), .78), s.tool("material_assign", object="White Flower Pot", material="White Petals", slot=2)
     s.instance("Geranium Pot", "Geranium Pot 2", (dx - .24, y0 + .02, dz - 2.45), (0, 120, 0), 1.15)
     s.instance("White Flower Pot", "White Flower Pot 2", (-2.95, street_y(-3, -7.4), -7.35), (0, 70, 0), 1.25)
     s.instance("Geranium Pot", "Geranium Pot 3", (-2.93, street_y(-3, -7.9), -7.85), (0, 200, 0), 1.2)
-    put(s, "Bicycle", bicycle(), ["Bicycle Paint", "Bicycle Rubber", "Bicycle Steel", "Saddle Leather", "Wicker"], (2.73, street_y(2.75, .8) + .003, .95), (-7.5, -90 - 2, 0))
+    put(s, "Bicycle", bicycle(), ["Bicycle Paint", "Bicycle Rubber", "Bicycle Steel", "Saddle Leather", "Wicker", "Chain Guard Paint"], (2.73, street_y(2.75, .8) + .003, .95), (-7.5, -90 - 2, 0))
 
     # ---- Petals that the rain brought down.
     rng, m = random.Random(8), Mesh()
-    for spot, count, wide in (((-2.0, -8.3), 90, .7), ((2.3, -6.7), 70, .6), ((-2.4, -1.6), 26, .7), ((2.1, -3.4), 40, .7), ((.2, 1.8), 26, 1.6), ((-.6, -4.5), 30, 1.7)):
+    for spot, count, wide in (((-2.35, -8.2), 60, .42), ((2.35, -6.7), 60, .42), ((2.2, -4.5), 36, .34)):
         for _ in range(count):
             x, z = clamp(rng.gauss(spot[0], wide), -3.1, 3.1), rng.gauss(spot[1], wide * 1.4)
             a, q = rng.uniform(0, tau), rng.uniform(.011, .019)
@@ -365,7 +375,7 @@ def build(s):
     # ---- Beyond the top of the street.
     put(s, "Church Tower", bell_tower(16.5, 3.3), ["Trim Plaster", "Trim Plaster", "Clay", "Tower Bronze"], (-2.2, 1.6, -118), (0, 14, 0), colour=True)
     s.mesh("Church", box(11, 9, 20), "Hill Near", (-9.6, -1, -124), (0, 14, 0))
-    s.mesh("Cypress", cypress_(9.0), ["Cypress Bark", "Cypress Dark", "Cypress Light"], (-2.3, ground(-55) - .5, -56))
+    s.mesh("Cypress", slim_cypress(), ["Cypress Bark", "Cypress Dark", "Cypress Light"], (-2.3, ground(-55) - .5, -56))
     for i, (x, z, k) in enumerate(((-4.3, -58, 1.15), (3.4, -60, .8), (6.8, -66, .95), (-.6, -72, .85), (12, -74, 1.1))): s.instance("Cypress", f"Cypress {i + 2}", (x, 2.0, z), (0, 70 * i, 0), k)
     def hills(x, z, seed, h): return h * (.55 + .45 * noise(x * .012, seed) + .22 * fbm(x * .05, z * .05, seed, 4, seed))
     s.mesh("Near Hill", heightfield(150, 60, lambda x, z: ground(-51) - .6 - 7 * smoothstep(-22, 30, -z) + .5 * fbm(x * .1, z * .1), 30, 12), "Hill Near", (0, 0, -80))
@@ -400,7 +410,3 @@ def build(s):
     s.tool("camera_edit", action="set", camera="Street View", blur=True, fStop=5.6, focusDistance=10.0)
     s.spp, s.usdz_animation = 300, False
 
-
-def cypress_(height, seed=2, sprays=480):
-    from scenes.parts_coast import cypress
-    return cypress(height * .5, seed, sprays).bend(lambda x, y, z: (x * 2.2, y * 2, z * 2.4))
