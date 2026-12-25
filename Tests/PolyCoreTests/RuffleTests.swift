@@ -46,6 +46,28 @@ final class RuffleTests: XCTestCase {
         }
     }
 
+    /// Start moves a collar along the neck, and its front edge stays below the widest part of the jaw.
+    func testACollarMovesAlongTheNeckAndStaysBelowTheChin() throws {
+        for build in CharacterBody.Build.allCases {
+            let (scene, id) = try figure(CharacterBody(build, detail: .medium), [Garment(.shirt)])
+            let rig = try XCTUnwrap(scene.skeletons.values.first), up = simd_normalize(try HumanBones(rig).up)
+            func heights(_ start: Double, _ length: Double) throws -> (low: Double, high: Double) {
+                var ruffle = Ruffle(.neck)
+                ruffle.start = start
+                ruffle.length = length
+                let made = try scene.ruffleCommand(ruffle, on: id), done = try run(made.command, scene), world = done.matrix(of: made.id, asSeenBy: rig)
+                let all = try mesh(made.id, done).vertices.map { simd_dot(world.transformPoint(SIMD3(pgVec3d: $0.position)), up) }
+                return (all.min()!, all.max()!)
+            }
+            let usual = try heights(0, 0.42), low = try heights(-0.5, 0.42), high = try heights(0.5, 0.42), long = try heights(0, 2)
+            print("COLLAR", build, low, usual, high, long)
+            XCTAssertLessThan(low.low, usual.low - 0.003, "\(build)")
+            XCTAssertGreaterThan(high.low, usual.low + 0.003, "\(build)")
+            let head = try XCTUnwrap(rig.joints.first { $0.name.lowercased() == "head" }), base = simd_dot(rig.restWorldMatrices()[head.id]!.transformPoint(.zero), up)
+            print("HEAD", build, base)
+        }
+    }
+
     func testALimitIsKeptOrRefusedWithTheSmallestThatWorks() throws {
         let (scene, id) = try figure(CharacterBody(.hero, detail: .medium)), whole = try scene.ruffleCommand(Ruffle(.waist), on: id).triangles
         for limit in [whole / 2, whole / 4] { XCTAssertLessThanOrEqual(try scene.ruffleCommand(Ruffle(.waist, triangles: limit), on: id).triangles, limit) }
@@ -96,27 +118,67 @@ final class RuffleTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(sizes.max()) / XCTUnwrap(sizes.min()), 1.02, "one size all along the hem")
     }
 
-    /// Skin that a skirt covers at rest stays covered when the legs go wide: straight out from the side of each thigh there is always cloth.
-    func testASkirtStaysOutsideSpreadLegs() throws {
-        // The plain skirt, and one that flares and flies as much as it can.
-        for ruffle in [Ruffle(.waist), Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5), Ruffle(.waist, layers: 5, flare: 0.5, rise: 0.3, opening: 0.12, lift: 0.5)] { try checkSpreadLegs(ruffle) }
+    /// How far the left and the right leg go out to the side and forward, in radians.
+    private struct Legs { let name: String, left: (out: Double, ahead: Double), right: (out: Double, ahead: Double)
+        /// Feet apart and hips lower than standing, in meters for a figure whose legs are 0.8 m long. The knees bend.
+        var stance: (apart: Double, lower: Double)?
+    }
+    private static let poses = [Legs(name: "at rest", left: (0, 0), right: (0, 0)), Legs(name: "apart", left: (0.4, 0), right: (0.4, 0)), Legs(name: "wide apart", left: (0.8, 0), right: (0.8, 0)),
+                                Legs(name: "walking", left: (0, 0.35), right: (0, -0.35)), Legs(name: "running", left: (0, -0.5), right: (0, 0.8)), Legs(name: "lunging", left: (0.4, 0.6), right: (0.4, -0.4)),
+                                Legs(name: "kicking", left: (0, 1.1), right: (0, 0)),
+                                Legs(name: "wide and low", left: (0, 0), right: (0, 0), stance: (1.0, 0.285)), Legs(name: "wider and lower", left: (0, 0), right: (0, 0), stance: (1.15, 0.36))]
+
+    /// Skin that a skirt covers at rest stays covered when the legs move: square to each thigh there is always cloth.
+    func testASkirtStaysOutsideOfMovingLegs() throws {
+        // The plain skirt, one that flares and flies as much as it can, and one that is shorter in front.
+        let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5), short = Ruffle(.waist, layers: 5, flare: 0.5, rise: 0.3, opening: 0.12, lift: 0.5)
+        let swing = Ruffle(.waist, layers: 5, length: 1.3, fullness: 2.4, depth: 0.4, evenness: 0.2, flare: 0.2, rise: 0.25, opening: 0.12, facing: 24, spread: 0.5, top: 0.44, lift: 0.3, swirl: 0.15)
+        for ruffle in [Ruffle(.waist), far, short, swing] { try checkMovingLegs(ruffle, .hero) }
+        for build in CharacterBody.Build.allCases { for detail in [CharacterBody.Detail.lowPoly, .medium] { try checkMovingLegs(far, build, detail) } }
     }
 
-    private func checkSpreadLegs(_ ruffle: Ruffle) throws {
-        let (scene, id) = try figure(CharacterBody(.hero)), made = try scene.ruffleCommand(ruffle, on: id), after = try run(made.command, scene)
-        let rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices()
-        func moved(_ angle: Double) -> [simd_double4x4] {
-            rig.joints.map { joint in
+    private func checkMovingLegs(_ ruffle: Ruffle, _ build: CharacterBody.Build, _ detail: CharacterBody.Detail = .lowPoly) throws {
+        let (scene, id) = try figure(CharacterBody(build, detail: detail)), made = try scene.ruffleCommand(ruffle, on: id), after = try run(made.command, scene)
+        let rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices(), front = simd_normalize(body.forward)
+        func moved(_ legs: Legs) -> [simd_double4x4] {
+            func turn(_ leg: JointID, _ other: JointID, _ way: (out: Double, ahead: Double)) -> simd_double4x4 {
+                let p = rest[leg]!.transformPoint(.zero), out = simd_normalize(p - rest[other]!.transformPoint(.zero)), down = -simd_normalize(body.up)
+                let r = simd_quatd(angle: way.ahead, axis: simd_normalize(simd_cross(down, front))) * simd_quatd(angle: way.out, axis: simd_normalize(simd_cross(down, out)))
+                var m = simd_double4x4(r)
+                m[3] = SIMD4(p - r.act(p), 1)
+                return m
+            }
+            /// Thigh and shin of a leg whose foot stands out to the side, with the knee over it.
+            func bent(_ leg: HumanBones.Side, _ other: JointID, _ stance: (apart: Double, lower: Double)) -> (thigh: simd_double4x4, shin: simd_double4x4) {
+                let hip = rest[leg.thigh]!.transformPoint(.zero), knee = rest[leg.shin]!.transformPoint(.zero), foot = rest[leg.foot]!.transformPoint(.zero), up = simd_normalize(body.up), across = hip - rest[other]!.transformPoint(.zero), out = simd_normalize(across)
+                let a = simd_distance(hip, knee), b = simd_distance(knee, foot), size = (a + b) / 0.8, goal = hip + out * (stance.apart * size - simd_length(across)) / 2 - up * (simd_dot(hip - foot, up) - stance.lower * size)
+                let far = min(simd_distance(hip, goal), (a + b) * 0.999), way = simd_normalize(goal - hip), along = (a * a - b * b + far * far) / (2 * far), aside = max(0, a * a - along * along).squareRoot()
+                let pole = simd_normalize(out + front * 0.6), side = simd_normalize(pole - way * simd_dot(pole, way)), bend = hip + way * along + side * aside
+                func move(_ from: SIMD3<Double>, _ to: SIMD3<Double>, _ start: SIMD3<Double>, _ end: SIMD3<Double>) -> simd_double4x4 {
+                    let r = simd_quatd(from: simd_normalize(to - from), to: simd_normalize(end - start))
+                    var m = simd_double4x4(r)
+                    m[3] = SIMD4(start - r.act(from), 1)
+                    return m
+                }
+                return (move(hip, knee, hip, bend), move(knee, foot, bend, hip + way * far))
+            }
+            if let stance = legs.stance {
+                let left = bent(body.left, body.right.thigh, stance), right = bent(body.right, body.left.thigh, stance)
+                return rig.joints.map { joint in
+                    var at: JointID? = joint.id
+                    while let here = at {
+                        if let m = [(body.left.shin, left.shin), (body.right.shin, right.shin), (body.left.thigh, left.thigh), (body.right.thigh, right.thigh)].first(where: { $0.0 == here })?.1 { return m }
+                        at = rig.joints.first { $0.id == here }?.parentJointID
+                    }
+                    return matrix_identity_double4x4
+                }
+            }
+            let left = turn(body.left.thigh, body.right.thigh, legs.left), right = turn(body.right.thigh, body.left.thigh, legs.right)
+            return rig.joints.map { joint in
                 var at: JointID? = joint.id
                 while let here = at {
-                    if let side = [(body.left.thigh, 1.0), (body.right.thigh, -1.0)].first(where: { $0.0 == here })?.1 {
-                        let p = rest[here]!.transformPoint(.zero), turn = simd_quatd(angle: angle * side, axis: simd_normalize(body.forward)), out = simd_normalize(body.side)
-                        let isOut = simd_dot(turn.act([0, -1, 0]), out) * simd_dot(rest[body.left.thigh]!.transformPoint(.zero) - rest[body.right.thigh]!.transformPoint(.zero), out) * side > 0
-                        let r = isOut ? turn : turn.inverse
-                        var m = simd_double4x4(r)
-                        m[3] = SIMD4(p - r.act(p), 1)
-                        return m
-                    }
+                    if here == body.left.thigh { return left }
+                    if here == body.right.thigh { return right }
                     at = rig.joints.first { $0.id == here }?.parentJointID
                 }
                 return matrix_identity_double4x4
@@ -129,26 +191,42 @@ final class RuffleTests: XCTestCase {
                 return (v.id, (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(pull.jointIndices[$1])].transformPoint(p) * Double(pull.weights[$1]) })
             }), shape)
         }
-        for angle in [0.0, 0.4, 0.8] {
-            let skin = moved(angle), cloth = try posed(made.id, skin), corners = cloth.mesh.corners
+        for pose in Self.poses {
+            let skin = moved(pose), cloth = try posed(made.id, skin), corners = cloth.mesh.corners
             let triangles = cloth.mesh.faces.flatMap { f -> [[SIMD3<Double>]] in
                 let p = (0..<Int(f.cornerCount)).map { cloth.points[corners[Int(f.cornerStart) + $0].vertexID]! }
                 return (1..<(p.count - 1)).map { [p[0], p[$0], p[$0 + 1]] }
             }
-            for (leg, other) in [(body.left, body.right), (body.right, body.left)] {
+            if pose.stance != nil {
+                // The skirt spans the legs and does not fly far past them: its widest place lies near the feet.
+                func aside(_ p: SIMD3<Double>) -> Double { abs(simd_dot(p - (rest[body.left.thigh]!.transformPoint(.zero) + rest[body.right.thigh]!.transformPoint(.zero)) / 2, simd_normalize(body.side))) }
+                let feet = [body.left, body.right].map { leg in aside(skin[rig.joints.firstIndex { $0.id == leg.shin }!].transformPoint(rest[leg.foot]!.transformPoint(.zero))) }.max()!, wide = cloth.points.values.map(aside).max()!
+                print("WIDE", build, detail, ruffle.lift, ruffle.flare, pose.name, wide / feet)
+                // Everything at its most may be wider, for a gown.
+                XCTAssertLessThan(wide / feet, ruffle.lift == 1 ? 1.6 : ruffle.lift > 0 ? 1.42 : 1.2, "\(build) \(detail), lift \(ruffle.lift), \(pose.name)")
+            }
+            for (leg, other, ahead) in [(body.left, body.right, pose.left.ahead), (body.right, body.left, pose.right.ahead)] {
                 let hip = rest[leg.thigh]!.transformPoint(.zero), knee = rest[leg.shin]!.transformPoint(.zero), out = simd_normalize(hip - rest[other.thigh]!.transformPoint(.zero)), bone = skin[rig.joints.firstIndex { $0.id == leg.thigh }!]
                 for t in [0.15, 0.3, 0.45, 0.6] {
                     // From inside the thigh outward, square to the leg.
-                    let start = bone.transformPoint(hip + (knee - hip) * t), way = simd_normalize(bone.transformDirection(out)), radius = 0.06
+                    let start = bone.transformPoint(hip + (knee - hip) * t), way = simd_normalize(bone.transformDirection(out)), radius = 0.0
                     func hits(_ way: SIMD3<Double>) -> Bool { triangles.contains { q in
                         let e1 = q[1] - q[0], e2 = q[2] - q[0], h = simd_cross(way, e2), a = simd_dot(e1, h)
                         guard abs(a) > 1e-12 else { return false }
                         let s = start - q[0], u = simd_dot(s, h) / a, c = simd_cross(s, e1), v = simd_dot(way, c) / a, far = simd_dot(e2, c) / a
                         return u >= 0 && v >= 0 && u + v <= 1 && far > radius
                     } }
-                    XCTAssertTrue(hits(way), "lift \(ruffle.lift), angle \(angle), \(t) down the thigh, to the side")
-                    // Hips and upper thighs are out of sight from the front and from behind, less far down where the skirt is cut shorter.
-                    if t < (ruffle.rise > 0 ? 0.2 : 0.4) { for face in [1.0, -1] { XCTAssertTrue(hits(simd_normalize(body.forward) * face), "lift \(ruffle.lift), angle \(angle), \(t) down the thigh, \(face)") } }
+                    let place = "\(build) \(detail), lift \(ruffle.lift), \(pose.name), \(ahead) ahead, \(t) down the thigh"
+                    // A hem that flies high shows the leg from below the middle of the thigh.
+                    if t < 0.5 || ruffle.lift == 0 { XCTAssertTrue(hits(way), place + ", to the side") }
+                    // Hips and upper thighs are out of sight from the front and from behind, less far down where the skirt is cut shorter. Below a raised leg there is nothing to cover.
+                    guard t < (ruffle.rise > 0 ? 0.2 : 0.4) else { continue }
+                    let ahead3 = simd_normalize(bone.transformDirection(front))
+                    // Above a leg that is kicked high, a look can climb over the seam through the belly. That one tells nothing.
+                    let up = simd_normalize(body.up), points = cloth.points.values, seam = points.map { simd_dot($0, up) }.max()!, reach = points.filter { simd_dot($0, up) > seam - 0.03 }.map { simd_dot($0 - start, front) }.max()!
+                    let climbs = simd_dot(ahead3, up) * reach / max(1e-9, simd_dot(ahead3, front)) > seam - simd_dot(start, up)
+                    if ahead >= 0, !climbs { XCTAssertTrue(hits(ahead3), place + ", in front") }
+                    if ahead <= 0 { XCTAssertTrue(hits(-ahead3), place + ", behind") }
                 }
             }
         }

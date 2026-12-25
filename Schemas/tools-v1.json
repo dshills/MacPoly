@@ -5376,7 +5376,7 @@
             "type" : "number"
           },
           "opening" : {
-            "description" : "How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.",
+            "description" : "How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.",
             "type" : "number"
           },
           "place" : {
@@ -5426,7 +5426,7 @@
             "type" : "number"
           },
           "start" : {
-            "description" : "How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.",
+            "description" : "How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.",
             "type" : "number"
           },
           "stitches" : {

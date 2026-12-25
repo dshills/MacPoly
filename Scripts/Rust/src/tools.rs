@@ -2489,7 +2489,7 @@ pub struct CharacterRuffleTool<'a> {
     pub length: Option<f64>,
     /// Lets the hems fly up, as in a turn. 0.0 to 1.0.
     pub lift: Option<f64>,
-    /// How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
+    /// How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
     pub opening: Option<f64>,
     /// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
     pub place: Option<&'a str>,
@@ -2507,7 +2507,7 @@ pub struct CharacterRuffleTool<'a> {
     pub slit: Option<f64>,
     /// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
     pub spread: Option<f64>,
-    /// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.
+    /// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
     pub start: Option<f64>,
     /// A line of stitches above the edge.
     pub stitches: Option<bool>,
