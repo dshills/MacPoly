@@ -136,8 +136,15 @@ final class CopyVarietyTests: XCTestCase {
         let raster = try OffscreenRenderer(device: device), tracer = device.supportsRaytracing ? try MetalPathTracer(device: device) : nil
         let width = environment["MACPOLY_COPY_SIZE"].flatMap(Int.init) ?? 480, height = width * 9 / 16
         let brick = MeshHandle.cube(size: [0.215, 0.065, 0.1]), plank = MeshHandle.cube(size: [1.2, 0.02, 0.14])
-        let bricks = (0..<16).flatMap { row in (0..<11).map { Transform(translation: [Double($0) * 0.225 - 1.2 + (row % 2 == 0 ? 0 : 0.1125), Double(row) * 0.075 + 0.0325, 0]) } }
-        let planks = (0..<14).flatMap { row in (0..<4).map { Transform(translation: [Double($0) * 1.203 - 2 + Double(row * 5 % 7) * 0.17, 0, Double(row) * 0.142 - 1]) } }
+        var bricks: [Transform] = [], planks: [Transform] = []
+        for row in 0..<16 {
+            let shift: Double = row % 2 == 0 ? 0 : 0.1125, y: Double = Double(row) * 0.075 + 0.0325
+            for n in 0..<11 { bricks.append(Transform(translation: [Double(n) * 0.225 - 1.2 + shift, y, 0])) }
+        }
+        for row in 0..<14 {
+            let shift: Double = Double(row * 5 % 7) * 0.17, z: Double = Double(row) * 0.142 - 1
+            for n in 0..<4 { planks.append(Transform(translation: [Double(n) * 1.203 - 2 + shift, 0, z])) }
+        }
         func real(_ id: String) throws -> Made { try XCTUnwrap(RealMaterial.all.first { $0.id == id }, id).make(pixels: 1024) }
         let mortar: Made = (MaterialResource(name: "Mortar", baseColorFactor: [0.42, 0.39, 0.35, 1], roughnessFactor: 0.95), [])
         let clay: Made = (MaterialResource(name: "Clay", baseColorFactor: [0.40, 0.13, 0.075, 1], roughnessFactor: 0.8), [])
