@@ -138,5 +138,32 @@ extension InterfacePicture {
             window.orderFront(nil)
         }
     }
+
+    /// The Light Layers window: the whole picture, one layer, and a small window.
+    static let lightLayers: [InterfacePicture] = [
+        lightLayers("picture", shown: nil, light: false), lightLayers("reflections", shown: .reflections, light: false),
+        lightLayers("glass", shown: .throughGlass, light: true), lightLayers("small", shown: .shadow, light: false)
+    ]
+
+    private static func lightLayers(_ name: String, shown: LightLayer?, light: Bool) -> InterfacePicture {
+        let isSmall = name == "small"
+        return InterfacePicture("light-layers-\(name)", example: "PerfumeBottle", size: isSmall ? NSSize(width: 1024, height: 700) : NSSize(width: 1300, height: 860),
+                                appearance: light ? .light : .dark, settle: 1500) { controller in
+            let state = controller.macPolyDocument.editorState, palette = UserPreferences.shared.appearance.palette(scheme: light ? .light : .dark)
+            let session = LightLayersSession()
+            session.render(QuickRenderRequest(editor: state, useCamera: true, supportsTracing: true), scale: 0.3)
+            for _ in 0..<1800 where session.images.isEmpty && session.message == nil { try await Task.sleep(for: .milliseconds(100)) }
+            guard !session.images.isEmpty else { throw CocoaError(.coderInvalidValue, userInfo: [NSLocalizedDescriptionKey: session.message ?? "The layers were not rendered."]) }
+            session.shown = shown
+            let host = NSHostingController(rootView: LightLayersSheet(editor: state, session: session)
+                .environment(\.studioColors, palette).tint(palette.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 20, y: InterfaceSnapshots.origin.y + 10, width: isSmall ? 940 : 1180, height: isSmall ? 600 : 760), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
 }
 #endif

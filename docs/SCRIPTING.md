@@ -79,6 +79,7 @@ with macpoly.script("Light the room", needs=["tools.run"]) as scene:
     scene.tools.render_frame(output_path="room.png", width=1280, height=720)
 ```
 
+- `light_layers` splits a finished picture into matte light, reflections, glow, shadow and more for compositing: `scene.tools.light_layers(output_path="layers.exr", layers=["reflections", "glow"])`.
 - Ask for `tools.run`. It covers every tool, so MacPoly tells the person that the script can change anything in the project.
 - Name objects by their ID or their name.
 - A reply holds the tool's own `result`, any `notes`, `pictures` and the `selection`.

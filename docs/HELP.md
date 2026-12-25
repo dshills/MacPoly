@@ -128,6 +128,12 @@ The panel button at the right end of the toolbar hides the controls so you can e
 
 Under **More Options**, existing files are kept unless you choose to replace them. MacPoly checks the destination and codec dimensions before rendering, then publishes a movie only after encoding succeeds.
 
+### Split a picture into its light
+
+With **Realistic** chosen, open **Finish the Footage → Light Layers…** in **Render**. MacPoly renders a small picture and shows its light in parts: matte light, reflections, light through glass, glow and sky, and fog and smoke. Together these are the picture. Direct light, bounced light and shadow show the same light in another way.
+
+Click a layer to see it alone, tick the ones you need, and choose **Save Layers…**. An EXR file keeps the full range of light for a compositing app, and a folder of PNG files is easy to look at. Pictures up to 4096 by 2160 pixels can be split. Ink lines are drawn on the whole PNG picture only.
+
 ### Export to another app
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.

@@ -43,6 +43,7 @@ struct RenderWorkspaceView: View {
     @State private var showingCompositorStudio: Bool = false
     @State private var measuring: Task<Void, Never>?
     @State private var showingLightMix = false
+    @State private var showingLightLayers = false
 
     private var settings: RenderSettings { editorState.snapshot.renderSettings }
 
@@ -101,6 +102,7 @@ struct RenderWorkspaceView: View {
         }
         .sheet(isPresented: $showingShaderPasses) { ShaderAOVPanel(editor: editorState) }
         .sheet(isPresented: $showingLightMix) { LightMixSheet(editor: editorState) }
+        .sheet(isPresented: $showingLightLayers) { LightLayersSheet(editor: editorState) }
         .sheet(isPresented: $showingCompositorStudio) { CompositorStudioSheetView(editorState: editorState) }
         .sheet(isPresented: $showTracking) { TrackingWorkspaceView(editor: editorState) }
         .sheet(isPresented: $showTimeline) { SequenceSheet(editorState: editorState) }
@@ -406,6 +408,9 @@ struct RenderWorkspaceView: View {
                 Button("Mix Lights…") { showingLightMix = true }
                     .help("Change the strength and color of lights in a finished picture")
                     .accessibilityIdentifier("macpoly.render.mixLights")
+                Button("Light Layers…") { showingLightLayers = true }
+                    .help("See and save the reflections, glow, shadows and other light of a picture one by one")
+                    .accessibilityIdentifier("macpoly.render.lightLayers")
                 Button("Combine Render Layers…") { showingCompositorStudio = true }
                     .accessibilityIdentifier("macpoly.render.openCompositorButton")
             }

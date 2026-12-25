@@ -196,31 +196,32 @@ extension MetalPathTracer {
     /// A mix with the same cleanup, exposure and lens effects as a rendered picture, as sRGB bytes.
     public func finished(_ picture: LightMixPicture, mixes: [String: LightMix], look packet: RenderPacket, denoise: Bool,
                          transparentBackground: Bool = false) throws -> [UInt8] {
-        let width = picture.width, height = picture.height
-        let transparent = transparentBackground || packet.environment.preset == .transparent
-        let region = MTLRegionMake2D(0, 0, width, height)
-        func texture<T>(_ values: [T], _ format: MTLPixelFormat, _ label: String) throws -> any MTLTexture {
-            let made = try makeTexture(pixelFormat: format, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: label)
-            values.withUnsafeBytes { made.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * MemoryLayout<T>.stride) }
-            return made
-        }
         // A picture that was traced without the denoiser has no halves to compare and stays as it is.
         let halves = try picture.mixedHalves(mixes)
         let pixels = try denoise && halves.count == 2
-            ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: width, height: height) : picture.mixed(mixes)
-        var linear = try texture(pixels, .rgba32Float, "MacPoly.LightMix")
+            ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: picture.width, height: picture.height) : picture.mixed(mixes)
+        return try display(pixels, width: picture.width, height: picture.height, look: packet, transparentBackground: transparentBackground)
+    }
+
+    /// Linear light with the exposure, color, ink lines and lens effects of a rendered picture, as sRGB bytes.
+    /// A part of the light has neither lines nor lens effects, which belong to the whole picture.
+    func display(_ pixels: [SIMD4<Float>], width: Int, height: Int, look packet: RenderPacket, transparentBackground: Bool, isPart: Bool = false) throws -> [UInt8] {
+        let transparent = !isPart && (transparentBackground || packet.environment.preset == .transparent)
+        let region = MTLRegionMake2D(0, 0, width, height)
+        var linear = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.Finish")
+        pixels.withUnsafeBytes { linear.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16) }
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,
-                                     label: "MacPoly.LightMix.Display")
+                                     label: "MacPoly.Finish.Display")
         guard let commands = commandQueue.makeCommandBuffer() else {
-            throw PolyMetalError.commandExecutionFailed("Could not start mixing the lights.")
+            throw PolyMetalError.commandExecutionFailed("Could not start finishing the picture.")
         }
-        commands.label = "MacPoly.LightMix"
-        linear = try drawInk(InkRenderer(), over: linear, part: InkPart(linear), packet: packet, commands: commands)
+        commands.label = "MacPoly.Finish"
+        if !isPart { linear = try drawInk(InkRenderer(), over: linear, part: InkPart(linear), packet: packet, commands: commands) }
         let effects = packet.environment.postProcess
         encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
                           transparentBackground: transparent, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
-                          anamorphicGlare: effects.anamorphicGlare, chromaticAberration: effects.chromaticAberration,
-                          vignetteIntensity: effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: effects.filmGrain)
+                          anamorphicGlare: isPart ? 0 : effects.anamorphicGlare, chromaticAberration: isPart ? 0 : effects.chromaticAberration,
+                          vignetteIntensity: isPart ? 0 : effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: isPart ? 0 : effects.filmGrain)
         commands.commit()
         try finish(commands) { $0 }
         if let color = packet.filmColor {
