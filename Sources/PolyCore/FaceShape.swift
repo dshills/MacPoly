@@ -94,7 +94,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.faceLength: 0.15, .faceWidth: -0.45, .jaw: -0.55, .cheeks: -0.6, .chin: 0.45, .blush: -0.3, .eyeTilt: 0.8, .eyeWidth: 0.45, .eyeHeight: 0.3, .upperLid: 1, .lashes: 0.5, .lashTips: 0.6, .lowerLashes: -0.4, .iris: 0.1, .browTilt: 0.75, .browArch: 0.6, .browThickness: 0.6, .browHeight: 0.25, .noseSize: -0.2, .noseLevel: 0.05, .noseShade: -0.4, .mouthWidth: 0.45, .mouthLevel: 0.05, .lips: 0.5, .lipColor: 0.95])
+            case .fighter: FaceShape(.anime, [.faceLength: 0.15, .faceWidth: -0.45, .jaw: -0.55, .cheeks: -0.6, .chin: 0.45, .blush: -0.3, .eyeTilt: 0.8, .eyeWidth: 0.45, .eyeHeight: 0.3, .upperLid: 1, .lashes: 0.5, .lashTips: 0.6, .lowerLashes: -0.4, .iris: 0.5, .browTilt: 0.55, .browArch: 0.6, .browThickness: 0.6, .browHeight: 0.55, .noseSize: -0.2, .noseLevel: 0.05, .noseShade: -0.4, .mouthWidth: 0.45, .mouthLevel: 0.05, .lips: 0.5, .lipColor: 1])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
         }
