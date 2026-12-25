@@ -53,7 +53,7 @@ func unpackGeometry(data MeshReadResult) Geometry {
 // Parts names the parts of a mesh an operation works on.
 type Parts struct {
 	vertices, edges, faces []int
-	target                 *string
+	target, part           *string
 }
 
 var (
@@ -68,9 +68,12 @@ func Faces(numbers ...int) Parts    { return Parts{faces: numbers} }
 func Edges(numbers ...int) Parts    { return Parts{edges: numbers} }
 func Vertices(numbers ...int) Parts { return Parts{vertices: numbers} }
 
+// Part names a part in words, such as "top rim" or "vertical edges". It is still right after the shape changed.
+func Part(words string) Parts { return Parts{part: Set(words)} }
+
 func (m Mesh) edit(parts Parts, operation string, settings any) error {
 	_, err := m.object.scene.MeshEdit(MeshEditFields{ID: m.object.ID, Operation: operation, Vertices: parts.vertices, Edges: parts.edges,
-		Faces: parts.faces, Target: parts.target, Settings: settings})
+		Faces: parts.faces, Target: parts.target, Part: parts.part, Settings: settings})
 	return err
 }
 

@@ -137,20 +137,20 @@ struct DeliveryCompositing {
         try DeliveryFiles.publish(next, at: image)
     }
 
-    func renderEXR(packet: RenderPacket, shot: DeliveryShot, at url: URL,
-                   cancellation: RenderCancellationToken) throws {
+    func renderEXR(_ request: FrameFilmRequest, packet: RenderPacket, shot: DeliveryShot, at url: URL,
+                   evaluator: SceneEvaluator, cancellation: RenderCancellationToken) throws {
         let plan = files.plan
         let passes = shot.passes == true
-        let settings = PathTracerSettings(samplesPerPixel: plan.samples ?? 1, maxBounces: 4,
-                                          enableDenoiser: false, enableAOVExport: passes)
+        var settings = plan.traceSettings()
+        settings.enableAOVExport = passes
         let tiles = PathTraceTilePlan(width: plan.width, height: plan.height,
                                       transparentBackground: plan.transparent == true)
         let writer = try EXRFilmWriter(url: url, width: plan.width, height: plan.height,
                                        metadata: packet.filmColor?.metadata ?? [:])
         let mattes = passes ? FilmMatteManifest(packet: packet) : nil
         guard let tracer else { throw DeliveryError("No EXR renderer was prepared for this source.") }
-        _ = try tracer.renderTiles(packet: packet, settings: settings, plan: tiles,
-            isCancelled: { cancellation.isCancelled }, consume: { tile in
+        try tracer.renderTiles(request, settings: settings, plan: tiles, evaluator: evaluator,
+            cancelled: { cancellation.isCancelled }, consume: { tile in
                 try writer.append(x: tile.x, y: tile.y, tile: tile.film(mattes: mattes))
             })
         try writer.finish()

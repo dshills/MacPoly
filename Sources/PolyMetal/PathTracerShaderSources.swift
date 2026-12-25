@@ -251,9 +251,9 @@ inline void animeBehind(float3 color, float3 d, float3 V, float power, thread fl
 // `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
 // `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
-template <typename Lights>
+template <typename Lights, typename Linked>
 inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
-                           Lights lights, uint count, int key, uint linked, float cast, float painted) {
+                           Lights lights, uint count, int key, Linked linked, float cast, float painted) {
     base = animeSpeckle(a, base, grain, seen);
     if (a.tones <= 1u) return base * (1.0f + a.glow);
     float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f), rim = float3(1.0f);
@@ -268,7 +268,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         if (a.behind) animeBehind(c, L, V, 1.0f / peak, behind, back, rim);
     }
     for (uint i = 0u; i < count; ++i) {
-        if (int(i) == key || lights[i].colorAndIntensity.w <= 0.0f || (linked & (1u << i)) == 0u) continue;
+        if (int(i) == key || lights[i].colorAndIntensity.w <= 0.0f || !linked(i)) continue;
         float kind = lights[i].positionAndKind.w;
         if (kind < 0.5f) {
             float3 l = animeUnit(-lights[i].directionAndRange.xyz, back);
@@ -3432,6 +3432,13 @@ inline bool ptReceives(device const uint* extra, uint row, uint light) {
     return row != 0u && (extra[extra[1] + (row - 1u) * extra[0] + (light >> 5u)] & (1u << (light & 31u))) != 0u;
 }
 
+// Which lights reach an object. With shaped lights or light groups the mask is the number of a row, otherwise it has one bit for each light.
+struct PTLinked {
+    device const uint* extra;
+    uint mask;
+    bool operator()(uint light) const { return kShapedLights ? ptReceives(extra, mask, light) : (mask & (1u << light)) != 0u; }
+};
+
 inline void ptAddToGroup(thread float3* parts, device const uint* extra, uint light, float3 value) {
     uint group = ptLightShape(extra, light).group;
     if (group != 0u && group <= kPTLightGroups) parts[group - 1u] += value;
@@ -4179,7 +4186,7 @@ kernel void pathtrace_rows_kernel(
 
 #if MACPOLY_VOLUMES
         float clearDistance = didHit ? hit.distance : 1e6f;
-        if (!verifying && smokeIndex < 0 && smokes.info.x > 0u) {
+        if (visibilityMode < 2u && smokeIndex < 0 && smokes.info.x > 0u) {
             // Cells show only where the camera looks straight at them. Bounces and shadows read them the quick way.
             SmokeHit event;
             if (bounce == 0u && smokes.info.w != 0u) {
@@ -4237,6 +4244,22 @@ kernel void pathtrace_rows_kernel(
             if (any(mat.sheenParams.xyz != float3(0))) starWay = rayDir = mat.sheenParams.xyz;
             throughput *= mat.subsurfaceColorAndFactor.xyz;
             continue;
+        }
+
+        if (visibilityMode == 3u) {
+            // Masks: only counts the samples that see a chosen object or material first. `visibility` starts with how many
+            // objects and materials it lists, then holds one bit for each mask. The counts follow 64 words in `visibilityStatus`.
+            if (all(localPixel == 0u)) atomic_fetch_add_explicit(visibilityStatus, 1u, memory_order_relaxed);
+            if (!didHit || portal) return;
+            const uint object = inst.flags >> 1u;
+            uint chosen = 0u;
+            if (object < visibility[0].x) chosen |= visibility[1u + object].x;
+            if (sm.pad0 < visibility[0].y) chosen |= visibility[1u + sm.pad0].y;
+            while (chosen != 0u) {
+                atomic_fetch_add_explicit(&visibilityStatus[64u + ctz(chosen) * params.passInfo.y + visibilityIndex], 1u, memory_order_relaxed);
+                chosen &= chosen - 1u;
+            }
+            return;
         }
 
         if (bounce == 0u && visibilityMode != 0u) {
@@ -4593,7 +4616,7 @@ kernel void pathtrace_rows_kernel(
                 cast = shadowInter.intersect(test, tlas, 0xFFu).type == intersection_type::none ? 1.0f : 0.0f;
             }
             float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
-                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, lights, params.lightCount, key, sm.lightMask, cast, paintedShade);
+                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, lights, params.lightCount, key, PTLinked{lightExtra, sm.lightMask}, cast, paintedShade);
             // Behind glass and in a mirror the lines are found here, because the picture that the others come from is flat. A few rays
             // around this one tell whether an edge is closer than the width of a line, which lies on the surface in front.
             if (bounce > 0u && clearView && look.line > 0.0f && hit.distance > 1e-4f) {

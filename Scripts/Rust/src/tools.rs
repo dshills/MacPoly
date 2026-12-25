@@ -6,6 +6,96 @@ use crate::*;
 /// Objects are named by their ID or their name.
 pub struct Tools<'s>(pub(crate) &'s Scene);
 
+/// The settings of `Tools::rig_pose_shape`.
+#[derive(Clone, Copy, Default)]
+pub struct RigPoseShapeTool<'a> {
+    /// relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. One of: relax, push, carry.
+    pub action: &'a str,
+    /// Frame of the pose.
+    pub frame: i64,
+    /// Armature name or ID.
+    pub skeleton: &'a str,
+    /// relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5.
+    pub amount: Option<f64>,
+    /// Bones to work on. Default all.
+    pub bones: Option<&'a [&'a str]>,
+    /// Animation name or ID. Default the active one.
+    pub clip: Option<&'a str>,
+    /// carry to frame: the last frame whose keys change.
+    pub last_frame: Option<i64>,
+    /// Say how many keys would change and change nothing. Default false.
+    pub preview: Option<bool>,
+    /// carry: which later keys change. Default next_key. One of: next_key, all_later, frame.
+    pub to: Option<&'a str>,
+}
+impl Fields for RigPoseShapeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("frame", &self.frame);
+        out.field("skeleton", &self.skeleton);
+        out.optional("amount", &self.amount);
+        out.optional("bones", &self.bones);
+        out.optional("clip", &self.clip);
+        out.optional("lastFrame", &self.last_frame);
+        out.optional("preview", &self.preview);
+        out.optional("to", &self.to);
+    }
+}
+
+/// The settings of `Tools::key_set`.
+#[derive(Clone, Copy, Default)]
+pub struct KeySetTool<'a> {
+    /// list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. One of: list, key, save, remove.
+    pub action: &'a str,
+    /// Bones of the armature. Default all.
+    pub bones: Option<&'a [&'a str]>,
+    /// Animation name or ID. Default the active one.
+    pub clip: Option<&'a str>,
+    /// key: the frame.
+    pub frame: Option<i64>,
+    /// save: the name of the own set. A set of that name is replaced.
+    pub name: Option<&'a str>,
+    /// Objects that the set is about.
+    pub objects: Option<&'a [&'a str]>,
+    /// selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection.
+    pub set: Option<&'a str>,
+    /// Armature name or ID, to work on bones instead of objects.
+    pub skeleton: Option<&'a str>,
+}
+impl Fields for KeySetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bones", &self.bones);
+        out.optional("clip", &self.clip);
+        out.optional("frame", &self.frame);
+        out.optional("name", &self.name);
+        out.optional("objects", &self.objects);
+        out.optional("set", &self.set);
+        out.optional("skeleton", &self.skeleton);
+    }
+}
+
+/// The settings of `Tools::rig_reduce_bones`.
+#[derive(Clone, Copy, Default)]
+pub struct RigReduceBonesTool<'a> {
+    /// Armature name or UUID.
+    pub skeleton: &'a str,
+    /// MacPoly picks the bones that show the least until each group is small enough.
+    pub limits: Option<&'a Json>,
+    /// Only say what would happen. Default false.
+    pub preview: Option<bool>,
+    /// Exactly these bones go.
+    pub remove: Option<&'a [&'a str]>,
+}
+impl Fields for RigReduceBonesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeleton", &self.skeleton);
+        out.optional("limits", &self.limits);
+        out.optional("preview", &self.preview);
+        out.optional("remove", &self.remove);
+    }
+}
+
 /// The settings of `Tools::cad_link_load`.
 #[derive(Clone, Copy, Default)]
 pub struct CadLinkLoadTool<'a> {
@@ -2362,6 +2452,8 @@ pub struct CharacterHairTool<'a> {
     pub length: Option<f64>,
     /// 0 tidy to 1 wild.
     pub mess: Option<f64>,
+    /// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+    pub over_eyes: Option<f64>,
     /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
     pub part: Option<f64>,
     pub picture: Option<&'a Json>,
@@ -2388,6 +2480,7 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("mess", &self.mess);
+        out.optional("overEyes", &self.over_eyes);
         out.optional("part", &self.part);
         out.optional("picture", &self.picture);
         out.optional("ribbonColor", &self.ribbon_color);
@@ -4355,6 +4448,8 @@ pub struct MeshBevelTool<'a> {
     pub edge_i_ds: Option<&'a [usize]>,
     /// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
     pub face_direction: Option<&'a str>,
+    /// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
     pub profile: Option<f64>,
     /// Number of bevel profile segments, 1 to 32 (default 1).
@@ -4368,6 +4463,7 @@ impl Fields for MeshBevelTool<'_> {
         out.optional("corner", &self.corner);
         out.optional("edgeIDs", &self.edge_i_ds);
         out.optional("faceDirection", &self.face_direction);
+        out.optional("part", &self.part);
         out.optional("profile", &self.profile);
         out.optional("segments", &self.segments);
     }
@@ -4394,6 +4490,8 @@ pub struct MeshReshapeTool<'a> {
     pub edge_i_ds: Option<&'a [usize]>,
     /// Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
     pub face_i_ds: Option<&'a [usize]>,
+    /// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
     pub profile: Option<f64>,
     /// bevel_vertices: Faces across the curve. From 1 to 32, default 1.
@@ -4416,6 +4514,7 @@ impl Fields for MeshReshapeTool<'_> {
         out.optional("distance", &self.distance);
         out.optional("edgeIDs", &self.edge_i_ds);
         out.optional("faceIDs", &self.face_i_ds);
+        out.optional("part", &self.part);
         out.optional("profile", &self.profile);
         out.optional("segments", &self.segments);
         out.optional("thickness", &self.thickness);
@@ -4443,6 +4542,8 @@ pub struct MeshOpenTool<'a> {
     pub fill: Option<bool>,
     /// intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap.
     pub keep: Option<&'a str>,
+    /// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// intersect: Also open the surface along the cut. Works with Cut. Default false.
     pub separate: Option<bool>,
     /// Vertices for rip. Without IDs the current selection is used.
@@ -4462,6 +4563,7 @@ impl Fields for MeshOpenTool<'_> {
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("fill", &self.fill);
         out.optional("keep", &self.keep);
+        out.optional("part", &self.part);
         out.optional("separate", &self.separate);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("width", &self.width);
@@ -4498,6 +4600,8 @@ pub struct MeshSimplifyTool<'a> {
     pub keep_borders: Option<bool>,
     /// reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
     pub levels: Option<i64>,
+    /// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
     pub shape_angle: Option<f64>,
     /// Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
@@ -4520,6 +4624,7 @@ impl Fields for MeshSimplifyTool<'_> {
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("keepBorders", &self.keep_borders);
         out.optional("levels", &self.levels);
+        out.optional("part", &self.part);
         out.optional("shapeAngle", &self.shape_angle);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("whole", &self.whole);
@@ -4539,6 +4644,8 @@ pub struct EdgeSetValuesTool<'a> {
     pub edge_i_ds: Option<&'a [usize]>,
     /// Length of every edge in meters. Connected edges stay centered.
     pub length: Option<f64>,
+    /// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+    pub part: Option<&'a str>,
 }
 impl Fields for EdgeSetValuesTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -4547,6 +4654,7 @@ impl Fields for EdgeSetValuesTool<'_> {
         out.optional("crease", &self.crease);
         out.optional("edgeIDs", &self.edge_i_ds);
         out.optional("length", &self.length);
+        out.optional("part", &self.part);
     }
 }
 
@@ -4823,6 +4931,190 @@ impl Fields for GroupEditTool<'_> {
     }
 }
 
+/// The settings of `Tools::composite_graph`.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeGraphTool<'a> {
+    /// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
+    pub action: &'a str,
+    /// Path tracer maximum bounces for render (1-16, default 6).
+    pub bounces: Option<i64>,
+    /// For source: camera object name or UUID.
+    pub camera: Option<&'a str>,
+    /// For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. One of: scene, file.
+    pub colors: Option<&'a str>,
+    /// Remove path tracer noise for render (default true).
+    pub denoise: Option<bool>,
+    /// For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
+    pub distance: Option<f64>,
+    /// For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
+    pub draft: Option<bool>,
+    /// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// For render, pick and look. Default 0.
+    pub frame: Option<i64>,
+    /// Node whose result goes in, for connect. For insert: connect only this node to the new one.
+    pub from_: Option<&'a str>,
+    /// For render. Default follows the width.
+    pub height: Option<i64>,
+    /// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
+    pub input: Option<&'a str>,
+    pub inputs: Option<&'a Json>,
+    /// For source: view layer name or UUID.
+    pub layer: Option<&'a str>,
+    /// Ready look One of: studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor.
+    pub look: Option<&'a str>,
+    /// Materials of a materialMask.
+    pub materials: Option<&'a [&'a str]>,
+    /// Name of a new node, a new name for set, or the name of a source.
+    pub name: Option<&'a str>,
+    /// Several nodes for remove, duplicate and mute, instead of node.
+    pub names: Option<&'a [&'a str]>,
+    /// Node name or UUID.
+    pub node: Option<&'a str>,
+    /// For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
+    pub nodes: Option<&'a Json>,
+    /// Objects of an objectMask, or what the look objectInColor keeps.
+    pub objects: Option<&'a [&'a str]>,
+    /// For activate and mute. Default true.
+    pub on: Option<bool>,
+    /// Operation type from the operations action, such as glare or colorBalance.
+    pub operation: Option<&'a str>,
+    /// PNG file to write, for render.
+    pub path: Option<&'a str>,
+    /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
+    pub picture: Option<&'a str>,
+    /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
+    pub region: Option<&'a [f64]>,
+    /// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
+    pub samples: Option<i64>,
+    /// For source: scene name or UUID.
+    pub scene: Option<&'a str>,
+    pub settings: Option<&'a Json>,
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+    pub shutter: Option<f64>,
+    /// For render: see-through background. Default false.
+    pub transparent: Option<bool>,
+    /// For render. Default is the render width of the project.
+    pub width: Option<i64>,
+    /// Place of the card. For pick: place in the picture, 0 at the left to 1.
+    pub x: Option<f64>,
+    /// Place of the card. For pick: place in the picture, 0 at the top to 1.
+    pub y: Option<f64>,
+}
+impl Fields for CompositeGraphTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bounces", &self.bounces);
+        out.optional("camera", &self.camera);
+        out.optional("colors", &self.colors);
+        out.optional("denoise", &self.denoise);
+        out.optional("distance", &self.distance);
+        out.optional("draft", &self.draft);
+        out.optional("engine", &self.engine);
+        out.optional("frame", &self.frame);
+        out.optional("from", &self.from_);
+        out.optional("height", &self.height);
+        out.optional("input", &self.input);
+        out.optional("inputs", &self.inputs);
+        out.optional("layer", &self.layer);
+        out.optional("look", &self.look);
+        out.optional("materials", &self.materials);
+        out.optional("name", &self.name);
+        out.optional("names", &self.names);
+        out.optional("node", &self.node);
+        out.optional("nodes", &self.nodes);
+        out.optional("objects", &self.objects);
+        out.optional("on", &self.on);
+        out.optional("operation", &self.operation);
+        out.optional("path", &self.path);
+        out.optional("picture", &self.picture);
+        out.optional("region", &self.region);
+        out.optional("samples", &self.samples);
+        out.optional("scene", &self.scene);
+        out.optional("settings", &self.settings);
+        out.optional("shutter", &self.shutter);
+        out.optional("transparent", &self.transparent);
+        out.optional("width", &self.width);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
+/// The settings of `Tools::deliver_shots`.
+#[derive(Clone, Copy, Default)]
+pub struct DeliverShotsTool<'a> {
+    /// What to do One of: create, run.
+    pub action: &'a str,
+    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+    pub aperture_f_stop: Option<f64>,
+    /// Path tracer maximum bounces (1-16, default 6).
+    pub bounces: Option<i64>,
+    /// false leaves the compositing graph out. true also applies it to EXR files.
+    pub compositing: Option<bool>,
+    /// Remove path tracer noise (default true).
+    pub denoise: Option<bool>,
+    /// Render engine (default raster). One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// File names with {shot} and {frame}. Default {shot}-{frame}.
+    pub filename: Option<&'a str>,
+    /// Focus distance in meters. Defaults to the camera's own, then the project's.
+    pub focus_distance: Option<f64>,
+    /// Frames per second, or its numerator. Default 24.
+    pub fps: Option<i64>,
+    /// Such as 1001. Default 1.
+    pub fps_denominator: Option<i64>,
+    /// Default is the render height of the project.
+    pub height: Option<i64>,
+    /// For create: the folder in which the new folder is made.
+    pub output_directory: Option<&'a str>,
+    /// For run: path to the job.json file.
+    pub path: Option<&'a str>,
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
+    /// For run: continue earlier work. Default false.
+    pub resume: Option<bool>,
+    /// Raster samples: 1 or 4.
+    pub samples: Option<i64>,
+    /// For create.
+    pub shots: Option<&'a Json>,
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+    pub shutter: Option<f64>,
+    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+    pub spp: Option<i64>,
+    /// Transparent background. Default is the setting of the project.
+    pub transparent: Option<bool>,
+    /// Name of the output folder. Default Review-01.
+    pub version: Option<&'a str>,
+    /// Default is the render width of the project.
+    pub width: Option<i64>,
+}
+impl Fields for DeliverShotsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("apertureFStop", &self.aperture_f_stop);
+        out.optional("bounces", &self.bounces);
+        out.optional("compositing", &self.compositing);
+        out.optional("denoise", &self.denoise);
+        out.optional("engine", &self.engine);
+        out.optional("filename", &self.filename);
+        out.optional("focusDistance", &self.focus_distance);
+        out.optional("fps", &self.fps);
+        out.optional("fpsDenominator", &self.fps_denominator);
+        out.optional("height", &self.height);
+        out.optional("outputDirectory", &self.output_directory);
+        out.optional("path", &self.path);
+        out.optional("quality", &self.quality);
+        out.optional("resume", &self.resume);
+        out.optional("samples", &self.samples);
+        out.optional("shots", &self.shots);
+        out.optional("shutter", &self.shutter);
+        out.optional("spp", &self.spp);
+        out.optional("transparent", &self.transparent);
+        out.optional("version", &self.version);
+        out.optional("width", &self.width);
+    }
+}
+
 /// The settings of `Tools::mesh_budget`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshBudgetTool<'a> {
@@ -4865,7 +5157,7 @@ pub struct CharacterHandsTool<'a> {
     pub frame: Option<i64>,
     /// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
     pub grip: Option<&'a str>,
-    /// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+    /// The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
     pub pose: Option<&'a str>,
     /// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
     pub side: Option<&'a str>,
@@ -4875,7 +5167,7 @@ pub struct CharacterHandsTool<'a> {
     pub thumb: Option<f64>,
     /// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
     pub toward: Option<&'a str>,
-    /// With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+    /// With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers.
     pub wrist: Option<bool>,
 }
 impl Fields for CharacterHandsTool<'_> {
@@ -4906,6 +5198,8 @@ pub struct CharacterRuffleTool<'a> {
     pub bloomers: Option<bool>,
     /// The cloth, such as #f0e6d2.
     pub color: Option<&'a str>,
+    /// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.
+    pub creases: Option<f64>,
     /// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
     pub depth: Option<f64>,
     /// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
@@ -4979,6 +5273,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.field("character", &self.character);
         out.optional("bloomers", &self.bloomers);
         out.optional("color", &self.color);
+        out.optional("creases", &self.creases);
         out.optional("depth", &self.depth);
         out.optional("edge", &self.edge);
         out.optional("evenness", &self.evenness);
@@ -5052,13 +5347,13 @@ pub struct CharacterStrapTool<'a> {
     pub overlap: Option<f64>,
     /// For a corset: 4 to 32.
     pub panels: Option<i64>,
-    /// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+    /// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
     pub part: Option<&'a str>,
     /// Instead of a part: places on the surface that it runs along, in the space of the character.
     pub points: Option<&'a Json>,
     /// True takes off the named strap, or all of them when none is named.
     pub remove: Option<bool>,
-    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, bracers, boots.
     pub set: Option<&'a str>,
     /// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
     pub span: Option<f64>,
@@ -5111,6 +5406,33 @@ impl Fields for CharacterStrapTool<'_> {
         out.optional("tilt", &self.tilt);
         out.optional("turn", &self.turn);
         out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::mesh_points`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshPointsTool<'a> {
+    /// Mesh name or UUID. Its children are not included.
+    pub object: &'a str,
+    /// Go on behind this vertex ID, for long lists.
+    pub after: Option<i64>,
+    /// Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.
+    pub frame: Option<i64>,
+    /// 1 to 5000 points, default 500.
+    pub limit: Option<i64>,
+    /// world (default), or object for its own coordinates. One of: world, object.
+    pub space: Option<&'a str>,
+    /// Only these. Default all.
+    pub vertex_i_ds: Option<&'a [usize]>,
+}
+impl Fields for MeshPointsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("after", &self.after);
+        out.optional("frame", &self.frame);
+        out.optional("limit", &self.limit);
+        out.optional("space", &self.space);
+        out.optional("vertexIDs", &self.vertex_i_ds);
     }
 }
 
@@ -5470,18 +5792,24 @@ impl Fields for ObjectApplyTransformTool<'_> {
 /// The settings of `Tools::mesh_select_faces`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshSelectFacesTool<'a> {
-    /// Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all.
-    pub direction: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
     /// Max angle from target direction in degrees (default 35).
     pub angle_tolerance_degrees: Option<f64>,
+    /// Instead of words, all faces that look this way. One of: +X, -X, +Y, -Y, +Z, -Z, all.
+    pub direction: Option<&'a str>,
+    /// What to select. By default what the words name. One of: faces, edges, points.
+    pub kind: Option<&'a str>,
+    /// The part in words.
+    pub part: Option<&'a str>,
 }
 impl Fields for MeshSelectFacesTool<'_> {
     fn write(&self, out: &mut Writer) {
-        out.field("direction", &self.direction);
         out.field("object", &self.object);
         out.optional("angleToleranceDegrees", &self.angle_tolerance_degrees);
+        out.optional("direction", &self.direction);
+        out.optional("kind", &self.kind);
+        out.optional("part", &self.part);
     }
 }
 
@@ -5502,6 +5830,8 @@ pub struct MeshExtrudeTool<'a> {
     pub face_i_ds: Option<&'a [usize]>,
     /// Extrude each face separately along its own normal. Omit customDirection. Default false.
     pub individual: Option<bool>,
+    /// The part in words, such as "top" or "front and left". See mesh_select_faces.
+    pub part: Option<&'a str>,
 }
 impl Fields for MeshExtrudeTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5512,6 +5842,7 @@ impl Fields for MeshExtrudeTool<'_> {
         out.optional("faceDirection", &self.face_direction);
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("individual", &self.individual);
+        out.optional("part", &self.part);
     }
 }
 
@@ -5532,6 +5863,8 @@ pub struct MeshInsetTool<'a> {
     pub face_i_ds: Option<&'a [usize]>,
     /// Give each face its own border, so the faces need not lie in one plane. Default false.
     pub individual: Option<bool>,
+    /// The part in words, such as "top" or "front and left". See mesh_select_faces.
+    pub part: Option<&'a str>,
 }
 impl Fields for MeshInsetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5542,6 +5875,7 @@ impl Fields for MeshInsetTool<'_> {
         out.optional("faceDirection", &self.face_direction);
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("individual", &self.individual);
+        out.optional("part", &self.part);
     }
 }
 
@@ -5759,7 +6093,7 @@ pub struct ModifierAddTool<'a> {
     pub segments: Option<i64>,
     /// Solidify: offset in \[-1, 1\] (default 0).
     pub solidify_offset: Option<f64>,
-    /// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
+    /// curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit.
     pub spacing: Option<&'a str>,
     /// Spin (screw): steps, 3 to 128 (default 24).
     pub steps: Option<i64>,
@@ -5969,7 +6303,7 @@ pub struct MaterialCreateTool<'a> {
     pub subsurface_color: Option<Vector>,
     /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
-    /// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+    /// How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
     pub tint_depth: Option<f64>,
     /// Light through glass, 0 to 1.
     pub transmission: Option<f64>,
@@ -6033,7 +6367,7 @@ pub struct EnvironmentSetTool<'a> {
     pub hdri_visible_in_background: Option<bool>,
     /// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
     pub preset: Option<&'a str>,
-    /// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+    /// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
     pub soft_aurora: Option<bool>,
 }
 impl Fields for EnvironmentSetTool<'_> {
@@ -6071,7 +6405,7 @@ impl Fields for ClipActionTool<'_> {
 pub struct ClipCreateTool<'a> {
     /// Clip name.
     pub name: &'a str,
-    /// End frame inclusive (default 47).
+    /// End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
     pub end_frame: Option<i64>,
     /// Frames per second (1-120, default 24).
     pub fps: Option<i64>,
@@ -6138,11 +6472,11 @@ impl Fields for PoseEvaluateTool<'_> {
 /// The settings of `Tools::render_frame`.
 #[derive(Clone, Copy, Default)]
 pub struct RenderFrameTool<'a> {
-    /// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+    /// Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.
     pub aov_dir: Option<&'a str>,
-    /// f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
+    /// Depth of field (0 = all sharp). Default from the camera, then the project.
     pub aperture_f_stop: Option<f64>,
-    /// Path tracer bounces (1-16, default 6).
+    /// Path tracer: 1-16, default 6.
     pub bounces: Option<i64>,
     /// Camera name or UUID.
     pub camera: Option<&'a str>,
@@ -6150,35 +6484,39 @@ pub struct RenderFrameTool<'a> {
     pub clip: Option<&'a str>,
     /// Path tracer: remove noise (default true).
     pub denoise: Option<bool>,
-    /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
+    /// raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
-    /// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+    /// Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.
     pub estimate_only: Option<bool>,
-    /// Focus distance in meters. Defaults to the camera's, then the project's.
+    /// Meters. Default as for apertureFStop.
     pub focus_distance: Option<f64>,
-    /// Animation frame to render (default 0).
+    /// Default 0.
     pub frame: Option<i64>,
-    /// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+    /// Pixels, like width.
     pub height: Option<i64>,
     /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
-    /// Optional file path to save the rendered PNG.
+    /// File path for the PNG.
     pub output_path: Option<&'a str>,
-    /// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
-    /// Raster samples: 1 or 4 (default 1).
+    /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
+    pub region: Option<&'a [f64]>,
+    /// For raster: 1 or 4 (default 1).
     pub samples: Option<i64>,
-    /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
+    /// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
-    /// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+    pub shutter: Option<f64>,
+    /// Instead of width and height. One of: HD, 4K, 8K, 16K.
     pub size: Option<&'a str>,
-    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+    /// Path tracer samples per pixel, 1-4096. Default from the project, or 32.
     pub spp: Option<i64>,
-    /// Transparent background (default false).
+    /// Transparent background.
     pub transparent: Option<bool>,
-    /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+    /// A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
     pub view_light: Option<&'a str>,
-    /// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+    /// Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
     pub width: Option<i64>,
 }
 impl Fields for RenderFrameTool<'_> {
@@ -6197,8 +6535,10 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
         out.optional("quality", &self.quality);
+        out.optional("region", &self.region);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("shutter", &self.shutter);
         out.optional("size", &self.size);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
@@ -6245,22 +6585,38 @@ impl Fields for RenderMultiviewContactSheetTool<'_> {
 pub struct RenderMovieTool<'a> {
     /// Destination movie file path (.mp4 or .mov).
     pub output_path: &'a str,
+    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+    pub aperture_f_stop: Option<f64>,
+    /// Path tracer maximum bounces (1-16, default 6).
+    pub bounces: Option<i64>,
     /// Optional camera object name or UUID.
     pub camera: Option<&'a str>,
     /// Clip name or UUID (defaults to active clip).
     pub clip: Option<&'a str>,
+    /// Remove path tracer noise (default true).
+    pub denoise: Option<bool>,
     /// End frame inclusive (defaults to clip endFrame or 23).
     pub end_frame: Option<i64>,
+    /// Render engine (default raster). One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// Focus distance in meters. Defaults to the camera's own, then the project's.
+    pub focus_distance: Option<f64>,
     /// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
     pub format: Option<&'a str>,
     /// Movie height in pixels (default 360, even for H.264/HEVC).
     pub height: Option<i64>,
     /// Overwrite existing output file (default true).
     pub overwrite: Option<bool>,
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
     /// Samples per pixel: 1 or 4 (default 1).
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
     pub shading_mode: Option<&'a str>,
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+    pub shutter: Option<f64>,
+    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+    pub spp: Option<i64>,
     /// Start frame (defaults to clip startFrame or 0).
     pub start_frame: Option<i64>,
     /// Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
@@ -6269,14 +6625,22 @@ pub struct RenderMovieTool<'a> {
 impl Fields for RenderMovieTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("outputPath", &self.output_path);
+        out.optional("apertureFStop", &self.aperture_f_stop);
+        out.optional("bounces", &self.bounces);
         out.optional("camera", &self.camera);
         out.optional("clip", &self.clip);
+        out.optional("denoise", &self.denoise);
         out.optional("endFrame", &self.end_frame);
+        out.optional("engine", &self.engine);
+        out.optional("focusDistance", &self.focus_distance);
         out.optional("format", &self.format);
         out.optional("height", &self.height);
         out.optional("overwrite", &self.overwrite);
+        out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("shutter", &self.shutter);
+        out.optional("spp", &self.spp);
         out.optional("startFrame", &self.start_frame);
         out.optional("width", &self.width);
     }
@@ -6316,7 +6680,9 @@ pub struct ExportObjTool<'a> {
     pub output_path: &'a str,
     /// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
     pub allow_loss: Option<&'a [&'a str]>,
-    /// Optional single object name or UUID to export.
+    /// false writes the named object alone. Default true.
+    pub children: Option<bool>,
+    /// Name or UUID of the object to export, with its children. Default the whole scene.
     pub object: Option<&'a str>,
     /// Overwrite existing file (default true).
     pub overwrite: Option<bool>,
@@ -6325,6 +6691,7 @@ impl Fields for ExportObjTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("outputPath", &self.output_path);
         out.optional("allowLoss", &self.allow_loss);
+        out.optional("children", &self.children);
         out.optional("object", &self.object);
         out.optional("overwrite", &self.overwrite);
     }
@@ -7707,7 +8074,7 @@ pub struct CameraFrameSubjectTool<'a> {
     pub azimuth_degrees: Option<f64>,
     /// Camera to change, by name or UUID. Without it a new one is made.
     pub camera: Option<&'a str>,
-    /// Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
+    /// Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
     pub distance_scale: Option<f64>,
     /// Angle above the ground in degrees (-60 to 85, default 24).
     pub elevation_degrees: Option<f64>,
@@ -12155,6 +12522,27 @@ impl Fields for SceneCreateTerraceStepsTool<'_> {
     }
 }
 
+/// The settings of `Tools::scene_inspect_material_usage`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneInspectMaterialUsageTool<'a> {
+    /// Most materials to list (1-200, default 100).
+    pub limit: Option<i64>,
+    /// Only materials whose name contains this text.
+    pub r#match: Option<&'a str>,
+    /// Name or UUID. Only materials of this object and its children.
+    pub object: Option<&'a str>,
+    /// Materials to skip, to read on (default 0).
+    pub offset: Option<i64>,
+}
+impl Fields for SceneInspectMaterialUsageTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("limit", &self.limit);
+        out.optional("match", &self.r#match);
+        out.optional("object", &self.object);
+        out.optional("offset", &self.offset);
+    }
+}
+
 /// The settings of `Tools::object_add_petra_treasury`.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectAddPetraTreasuryTool<'a> {
@@ -13647,6 +14035,21 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
 }
 
 impl Tools<'_> {
+    /// Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+    pub fn rig_pose_shape(&self, settings: RigPoseShapeTool) -> Result<ToolReply> {
+        self.0.tool("rig_pose_shape", &settings)
+    }
+
+    /// Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+    pub fn key_set(&self, settings: KeySetTool) -> Result<ToolReply> {
+        self.0.tool("key_set", &settings)
+    }
+
+    /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+    pub fn rig_reduce_bones(&self, settings: RigReduceBonesTool) -> Result<ToolReply> {
+        self.0.tool("rig_reduce_bones", &settings)
+    }
+
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
     pub fn cad_link_load(&self, settings: CadLinkLoadTool) -> Result<ToolReply> {
         self.0.tool("cad_link_load", &settings)
@@ -14212,7 +14615,7 @@ impl Tools<'_> {
         self.0.tool("project_palette", &settings)
     }
 
-    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    /// Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection).
     pub fn mesh_bevel(&self, settings: MeshBevelTool) -> Result<ToolReply> {
         self.0.tool("mesh_bevel", &settings)
     }
@@ -14267,6 +14670,16 @@ impl Tools<'_> {
         self.0.tool("group_edit", &settings)
     }
 
+    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    pub fn composite_graph(&self, settings: CompositeGraphTool) -> Result<ToolReply> {
+        self.0.tool("composite_graph", &settings)
+    }
+
+    /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+    pub fn deliver_shots(&self, settings: DeliverShotsTool) -> Result<ToolReply> {
+        self.0.tool("deliver_shots", &settings)
+    }
+
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
@@ -14285,6 +14698,11 @@ impl Tools<'_> {
     /// Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
     pub fn character_strap(&self, settings: CharacterStrapTool) -> Result<ToolReply> {
         self.0.tool("character_strap", &settings)
+    }
+
+    /// Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use.
+    pub fn mesh_points(&self, settings: MeshPointsTool) -> Result<ToolReply> {
+        self.0.tool("mesh_points", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
@@ -14362,17 +14780,17 @@ impl Tools<'_> {
         self.0.tool("object_apply_transform", &settings)
     }
 
-    /// Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.
+    /// Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
     pub fn mesh_select_faces(&self, settings: MeshSelectFacesTool) -> Result<ToolReply> {
         self.0.tool("mesh_select_faces", &settings)
     }
 
-    /// Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.
+    /// Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.
     pub fn mesh_extrude(&self, settings: MeshExtrudeTool) -> Result<ToolReply> {
         self.0.tool("mesh_extrude", &settings)
     }
 
-    /// Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
+    /// Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.
     pub fn mesh_inset(&self, settings: MeshInsetTool) -> Result<ToolReply> {
         self.0.tool("mesh_inset", &settings)
     }
@@ -14427,7 +14845,7 @@ impl Tools<'_> {
         self.0.tool("material_assign", &settings)
     }
 
-    /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+    /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
     pub fn environment_set(&self, settings: EnvironmentSetTool) -> Result<ToolReply> {
         self.0.tool("environment_set", &settings)
     }
@@ -14452,7 +14870,7 @@ impl Tools<'_> {
         self.0.tool("pose_evaluate", &settings)
     }
 
-    /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+    /// Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
     pub fn render_frame(&self, settings: RenderFrameTool) -> Result<ToolReply> {
         self.0.tool("render_frame", &settings)
     }
@@ -14477,7 +14895,7 @@ impl Tools<'_> {
         self.0.tool("export_obj", &settings)
     }
 
-    /// Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+    /// Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
     pub fn export_usdz(&self, settings: ExportUsdzTool) -> Result<ToolReply> {
         self.0.tool("export_usdz", &settings)
     }
@@ -14707,7 +15125,7 @@ impl Tools<'_> {
         self.0.tool("scene_align_and_distribute", &settings)
     }
 
-    /// Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
+    /// Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
     pub fn camera_frame_subject(&self, settings: CameraFrameSubjectTool) -> Result<ToolReply> {
         self.0.tool("camera_frame_subject", &settings)
     }
@@ -15402,9 +15820,9 @@ impl Tools<'_> {
         self.0.tool("scene_create_terrace_steps", &settings)
     }
 
-    /// Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.
-    pub fn scene_inspect_material_usage(&self) -> Result<ToolReply> {
-        self.0.tool("scene_inspect_material_usage", &NoFields)
+    /// List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.
+    pub fn scene_inspect_material_usage(&self, settings: SceneInspectMaterialUsageTool) -> Result<ToolReply> {
+        self.0.tool("scene_inspect_material_usage", &settings)
     }
 
     /// Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal).
@@ -15657,12 +16075,12 @@ impl Tools<'_> {
         self.0.tool("sculpt_radial_mandala", &settings)
     }
 
-    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.
+    /// Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.
     pub fn render_aov_passes(&self, settings: RenderAovPassesTool) -> Result<ToolReply> {
         self.0.tool("render_aov_passes", &settings)
     }
 
-    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.
+    /// Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.
     pub fn compositor_apply_graph(&self, settings: CompositorApplyGraphTool) -> Result<ToolReply> {
         self.0.tool("compositor_apply_graph", &settings)
     }

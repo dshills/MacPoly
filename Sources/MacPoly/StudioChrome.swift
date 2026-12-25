@@ -15,6 +15,8 @@ final class StudioChrome {
     var panel: StudioPanel?
     var hidesRenderControls = false
     var isComparing = false
+    /// The Render workspace shows the compositing canvas instead of the shot.
+    var showsCompositing = false
     /// The Render panel shows movie settings instead of image settings.
     var rendersMovie = false
     var surfaceTask = SurfaceTask.materials
@@ -29,6 +31,7 @@ final class StudioChrome {
     init(editor: DocumentEditorState) {
         photo = StudioPhotoDesk(editor: editor)
         editor.onBrowseAssets = { [weak self] in DispatchQueue.main.async { self?.openLibrary(.assets) } }
+        editor.onShowCompositing = { [weak self] in self?.showsCompositing = true }
     }
 
     /// The page the Library shows, remembered while the window is open.

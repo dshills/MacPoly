@@ -12,6 +12,72 @@
 #include "macpoly_private.h"
 
 typedef struct {
+    const char *action; /* Required. relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. One of: relax, push, carry. */
+    mp_integer frame; /* Required. Frame of the pose. */
+    const char *skeleton; /* Required. Armature name or ID. */
+    mp_number amount; /* relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5. */
+    mp_texts bones; /* Bones to work on. Default all. */
+    const char *clip; /* Animation name or ID. Default the active one. */
+    mp_integer last_frame; /* carry to frame: the last frame whose keys change. */
+    mp_flag preview; /* Say how many keys would change and change nothing. Default false. */
+    const char *to; /* carry: which later keys change. Default next_key. One of: next_key, all_later, frame. */
+} mp_tool_rig_pose_shape_settings;
+/* Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step. */
+static inline mp_tool_reply mp_tool_rig_pose_shape(mp_scene *scene, mp_tool_rig_pose_shape_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_texts(&w, "bones", settings.bones);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "lastFrame", settings.last_frame);
+    mp_set_flag(&w, "preview", settings.preview);
+    mp_set_text(&w, "to", settings.to);
+    return mp_tool(scene, "rig_pose_shape", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. One of: list, key, save, remove. */
+    mp_texts bones; /* Bones of the armature. Default all. */
+    const char *clip; /* Animation name or ID. Default the active one. */
+    mp_integer frame; /* key: the frame. */
+    const char *name; /* save: the name of the own set. A set of that name is replaced. */
+    mp_texts objects; /* Objects that the set is about. */
+    const char *set; /* selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection. */
+    const char *skeleton; /* Armature name or ID, to work on bones instead of objects. */
+} mp_tool_key_set_settings;
+/* Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step. */
+static inline mp_tool_reply mp_tool_key_set(mp_scene *scene, mp_tool_key_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "bones", settings.bones);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "set", settings.set);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    return mp_tool(scene, "key_set", mp_end(&w));
+}
+
+typedef struct {
+    const char *skeleton; /* Required. Armature name or UUID. */
+    const char *limits; /* JSON. MacPoly picks the bones that show the least until each group is small enough. */
+    mp_flag preview; /* Only say what would happen. Default false. */
+    mp_texts remove; /* Exactly these bones go. */
+} mp_tool_rig_reduce_bones_settings;
+/* Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones. */
+static inline mp_tool_reply mp_tool_rig_reduce_bones(mp_scene *scene, mp_tool_rig_reduce_bones_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_json(&w, "limits", settings.limits);
+    mp_set_flag(&w, "preview", settings.preview);
+    mp_set_texts(&w, "remove", settings.remove);
+    return mp_tool(scene, "rig_reduce_bones", mp_end(&w));
+}
+
+typedef struct {
     const char *path; /* Required. Local .cadlink file from MacCad. */
 } mp_tool_cad_link_load_settings;
 /* Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
@@ -1728,6 +1794,7 @@ typedef struct {
     const char *layers; /* JSON. Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
     mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
     mp_number mess; /* 0 tidy to 1 wild. */
+    mp_number over_eyes; /* For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
     mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
     const char *picture; /* JSON. */
     const char *ribbon_color; /* For drawn styles: the color of the ribbons, such as #8c0f1e. */
@@ -1748,6 +1815,7 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_json(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "mess", settings.mess);
+    mp_set_number(&w, "overEyes", settings.over_eyes);
     mp_set_number(&w, "part", settings.part);
     mp_set_json(&w, "picture", settings.picture);
     mp_set_text(&w, "ribbonColor", settings.ribbon_color);
@@ -3142,10 +3210,11 @@ typedef struct {
     const char *corner; /* How strips meet at a corner (default smooth). One of: smooth, flat, point. */
     mp_integers edge_i_ds; /* Explicit edge IDs to bevel. */
     const char *face_direction; /* Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+    const char *part; /* The part in words, such as "top rim" or "vertical edges". See mesh_select_faces. */
     mp_number profile; /* Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5). */
     mp_integer segments; /* Number of bevel profile segments, 1 to 32 (default 1). */
 } mp_tool_mesh_bevel_settings;
-/* Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+/* Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection). */
 static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bevel_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -3154,6 +3223,7 @@ static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bev
     mp_set_text(&w, "corner", settings.corner);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_text(&w, "faceDirection", settings.face_direction);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "profile", settings.profile);
     mp_set_integer(&w, "segments", settings.segments);
     return mp_tool(scene, "mesh_bevel", mp_end(&w));
@@ -3169,6 +3239,7 @@ typedef struct {
     mp_number distance; /* push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1. */
     mp_integers edge_i_ds; /* Edges for push_pull, shear. Without IDs the current selection is used. */
     mp_integers face_i_ds; /* Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used. */
+    const char *part; /* The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
     mp_number profile; /* bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5. */
     mp_integer segments; /* bevel_vertices: Faces across the curve. From 1 to 32, default 1. */
     mp_number thickness; /* solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05. */
@@ -3187,6 +3258,7 @@ static inline mp_tool_reply mp_tool_mesh_reshape(mp_scene *scene, mp_tool_mesh_r
     mp_set_number(&w, "distance", settings.distance);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "profile", settings.profile);
     mp_set_integer(&w, "segments", settings.segments);
     mp_set_number(&w, "thickness", settings.thickness);
@@ -3204,6 +3276,7 @@ typedef struct {
     mp_integers face_i_ds; /* Faces for intersect. Without IDs the current selection is used. */
     mp_flag fill; /* rip: Close the gap with new faces. Default false. */
     const char *keep; /* intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap. */
+    const char *part; /* The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
     mp_flag separate; /* intersect: Also open the surface along the cut. Works with Cut. Default false. */
     mp_integers vertex_i_ds; /* Vertices for rip. Without IDs the current selection is used. */
     mp_number width; /* offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05. */
@@ -3220,6 +3293,7 @@ static inline mp_tool_reply mp_tool_mesh_open(mp_scene *scene, mp_tool_mesh_open
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "fill", settings.fill);
     mp_set_text(&w, "keep", settings.keep);
+    mp_set_text(&w, "part", settings.part);
     mp_set_flag(&w, "separate", settings.separate);
     mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
     mp_set_number(&w, "width", settings.width);
@@ -3241,6 +3315,7 @@ typedef struct {
     mp_integers face_i_ds; /* Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision. */
     mp_flag keep_borders; /* dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true. */
     mp_integer levels; /* reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1. */
+    const char *part; /* The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
     mp_number shape_angle; /* triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0. */
     mp_integers vertex_i_ds; /* Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
     mp_flag whole; /* delete_loop: Follow each selected edge around its loop. Default true. */
@@ -3261,6 +3336,7 @@ static inline mp_tool_reply mp_tool_mesh_simplify(mp_scene *scene, mp_tool_mesh_
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "keepBorders", settings.keep_borders);
     mp_set_integer(&w, "levels", settings.levels);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "shapeAngle", settings.shape_angle);
     mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
     mp_set_flag(&w, "whole", settings.whole);
@@ -3273,6 +3349,7 @@ typedef struct {
     mp_number crease; /* From 0 to 1. How sharp the edges stay under Subdivide. */
     mp_integers edge_i_ds; /* Edges to change. Without IDs the current edge selection is used. */
     mp_number length; /* Length of every edge in meters. Connected edges stay centered. */
+    const char *part; /* The part in words, such as "top rim" or "vertical edges". See mesh_select_faces. */
 } mp_tool_edge_set_values_settings;
 /* Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round. */
 static inline mp_tool_reply mp_tool_edge_set_values(mp_scene *scene, mp_tool_edge_set_values_settings settings) {
@@ -3282,6 +3359,7 @@ static inline mp_tool_reply mp_tool_edge_set_values(mp_scene *scene, mp_tool_edg
     mp_set_number(&w, "crease", settings.crease);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "edge_set_values", mp_end(&w));
 }
 
@@ -3480,6 +3558,134 @@ static inline mp_tool_reply mp_tool_group_edit(mp_scene *scene, mp_tool_group_ed
 }
 
 typedef struct {
+    const char *action; /* Required. What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear. */
+    mp_integer bounces; /* Path tracer maximum bounces for render (1-16, default 6). */
+    const char *camera; /* For source: camera object name or UUID. */
+    const char *colors; /* For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. One of: scene, file. */
+    mp_flag denoise; /* Remove path tracer noise for render (default true). */
+    mp_number distance; /* For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture. */
+    mp_flag draft; /* For render: coarser surfaces, as the canvas shows while something is dragged. Default false. */
+    const char *engine; /* For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer. */
+    mp_integer frame; /* For render, pick and look. Default 0. */
+    const char *from_; /* Node whose result goes in, for connect. For insert: connect only this node to the new one. */
+    mp_integer height; /* For render. Default follows the width. */
+    const char *input; /* Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs. */
+    const char *inputs; /* JSON. */
+    const char *layer; /* For source: view layer name or UUID. */
+    const char *look; /* Ready look One of: studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor. */
+    mp_texts materials; /* Materials of a materialMask. */
+    const char *name; /* Name of a new node, a new name for set, or the name of a source. */
+    mp_texts names; /* Several nodes for remove, duplicate and mute, instead of node. */
+    const char *node; /* Node name or UUID. */
+    const char *nodes; /* JSON. For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere. */
+    mp_texts objects; /* Objects of an objectMask, or what the look objectInColor keeps. */
+    mp_flag on; /* For activate and mute. Default true. */
+    const char *operation; /* Operation type from the operations action, such as glare or colorBalance. */
+    const char *path; /* PNG file to write, for render. */
+    const char *picture; /* For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
+    mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
+    mp_integer samples; /* For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
+    const char *scene; /* For source: scene name or UUID. */
+    const char *settings; /* JSON. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+    mp_flag transparent; /* For render: see-through background. Default false. */
+    mp_integer width; /* For render. Default is the render width of the project. */
+    mp_number x; /* Place of the card. For pick: place in the picture, 0 at the left to 1. */
+    mp_number y; /* Place of the card. For pick: place in the picture, 0 at the top to 1. */
+} mp_tool_composite_graph_settings;
+/* Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
+static inline mp_tool_reply mp_tool_composite_graph(mp_scene *scene, mp_tool_composite_graph_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_text(&w, "colors", settings.colors);
+    mp_set_flag(&w, "denoise", settings.denoise);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_flag(&w, "draft", settings.draft);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "from", settings.from_);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_text(&w, "input", settings.input);
+    mp_set_json(&w, "inputs", settings.inputs);
+    mp_set_text(&w, "layer", settings.layer);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "names", settings.names);
+    mp_set_text(&w, "node", settings.node);
+    mp_set_json(&w, "nodes", settings.nodes);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "on", settings.on);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_text(&w, "picture", settings.picture);
+    mp_set_numbers(&w, "region", settings.region);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_text(&w, "scene", settings.scene);
+    mp_set_json(&w, "settings", settings.settings);
+    mp_set_number(&w, "shutter", settings.shutter);
+    mp_set_flag(&w, "transparent", settings.transparent);
+    mp_set_integer(&w, "width", settings.width);
+    mp_set_number(&w, "x", settings.x);
+    mp_set_number(&w, "y", settings.y);
+    return mp_tool(scene, "composite_graph", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. What to do One of: create, run. */
+    mp_number aperture_f_stop; /* Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+    mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
+    mp_flag compositing; /* false leaves the compositing graph out. true also applies it to EXR files. */
+    mp_flag denoise; /* Remove path tracer noise (default true). */
+    const char *engine; /* Render engine (default raster). One of: raster, pathtracer. */
+    const char *filename; /* File names with {shot} and {frame}. Default {shot}-{frame}. */
+    mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's own, then the project's. */
+    mp_integer fps; /* Frames per second, or its numerator. Default 24. */
+    mp_integer fps_denominator; /* Such as 1001. Default 1. */
+    mp_integer height; /* Default is the render height of the project. */
+    const char *output_directory; /* For create: the folder in which the new folder is made. */
+    const char *path; /* For run: path to the job.json file. */
+    const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
+    mp_flag resume; /* For run: continue earlier work. Default false. */
+    mp_integer samples; /* Raster samples: 1 or 4. */
+    const char *shots; /* JSON. For create. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+    mp_flag transparent; /* Transparent background. Default is the setting of the project. */
+    const char *version; /* Name of the output folder. Default Review-01. */
+    mp_integer width; /* Default is the render width of the project. */
+} mp_tool_deliver_shots_settings;
+/* Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders. */
+static inline mp_tool_reply mp_tool_deliver_shots(mp_scene *scene, mp_tool_deliver_shots_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_number(&w, "apertureFStop", settings.aperture_f_stop);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_flag(&w, "compositing", settings.compositing);
+    mp_set_flag(&w, "denoise", settings.denoise);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_text(&w, "filename", settings.filename);
+    mp_set_number(&w, "focusDistance", settings.focus_distance);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "fpsDenominator", settings.fps_denominator);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_text(&w, "quality", settings.quality);
+    mp_set_flag(&w, "resume", settings.resume);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_json(&w, "shots", settings.shots);
+    mp_set_number(&w, "shutter", settings.shutter);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_flag(&w, "transparent", settings.transparent);
+    mp_set_text(&w, "version", settings.version);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "deliver_shots", mp_end(&w));
+}
+
+typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     mp_integer triangles; /* Required. Triangles to end with. The result has this many or up to a few fewer. */
     mp_flag only_tell; /* Answer with the counts and change nothing (default false). */
@@ -3506,12 +3712,12 @@ typedef struct {
     mp_number curl; /* On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
     mp_integer frame; /* With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
     const char *grip; /* Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
-    const char *pose; /* The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold. */
+    const char *pose; /* The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold. */
     const char *side; /* Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both. */
     mp_number spread; /* -1 presses the fingers together, 1 fans them out. Default 0. */
     mp_number thumb; /* -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
     const char *toward; /* A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold. */
-    mp_flag wrist; /* With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+    mp_flag wrist; /* With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers. */
 } mp_tool_character_hands_settings;
 /* Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
 static inline mp_tool_reply mp_tool_character_hands(mp_scene *scene, mp_tool_character_hands_settings settings) {
@@ -3536,6 +3742,7 @@ typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or something it wears. */
     mp_flag bloomers; /* Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
     const char *color; /* The cloth, such as #f0e6d2. */
+    mp_number creases; /* Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0. */
     mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
     const char *edge; /* plain, a folded hem, or lace with holes. One of: plain, folded, lace. */
     mp_number evenness; /* 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
@@ -3577,6 +3784,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_text(&w, "character", settings.character);
     mp_set_flag(&w, "bloomers", settings.bloomers);
     mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "creases", settings.creases);
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "edge", settings.edge);
     mp_set_number(&w, "evenness", settings.evenness);
@@ -3631,10 +3839,10 @@ typedef struct {
     const char *name; /* Name of a new strap. */
     mp_number overlap; /* How far the end goes on beyond the buckle, in meters. */
     mp_integer panels; /* For a corset: 4 to 32. */
-    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
+    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
     const char *points; /* JSON. Instead of a part: places on the surface that it runs along, in the space of the character. */
     mp_flag remove; /* True takes off the named strap, or all of them when none is named. */
-    const char *set; /* A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots. */
+    const char *set; /* A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, bracers, boots. */
     mp_number span; /* 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
     mp_flag stitched; /* A line of stitches along both edges. */
     const char *strap; /* Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
@@ -3679,6 +3887,26 @@ static inline mp_tool_reply mp_tool_character_strap(mp_scene *scene, mp_tool_cha
     mp_set_number(&w, "turn", settings.turn);
     mp_set_number(&w, "width", settings.width);
     return mp_tool(scene, "character_strap", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh name or UUID. Its children are not included. */
+    mp_integer after; /* Go on behind this vertex ID, for long lists. */
+    mp_integer frame; /* Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it. */
+    mp_integer limit; /* 1 to 5000 points, default 500. */
+    const char *space; /* world (default), or object for its own coordinates. One of: world, object. */
+    mp_integers vertex_i_ds; /* Only these. Default all. */
+} mp_tool_mesh_points_settings;
+/* Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use. */
+static inline mp_tool_reply mp_tool_mesh_points(mp_scene *scene, mp_tool_mesh_points_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "after", settings.after);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "space", settings.space);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "mesh_points", mp_end(&w));
 }
 
 typedef struct {
@@ -3951,16 +4179,20 @@ static inline mp_tool_reply mp_tool_object_apply_transform(mp_scene *scene, mp_t
 }
 
 typedef struct {
-    const char *direction; /* Required. Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_number angle_tolerance_degrees; /* Max angle from target direction in degrees (default 35). */
+    const char *direction; /* Instead of words, all faces that look this way. One of: +X, -X, +Y, -Y, +Z, -Z, all. */
+    const char *kind; /* What to select. By default what the words name. One of: faces, edges, points. */
+    const char *part; /* The part in words. */
 } mp_tool_mesh_select_faces_settings;
-/* Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection. */
+/* Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes. */
 static inline mp_tool_reply mp_tool_mesh_select_faces(mp_scene *scene, mp_tool_mesh_select_faces_settings settings) {
     mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "direction", settings.direction);
     mp_set_text(&w, "object", settings.object);
     mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    mp_set_text(&w, "direction", settings.direction);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_select_faces", mp_end(&w));
 }
 
@@ -3972,8 +4204,9 @@ typedef struct {
     const char *face_direction; /* Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all. */
     mp_integers face_i_ds; /* Explicit face IDs to extrude. */
     mp_flag individual; /* Extrude each face separately along its own normal. Omit customDirection. Default false. */
+    const char *part; /* The part in words, such as "top" or "front and left". See mesh_select_faces. */
 } mp_tool_mesh_extrude_settings;
-/* Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`. */
+/* Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`. */
 static inline mp_tool_reply mp_tool_mesh_extrude(mp_scene *scene, mp_tool_mesh_extrude_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "distance", settings.distance);
@@ -3983,6 +4216,7 @@ static inline mp_tool_reply mp_tool_mesh_extrude(mp_scene *scene, mp_tool_mesh_e
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "individual", settings.individual);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_extrude", mp_end(&w));
 }
 
@@ -3994,8 +4228,9 @@ typedef struct {
     const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
     mp_integers face_i_ds; /* Explicit face IDs to inset. */
     mp_flag individual; /* Give each face its own border, so the faces need not lie in one plane. Default false. */
+    const char *part; /* The part in words, such as "top" or "front and left". See mesh_select_faces. */
 } mp_tool_mesh_inset_settings;
-/* Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
+/* Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`. */
 static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_inset_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -4005,6 +4240,7 @@ static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_ins
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "individual", settings.individual);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_inset", mp_end(&w));
 }
 
@@ -4140,7 +4376,7 @@ typedef struct {
     mp_integer seed; /* Displace: seed (default 421). */
     mp_integer segments; /* Bevel: segment count (default 2). */
     mp_number solidify_offset; /* Solidify: offset in [-1, 1] (default 0). */
-    const char *spacing; /* curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit. */
+    const char *spacing; /* curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit. */
     mp_integer steps; /* Spin (screw): steps, 3 to 128 (default 24). */
     mp_number strength; /* Displace: meters. Shrinkwrap and lattice: 0 to 1. */
     mp_flag stretch; /* curve: scale the mesh to the whole length of the curve (default false). */
@@ -4300,7 +4536,7 @@ typedef struct {
     mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
     mp_vector subsurface_color; /* Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
     const char *surface_pattern; /* Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
-    mp_number tint_depth; /* How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
+    mp_number tint_depth; /* How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0). */
     mp_number transmission; /* Light through glass, 0 to 1. */
 } mp_tool_material_create_settings;
 /* Create a material, from a preset or your own values. */
@@ -4350,9 +4586,9 @@ typedef struct {
     mp_number hdri_rotation_degrees; /* HDRI dome azimuth rotation in degrees. */
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
     const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
-    mp_flag soft_aurora; /* Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
+    mp_flag soft_aurora; /* Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
 } mp_tool_environment_set_settings;
-/* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
+/* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "ambientIntensity", settings.ambient_intensity);
@@ -4382,7 +4618,7 @@ static inline mp_tool_reply mp_tool_clip_action(mp_scene *scene, mp_tool_clip_ac
 
 typedef struct {
     const char *name; /* Required. Clip name. */
-    mp_integer end_frame; /* End frame inclusive (default 47). */
+    mp_integer end_frame; /* End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer. */
     mp_integer fps; /* Frames per second (1-120, default 24). */
     mp_integer start_frame; /* Start frame (default 0). */
     mp_integer terminal_key_frame; /* Optional seamless loop terminal key frame (e.g. endFrame + 1). */
@@ -4433,29 +4669,31 @@ static inline mp_tool_reply mp_tool_pose_evaluate(mp_scene *scene, mp_tool_pose_
 }
 
 typedef struct {
-    const char *aov_dir; /* Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
-    mp_number aperture_f_stop; /* f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's. */
-    mp_integer bounces; /* Path tracer bounces (1-16, default 6). */
+    const char *aov_dir; /* Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff. */
+    mp_number aperture_f_stop; /* Depth of field (0 = all sharp). Default from the camera, then the project. */
+    mp_integer bounces; /* Path tracer: 1-16, default 6. */
     const char *camera; /* Camera name or UUID. */
     const char *clip; /* Clip name or UUID. */
     mp_flag denoise; /* Path tracer: remove noise (default true). */
-    const char *engine; /* Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer. */
-    mp_flag estimate_only; /* Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
-    mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's, then the project's. */
-    mp_integer frame; /* Animation frame to render (default 0). */
-    mp_integer height; /* Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+    const char *engine; /* raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer. */
+    mp_flag estimate_only; /* Only tell the time and memory for a picture above 4096 pixels. Ask before a large one. */
+    mp_number focus_distance; /* Meters. Default as for apertureFStop. */
+    mp_integer frame; /* Default 0. */
+    mp_integer height; /* Pixels, like width. */
     mp_flag include_base64_image; /* Return the picture itself (default true). */
-    const char *output_path; /* Optional file path to save the rendered PNG. */
-    const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
-    mp_integer samples; /* Raster samples: 1 or 4 (default 1). */
-    const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
-    const char *size; /* Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K. */
-    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
-    mp_flag transparent; /* Transparent background (default false). */
-    const char *view_light; /* Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
-    mp_integer width; /* Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+    const char *output_path; /* File path for the PNG. */
+    const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
+    mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
+    mp_integer samples; /* For raster: 1 or 4 (default 1). */
+    const char *shading_mode; /* Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+    const char *size; /* Instead of width and height. One of: HD, 4K, 8K, 16K. */
+    mp_integer spp; /* Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
+    mp_flag transparent; /* Transparent background. */
+    const char *view_light; /* A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
+    mp_integer width; /* Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath. */
 } mp_tool_render_frame_settings;
-/* Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
+/* Render a picture of the scene, quickly or realistically, and return it with its details for you to look at. */
 static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "aovDir", settings.aov_dir);
@@ -4472,8 +4710,10 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_text(&w, "quality", settings.quality);
+    mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_number(&w, "shutter", settings.shutter);
     mp_set_text(&w, "size", settings.size);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_flag(&w, "transparent", settings.transparent);
@@ -4508,14 +4748,22 @@ static inline mp_tool_reply mp_tool_render_multiview_contact_sheet(mp_scene *sce
 
 typedef struct {
     const char *output_path; /* Required. Destination movie file path (.mp4 or .mov). */
+    mp_number aperture_f_stop; /* Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+    mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
     const char *camera; /* Optional camera object name or UUID. */
     const char *clip; /* Clip name or UUID (defaults to active clip). */
+    mp_flag denoise; /* Remove path tracer noise (default true). */
     mp_integer end_frame; /* End frame inclusive (defaults to clip endFrame or 23). */
+    const char *engine; /* Render engine (default raster). One of: raster, pathtracer. */
+    mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's own, then the project's. */
     const char *format; /* Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
     mp_integer height; /* Movie height in pixels (default 360, even for H.264/HEVC). */
     mp_flag overwrite; /* Overwrite existing output file (default true). */
+    const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_integer start_frame; /* Start frame (defaults to clip startFrame or 0). */
     mp_integer width; /* Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
 } mp_tool_render_movie_settings;
@@ -4523,14 +4771,22 @@ typedef struct {
 static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render_movie_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_number(&w, "apertureFStop", settings.aperture_f_stop);
+    mp_set_integer(&w, "bounces", settings.bounces);
     mp_set_text(&w, "camera", settings.camera);
     mp_set_text(&w, "clip", settings.clip);
+    mp_set_flag(&w, "denoise", settings.denoise);
     mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_number(&w, "focusDistance", settings.focus_distance);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "height", settings.height);
     mp_set_flag(&w, "overwrite", settings.overwrite);
+    mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_number(&w, "shutter", settings.shutter);
+    mp_set_integer(&w, "spp", settings.spp);
     mp_set_integer(&w, "startFrame", settings.start_frame);
     mp_set_integer(&w, "width", settings.width);
     return mp_tool(scene, "render_movie", mp_end(&w));
@@ -4559,7 +4815,8 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
 typedef struct {
     const char *output_path; /* Required. Destination .obj file path. */
     mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
-    const char *object; /* Optional single object name or UUID to export. */
+    mp_flag children; /* false writes the named object alone. Default true. */
+    const char *object; /* Name or UUID of the object to export, with its children. Default the whole scene. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
 } mp_tool_export_obj_settings;
 /* Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
@@ -4567,6 +4824,7 @@ static inline mp_tool_reply mp_tool_export_obj(mp_scene *scene, mp_tool_export_o
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "children", settings.children);
     mp_set_text(&w, "object", settings.object);
     mp_set_flag(&w, "overwrite", settings.overwrite);
     return mp_tool(scene, "export_obj", mp_end(&w));
@@ -4578,7 +4836,7 @@ typedef struct {
     mp_flag include_animation; /* Include active animation clip timeSamples (default true). */
     mp_flag overwrite; /* Overwrite existing file (default true). */
 } mp_tool_export_usdz_settings;
-/* Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
+/* Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
 static inline mp_tool_reply mp_tool_export_usdz(mp_scene *scene, mp_tool_export_usdz_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
@@ -5581,14 +5839,14 @@ static inline mp_tool_reply mp_tool_scene_align_and_distribute(mp_scene *scene, 
 typedef struct {
     mp_number azimuth_degrees; /* Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32). */
     const char *camera; /* Camera to change, by name or UUID. Without it a new one is made. */
-    mp_number distance_scale; /* Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says. */
+    mp_number distance_scale; /* Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
     mp_number elevation_degrees; /* Angle above the ground in degrees (-60 to 85, default 24). */
     mp_number focal_length_mm; /* Focal length in mm (default 50). */
     const char *name; /* Name of a new camera (default 'HeroCamera'). */
     mp_texts objects; /* Object names or UUIDs (default: all visible meshes except a studio backdrop). */
     mp_flag set_active; /* Render through it (default true). */
 } mp_tool_camera_frame_subject_settings;
-/* Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field. */
+/* Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field. */
 static inline mp_tool_reply mp_tool_camera_frame_subject(mp_scene *scene, mp_tool_camera_frame_subject_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "azimuthDegrees", settings.azimuth_degrees);
@@ -8841,9 +9099,20 @@ static inline mp_tool_reply mp_tool_scene_create_terrace_steps(mp_scene *scene, 
     return mp_tool(scene, "scene_create_terrace_steps", mp_end(&w));
 }
 
-/* Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene. */
-static inline mp_tool_reply mp_tool_scene_inspect_material_usage(mp_scene *scene) {
-    return mp_tool(scene, "scene_inspect_material_usage", NULL);
+typedef struct {
+    mp_integer limit; /* Most materials to list (1-200, default 100). */
+    const char *match; /* Only materials whose name contains this text. */
+    const char *object; /* Name or UUID. Only materials of this object and its children. */
+    mp_integer offset; /* Materials to skip, to read on (default 0). */
+} mp_tool_scene_inspect_material_usage_settings;
+/* List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses. */
+static inline mp_tool_reply mp_tool_scene_inspect_material_usage(mp_scene *scene, mp_tool_scene_inspect_material_usage_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "match", settings.match);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "offset", settings.offset);
+    return mp_tool(scene, "scene_inspect_material_usage", mp_end(&w));
 }
 
 typedef struct {
@@ -9918,7 +10187,7 @@ typedef struct {
     mp_integer spp; /* Path tracer samples per pixel (default 32). */
     mp_integer width; /* Render width px (default 960). */
 } mp_tool_render_aov_passes_settings;
-/* Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. */
+/* Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph. */
 static inline mp_tool_reply mp_tool_render_aov_passes(mp_scene *scene, mp_tool_render_aov_passes_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputDirectory", settings.output_directory);
@@ -9934,7 +10203,7 @@ typedef struct {
     const char *output_path; /* Required. Destination composited PNG file path. */
     const char *preset; /* Preset name: default, tealorange, crisp, dreamy, noir (default tealorange). */
 } mp_tool_compositor_apply_graph_settings;
-/* Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. */
+/* Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph. */
 static inline mp_tool_reply mp_tool_compositor_apply_graph(mp_scene *scene, mp_tool_compositor_apply_graph_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "inputPath", settings.input_path);

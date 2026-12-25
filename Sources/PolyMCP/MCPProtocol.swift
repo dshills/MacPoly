@@ -208,7 +208,7 @@ public enum JSONValue: Sendable, Equatable, Codable {
 
 // MARK: - JSON-RPC 2.0 Types
 
-public enum JSONRPCID: Sendable, Equatable, Codable {
+public enum JSONRPCID: Sendable, Hashable, Codable {
     case int(Int64)
     case string(String)
     case null

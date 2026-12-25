@@ -128,9 +128,13 @@ The panel button at the right end of the toolbar hides the controls so you can e
 
 Under **More Options**, existing files are kept unless you choose to replace them. MacPoly checks the destination and codec dimensions before rendering, then publishes a movie only after encoding succeeds.
 
+**Finish a picture:** In the Render workspace, choose **Choose a Look…** under **Compositing**, or **View > Compositing**. Every look is shown on your own shot. Pictures and movies use it at once. See [Compositing](COMPOSITING.md).
+
 ### Export to another app
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.
+
+**Characters in USD:** The file holds the bones, the motion and the shape keys of a character, with one clip. If something cannot come along, the export window names it and says why. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 
 **Leaves, cloth and other thin shapes:** MacPoly shows both of their sides, in the live view and in final pictures. Game engines hide the back unless **Show both sides** is on in the material, so turn it on before you export.
 
@@ -197,7 +201,12 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 ### Rig and pose a character
 
-Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. For a game, take away the bones that nobody will miss. See [Character posing](CHARACTER_POSING.md).
+
+- **Relax or Push:** While posing, open **Relax or Push**. Left settles the pose toward the keys around it, right makes it stronger, and the middle leaves it as it is.
+- **Carry Forward:** Gives later keys the pose of this frame: the next key, all later keys, or keys up to a frame. It says beforehand how many keys change.
+- **Key sets:** Choose what K records: **Whole Pose**, **Only What Has Keys**, or a set of your own that is saved with the project.
+- **Turn into Keys:** Turns motion that comes from rules, physics or blinking into ordinary keys that you can edit. Hair and skirts go on swinging.
 
 ### Give a character hair
 

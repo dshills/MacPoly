@@ -41,6 +41,8 @@ enum InterfaceSnapshots {
     static let isOffScreen = ProcessInfo.processInfo.environment["MACPOLY_OFFSCREEN"] == "1"
     /// A view in a window of its own is cut out of the picture. In points from the lower left of the studio window.
     static var cutout: NSRect?
+    /// Photographed instead of the studio window, without anything around it.
+    static var subject: NSWindow?
     /// Some pictures arrive late in a Debug build. Waits up to two minutes for them.
     static var isReady: (@MainActor () -> Bool)?
     /// What the app started with. A look that one picture chooses must not tint the next.
@@ -103,7 +105,7 @@ enum InterfaceSnapshots {
         window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
-        (cutout, isReady, usesStandInScreen) = (nil, nil, false)
+        (cutout, subject, isReady, usesStandInScreen) = (nil, nil, nil, false)
         GraphicsResetNotice.staged = nil
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
@@ -119,7 +121,7 @@ enum InterfaceSnapshots {
             for canvas in window.contentView.map(canvases) ?? [] { canvas.renderer.requestRedraw() }
             try await Task.sleep(for: .milliseconds(150))
         }
-        guard var image = capture(near: window) else { throw CocoaError(.fileWriteUnknown) }
+        guard var image = subject.map({ capture(near: $0, alone: true) }) ?? capture(near: window) else { throw CocoaError(.fileWriteUnknown) }
         if let cutout {
             let scale = CGFloat(image.width) / window.frame.width
             image = image.cropping(to: CGRect(x: cutout.minX * scale, y: CGFloat(image.height) - cutout.maxY * scale,
@@ -354,6 +356,15 @@ enum InterfaceSnapshots {
                 }
             }
         }
+    }
+
+    /// Saves one window as it looks now, for a check that runs in a window of its own.
+    static func save(_ window: NSWindow, as name: String) throws {
+        guard let folder else { return }
+        guard let image = capture(near: window, alone: true),
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: folder.appendingPathComponent(name + ".png"))
+        print("SNAPSHOT \(name) \(image.width)x\(image.height)")
     }
 
     private static func capture(near window: NSWindow, alone: Bool = false) -> CGImage? {
@@ -1003,7 +1014,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, boneGroups, objectRules, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, returningFiles, hairPictures, outfitPictures, rufflePictures, strapPictures, deletions, motionKeys].flatMap { $0 }
+    static let all: [InterfacePicture] = [resetNotices, firstStart, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, boneGroups, objectRules, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, returningFiles, hairPictures, outfitPictures, rufflePictures, strapPictures, deletions, motionKeys].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -1111,6 +1122,6 @@ struct InterfacePicture {
         InterfacePicture("export-fbx-step-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000, prepare: fbxPictures),
         InterfacePicture("export-colors-light", example: "AlpineLandscape", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.exchangeProfilesAction(nil) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + beautiful + effects
+    ] + beautiful + effects + compositing + [compositingMouse, compositingTiming]
 }
 #endif

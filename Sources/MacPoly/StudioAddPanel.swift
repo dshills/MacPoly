@@ -247,6 +247,7 @@ struct AddPanel: View {
                         if let picture = entry.picture {
                             StudioTile(title: entry.title, key: "mesh.\(entry.id)\(scheme == .light ? ".light" : "")", symbol: entry.symbol, height: height,
                                        help: "Add \(entry.title)") { .mesh(picture, deep: scheme == .light) } action: { place(entry) }
+                                .accessibilityIdentifier("macpoly.add.\(entry.id)")
                         } else if let scene = entry.scene {
                             StudioTile(title: entry.title, key: "scene.\(entry.id)", symbol: entry.symbol, height: height,
                                        help: entry.help ?? "Add \(entry.title)") { .scene(scene) } action: { place(entry) }

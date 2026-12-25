@@ -42,7 +42,7 @@ enum DeliveryCommand {
                 if let line = GraphicsResetReport.line(for: event) { CLIIO.writeStderr(line + "\n") }
             }, {
                 try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(),
-                    resume: options.resume, backend: MetalFrameRenderBackend(), cancellation: token,
+                    resume: options.resume, backend: DeliveryRunner.backend(for: plan), cancellation: token,
                     progress: { task, done, total, reused in
                         CLIIO.writeStderr("\(done)/\(total) \(task) \(reused ? "verified" : "rendered")\n")
                     })

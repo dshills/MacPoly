@@ -59,15 +59,19 @@ public:
     operator mp_parts() const {
         const mp_integers list{numbers.data(), numbers.size()};
         mp_parts parts{};
+        if (kind == 'n') { parts.part = words.c_str(); return parts; }
         (kind == 'f' ? parts.faces : kind == 'e' ? parts.edges : parts.vertices) = list;
         return parts;
     }
     char kind;
     std::vector<int> numbers;
+    std::string words{};
 };
 inline Parts faces(std::vector<int> numbers) { return {'f', std::move(numbers)}; }
 inline Parts edges(std::vector<int> numbers) { return {'e', std::move(numbers)}; }
 inline Parts vertices(std::vector<int> numbers) { return {'v', std::move(numbers)}; }
+/// A part in words, such as "top rim" or "vertical edges". Still right after the shape changed.
+inline Parts part(std::string words) { return {'n', {}, std::move(words)}; }
 
 struct Mesh {
     std::vector<Vector> points;

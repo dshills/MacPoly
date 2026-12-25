@@ -907,6 +907,7 @@ void mp_cmd_mesh_positions(mp_scene *scene, mp_mesh_positions_fields fields);
 typedef struct {
     const char *id;
     const char *operation;
+    const char *part; /* optional */
     mp_integers vertices; /* optional */
     mp_integers edges; /* optional */
     mp_integers faces; /* optional */
@@ -919,7 +920,7 @@ typedef struct {
     long face_count;
     long result_count;
 } mp_mesh_edit_result;
-/* Runs one mesh operation, such as extrude or bevel, on part of a mesh. */
+/* Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes. */
 mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields);
 
 typedef struct {
@@ -1296,6 +1297,23 @@ mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_wei
 
 typedef struct {
     const char *skeleton_id;
+    mp_texts bones;
+    mp_integer count; /* optional */
+} mp_rig_reduce_bones_fields;
+typedef struct {
+    long before;
+    long after;
+    long points;
+    const mp_json *removed;
+    const mp_json *shift; /* optional */
+    mp_texts notes;
+    const char *summary;
+} mp_rig_reduce_bones_result;
+/* Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused. */
+mp_rig_reduce_bones_result mp_cmd_rig_reduce_bones(mp_scene *scene, mp_rig_reduce_bones_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
     const char *bone_id;
     const char *parent_bone_id; /* optional */
 } mp_rig_parent_bone_fields;
@@ -1430,6 +1448,7 @@ typedef struct {
     const char *picture; /* JSON, optional */
     mp_number swing; /* optional */
     mp_number stiffness; /* optional */
+    mp_number over_eyes; /* optional */
     mp_color ribbon_color; /* optional */
 } mp_character_hair_fields;
 typedef struct {
@@ -1438,8 +1457,9 @@ typedef struct {
     const mp_json *layers; /* optional */
     mp_number swing; /* optional */
     mp_number stiffness; /* optional */
+    mp_number over_eyes; /* optional */
 } mp_character_hair_result;
-/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. tuft: How long the loose end of a braid is. 1 is the height of the head. */
+/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head. */
 mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
 
 typedef struct {
@@ -1479,7 +1499,7 @@ typedef struct {
     const char *id;
     long triangles;
 } mp_character_ruffle_result;
-/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
+/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), creases (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
 mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields);
 
 typedef struct {
@@ -1501,7 +1521,7 @@ typedef struct {
     mp_texts clips;
     mp_texts notes;
 } mp_character_hands_result;
-/* Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers. */
+/* Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers. */
 mp_character_hands_result mp_cmd_character_hands(mp_scene *scene, mp_character_hands_fields fields);
 
 typedef struct {
@@ -1527,7 +1547,7 @@ mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_d
 typedef struct {
     const char *skeleton_id;
     const char *id; /* optional */
-    const char *strap_set; /* corset, shoulders, belt, thigh, cuffs, boots, optional */
+    const char *strap_set; /* corset, shoulders, belt, thigh, cuffs, bracers, boots, optional */
     const char *strap; /* JSON, optional */
     mp_flag remove; /* optional */
 } mp_character_strap_fields;
@@ -1535,7 +1555,7 @@ typedef struct {
     const mp_json *straps;
     long triangles;
 } mp_character_strap_result;
-/* Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks. */
+/* Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks. */
 mp_character_strap_result mp_cmd_character_strap(mp_scene *scene, mp_character_strap_fields fields);
 
 typedef struct {
@@ -1728,6 +1748,75 @@ typedef struct {
 void mp_cmd_clip_set(mp_scene *scene, mp_clip_set_fields fields);
 
 typedef struct {
+    bool used_in_renders;
+    const mp_json *nodes;
+    const mp_json *links;
+    const char *output_id; /* optional */
+    const char *colors; /* scene, file */
+} mp_composite_get_result;
+/* Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place. */
+mp_composite_get_result mp_cmd_composite_get(mp_scene *scene);
+
+typedef struct {
+    const char *look;
+    mp_texts object_i_ds; /* optional */
+    mp_number distance; /* optional */
+} mp_composite_look_fields;
+/* Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5. */
+void mp_cmd_composite_look(mp_scene *scene, mp_composite_look_fields fields);
+
+typedef struct {
+    const char *node_id;
+    const char *operation;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+    mp_texts object_i_ds; /* optional */
+    mp_texts material_i_ds; /* optional */
+    const char *after_id; /* optional */
+    const char *from_id; /* optional */
+    mp_number x; /* optional */
+    mp_number y; /* optional */
+} mp_composite_add_fields;
+typedef struct {
+    const char *node_id;
+} mp_composite_add_result;
+/* Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings. */
+mp_composite_add_result mp_cmd_composite_add(mp_scene *scene, mp_composite_add_fields fields);
+
+typedef struct {
+    const char *node_id;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+    mp_texts object_i_ds; /* optional */
+    mp_texts material_i_ds; /* optional */
+    mp_number x; /* optional */
+    mp_number y; /* optional */
+} mp_composite_set_fields;
+/* Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers. */
+void mp_cmd_composite_set(mp_scene *scene, mp_composite_set_fields fields);
+
+typedef struct {
+    const char *node_id;
+    const char *name; /* optional */
+    const char *scene_id; /* optional */
+    const char *view_layer_id; /* optional */
+    const char *camera_id; /* optional */
+    const char *image_id; /* optional */
+} mp_composite_source_fields;
+/* Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot. */
+void mp_cmd_composite_source(mp_scene *scene, mp_composite_source_fields fields);
+
+typedef struct {
+    const char *operation;
+    const char *node_id; /* optional */
+    const char *from_id; /* optional */
+    const char *input; /* optional */
+    const char *new_node_id; /* optional */
+} mp_composite_edit_fields;
+/* Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input. */
+void mp_cmd_composite_edit(mp_scene *scene, mp_composite_edit_fields fields);
+
+typedef struct {
     mp_integer offset; /* optional */
     mp_integer count; /* optional */
 } mp_materials_list_fields;
@@ -1775,7 +1864,7 @@ typedef struct {
     const char *name; /* optional */
     const char *settings; /* JSON, optional */
 } mp_material_set_fields;
-/* Renames a material or changes its settings. */
+/* Renames a material or changes its settings. materials.list shows the IDs. */
 void mp_cmd_material_set(mp_scene *scene, mp_material_set_fields fields);
 
 typedef struct {

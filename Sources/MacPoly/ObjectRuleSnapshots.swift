@@ -72,7 +72,7 @@ extension InterfacePicture {
     }
 
     /// Shows the settings of the new rule. Off screen no animation runs, so the panel is moved here if it has not done so by itself.
-    private static func showCard(_ controller: StudioWindowController) async throws {
+    static func showCard(_ controller: StudioWindowController) async throws {
         func all(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(all) }
         try await Task.sleep(for: .milliseconds(600))
         controller.window?.contentView?.layoutSubtreeIfNeeded()

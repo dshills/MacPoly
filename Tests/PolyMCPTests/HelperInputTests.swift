@@ -28,7 +28,7 @@ final class HelperInputTests: XCTestCase {
         let input = FileHandle(fileDescriptor: ends[0], closeOnDealloc: true), agent = FileHandle(fileDescriptor: ends[1], closeOnDealloc: true)
         try agent.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
         if !closesAfterAsking { try agent.close() }
-        async let code = MCPLiveBridgeClient(socketPath: path).pass(from: input.fileDescriptor) { answer in heard.withLock { $0.answers.append(answer) } }
+        async let code = MCPLiveBridgeClient(socketPath: path).pass(from: input.fileDescriptor) { answer in heard.withLock { $0.answers.append(answer) }; return true }
         if closesAfterAsking {
             for _ in 0..<200 where !heard.withLock({ $0.asked }) { try await Task.sleep(for: .milliseconds(50)) }
             XCTAssertTrue(heard.withLock { $0.asked && $0.left == 0 })

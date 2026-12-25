@@ -92,6 +92,8 @@ struct BuildSteps {
         case "collection.add": ["collectionID"]
         case "modifier.add": ["modifierID"]
         case "marker.edit" where step["operation"]?.stringValue == "add": ["markerID"]
+        case "composite.add": ["nodeID"]
+        case "composite.edit" where step["operation"]?.stringValue == "duplicate": ["newNodeID"]
         default: []
         }
         for field in fields {
@@ -100,7 +102,7 @@ struct BuildSteps {
             } else if field.type == "id", let text = step[field.name]?.stringValue {
                 step[field.name] = .string(try id(of: text, as: field.name))
             } else if field.type == "ids", let list = step[field.name]?.arrayValue {
-                step[field.name] = .array(try list.map { item in try item.stringValue.map { .string(try id(of: $0, as: field.name == "collectionIDs" ? "collectionID" : "id")) } ?? item })
+                step[field.name] = .array(try list.map { item in try item.stringValue.map { .string(try id(of: $0, as: ["materialIDs": "materialID", "collectionIDs": "collectionID"][field.name] ?? "id")) } ?? item })
             }
         }
         let known = fields.map(\.name), missing = fields.filter { $0.required && step[$0.name] == nil }.map(\.name)
@@ -165,14 +167,15 @@ struct BuildSteps {
 
     private mutating func name(new field: String, _ given: String?, called name: String?) -> String {
         let id = given.flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
-        let kind = field == "newMaterialID" ? "materialID" : field
+        let kind = ["newMaterialID": "materialID", "newNodeID": "nodeID"][field] ?? field
         for label in [given, name].compactMap({ $0 }) { made[kind, default: [:]][label] = id }
         return id
     }
 
     private func id(of text: String, as field: String) throws -> String {
         if UUID(uuidString: text) != nil { return text }
-        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID", "cameraID": "id", "toObjectID": "id", "toCollectionID": "collectionID", "toClipID": "clipID"][field] ?? field
+        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID", "cameraID": "id", "toObjectID": "id", "toCollectionID": "collectionID", "toClipID": "clipID",
+                    "afterID": "nodeID", "fromID": "nodeID"][field] ?? field
         if let id = made[kind]?[text] { return id }
         let (word, found): (String, [String]) = switch kind {
         case "id": ("object", scene.objects.values.filter { $0.name == text }.map(\.id.uuidString))
@@ -182,6 +185,9 @@ struct BuildSteps {
         case "modifierID": ("modifier", scene.objects.values.flatMap { $0.kind.meshData?.modifiers ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
         case "skeletonID": ("armature", scene.skeletons.values.filter { $0.name == text }.map(\.id.uuidString))
         case "boneID": ("bone", scene.skeletons.values.flatMap(\.joints).filter { $0.name == text }.map(\.id.uuidString))
+        case "nodeID": ("compositing step", scene.compositeGraph.map { graph in graph.nodes.map(\.id).filter { graph.title(of: $0) == text }.map(\.uuidString) } ?? [])
+        case "sceneID": ("scene", (scene.sceneLayout?.scenes ?? []).filter { $0.name == text }.map(\.id.uuidString))
+        case "viewLayerID": ("view layer", (scene.sceneLayout?.scenes ?? []).flatMap(\.layers).filter { $0.name == text }.map(\.id.uuidString))
         case "clipID": ("clip", scene.clips.values.filter { $0.name == text }.map(\.id.uuidString))
         case "markerID": ("marker", Set(scene.clips.values.flatMap { $0.action?.markers ?? [] }.filter { $0.name == text }.map(\.id.uuidString)).sorted())
         case "ownerID": ("object, armature or material", [made["id"]?[text], made["materialID"]?[text]].compactMap { $0 }
@@ -209,10 +215,10 @@ extension MCPToolRegistry {
     static let buildStepSchemas: [MCPToolSchema] = [
         MCPToolSchema(
             name: "build_steps",
-            description: "Run many steps in one call. They become one undo step, and if one is refused, nothing changes. "
-                + "Best for several parts at once, such as walls, a door and windows. Names work wherever a command wants an ID, also for things that earlier steps add. "
+            description: "Run many steps in one call and one undo step. If one is refused, nothing changes. "
+                + "Best for several parts at once. Names work as IDs, also for things that earlier steps add. "
                 + "See build_commands for every command. Lengths are in meters and Y is up. "
-                + #"Example steps: [{"op":"material.add","name":"Oak","settings":{"baseColor":[0.6,0.4,0.2,1],"roughness":0.6}},{"op":"object.add","name":"Top","primitive":"cube"},{"op":"object.transform","id":"Top","translation":[0,0.7,0],"scale":[1.2,0.05,0.7]},{"op":"material.assign","id":"Top","materialID":"Oak"}]"#,
+                + #"Example steps: [{"op":"material.add","name":"Oak","settings":{"baseColor":[0.6,0.4,0.2,1],"roughness":0.6}},{"op":"object.add","name":"Top","primitive":"cube","size":[1.2,0.05,0.7]},{"op":"object.transform","id":"Top","translation":[0,0.7,0]},{"op":"mesh.edit","id":"Top","operation":"bevel","part":"top rim","settings":{"width":0.01}},{"op":"material.assign","id":"Top","materialID":"Oak"}]"#,
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "steps": .object(["type": .string("array"), "minItems": .int(1), "maxItems": .int(Int64(AutomationRegistry.maxCommands)),
                                   "items": .object(["type": .string("object"), "properties": .object(["op": MCPSchemaBuilder.string("Command name.")]),
@@ -223,7 +229,7 @@ extension MCPToolRegistry {
         ),
         MCPToolSchema(
             name: "build_commands",
-            description: "Look up the commands for build_steps. Without names it lists them all. With names it gives their fields. Also knows mesh operations and modifiers, such as bevel.",
+            description: "Look up commands for build_steps. Without names it lists them all, with names it gives their fields. Also knows mesh operations and modifiers, such as bevel.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "names": .object(["type": .string("array"), "items": .object(["type": .string("string")]),
                                   "description": .string("Commands, mesh operations or modifiers to describe in full.")])
@@ -295,6 +301,7 @@ extension MCPToolRegistry {
             }
             reply["unknown"] = .array(near.map { .object(["name": .string(String($0.name.prefix(64))), "closest": .array($0.near.map { .string($0) })]) })
         }
+        if names.contains("composite.add") || names.contains("composite.set") { reply["compositeOperations"] = BuildSteps.description["compositeOperations"] }
         if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
         if names.contains(where: { $0.hasPrefix("material.") || $0 == "objects.material" }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
         if names.contains("textures.combine") { reply["combineSettings"] = BuildSteps.description["combineSettings"] }

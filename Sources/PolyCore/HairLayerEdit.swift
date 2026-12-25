@@ -124,6 +124,7 @@ public extension DocumentSnapshot {
     func drawnStyle(_ cut: LayeredCut, on wearer: ObjectID, from old: HairStyle? = nil) throws -> HairStyle {
         var style = HairStyle(.long, color: old?.color ?? hairColor(of: wearer) ?? HairStyle().color, seed: old?.seed ?? 1)
         (style.swing, style.ribbonColor) = (old?.swing ?? HairSwing(), old?.ribbonColor)
+        style.overEyes = old?.layers == nil ? HairStyle.usualOverEyes : old?.overEyes ?? HairStyle.usualOverEyes
         (style.drawn, style.layers) = (cut, cut.layers(on: try hairHead(of: wearer)))
         return style
     }

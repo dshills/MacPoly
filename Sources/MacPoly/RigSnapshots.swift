@@ -790,6 +790,35 @@ extension InterfacePicture {
         }
     }
 
+    /// A figure with a tail of twelve bones, of which five are enough.
+    private static func fewerBones(light: Bool) -> InterfacePicture {
+        InterfacePicture("fewer-bones" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 900) { controller in
+            let state = controller.macPolyDocument.editorState
+            state.addCharacter(.hero)
+            if state.isPlaying { state.stopPlayback() }
+            guard var rig = state.snapshot.skeletons.values.first, let hips = rig.joints.first(where: { $0.name == "Hips" })?.id else { return try expect(false, "a figure") }
+            var last = hips
+            for i in 1...12 { last = try rig.addBone(name: "Tail.\(i)", parent: last, rest: Transform(translation: i == 1 ? [0, 0, -0.1] : [0, 0.09, 0], rotation: Quatd(axis: [1, 0, 0], angleRadians: i == 1 ? -1.9 : 0.09)), length: 0.09) }
+            try expect(state.commit(.updateSkeleton(skeleton: rig)), "a tail")
+            let model = FewerBonesModel(state), before = rig.joints.count
+            try expect(model.refusal != nil && model.groups.contains { $0.id == "Tail" }, "nothing to do yet")
+            model.mark(hips)
+            try expect(model.problem?.contains("Hips") == true && model.marked.isEmpty, "the reason why the hips stay")
+            model.keep(5, of: "Tail")
+            try await wait("the bones") { !model.isBusy }
+            try expect(model.result?.after == before - 7 && model.gone.count == 7, "five bones of the tail")
+            // Edits of one event would be undone together.
+            try await nextEvent()
+            try expect(model.apply() && state.committedSnapshot.skeletons[rig.id]?.joints.count == before - 7, "fewer bones")
+            try await nextEvent()
+            state.performUndo()
+            try expect(state.committedSnapshot.skeletons[rig.id]?.joints.count == before, "one undo step")
+            model.refresh()
+            try await wait("the bones again") { !model.isBusy }
+            panel(FewerBonesView(model: model) {}, light: light).orderFront(nil)
+        }
+    }
+
     private static func panel(_ view: some View, light: Bool) -> NSWindow {
         let host = NSHostingController(rootView: view), window = NSWindow(contentViewController: host)
         window.styleMask = [.borderless]
@@ -800,11 +829,44 @@ extension InterfacePicture {
         return window
     }
 
-    /// A popover of the HUD in a window of its own.
-    private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
+    /// Three poses of one bone, with the playhead on the middle one.
+    private static func keyedPose(_ state: DocumentEditorState) async throws {
+        guard let rig = state.rig.rig(state), let bone = rig.joints.last else { throw CheckFailure(description: "No armature") }
+        let clip = AnimationClip(name: "Wave", endFrame: 36), rest = bone.restLocalTransform.rotation
+        let keys: [DocumentCommand] = [(0, 0.0), (12, 40), (24, 10)].map { frame, angle in
+            .insertKeyframe(clipID: clip.id, target: .jointRotation(rig.id, bone.id), keyframe: Keyframe(tick: clip.tick(atFrame: frame), value: .quat(rest * Quatd(axis: [1, 0, 0], angleDegrees: angle))),
+                            replaceExisting: true)
+        }
+        try expect(state.commit(.batch(commands: [.createClip(clip: clip)] + keys, label: "Key Pose")), "three poses")
+        // What happens in one event is one undo step, so the poses and the drag need one each.
+        try await nextEvent()
+        state.currentFrame = 12
+        state.reevaluateScene()
+
+        // One drag back and forth: live on the way, one undo step at the end, and nothing at all when it ends in the middle.
+        func shown() -> KeyframeValue? { state.snapshot.clips[clip.id]?.tracks.first?.keyframes.first { $0.tick == clip.tick(atFrame: 12) }?.value }
+        let start = shown(), revision = state.committedSnapshot.semanticHash()
+        state.rig.shape(0.8, editor: state)
+        let pushed = shown()
+        state.rig.shape(-0.8, editor: state)
+        try expect(pushed != start && shown() != start && shown() != pushed && state.committedSnapshot.semanticHash() == revision, "the slider shows the result before it is stored")
+        state.rig.shape(0.8, editor: state)
+        try expect(shown() == pushed, "every step starts from the pose at the start of the drag")
+        state.rig.endLive(editor: state)
+        try expect(state.committedSnapshot.semanticHash() != revision, "the end of the drag is stored")
+        try await nextEvent()
+        state.performUndo()
+        try expect(state.committedSnapshot.semanticHash() == revision, "one undo step for the whole drag")
+        state.rig.shape(0.5, editor: state)
+        state.rig.shape(0, editor: state)
+        state.rig.endLive(editor: state)
+        try expect(state.committedSnapshot.semanticHash() == revision && !state.hasActivePreview, "the middle changes nothing")
+    }
+
+    private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) async throws -> Void) -> InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
             let (state, _) = try await rigged(controller)
-            try prepare(state)
+            try await prepare(state)
             show(kind, state, light: light, at: NSPoint(x: 30, y: 20))
         }
     }
@@ -864,6 +926,7 @@ extension InterfacePicture {
                     _ = state.commit(made.command)
                 },
                 moveTransfer(light: light, bones: false),
+                fewerBones(light: light),
                 emptyMoveTransfer(light: light),
                 detailedMoveTransfer(light: light),
                 videoMoveTransfer(light: light),
@@ -919,6 +982,8 @@ extension InterfacePicture {
                 },
                 rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
                 rigPanel("between", .between, light: light) { _ in },
+                rigPanel("shape", .shape, light: light, keyedPose),
+                rigPanel("shape-empty", .shape, light: light) { _ in },
                 rigPanel("tools", .tools, light: light) { $0.rig.startWeights(editor: $0) }
             ]
         }

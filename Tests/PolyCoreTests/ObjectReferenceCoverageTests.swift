@@ -31,7 +31,7 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         "locked until the assembly refreshes (protectCADParts)": ["CADLink.Part.id", "CADLink.Pose.id"],
         "refuses the deletion": ["ObjectConstraintKind.childOf", "ObjectConstraintKind.followCurve", "ActionSlot.source", "ActionSlot.target",
                                  "BoneTarget.object", "BoneRelation.Kind.splineIK"],
-        "stays on purpose, and the panel names what is gone": ["GasEmitter.objectID", "GasObstacle.objectID", "ShaderNodeMaps.Surface.objectID"],
+        "stays on purpose, and the panel names what is gone": ["GasEmitter.objectID", "GasObstacle.objectID", "ShaderNodeMaps.Surface.objectID", "CompositeSource.render"],
         "stays, so that a bake knows what it was made from and says when that is gone (OldBake)": ["BakeRecord.Source.object"],
         "the rule goes too, or the object is let go first (removeLinks, BoneAttachmentMotion.releasing)": ["BoneLink.characterID"],
         "stays, so that the library link knows what it brought in": ["LibraryRecord.localID"],
