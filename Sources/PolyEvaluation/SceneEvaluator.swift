@@ -282,6 +282,7 @@ public final class SceneEvaluator: Sendable {
     private let scheduler: MeshBranchScheduler
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
     private let meshMotions = MeshMotionPlayback()
+    private let roundedMeshes = RoundedMeshes()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
                 maxConcurrentBranches: Int = 8, resourceBroker: ResourceBroker = .shared,
@@ -1269,7 +1270,13 @@ public final class SceneEvaluator: Sendable {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData?.skippingMissingTargets(in: snapshot),
               let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
         let sculpt = snapshot.sculpts[meshData.meshID]
-        let baseMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
+        let ownMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
+        // Drawn cloth and skin take shadow as round shapes, however few faces they have.
+        func slots(_ fits: (AnimeLook) -> Bool) -> Set<UInt32> {
+            Set(meshData.materialSlots.enumerated().compactMap { slot, id in id.flatMap { snapshot.materials[$0]?.anime }.map(fits) == true ? UInt32(slot) : nil })
+        }
+        let round = slots(\.roundFaces)
+        let baseMesh = round.isEmpty ? ownMesh : roundedMeshes.mesh(ownMesh, slots: round, marked: slots(\.sharpLines))
 
         // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
         let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }
@@ -1330,7 +1337,7 @@ public final class SceneEvaluator: Sendable {
             }
         } else {
             effectiveBaseMesh = baseMesh
-            if meshData.modifiers.isEmpty, meshData.geometryGraph == nil, snapshot.grooms[oid] == nil { positionKey = motionKeys[oid] }
+            if meshData.modifiers.isEmpty, meshData.geometryGraph == nil, snapshot.grooms[oid] == nil { positionKey = motionKeys[oid].map { baseMesh === ownMesh ? $0 : $0 + ":round" } }
         }
 
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache

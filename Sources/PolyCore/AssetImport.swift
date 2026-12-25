@@ -88,7 +88,7 @@ public struct AssetImport: Sendable {
         }
         var before = destination, notes = [String]()
         if method == .link, let index = destination.libraryLinks.firstIndex(where: { $0.sourceID == source.documentID && $0.asset == target }) {
-            let link = destination.libraryLinks[index], extract = try AssetExtract(target, from: source)
+            let link = destination.libraryLinks[index], extract = try AssetExtract(target, from: source, leaving: link.figuresWithoutCarrier())
             if target.kind == .material, destination.materials[link.localID(MaterialID(target.id))] != nil {
                 let id = link.localID(MaterialID(target.id))
                 try self.init(before: destination, after: destination, label: "Use “\(extract.name)”", object: nil, material: id,

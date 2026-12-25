@@ -415,6 +415,56 @@ class Tools:
         """
         return self._run('material_relief', {"materials": materials, "turn": turn})
 
+    def material_anime(self, *, action: Literal["set", "remove", "inspect"], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, again: bool | None = None, back_light: bool | None = None, borders: bool | None = None, bounce: float | None = None, calm: float | None = None, contact: float | None = None, contact_size: float | None = None, fade: float | None = None, figures: Sequence[str] | None = None, fold_shade: float | None = None, fold_size: float | None = None, folds: float | None = None, frame: float | None = None, glow: float | None = None, gradient: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, inner_tint: float | None = None, lamp_light: float | None = None, line: float | None = None, materials: Sequence[str] | None = None, own_hue: float | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "eyes", "hair", "leather", "wood", "metal", "scenery", "stone", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, round_faces: bool | None = None, seam_lines: bool | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, sharp_lines: bool | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, speckle: float | None = None, speckle_size: float | None = None, tones: int | None = None, wear: float | None = None, wear_size: float | None = None) -> Any:
+        """Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
+
+        action: Operation
+        accent_color: The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+        accent_edge: Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
+        again: With figures and set: start afresh on parts that are drawn already.
+        back_light: A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light.
+        borders: Draw a line where this material meets another one on the same object. Both materials have to allow it.
+        bounce: Warm light from the ground on the shadow side. From 0.0 to 1.0.
+        calm: Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
+        contact: Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
+        contact_size: How far the soft shade reaches, in meters. From 0.001 to 10.0.
+        fade: Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
+        figures: Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+        fold_shade: Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
+        fold_size: How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
+        folds: How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
+        frame: How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+        glow: Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+        gradient: A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
+        ink_color: The color of the lines. Linear red, green and blue, 0 to 1.
+        inner_line: Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
+        inner_tint: 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
+        lamp_light: How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+        line: Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
+        materials: The materials to change or look at.
+        own_hue: How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0.
+        paper: A quiet, uneven pigment as on paper. From 0.0 to 1.0.
+        preset: Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights.
+        received_shadow: How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
+        rim: A bright edge on the side away from the main light. From 0.0 to 1.0.
+        rim_width: How far the rim light reaches in. From 0.0 to 1.0.
+        round_faces: Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is.
+        seam_lines: Draw an inner line along every edge that is marked as a seam.
+        shadow_color: The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+        shadow_edge: Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
+        sharp_lines: Draw an inner line along every edge that is marked as sharp.
+        shine: Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.
+        shine_size: How large the spot or how wide the band is. From 0.0 to 1.0.
+        shine_strength: How bright the stepped shine is. From 0.0 to 1.0.
+        softness: 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
+        speckle: Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+        speckle_size: How large one fleck is, in meters. From 0.0001 to 10.0.
+        tones: 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+        wear: Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+        wear_size: How wide the worn edge is, in meters. From 0.0001 to 10.0.
+        """
+        return self._run('material_anime', {"action": action, "accentColor": accent_color, "accentEdge": accent_edge, "again": again, "backLight": back_light, "borders": borders, "bounce": bounce, "calm": calm, "contact": contact, "contactSize": contact_size, "fade": fade, "figures": figures, "foldShade": fold_shade, "foldSize": fold_size, "folds": folds, "frame": frame, "glow": glow, "gradient": gradient, "inkColor": ink_color, "innerLine": inner_line, "innerTint": inner_tint, "lampLight": lamp_light, "line": line, "materials": materials, "ownHue": own_hue, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "roundFaces": round_faces, "seamLines": seam_lines, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "sharpLines": sharp_lines, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "speckle": speckle, "speckleSize": speckle_size, "tones": tones, "wear": wear, "wearSize": wear_size})
+
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
 
@@ -903,7 +953,7 @@ class Tools:
         """
         return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
-    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
@@ -911,6 +961,7 @@ class Tools:
         build: Proportions to begin with. Default hero.
         detail: lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.
         expressions: Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
+        face_style: natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.
         fps: Frames per second of the clips. Default 30.
         head: Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
         height: Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -922,7 +973,7 @@ class Tools:
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
     def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
@@ -992,6 +1043,45 @@ class Tools:
         trim: The color of collars, cuffs, soles and hat bands.
         """
         return self._run('character_dress', {"character": character, "color": color, "length": length, "looseness": looseness, "outfit": outfit, "pieces": pieces, "replace": replace, "sleeves": sleeves, "takeOff": take_off, "triangles": triangles, "trim": trim})
+
+    def character_face(self, *, character: str, amount: float | None = None, blush: float | None = None, brow_arch: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lash_tips: float | None = None, lashes: float | None = None, lip_color: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, lower_lashes: float | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_shade: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
+        """Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+
+        character: Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+        amount: How strong the look is, 0 to 1. Default 1.
+        blush: -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+        brow_arch: -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+        brow_height: -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+        brow_thickness: -1 to 1, 0 is the plain style. Thinner or stronger brows.
+        brow_tilt: -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+        cheeks: -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+        chin: -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+        eye_height: -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+        eye_level: -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+        eye_spacing: -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+        eye_tilt: -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+        eye_width: -1 to 1, 0 is the plain style. Narrower or wider eyes.
+        face_length: -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+        face_width: -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+        highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
+        iris: -1 to 1, 0 is the plain style. A smaller or larger iris.
+        jaw: -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+        lash_tips: -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+        lashes: -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+        lip_color: -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+        lips: -1 to 1, 0 is the plain style. A thin line, or full lips.
+        look: An expression, set with the face sliders. calm puts every slider back to its middle.
+        lower_lashes: -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+        mouth_level: -1 to 1, 0 is the plain style. The mouth lower or higher.
+        mouth_width: -1 to 1, 0 is the plain style. A smaller or wider mouth.
+        nose_level: -1 to 1, 0 is the plain style. The nose lower or higher.
+        nose_shade: -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+        nose_size: -1 to 1, 0 is the plain style. A smaller or larger nose.
+        preset: A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.
+        reset: True starts from the plain style before the settings below are used. Default false: what is not named stays.
+        upper_lid: -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+        """
+        return self._run('character_face', {"character": character, "amount": amount, "blush": blush, "browArch": brow_arch, "browHeight": brow_height, "browThickness": brow_thickness, "browTilt": brow_tilt, "cheeks": cheeks, "chin": chin, "eyeHeight": eye_height, "eyeLevel": eye_level, "eyeSpacing": eye_spacing, "eyeTilt": eye_tilt, "eyeWidth": eye_width, "faceLength": face_length, "faceWidth": face_width, "highlight": highlight, "iris": iris, "jaw": jaw, "lashTips": lash_tips, "lashes": lashes, "lipColor": lip_color, "lips": lips, "look": look, "lowerLashes": lower_lashes, "mouthLevel": mouth_level, "mouthWidth": mouth_width, "noseLevel": nose_level, "noseShade": nose_shade, "noseSize": nose_size, "preset": preset, "reset": reset, "upperLid": upper_lid})
 
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
@@ -1482,7 +1572,7 @@ class Tools:
         """
         return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "on": on, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
 
-    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
+    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, line_weight: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 
         action: fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.
@@ -1490,6 +1580,7 @@ class Tools:
         color: sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.
         face_i_ds: Color only these faces. Works with one object.
         hardness: For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
+        line_weight: 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
         mirror: For stroke: paint the other side too, across the object's X axis (default false).
         mode: For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint).
         palette_color: Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
@@ -1498,7 +1589,7 @@ class Tools:
         strength: For stroke: 0 to 1 (default 1).
         whole_faces: For stroke: give each face one flat color, the usual low-poly look (default false).
         """
-        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
+        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "lineWeight": line_weight, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, add_new: bool | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, earlier: Literal["add", "replace"] | None = None, edited_here: Literal["ask", "keep", "replace"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
@@ -2700,12 +2791,13 @@ class Tools:
         """
         return self._run('add_area_light', {"castsShadows": casts_shadows, "color": color, "height": height, "intensity": intensity, "name": name, "position": position, "range": range, "target": target, "width": width})
 
-    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
+    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_spread: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour", "storybook"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, ssao_surroundings_only: bool | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
         """Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.
 
         anamorphic_glare: Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
         bloom_enabled: Enable linear HDR physically-based bloom.
         bloom_intensity: Bloom blend strength [0..2].
+        bloom_spread: How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
         bloom_threshold: Linear HDR luminance threshold for bloom [0.1..10].
         chromatic_aberration: Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
         color_look: V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').
@@ -2717,10 +2809,11 @@ class Tools:
         ssao_enabled: Enable real-time depth-based Screen-Space Ambient Occlusion.
         ssao_intensity: SSAO strength [0..2].
         ssao_radius: SSAO world-space hemisphere radius in meters [0.05..4].
+        ssao_surroundings_only: Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do.
         tone_mapper: View transform / filmic tone mapper (default 'aces').
         vignette_intensity: Subtle radial studio vignette [0..1].
         """
-        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "realisticSurfaces": realistic_surfaces, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
+        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomSpread": bloom_spread, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "realisticSurfaces": realistic_surfaces, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "ssaoSurroundingsOnly": ssao_surroundings_only, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
 
     def mesh_auto_repair(self, *, object: str, fill_holes: bool | None = None, max_hole_edges: int | None = None, recalculate_normals: bool | None = None, weld_tolerance: float | None = None) -> Any:
         """One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals.

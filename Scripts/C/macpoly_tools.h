@@ -680,6 +680,102 @@ static inline mp_tool_reply mp_tool_material_relief(mp_scene *scene, mp_tool_mat
 }
 
 typedef struct {
+    const char *action; /* Required. Operation One of: set, remove, inspect. */
+    mp_doubles accent_color; /* The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
+    mp_number accent_edge; /* Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
+    mp_flag again; /* With figures and set: start afresh on parts that are drawn already. */
+    mp_flag back_light; /* A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light. */
+    mp_flag borders; /* Draw a line where this material meets another one on the same object. Both materials have to allow it. */
+    mp_number bounce; /* Warm light from the ground on the shadow side. From 0.0 to 1.0. */
+    mp_number calm; /* Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
+    mp_number contact; /* Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0. */
+    mp_number contact_size; /* How far the soft shade reaches, in meters. From 0.001 to 10.0. */
+    mp_number fade; /* Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
+    mp_texts figures; /* Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
+    mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
+    mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
+    mp_number folds; /* How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
+    mp_number frame; /* How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
+    mp_number glow; /* Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
+    mp_number gradient; /* A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
+    mp_doubles ink_color; /* The color of the lines. Linear red, green and blue, 0 to 1. */
+    mp_number inner_line; /* Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
+    mp_number inner_tint; /* 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
+    mp_number lamp_light; /* How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
+    mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
+    mp_texts materials; /* The materials to change or look at. */
+    mp_number own_hue; /* How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0. */
+    mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
+    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat. */
+    mp_number received_shadow; /* How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
+    mp_number rim; /* A bright edge on the side away from the main light. From 0.0 to 1.0. */
+    mp_number rim_width; /* How far the rim light reaches in. From 0.0 to 1.0. */
+    mp_flag round_faces; /* Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is. */
+    mp_flag seam_lines; /* Draw an inner line along every edge that is marked as a seam. */
+    mp_doubles shadow_color; /* The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
+    mp_number shadow_edge; /* Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. */
+    mp_flag sharp_lines; /* Draw an inner line along every edge that is marked as sharp. */
+    const char *shine; /* Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal. */
+    mp_number shine_size; /* How large the spot or how wide the band is. From 0.0 to 1.0. */
+    mp_number shine_strength; /* How bright the stepped shine is. From 0.0 to 1.0. */
+    mp_number softness; /* 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. */
+    mp_number speckle; /* Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. */
+    mp_number speckle_size; /* How large one fleck is, in meters. From 0.0001 to 10.0. */
+    mp_integer tones; /* 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
+    mp_number wear; /* Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. */
+    mp_number wear_size; /* How wide the worn edge is, in meters. From 0.0001 to 10.0. */
+} mp_tool_material_anime_settings;
+/* Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
+static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_material_anime_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_numbers(&w, "accentColor", settings.accent_color);
+    mp_set_number(&w, "accentEdge", settings.accent_edge);
+    mp_set_flag(&w, "again", settings.again);
+    mp_set_flag(&w, "backLight", settings.back_light);
+    mp_set_flag(&w, "borders", settings.borders);
+    mp_set_number(&w, "bounce", settings.bounce);
+    mp_set_number(&w, "calm", settings.calm);
+    mp_set_number(&w, "contact", settings.contact);
+    mp_set_number(&w, "contactSize", settings.contact_size);
+    mp_set_number(&w, "fade", settings.fade);
+    mp_set_texts(&w, "figures", settings.figures);
+    mp_set_number(&w, "foldShade", settings.fold_shade);
+    mp_set_number(&w, "foldSize", settings.fold_size);
+    mp_set_number(&w, "folds", settings.folds);
+    mp_set_number(&w, "frame", settings.frame);
+    mp_set_number(&w, "glow", settings.glow);
+    mp_set_number(&w, "gradient", settings.gradient);
+    mp_set_numbers(&w, "inkColor", settings.ink_color);
+    mp_set_number(&w, "innerLine", settings.inner_line);
+    mp_set_number(&w, "innerTint", settings.inner_tint);
+    mp_set_number(&w, "lampLight", settings.lamp_light);
+    mp_set_number(&w, "line", settings.line);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_number(&w, "ownHue", settings.own_hue);
+    mp_set_number(&w, "paper", settings.paper);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_number(&w, "receivedShadow", settings.received_shadow);
+    mp_set_number(&w, "rim", settings.rim);
+    mp_set_number(&w, "rimWidth", settings.rim_width);
+    mp_set_flag(&w, "roundFaces", settings.round_faces);
+    mp_set_flag(&w, "seamLines", settings.seam_lines);
+    mp_set_numbers(&w, "shadowColor", settings.shadow_color);
+    mp_set_number(&w, "shadowEdge", settings.shadow_edge);
+    mp_set_flag(&w, "sharpLines", settings.sharp_lines);
+    mp_set_text(&w, "shine", settings.shine);
+    mp_set_number(&w, "shineSize", settings.shine_size);
+    mp_set_number(&w, "shineStrength", settings.shine_strength);
+    mp_set_number(&w, "softness", settings.softness);
+    mp_set_number(&w, "speckle", settings.speckle);
+    mp_set_number(&w, "speckleSize", settings.speckle_size);
+    mp_set_integer(&w, "tones", settings.tones);
+    mp_set_number(&w, "wear", settings.wear);
+    mp_set_number(&w, "wearSize", settings.wear_size);
+    return mp_tool(scene, "material_anime", mp_end(&w));
+}
+
+typedef struct {
     const char *search; /* Words that the node's name, purpose or group must contain. */
 } mp_tool_material_nodes_catalog_settings;
 /* List every material node with its purpose, sockets, settings, ranges and choices. */
@@ -1528,6 +1624,7 @@ typedef struct {
     const char *colors; /* JSON. */
     const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
+    const char *face_style; /* natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1548,6 +1645,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
     mp_set_json(&w, "colors", settings.colors);
     mp_set_text(&w, "detail", settings.detail);
     mp_set_flag(&w, "expressions", settings.expressions);
+    mp_set_text(&w, "faceStyle", settings.face_style);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1677,6 +1775,80 @@ static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_cha
     mp_set_integer(&w, "triangles", settings.triangles);
     mp_set_text(&w, "trim", settings.trim);
     return mp_tool(scene, "character_dress", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
+    mp_number amount; /* How strong the look is, 0 to 1. Default 1. */
+    mp_number blush; /* -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
+    mp_number brow_arch; /* -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
+    mp_number brow_height; /* -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
+    mp_number brow_thickness; /* -1 to 1, 0 is the plain style. Thinner or stronger brows. */
+    mp_number brow_tilt; /* -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
+    mp_number cheeks; /* -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
+    mp_number chin; /* -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
+    mp_number eye_height; /* -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
+    mp_number eye_level; /* -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
+    mp_number eye_spacing; /* -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
+    mp_number eye_tilt; /* -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
+    mp_number eye_width; /* -1 to 1, 0 is the plain style. Narrower or wider eyes. */
+    mp_number face_length; /* -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
+    mp_number face_width; /* -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
+    mp_number highlight; /* -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris. */
+    mp_number iris; /* -1 to 1, 0 is the plain style. A smaller or larger iris. */
+    mp_number jaw; /* -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
+    mp_number lash_tips; /* -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
+    mp_number lashes; /* -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
+    mp_number lip_color; /* -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
+    mp_number lips; /* -1 to 1, 0 is the plain style. A thin line, or full lips. */
+    const char *look; /* An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce. */
+    mp_number lower_lashes; /* -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
+    mp_number mouth_level; /* -1 to 1, 0 is the plain style. The mouth lower or higher. */
+    mp_number mouth_width; /* -1 to 1, 0 is the plain style. A smaller or wider mouth. */
+    mp_number nose_level; /* -1 to 1, 0 is the plain style. The nose lower or higher. */
+    mp_number nose_shade; /* -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
+    mp_number nose_size; /* -1 to 1, 0 is the plain style. A smaller or larger nose. */
+    const char *preset; /* A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle. */
+    mp_flag reset; /* True starts from the plain style before the settings below are used. Default false: what is not named stays. */
+    mp_number upper_lid; /* -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
+} mp_tool_character_face_settings;
+/* Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
+static inline mp_tool_reply mp_tool_character_face(mp_scene *scene, mp_tool_character_face_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_number(&w, "blush", settings.blush);
+    mp_set_number(&w, "browArch", settings.brow_arch);
+    mp_set_number(&w, "browHeight", settings.brow_height);
+    mp_set_number(&w, "browThickness", settings.brow_thickness);
+    mp_set_number(&w, "browTilt", settings.brow_tilt);
+    mp_set_number(&w, "cheeks", settings.cheeks);
+    mp_set_number(&w, "chin", settings.chin);
+    mp_set_number(&w, "eyeHeight", settings.eye_height);
+    mp_set_number(&w, "eyeLevel", settings.eye_level);
+    mp_set_number(&w, "eyeSpacing", settings.eye_spacing);
+    mp_set_number(&w, "eyeTilt", settings.eye_tilt);
+    mp_set_number(&w, "eyeWidth", settings.eye_width);
+    mp_set_number(&w, "faceLength", settings.face_length);
+    mp_set_number(&w, "faceWidth", settings.face_width);
+    mp_set_number(&w, "highlight", settings.highlight);
+    mp_set_number(&w, "iris", settings.iris);
+    mp_set_number(&w, "jaw", settings.jaw);
+    mp_set_number(&w, "lashTips", settings.lash_tips);
+    mp_set_number(&w, "lashes", settings.lashes);
+    mp_set_number(&w, "lipColor", settings.lip_color);
+    mp_set_number(&w, "lips", settings.lips);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_number(&w, "lowerLashes", settings.lower_lashes);
+    mp_set_number(&w, "mouthLevel", settings.mouth_level);
+    mp_set_number(&w, "mouthWidth", settings.mouth_width);
+    mp_set_number(&w, "noseLevel", settings.nose_level);
+    mp_set_number(&w, "noseShade", settings.nose_shade);
+    mp_set_number(&w, "noseSize", settings.nose_size);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_flag(&w, "reset", settings.reset);
+    mp_set_number(&w, "upperLid", settings.upper_lid);
+    return mp_tool(scene, "character_face", mp_end(&w));
 }
 
 typedef struct {
@@ -2567,6 +2739,7 @@ typedef struct {
     mp_vector color; /* sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
     mp_integers face_i_ds; /* Color only these faces. Works with one object. */
     mp_number hardness; /* For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
+    mp_number line_weight; /* 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color. */
     mp_flag mirror; /* For stroke: paint the other side too, across the object's X axis (default false). */
     const char *mode; /* For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth. */
     const char *palette_color; /* Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
@@ -2583,6 +2756,7 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
     mp_set_vector(&w, "color", settings.color);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_number(&w, "hardness", settings.hardness);
+    mp_set_number(&w, "lineWeight", settings.line_weight);
     mp_set_flag(&w, "mirror", settings.mirror);
     mp_set_text(&w, "mode", settings.mode);
     mp_set_text(&w, "paletteColor", settings.palette_color);
@@ -4648,9 +4822,10 @@ typedef struct {
     mp_number anamorphic_glare; /* Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
     mp_flag bloom_enabled; /* Enable linear HDR physically-based bloom. */
     mp_number bloom_intensity; /* Bloom blend strength [0..2]. */
+    mp_number bloom_spread; /* How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern. */
     mp_number bloom_threshold; /* Linear HDR luminance threshold for bloom [0.1..10]. */
     mp_number chromatic_aberration; /* Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
-    const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour. */
+    const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook. */
     mp_number exposure_stops; /* Optional camera exposure compensation in EV stops [-6..6]. */
     mp_number film_grain; /* Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
     mp_flag fxaa_enabled; /* Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
@@ -4659,6 +4834,7 @@ typedef struct {
     mp_flag ssao_enabled; /* Enable real-time depth-based Screen-Space Ambient Occlusion. */
     mp_number ssao_intensity; /* SSAO strength [0..2]. */
     mp_number ssao_radius; /* SSAO world-space hemisphere radius in meters [0.05..4]. */
+    mp_flag ssao_surroundings_only; /* Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do. */
     const char *tone_mapper; /* View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral. */
     mp_number vignette_intensity; /* Subtle radial studio vignette [0..1]. */
 } mp_tool_configure_post_process_settings;
@@ -4668,6 +4844,7 @@ static inline mp_tool_reply mp_tool_configure_post_process(mp_scene *scene, mp_t
     mp_set_number(&w, "anamorphicGlare", settings.anamorphic_glare);
     mp_set_flag(&w, "bloomEnabled", settings.bloom_enabled);
     mp_set_number(&w, "bloomIntensity", settings.bloom_intensity);
+    mp_set_number(&w, "bloomSpread", settings.bloom_spread);
     mp_set_number(&w, "bloomThreshold", settings.bloom_threshold);
     mp_set_number(&w, "chromaticAberration", settings.chromatic_aberration);
     mp_set_text(&w, "colorLook", settings.color_look);
@@ -4679,6 +4856,7 @@ static inline mp_tool_reply mp_tool_configure_post_process(mp_scene *scene, mp_t
     mp_set_flag(&w, "ssaoEnabled", settings.ssao_enabled);
     mp_set_number(&w, "ssaoIntensity", settings.ssao_intensity);
     mp_set_number(&w, "ssaoRadius", settings.ssao_radius);
+    mp_set_flag(&w, "ssaoSurroundingsOnly", settings.ssao_surroundings_only);
     mp_set_text(&w, "toneMapper", settings.tone_mapper);
     mp_set_number(&w, "vignetteIntensity", settings.vignette_intensity);
     return mp_tool(scene, "configure_post_process", mp_end(&w));

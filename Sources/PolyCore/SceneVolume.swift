@@ -341,8 +341,9 @@ extension DocumentSnapshot {
     public var volumeBytes: Int { volumeBakes.values.reduce(0) { $0 + $1.byteCount } }
 
     /// What playback runs through without a clip: two seconds from frame 0, and every baked frame before and after them.
+    /// Faces that blink get ten seconds, because the first blink can take longer than two.
     public var framesWithoutClip: Range<Int> {
-        volumeBakes.values.reduce(0..<48) { min($0.lowerBound, $1.startFrame)..<max($0.upperBound, $1.startFrame + $1.frameCount) }
+        volumeBakes.values.reduce(0..<(hasBlinking ? 240 : 48)) { min($0.lowerBound, $1.startFrame)..<max($0.upperBound, $1.startFrame + $1.frameCount) }
     }
 
     /// The frame to show without a clip, after `count` frames of playback from `start`. It loops.

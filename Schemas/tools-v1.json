@@ -1689,6 +1689,239 @@
       "summary" : "Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit."
     },
     {
+      "changes" : true,
+      "name" : "material_anime",
+      "settings" : {
+        "properties" : {
+          "accentColor" : {
+            "description" : "The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "accentEdge" : {
+            "description" : "Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "again" : {
+            "description" : "With figures and set: start afresh on parts that are drawn already.",
+            "type" : "boolean"
+          },
+          "backLight" : {
+            "description" : "A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light.",
+            "type" : "boolean"
+          },
+          "borders" : {
+            "description" : "Draw a line where this material meets another one on the same object. Both materials have to allow it.",
+            "type" : "boolean"
+          },
+          "bounce" : {
+            "description" : "Warm light from the ground on the shadow side. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "calm" : {
+            "description" : "Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "contact" : {
+            "description" : "Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.",
+            "type" : "number"
+          },
+          "contactSize" : {
+            "description" : "How far the soft shade reaches, in meters. From 0.001 to 10.0.",
+            "type" : "number"
+          },
+          "fade" : {
+            "description" : "Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.",
+            "type" : "number"
+          },
+          "figures" : {
+            "description" : "Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "foldShade" : {
+            "description" : "Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "foldSize" : {
+            "description" : "How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.",
+            "type" : "number"
+          },
+          "folds" : {
+            "description" : "How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "glow" : {
+            "description" : "Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.",
+            "type" : "number"
+          },
+          "gradient" : {
+            "description" : "A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "inkColor" : {
+            "description" : "The color of the lines. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "innerLine" : {
+            "description" : "Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "innerTint" : {
+            "description" : "0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "lampLight" : {
+            "description" : "How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.",
+            "type" : "number"
+          },
+          "line" : {
+            "description" : "Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.",
+            "type" : "number"
+          },
+          "materials" : {
+            "description" : "The materials to change or look at.",
+            "items" : {
+              "description" : "Material name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "ownHue" : {
+            "description" : "How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "paper" : {
+            "description" : "A quiet, uneven pigment as on paper. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "preset" : {
+            "description" : "Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights.",
+            "enum" : [
+              "cloth",
+              "skin",
+              "face",
+              "eyes",
+              "hair",
+              "leather",
+              "wood",
+              "metal",
+              "scenery",
+              "stone",
+              "flat"
+            ],
+            "type" : "string"
+          },
+          "receivedShadow" : {
+            "description" : "How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "rim" : {
+            "description" : "A bright edge on the side away from the main light. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "rimWidth" : {
+            "description" : "How far the rim light reaches in. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "roundFaces" : {
+            "description" : "Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is.",
+            "type" : "boolean"
+          },
+          "seamLines" : {
+            "description" : "Draw an inner line along every edge that is marked as a seam.",
+            "type" : "boolean"
+          },
+          "shadowColor" : {
+            "description" : "The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "shadowEdge" : {
+            "description" : "Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "sharpLines" : {
+            "description" : "Draw an inner line along every edge that is marked as sharp.",
+            "type" : "boolean"
+          },
+          "shine" : {
+            "description" : "Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.",
+            "enum" : [
+              "none",
+              "spot",
+              "band",
+              "metal"
+            ],
+            "type" : "string"
+          },
+          "shineSize" : {
+            "description" : "How large the spot or how wide the band is. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "shineStrength" : {
+            "description" : "How bright the stepped shine is. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "softness" : {
+            "description" : "0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "speckle" : {
+            "description" : "Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "speckleSize" : {
+            "description" : "How large one fleck is, in meters. From 0.0001 to 10.0.",
+            "type" : "number"
+          },
+          "tones" : {
+            "description" : "1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.",
+            "type" : "integer"
+          },
+          "wear" : {
+            "description" : "Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "wearSize" : {
+            "description" : "How wide the worn edge is, in meters. From 0.0001 to 10.0.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step."
+    },
+    {
       "changes" : false,
       "name" : "material_nodes_catalog",
       "settings" : {
@@ -4323,8 +4556,24 @@
                 "description" : "Color of the eyes, such as #c98a5e.",
                 "type" : "string"
               },
+              "glints" : {
+                "description" : "Color of the glints, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
               "hair" : {
                 "description" : "Color of the hair, such as #c98a5e.",
+                "type" : "string"
+              },
+              "irisRims" : {
+                "description" : "Color of the irisrims, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lashes" : {
+                "description" : "Color of the lashes, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lines" : {
+                "description" : "Color of the lines, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "lips" : {
@@ -4367,6 +4616,14 @@
           "expressions" : {
             "description" : "Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.",
             "type" : "boolean"
+          },
+          "faceStyle" : {
+            "description" : "natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.",
+            "enum" : [
+              "natural",
+              "anime"
+            ],
+            "type" : "string"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
@@ -4790,6 +5047,161 @@
         "type" : "object"
       },
       "summary" : "Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "character_face",
+      "settings" : {
+        "properties" : {
+          "amount" : {
+            "description" : "How strong the look is, 0 to 1. Default 1.",
+            "type" : "number"
+          },
+          "blush" : {
+            "description" : "-1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.",
+            "type" : "number"
+          },
+          "browArch" : {
+            "description" : "-1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.",
+            "type" : "number"
+          },
+          "browHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.",
+            "type" : "number"
+          },
+          "browThickness" : {
+            "description" : "-1 to 1, 0 is the plain style. Thinner or stronger brows.",
+            "type" : "number"
+          },
+          "browTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.",
+            "type" : "number"
+          },
+          "character" : {
+            "description" : "Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.",
+            "type" : "string"
+          },
+          "cheeks" : {
+            "description" : "-1 to 1, 0 is the plain style. Flatter or fuller cheeks.",
+            "type" : "number"
+          },
+          "chin" : {
+            "description" : "-1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.",
+            "type" : "number"
+          },
+          "eyeHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.",
+            "type" : "number"
+          },
+          "eyeLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes lower or higher in the face.",
+            "type" : "number"
+          },
+          "eyeSpacing" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes closer together, or farther apart.",
+            "type" : "number"
+          },
+          "eyeTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.",
+            "type" : "number"
+          },
+          "eyeWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider eyes.",
+            "type" : "number"
+          },
+          "faceLength" : {
+            "description" : "-1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.",
+            "type" : "number"
+          },
+          "faceWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.",
+            "type" : "number"
+          },
+          "highlight" : {
+            "description" : "-1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.",
+            "type" : "number"
+          },
+          "iris" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger iris.",
+            "type" : "number"
+          },
+          "jaw" : {
+            "description" : "-1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.",
+            "type" : "number"
+          },
+          "lashTips" : {
+            "description" : "-1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.",
+            "type" : "number"
+          },
+          "lashes" : {
+            "description" : "-1 to 1, 0 is the plain style. No lashes, or long and thick ones.",
+            "type" : "number"
+          },
+          "lipColor" : {
+            "description" : "-1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.",
+            "type" : "number"
+          },
+          "lips" : {
+            "description" : "-1 to 1, 0 is the plain style. A thin line, or full lips.",
+            "type" : "number"
+          },
+          "look" : {
+            "description" : "An expression, set with the face sliders. calm puts every slider back to its middle.",
+            "enum" : [
+              "calm",
+              "smirk",
+              "fierce"
+            ],
+            "type" : "string"
+          },
+          "lowerLashes" : {
+            "description" : "-1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.",
+            "type" : "number"
+          },
+          "mouthLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The mouth lower or higher.",
+            "type" : "number"
+          },
+          "mouthWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or wider mouth.",
+            "type" : "number"
+          },
+          "noseLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The nose lower or higher.",
+            "type" : "number"
+          },
+          "noseShade" : {
+            "description" : "-1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.",
+            "type" : "number"
+          },
+          "noseSize" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger nose.",
+            "type" : "number"
+          },
+          "preset" : {
+            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.",
+            "enum" : [
+              "classic",
+              "fighter",
+              "gentle"
+            ],
+            "type" : "string"
+          },
+          "reset" : {
+            "description" : "True starts from the plain style before the settings below are used. Default false: what is not named stays.",
+            "type" : "boolean"
+          },
+          "upperLid" : {
+            "description" : "-1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step."
     },
     {
       "changes" : true,
@@ -7361,6 +7773,10 @@
           },
           "hardness" : {
             "description" : "For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).",
+            "type" : "number"
+          },
+          "lineWeight" : {
+            "description" : "0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.",
             "type" : "number"
           },
           "mirror" : {
@@ -13245,6 +13661,10 @@
             "description" : "Bloom blend strength [0..2].",
             "type" : "number"
           },
+          "bloomSpread" : {
+            "description" : "How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern.",
+            "type" : "number"
+          },
           "bloomThreshold" : {
             "description" : "Linear HDR luminance threshold for bloom [0.1..10].",
             "type" : "number"
@@ -13263,7 +13683,8 @@
               "vintageSepia",
               "fujiVelvia",
               "moonlightTeal",
-              "goldenHour"
+              "goldenHour",
+              "storybook"
             ],
             "type" : "string"
           },
@@ -13298,6 +13719,10 @@
           "ssaoRadius" : {
             "description" : "SSAO world-space hemisphere radius in meters [0.05..4].",
             "type" : "number"
+          },
+          "ssaoSurroundingsOnly" : {
+            "description" : "Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do.",
+            "type" : "boolean"
           },
           "toneMapper" : {
             "description" : "View transform / filmic tone mapper (default 'aces').",

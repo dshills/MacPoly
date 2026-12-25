@@ -222,13 +222,17 @@ private struct LibraryMerge {
 
 public enum LibraryService {
     /// `asset` brings in one asset of the project instead of all of it. A linked asset remembers which one it is.
+    /// `isFile` leaves figures without a carrier as they are, for scenes that were just read from a file.
     public static func prepare(_ mode: LibraryImport, source project: DocumentSnapshot, asset wanted: AssetTarget? = nil, path: String,
                                destination: DocumentSnapshot,
-                               resolutions: [String:LibraryResolution] = [:]) throws -> LibraryPlan {
-        var asset = wanted
-        if case .resync(let id) = mode { asset = destination.libraryLinks.first { $0.id == id }?.asset }
-        let extract = try asset.map { try AssetExtract($0,from:project) }
-        var source = try extract?.snapshot ?? RealMaterialLibrary.finish(project)
+                               resolutions: [String:LibraryResolution] = [:], isFile: Bool = false) throws -> LibraryPlan {
+        var asset = wanted, known = Set<SkeletonID>()
+        if case .resync(let id) = mode, let link = destination.libraryLinks.first(where:{ $0.id == id }) {
+            asset = link.asset
+            known = try link.figuresWithoutCarrier()
+        }
+        let extract = try asset.map { try AssetExtract($0,from:project,leaving:known) }
+        var source = try extract?.snapshot ?? RealMaterialLibrary.finish(isFile ? project : project.carryingFigures(except:known))
         // Marks describe what the library offers. They stay there, with their pictures.
         source.replaceAssets(with:[])
         source.nodeGroups = []
@@ -283,7 +287,7 @@ public enum LibraryService {
                 throw LibraryError("Use Append for animated materials. Reuse would share their driven values between objects.")
             }
         }
-        var merge = LibraryMerge(ns:ns,old:link.records,choices:resolutions)
+        var merge = LibraryMerge(ns:ns,old:try link.recordsKnowingCarriers(of:source,in:destination,through:ns),choices:resolutions)
         var target = destination
         // One asset goes where new objects go. A whole project gets a collection of its own.
         let root = asset == nil ? destination.rootCollectionID : destination.homeForNewObjects
@@ -302,7 +306,7 @@ public enum LibraryService {
             .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
             .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
             .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
-            .init(optional:"hairstyle",\.object.hair),.init(optional:"clothes",\.object.garment),.init(optional:"imported file",\.object.importSource),.init(optional:"particles",\.object.particles),.init(optional:"force",\.object.forceField),
+            .init(optional:"hairstyle",\.object.hair),.init(optional:"clothes",\.object.garment),.init(optional:"face settings",\.object.figure),.init(optional:"imported file",\.object.importSource),.init(optional:"particles",\.object.particles),.init(optional:"force",\.object.forceField),
             .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
             objectData
         ],name:{ $0.object.name }) { value,key in
@@ -475,6 +479,7 @@ public enum LibraryService {
         .init("volumeDensity",\.material.volumeDensity),
         .init("hairRoughness",\.material.hairRoughness),
         .init(optional:"realSize",\.material.realSize),
+        .init(optional:"anime",\.material.anime),
         .init(optional:"colorLink",\.material.colorLink),
         .init("shaderGraph",\.material.shaderGraph),
         .paintLayers,

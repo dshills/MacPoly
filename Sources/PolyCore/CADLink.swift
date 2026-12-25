@@ -199,13 +199,18 @@ public struct CADLink: Codable, Equatable, Sendable {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         let size = try file.seekToEnd()
-        guard size > 0, size <= limit else { throw invalidCAD("Expected a nonempty snapshot up to 512 MiB.") }
+        guard size <= limit else { throw invalidCAD("“\(url.lastPathComponent)” is larger than 512 MiB, the most a link can hold.") }
         try file.seek(toOffset: 0)
         guard let bytes = try file.read(upToCount: Int(size) + 1), bytes.count == size else {
-            throw invalidCAD("Expected a nonempty snapshot up to 512 MiB.")
+            throw invalidCAD("“\(url.lastPathComponent)” changed while it was being read. Try again.")
         }
-        let link = try JSONDecoder().decode(Self.self, from: bytes)
+        let link: CADLink
+        do { link = try JSONDecoder().decode(Self.self, from: bytes) }
+        catch is DecodingError {
+            throw invalidCAD("“\(url.lastPathComponent)” isn’t a MacCad snapshot, or it is damaged. In MacCad, choose File > MacPoly Live Link and save a new one.")
+        }
         try link.validate()
+        _ = try link.makeClip()
         return link
     }
 
