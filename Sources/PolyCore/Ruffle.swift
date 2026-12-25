@@ -219,6 +219,7 @@ struct RuffleRing {
 }
 
 extension Ruffle {
+
     typealias V = SIMD3<Double>
 
     /// Cloth with marks for its picture: how far along and how far down each corner lies, in widths of the lace.
@@ -298,6 +299,31 @@ extension Ruffle {
                 let along = x * Double(ripples), i = Int(along) % reaches.count, far = t * long / max(1e-9, min(long, drop * 0.5) * reaches[i] * (0.75 + 0.5 * ripple))
                 return (ripple * ease(t * long / (drop * 0.03)) * pow(max(0, 1 - far), 0.55), (along - along.rounded(.down)) * 2 * .pi)
             }
+            let turnedLeft = simd_dot(ring.front, simd_cross(ring.side, ring.way)) > 0 ? -1.0 : 1
+            /// Around a symbol that was placed, narrow folds join into a broad one, on which it lies whole.
+            struct Calm { var k: Int, t: Double, left: Double, right: Double, tall: Double }
+            var calms = [Calm]()
+            func calm(_ k: Int, _ t: Double) -> (here: Double, column: Double) {
+                var here = 0.0, column = 0.0
+                for calm in calms {
+                    var d = Double(k - calm.k)
+                    if !isOpen { d -= (d / Double(columns)).rounded() * Double(columns) }
+                    let aside = 1 - ease((abs(d) / max(1, d < 0 ? calm.left : calm.right) - 1) / 0.8)
+                    guard aside > 0 else { continue }
+                    let along = (t - calm.t) / calm.tall
+                    column = max(column, aside)
+                    here = max(here, aside * max(1 - ease((abs(along) - 1) / 0.9), along > 0 ? 0.6 : 0))
+                }
+                return (here, column)
+            }
+            /// Above a symbol on the next layer, the hem swings up to show it.
+            let shown = print.hasFigures ? symbols.filter { $0.tier == layer + 2 } : []
+            func arch(_ angle: Double) -> Double {
+                shown.map { symbol in
+                    let d = angle - symbol.angle / 180 * .pi * turnedLeft, radius = 0.066 * drop * symbol.size, wide = radius * 2.2 / max(ring.radius(angle, end), 1e-9)
+                    return min(step * 0.5, radius * 1.9) * (1 - ease(abs(atan2(sin(d), cos(d))) / wide))
+                }.max() ?? 0
+            }
             /// Cloth that flies lies almost flat, and its folds stand up from it wherever it goes. Pushed outward as on cloth that hangs, they would run along it and cut its edge into teeth.
             func spot(_ k: Int, _ t: Double, lift rise: Double = 0, more: Double = 0) -> (V, Double, Double) {
                 let place = laid(k, t, lift: rise, more: more)
@@ -305,9 +331,10 @@ extension Ruffle {
                 let line = laid(k, t, more: more, isSmooth: true).0, before = laid(k, t - 0.03, more: more, isSmooth: true).0, way = line - before
                 let x = Double(k) / Double(sides), t0 = min(t, 1), out = simd_normalize(line - ring.center - ring.way * simd_dot(line - ring.center, ring.way)), along = SIMD2(simd_dot(way, out), simd_dot(way, ring.way)), long = simd_length(along)
                 guard long > 1e-9 else { return place }
-                let fold = folded(k, t), fine = gather(min(x, Double(folds) - 1e-9), t0), tall = fold.size * (1 - cos(fold.wave)) + rise + fine.size * height * 0.0055 * (1 - cos(fine.wave)), dip = fold.size * 0.40 * cos(fold.wave) * scale(place.1)
-                let normal = SIMD2(along.y, -along.x) / long, move = normal * tall - along / long * dip
-                return (line + out * move.x + ring.way * move.y, place.1, place.2)
+                let fold = folded(k, t), fine = gather(min(x, Double(folds) - 1e-9), t0), still = calm(k, t0).here, tall = fold.size * ((1 - cos(fold.wave)) * (1 - still) + 1.7 * still) + rise + fine.size * height * 0.0055 * (1 - cos(fine.wave)) * (1 - still), dip = fold.size * 0.40 * cos(fold.wave) * scale(place.1) * (1 - still)
+                // They go below the cloth as well where it flies, or gaps would open between the layers. At the seam it hangs, and coarse cloth stands up less, because it has few points to stay closed with.
+                let normal = SIMD2(along.y, -along.x) / long, move = normal * 0.7 * (tall - fold.size * 0.3 * max(0, along.x / long)) - along / long * dip, free = ease((place.2 - drop * 0.12) / (drop * 0.25)) * (isFine ? 1 : 0.5)
+                return (place.0 + (line + out * move.x + ring.way * move.y - place.0) * free, place.1, place.2)
             }
             func folded(_ k: Int, _ t: Double) -> (size: Double, wave: Double, grown: Double) {
                 let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = max(0, min(t, 1)), at = isOpen ? min(x, Double(folds) - 1e-9) : x
@@ -322,20 +349,20 @@ extension Ruffle {
                 let middle = facing + .pi, depth0 = (layer == 0 ? long * t0 : end - step * 0.5) / drop, apart = max(ease((depth0 - slit) / 0.35), min(1, (opening - 0.15) / 0.15))
                 let base = isOpen ? middle + (plain - middle) * (1 - opening * apart) / (1 - opening) : plain
                 // They run out toward the seam. On the first layer soft folds go all the way up.
-                let (size, wave, grown) = folded(k, t), push = isSmooth ? 0 : size
+                let (size, wave, grown) = folded(k, t), push = isSmooth ? 0 : size, still = calm(k, t0)
                 // The corners at an opening are round.
                 let end = isOpen ? max(0, 1 - min(x, Double(folds) - x) / 1.1) : 0
                 // The top of a layer rises along below the one above, but never past the seam.
-                let raised = isOverskirt ? 0 : step * 0.55 * end * end
-                let far = scale(base), down = (start + long * t - raised * t - min(raised, start) * (1 - t) + between(lows, at) * ruffled * 0.09 * t0 - push * 0.40 * cos(wave)) * far + more
+                let raised = isOverskirt ? 0 : step * 0.55 * end * end + arch(base)
+                let far = scale(base), down = (start + long * t - raised * t - min(raised, start) * (1 - t) + between(lows, at) * ruffled * 0.09 * t0 - push * 0.40 * cos(wave) * (1 - still.here)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
                 let fine = gather(min(x, Double(folds) - 1e-9), t0)
-                let flat = ring.radius(base, max(0, down)) + height * 0.003 + push * (1 - cos(wave)) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + (isSmooth ? 0 : fine.size * height * 0.0055 * (1 - cos(fine.wave)))
+                let flat = ring.radius(base, max(0, down)) + height * 0.003 + push * ((1 - cos(wave)) * (1 - still.here) + 1.7 * still.here) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + (isSmooth ? 0 : fine.size * height * 0.0055 * (1 - cos(fine.wave)) * (1 - still.here))
                 // Open ends curl outward and back.
                 let curl = end * end * t0 * t0 * half * 0.5, back = (x < Double(folds) / 2 ? 1.0 : -1) * curl * 0.4
                 let out = flat + curl
                 // The crest is wider than its foot, so that the hem swings in curves and shows the inside.
-                let aside = size * grown * (0.75 + 0.5 * t0 * t0) * (Self.bulge * sin(2 * wave) + between(leans, at) * (1 - cos(wave))) + back
+                let aside = size * grown * (0.75 + 0.5 * t0 * t0) * (Self.bulge * sin(2 * wave) + between(leans, at) * (1 - cos(wave))) * (1 - still.here) + back
                 /// However far it flares and flies, a layer swings out only so far, the first one least of all, and stays outside of the body.
                 func held(_ flown: Double, _ low: Double, _ turned: Double, rolled: Double = 0) -> (V, Double, Double) {
                     guard let close else { return (ring.center + ring.way * low + ring.direction(turned) * flown, base, down) }
@@ -348,7 +375,7 @@ extension Ruffle {
                 let far1 = max(0, down) / drop, bow = lift * 1.05 * ease(far1 * 1.1), seam = ring.radius(base, 0), wide = out - seam
                 let wavy = max(lift, waves * (isOverskirt ? 1 : 0.35)), roll = wavy * drop * 0.11 * ease(far1) * (sin(base * 3 + Double(layer) * 1.7 + Double(seed)) + 0.8 * sin(base * 6 + Double(layer) * 2.9))
                 // The last part of each layer curls up in some places and dips in others.
-                let c = isOverskirt ? 0 : pow(ease((t0 - 0.4) / 0.6), 1.5), bend = 0.45 + 0.75 * sin(base * 5 + Double(layer) * 2.3 + Double(seed)) + 0.45 * waves * sin(base * 8 + Double(layer) * 1.1 + Double(seed) * 2), tip = wavy * min(long, drop * 0.4) * c * bend * (layer == 0 && layers > 1 ? 1 - 0.7 * waves : 1)
+                let c = isOverskirt ? 0 : pow(ease((t0 - 0.4) / 0.6), 1.5) * (1 - 0.8 * still.column), bend = 0.45 + 0.75 * sin(base * 5 + Double(layer) * 2.3 + Double(seed)) + 0.45 * waves * sin(base * 8 + Double(layer) * 1.1 + Double(seed) * 2), tip = wavy * min(long, drop * 0.4) * c * bend * (layer == 0 && layers > 1 ? 1 - 0.7 * waves : 1)
                 // A single layer flies as a ribbon: it gets narrow and runs in waves.
                 let ribbon = isOverskirt ? wavy * ease(far1 * 1.2) : 0, narrow = isOverskirt ? lift * ease(far1 * 1.2) : 0, wave1 = far1 * 7.5 + Double(seed) * 1.3 + (base - middle) * 0.6, sway = drop * 0.17 * ribbon * pow(far1, 0.8)
                 let flown = seam + wide * cos(bow) + down * sin(bow) * 0.82 + tip * 0.45 + sway * 0.6 * cos(wave1), low = down * cos(bow) - wide * sin(bow) * 0.35 + roll - tip + sway * 1.3 * sin(wave1)
@@ -381,11 +408,28 @@ extension Ruffle {
                 let whole = max(1, (along[spans] / wide).rounded())
                 return along.map { $0 / along[spans] * whole }
             }
+            /// The column that is nearest to the angle of a symbol.
+            func column(of symbol: Symbol) -> Int {
+                let wanted = symbol.angle / 180 * .pi * turnedLeft, all = isOpen ? columns - 1 : columns
+                return (0..<all).min { a, b in func far(_ k: Int) -> Double { let d = laid(k, ClothPrint.figures, isSmooth: true).1 - wanted; return abs(atan2(sin(d), cos(d))) }; return far(a) < far(b) }!
+            }
+            let visible = layer == 0 ? 0.04 : max(0.04, (end - step - start) / long + 0.06 - (symbols.contains { $0.tier == layer + 1 } ? 0.4 * step / long : 0))
+            if print.hasFigures {
+                calms = symbols.filter { $0.tier == layer + 1 }.map { symbol in
+                    let k = column(of: symbol), middle = laid(k, ClothPrint.figures, isSmooth: true), far = max(0.2, scale(middle.1)), radius = min(0.066 * drop / long * symbol.size / far, max(0.01, (ClothPrint.zone - 0.03 - visible) / 2))
+                    let low = visible + radius, t = low + (ClothPrint.zone - 0.03 - radius - low) * symbol.height, here = laid(k, t, isSmooth: true), away = here.0 - ring.center, round = simd_length(away - ring.way * simd_dot(away, ring.way)), wide = radius * long * far / max(round, 1e-9)
+                    func reach(_ way: Int) -> Double {
+                        for n in 1...max(1, columns / 4) { let d = laid(isOpen ? max(0, min(columns - 1, k + n * way)) : (k + n * way + columns) % columns, t, isSmooth: true).1 - here.1; if abs(atan2(sin(d), cos(d))) >= wide { return Double(n) } }
+                        return Double(max(1, columns / 4))
+                    }
+                    return Calm(k: k, t: t, left: reach(-1), right: reach(1), tall: radius)
+                }
+            }
             let printed = print == .none ? pieces(long) : pieces(long * ClothPrint.shape, at: ClothPrint.zone)
             // Figures stand upright and are always whole: between the hem above and the trim, and away from an open side.
             var figures = [Figure]()
             if print.hasFigures {
-                let seen = layer == 0 ? 0.04 : max(0.04, (end - step - start) / long + 0.06), turnedLeft = simd_dot(ring.front, simd_cross(ring.side, ring.way)) > 0 ? -1.0 : 1
+                let seen = visible
                 /// Puts one at the column that is nearest to an angle. `radius` is a share of the length of the layer, and `height` goes from 0 to 1 or, for the even ones, is a place on the layer.
                 func put(_ kind: Int, at k: Int, _ place: Double, isShare: Bool, radius wanted: Double) {
                     let angle0 = spot(k, ClothPrint.figures).1, far = max(0.2, scale(angle0)), radius = min(wanted / far, max(0.01, (ClothPrint.zone - 0.03 - seen) / 2)), low = seen + radius, high = ClothPrint.zone - 0.03 - radius
@@ -398,7 +442,9 @@ extension Ruffle {
                         if free(k) < room { k = (0...spans).filter { free($0) >= room }.min { abs($0 - k) < abs($1 - k) } ?? spans / 2 }
                     }
                     let (p, angle, _) = spot(k, t)
-                    figures.append(Figure(middle: p, side: ring.direction(angle + .pi / 2), out: ring.direction(angle), scale: radius * long * far / ClothPrint.radius, kind: kind))
+                    // It is drawn along the cloth, which may fly.
+                    let side = ring.direction(angle + .pi / 2), slope = spot(k, min(1, t + radius * 0.7)).0 - spot(k, max(0, t - radius * 0.7)).0, flat = slope - side * simd_dot(slope, side), down = simd_length(flat) > 1e-9 ? simd_normalize(flat) : ring.way
+                    figures.append(Figure(middle: p, side: side, down: down, out: simd_normalize(simd_cross(side, down)), scale: radius * long * far / ClothPrint.radius, kind: kind))
                 }
                 if symbols.isEmpty {
                     // A group of folds shares one, on the front of a fold. The lowest layers stay plain.
@@ -411,9 +457,7 @@ extension Ruffle {
                     }
                 } else {
                     for symbol in symbols where symbol.tier == layer + 1 {
-                        let wanted = symbol.angle / 180 * .pi * turnedLeft
-                        let k = (0..<spans).min { a, b in func far(_ k: Int) -> Double { let d = spot(k, ClothPrint.figures).1 - wanted; return abs(atan2(sin(d), cos(d))) }; return far(a) < far(b) }!
-                        put(Symbol.Kind.allCases.firstIndex(of: symbol.kind)!, at: k, symbol.height, isShare: true, radius: 0.066 * drop / long * symbol.size)
+                        put(Symbol.Kind.allCases.firstIndex(of: symbol.kind)!, at: column(of: symbol), symbol.height, isShare: true, radius: 0.066 * drop / long * symbol.size)
                     }
                 }
             }
@@ -424,8 +468,8 @@ extension Ruffle {
             /// Hollows between the folds lie in their own shadow, the more the deeper they are.
             func hollow(_ k: Int, _ t: Double) -> Float {
                 let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? 1 - 0.55 * Self.puff(t, puffs) : max(layer == 0 && place == .waist ? 0.72 * ease(t * 3.5) : 0, ease((t - 1 + ruffled / long) / (ruffled / long)))
-                let fine = gather(min(Double(k) / Double(sides), Double(folds) - 1e-9), t)
-                return Float((1 - 0.85 * pow((1 + cos(wave)) / 2, 1.6) * deep * min(1, 0.5 + depth)) * (1 - 0.62 * min(1, fine.size * 2.2) * (1 + cos(fine.wave)) / 2))
+                let fine = gather(min(Double(k) / Double(sides), Double(folds) - 1e-9), t), still = calm(k, t).here
+                return Float(1 - (1 - still) * (1 - (1 - 0.85 * pow((1 + cos(wave)) / 2, 1.6) * deep * min(1, 0.5 + depth)) * (1 - 0.62 * min(1, fine.size * 2.2) * (1 + cos(fine.wave)) / 2)))
             }
             for (r, row) in rows.enumerated() {
                 let first = made.points.count
@@ -448,7 +492,7 @@ extension Ruffle {
                                 let c = corners[turned[face.firstIndex(of: point)!]], t = row.slot == 2 ? 1 : min(1, c.2)
                                 return light(t) * hollow(c.1, t)
                             })
-                            marks.append(print.hasFigures && row.slot != 2 && low <= ClothPrint.zone + 1e-9 ? Self.marks(part.map { made.points[$0] }, on: figures, way: ring.way, isTop: layer == 0) ?? part.map { _ in blank } : part.map { point in let c = corners[turned[face.firstIndex(of: point)!]]; return [Float(along[c.1]), Float(print == .none || row.slot == 2 ? c.2 : ClothPrint.down(c.2, isTop: layer == 0))] })
+                            marks.append(print.hasFigures && row.slot != 2 && low <= ClothPrint.zone + 1e-9 ? Self.marks(part.map { made.points[$0] }, on: figures, isTop: layer == 0) ?? part.map { _ in blank } : part.map { point in let c = corners[turned[face.firstIndex(of: point)!]]; return [Float(along[c.1]), Float(print == .none || row.slot == 2 ? c.2 : ClothPrint.down(c.2, isTop: layer == 0))] })
                         }
                     }
                 }

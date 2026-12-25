@@ -38,15 +38,15 @@ extension Ruffle {
     }
     public static let symbolHelp = "Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones."
 
-    /// A symbol on the cloth: its middle, the way to its side, how large one length of the picture is, and its place in the picture.
-    struct Figure { var middle: V, side: V, out: V, scale: Double, kind: Int }
+    /// A symbol on the cloth: its middle, the way to its side, down along the cloth and out of it, how large one length of the picture is, and its place in the picture.
+    struct Figure { var middle: V, side: V, down: V, out: V, scale: Double, kind: Int }
 
     /// The place in the picture for every corner of a face, or nil when no symbol touches it.
-    static func marks(_ face: [V], on figures: [Figure], way: V, isTop: Bool) -> [SIMD2<Float>]? {
+    static func marks(_ face: [V], on figures: [Figure], isTop: Bool) -> [SIMD2<Float>]? {
         let half = ClothPrint.cell / 2
         var best: (far: Double, places: [SIMD2<Double>], kind: Int)?
         for figure in figures {
-            let places = face.map { p -> SIMD2<Double> in let to = p - figure.middle; return [simd_dot(to, figure.side), simd_dot(to, way)] / figure.scale }
+            let places = face.map { p -> SIMD2<Double> in let to = p - figure.middle; return [simd_dot(to, figure.side), simd_dot(to, figure.down)] / figure.scale }
             let low = places.reduce(SIMD2(repeating: .infinity), simd_min), high = places.reduce(SIMD2(repeating: -.infinity), simd_max), reach = ClothPrint.radius * 1.2
             guard low.x < reach, high.x > -reach, low.y < reach, high.y > -reach, abs(simd_dot(face[0] - figure.middle, figure.out)) < figure.scale * ClothPrint.radius * 4 else { continue }
             let far = simd_length(places.reduce(.zero, +) / Double(places.count))
