@@ -98,7 +98,12 @@ final class RuffleTests: XCTestCase {
 
     /// Skin that a skirt covers at rest stays covered when the legs go wide: straight out from the side of each thigh there is always cloth.
     func testASkirtStaysOutsideSpreadLegs() throws {
-        let (scene, id) = try figure(CharacterBody(.hero)), made = try scene.ruffleCommand(Ruffle(.waist), on: id), after = try run(made.command, scene)
+        // The plain skirt, and one that flares and flies as much as it can.
+        for ruffle in [Ruffle(.waist), Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5), Ruffle(.waist, layers: 5, flare: 0.5, rise: 0.3, opening: 0.12, lift: 0.5)] { try checkSpreadLegs(ruffle) }
+    }
+
+    private func checkSpreadLegs(_ ruffle: Ruffle) throws {
+        let (scene, id) = try figure(CharacterBody(.hero)), made = try scene.ruffleCommand(ruffle, on: id), after = try run(made.command, scene)
         let rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices()
         func moved(_ angle: Double) -> [simd_double4x4] {
             rig.joints.map { joint in
@@ -135,13 +140,15 @@ final class RuffleTests: XCTestCase {
                 for t in [0.15, 0.3, 0.45, 0.6] {
                     // From inside the thigh outward, square to the leg.
                     let start = bone.transformPoint(hip + (knee - hip) * t), way = simd_normalize(bone.transformDirection(out)), radius = 0.06
-                    let hit = triangles.contains { q in
+                    func hits(_ way: SIMD3<Double>) -> Bool { triangles.contains { q in
                         let e1 = q[1] - q[0], e2 = q[2] - q[0], h = simd_cross(way, e2), a = simd_dot(e1, h)
                         guard abs(a) > 1e-12 else { return false }
                         let s = start - q[0], u = simd_dot(s, h) / a, c = simd_cross(s, e1), v = simd_dot(way, c) / a, far = simd_dot(e2, c) / a
                         return u >= 0 && v >= 0 && u + v <= 1 && far > radius
-                    }
-                    XCTAssertTrue(hit, "angle \(angle), \(t) down the thigh")
+                    } }
+                    XCTAssertTrue(hits(way), "lift \(ruffle.lift), angle \(angle), \(t) down the thigh, to the side")
+                    // Hips and upper thighs are out of sight from the front and from behind, less far down where the skirt is cut shorter.
+                    if t < (ruffle.rise > 0 ? 0.2 : 0.4) { for face in [1.0, -1] { XCTAssertTrue(hits(simd_normalize(body.forward) * face), "lift \(ruffle.lift), angle \(angle), \(t) down the thigh, \(face)") } }
                 }
             }
         }

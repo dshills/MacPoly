@@ -65,7 +65,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         self.depth = depth ?? (place == .waist ? 0.5 : 0.35)
         self.evenness = evenness
         // Collars and cuffs sit close.
-        self.flare = flare ?? (place == .waist ? 0.22 : place == .neck ? 0.2 : place == .sleeves ? 0.5 : 0.12)
+        self.flare = flare ?? (place == .waist ? 0.22 : place == .neck ? 0.2 : place == .sleeves ? 0.3 : 0.12)
         self.rise = rise ?? (place == .neck ? 0.2 : 0)
         self.opening = opening
         self.points = points
@@ -188,13 +188,14 @@ extension Ruffle {
     }
 
     /// The strips of one ring. `height` is how tall the figure is, and `pull` tells which bones move a place.
-    func strips(on ring: RuffleRing, drop: Double, height: Double, detail: Detail, facing: Double = 0, salt: UInt64 = 0, pull: (_ place: V, _ angle: Double, _ down: Double) -> VertexSkinInfluence) -> Cloth {
+    func strips(on ring: RuffleRing, drop: Double, height: Double, detail: Detail, facing: Double = 0, salt: UInt64 = 0, close: RuffleRing? = nil, pull: (_ place: V, _ angle: Double, _ down: Double) -> VertexSkinInfluence) -> Cloth {
         var made = FittedGarment(), marks = [[SIMD2<Float>]](), shades = [[Float]](), state = (seed &+ salt &* 7919) &* 0x9E37_79B9_7F4A_7C15 | 1
         func next() -> Double {
             state ^= state << 13; state ^= state >> 7; state ^= state << 17
             return Double(state >> 11) / Double(1 << 53) * 2 - 1
         }
         func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
+        let puffs = place == .sleeves ? self.layers : 1, layers = place == .sleeves ? 1 : self.layers
         let loose = 1 - evenness, isOpen = opening > 0.001, sides = detail.sides, isFine = detail.isFine, reach = (1 - opening) * 2 * .pi, from = facing + opening * .pi, isPuff = place == .sleeves
         /// How far down a place is, when the front is shorter or the cloth ends in points.
         func scale(_ angle: Double) -> Double {
@@ -216,7 +217,7 @@ extension Ruffle {
             // Layers that end above a slit are closed.
             let isOpen = isSplit && (opening >= 0.3 || end > drop * (slit + 0.02) || layers == 1), reach = isOpen ? all0 : 2 * .pi, from = isOpen ? from0 : facing
             // The folds get as deep as asked for, and as many as it takes to use up the cloth.
-            let half = min(ruffled, drop * (isPuff ? 0.18 : isOverskirt ? 0.17 : place == .waist ? 0.24 : 1)) * (0.13 + 0.34 * depth), steep = Self.steepness(for: fullness)
+            let half = min(ruffled, drop * (isPuff ? 0.24 : isOverskirt ? 0.17 : place == .waist ? 0.24 : 1)) * (0.13 + 0.34 * depth), steep = Self.steepness(for: fullness)
             // The faces look away from the axis, whichever way the cloth goes.
             let isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
             var around = 0.0
@@ -244,8 +245,8 @@ extension Ruffle {
                 let middle = facing + .pi, depth0 = (layer == 0 ? long * t0 : end - step * 0.5) / drop, apart = max(ease((depth0 - slit) / 0.35), min(1, (opening - 0.15) / 0.15))
                 let base = isOpen ? middle + (plain - middle) * (1 - opening * apart) / (1 - opening) : plain
                 // They run out toward the seam. On the first layer soft folds go all the way up.
-                let soft = layer == 0 && place == .waist ? 0.16 : 0.06
-                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? pow(max(0, sin(.pi * t0)), 0.5) * (1 - 0.62 * pow(sin(.pi * t0), 3)) : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0, size = half * between(sizes, at) * grown
+                let soft = layer == 0 && place == .waist ? 0.24 : 0.06
+                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0, size = half * between(sizes, at) * grown
                 // The corners at an opening are round.
                 let end = isOpen ? max(0, 1 - min(x, Double(folds) - x) / 1.1) : 0
                 let far = scale(base), down = (start + long * t - (isOverskirt ? 0 : step * 0.55 * end * end * (layer == 0 ? t : 1)) + between(lows, at) * ruffled * 0.09 * t0 - size * 0.40 * cos(wave)) * far + more
@@ -256,18 +257,30 @@ extension Ruffle {
                 let out = flat + curl
                 // The crest is wider than its foot, so that the hem swings in curves and shows the inside.
                 let aside = size * grown * (0.75 + 0.5 * t0 * t0) * (Self.bulge * sin(2 * wave) + between(leans, at) * (1 - cos(wave))) + back
-                guard lift > 0 || swirl != 0 else { return (ring.center + ring.way * down + ring.direction(base + aside / max(out, 1e-9)) * out, base, down) }
+                /// However far it flares and flies, a layer swings out only so far, the first one least of all, and stays outside of the body.
+                func held(_ flown: Double, _ low: Double, _ turned: Double) -> (V, Double, Double) {
+                    guard let close else { return (ring.center + ring.way * low + ring.direction(turned) * flown, base, down) }
+                    let seam = close.radius(base, 0), far = hypot(flown - seam, low), now = atan2(flown - seam, low), most = isOverskirt ? 1.3 : 0.5 + 0.5 * Double(layer) / Double(max(1, layers - 1)), free = most * 0.7
+                    let kept = now > free ? free + (most - free) * tanh((now - free) / (most - free)) : now, angle = now + (kept - now) * ease(down / (drop * 0.12)), y = far * cos(angle)
+                    return (ring.center + ring.way * y + ring.direction(turned) * max(seam + far * sin(angle), min(flown, close.radius(base, max(0, y)) + height * 0.002)), base, down)
+                }
+                guard lift > 0 || swirl != 0 else { return held(out, down, base + aside / max(out, 1e-9)) }
                 // In a turn each hem flies out on a bow, rolls up and down, and lags behind the hips.
                 let far1 = max(0, down) / drop, bow = lift * 1.05 * ease(far1 * 1.1), seam = ring.radius(base, 0), wide = out - seam
-                let roll = lift * drop * 0.07 * ease(far1) * (sin(base * 3 + Double(layer) * 1.7 + Double(seed)) + 0.6 * sin(base * 5 + Double(layer) * 2.9) + (isOverskirt ? 1.4 * sin(far1 * 7 + base * 2) : 0))
-                let flown = seam + wide * cos(bow) + down * sin(bow) * 0.82, low = down * cos(bow) - wide * sin(bow) * 0.35 + roll
-                return (ring.center + ring.way * low + ring.direction(base + aside / max(out, 1e-9) + swirl * 0.9 * pow(far1, 1.4)) * flown, base, down)
+                let roll = lift * drop * 0.07 * ease(far1) * (sin(base * 3 + Double(layer) * 1.7 + Double(seed)) + 0.6 * sin(base * 5 + Double(layer) * 2.9))
+                // The last part of each layer curls up in some places and dips in others.
+                let c = isOverskirt ? 0 : pow(ease((t0 - 0.4) / 0.6), 1.5), tip = lift * min(long, drop * 0.4) * c * (0.45 + 0.75 * sin(base * 4 + Double(layer) * 2.3 + Double(seed)))
+                // A single layer flies as a ribbon: it gets narrow and runs in waves.
+                let ribbon = isOverskirt ? lift * ease(far1 * 1.2) : 0, wave1 = far1 * 7.5 + Double(seed) * 1.3 + (base - middle) * 0.6, sway = drop * 0.17 * ribbon * pow(far1, 0.8)
+                let flown = seam + wide * cos(bow) + down * sin(bow) * 0.82 + tip * 0.45 + sway * 0.6 * cos(wave1), low = down * cos(bow) - wide * sin(bow) * 0.35 + roll - tip + sway * 1.3 * sin(wave1)
+                let turned = middle + (base - middle) * (1 - 0.5 * ribbon) + aside / max(out, 1e-9) + swirl * 0.9 * pow(far1, 1.4)
+                return held(flown, low, turned)
             }
             struct Row { var t: Double, lift = 0.0, more = 0.0, slot: UInt32 = 0, isDashed = false }
             let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.015, ruffled * 0.2), hem = 1 - min(0.10, height * 0.008 / long)
             var rows = [Row(t: 0)]
             if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
-            rows += (isPuff ? (isFine ? [0.10, 0.25, 0.42, 0.60, 0.78, 0.92] : [0.25, 0.6, 0.85]) : isOverskirt && isFine ? [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88] : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
+            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine) : isOverskirt && isFine ? (lift > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
             if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
             // The trim begins at a line of its own, below the figures.
             if print.hasFigures { rows.append(Row(t: ClothPrint.zone)); rows.sort { $0.t < $1.t } }
@@ -306,7 +319,7 @@ extension Ruffle {
             }
             /// Hollows between the folds lie in their own shadow, the more the deeper they are.
             func hollow(_ k: Int, _ t: Double) -> Float {
-                let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? 1 - 0.75 * sin(.pi * t) : ease((t - 1 + ruffled / long) / (ruffled / long))
+                let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? 1 - 0.55 * Self.puff(t, puffs) : max(layer == 0 && place == .waist ? 0.55 * ease(t * 4) : 0, ease((t - 1 + ruffled / long) / (ruffled / long)))
                 return Float(1 - 0.85 * pow((1 + cos(wave)) / 2, 1.6) * deep * min(1, 0.5 + depth))
             }
             for (r, row) in rows.enumerated() {
@@ -351,6 +364,18 @@ extension Ruffle {
         return simd_distance(p[0], p[2]) <= simd_distance(p[1], p[3]) ? [[face[0], face[1], face[2]], [face[0], face[2], face[3]]] : [[face[0], face[1], face[3]], [face[1], face[2], face[3]]]
     }
 
+    /// How far a sleeve stands out along its way: 0 at the ends and at the bands between its puffs, 1 in the middle of each. The first puff is the longest.
+    static func puff(_ t: Double, _ count: Int) -> Double {
+        let x = pow(max(0, min(1, t)), count > 1 ? 1.25 : 1) * Double(count)
+        return abs(sin(.pi * x))
+    }
+
+    /// Lines around a sleeve, close together at the bands.
+    private static func puffRows(_ count: Int, isFine: Bool) -> [Double] {
+        let one = isFine ? (count > 2 ? [0.08, 0.3, 0.7, 0.92] : [0.05, 0.13, 0.25, 0.40, 0.55, 0.70, 0.83, 0.93]) : [0.2, 0.5, 0.8]
+        return (0..<count).flatMap { n in ((n > 0 ? [0] : []) + one).map { pow((Double(n) + $0) / Double(count), count > 1 ? 1 / 1.25 : 1) } }
+    }
+
     private static let bulge = 0.36
 
     /// How steep a wave has to be for its line to be this much longer than it reaches.
@@ -378,7 +403,7 @@ extension Ruffle {
             let drop = (high - floor) * 0.56 * length, count = 24, step = drop * 1.1 / Double(count)
             // Arms hang beside the hips and are left out, here and in the clothes.
             let trunk = [(points: body.points, faces: body.faces.filter { $0.allSatisfy { body.arm[$0] < 0.3 } })] + worn
-            var levels = [[Double]]()
+            var levels = [[Double]](), near = [[Double]]()
             for k in 0...count {
                 let down = Double(k) * step, share = Double(k) / Double(count)
                 let cut = RuffleRing.outline(trunk, at: center - up * down, way: -up, front: body.forward, side: body.across, within: u * 0.26)
@@ -386,21 +411,25 @@ extension Ruffle {
                 // Folds below reach out between the places that were measured.
                 if isOver { ring = RuffleRing.wide(ring, 1).map { $0 + u * 0.004 } }
                 // Below the hips it may come closer again, down to the legs.
-                if let last = levels.last { ring = zip(ring, last).map { max($0, $1 * (1 - 0.022 * (1 - flare) * (1 - flare))) } }
+                if let last = near.last { ring = zip(ring, last).map { max($0, $1 * (1 - 0.022 * (1 - flare) * (1 - flare))) } }
                 ring = RuffleRing.soft(ring, 3)
                 // It is tight at the hips, falls, and gets wider only on its way down.
                 let wide = drop * (0.75 * flare) * pow(share, 1 + 0.8 * (1 - flare)), first = levels.first ?? ring
+                near.append(ring.map { $0 + u * 0.004 })
                 levels.append(zip(ring, first).map { max($0 + u * 0.004, $1 * (flare > 0.05 ? 1 : 0) + wide) })
             }
             let ring = RuffleRing(center: center, way: -up, front: body.forward, side: body.across, levels: levels, step: step)
+            let close = RuffleRing(center: center, way: -up, front: body.forward, side: body.across, levels: near, step: step)
             let turn = facing / 180 * .pi * (simd_dot(body.legs[0][0] - body.legs[1][0], body.across) > 0 ? 1 : -1)
             let isLeft = simd_dot(body.legs[0][0] - body.legs[1][0], body.across) > 0
             let joint = simd_dot(center - (body.legs[0][0] + body.legs[1][0]) / 2, up), apart = max(u * 0.02, abs(simd_dot(body.legs[0][0] - center, body.across)))
-            return strips(on: ring, drop: drop, height: u, detail: detail, facing: turn) { p, _, down in
+            return strips(on: ring, drop: drop, height: u, detail: detail, facing: turn, close: close) { p, angle, down in
                 // It hangs from the hips. From where the legs begin, the cloth beside a leg goes all the way with it, so that a wide stance or a kick stays covered.
                 // Between the legs it follows both by half, and spans from one to the other.
                 let t = max(0, min(1, (down - joint + u * 0.055) / (u * 0.085))), away = p - center, x = simd_dot(away, body.across), z = simd_dot(away, body.forward)
-                let beside = abs(x) / max(1e-9, hypot(x, z)), legs = t * t * (3 - 2 * t) * (0.78 + 0.22 * min(1, beside * 1.3)), s = max(0, min(1, 0.5 + 0.5 * x / (apart * 1.5))), side = s * s * (3 - 2 * s)
+                let beside = abs(x) / max(1e-9, hypot(x, z)), out = atan2(max(0, hypot(x, z) - close.radius(angle, 0)), max(1e-6, simd_dot(p - center, -up)))
+                // Cloth that stands out by itself has less to go, or it would fly up when a leg does.
+                let held = max(0.2, 1 - max(0, out - 0.12) / 1.3), legs = t * t * (3 - 2 * t) * (0.78 + 0.22 * min(1, beside * 1.3)) * held, s = max(0, min(1, 0.5 + 0.5 * x / (apart * 1.5))), side = s * s * (3 - 2 * s)
                 let first = legs * (isLeft ? side : 1 - side)
                 return Self.influence([(bones.hips, 1 - legs), (bones.legs[0], first), (bones.legs[1], legs - first)])
             }
@@ -430,11 +459,11 @@ extension Ruffle {
                 func cut(_ down: Double) -> [Double]? { RuffleRing.outline([(points: body.points, faces: mine)] + worn, at: center + way * down, way: way, front: front, side: side, within: near).map { RuffleRing.soft($0, 4) } }
                 // At the shoulder a slice may miss the arm, so the next one down counts.
                 guard let first = (0...40).lazy.compactMap({ cut(u * 0.005 * Double($0)) }).first else { throw refused() }
-                let steps = isPuff ? 8 : 4
+                let steps = isPuff ? 8 * max(2, layers) : 4
                 var levels = [[Double]]()
                 for k in 0...steps {
                     let t = Double(k) / Double(steps), under = isPuff ? cut(drop * t) ?? levels.last ?? first : first
-                    let wide = isPuff ? u * 0.062 * flare * pow(sin(.pi * t), 0.6) : drop * t * (0.15 + 0.9 * flare)
+                    let wide = isPuff ? u * 0.062 * flare * pow(Self.puff(t, layers), 0.6) : drop * t * (0.15 + 0.9 * flare)
                     // A puff grows out of the cloth below, without an edge.
                     levels.append(under.map { (isPuff && (k == 0 || k == steps) ? $0 * 0.97 : $0 + u * 0.002) + wide })
                 }
