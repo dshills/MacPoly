@@ -117,7 +117,7 @@ def slow():
     return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, blazes) for row in out[i]], [out[i] for i in range(blazes, chains)], [out[i] for i in range(chains, fields)], [row for i in range(fields, len(jobs)) for row in out[i]]
 
 
-JPEG = {"Evening Sky": 90, "Wing Glow": 88, "Wing Gloss": 80, "Mountain Chains": 69, "Valley Floor": 62, "Limb Color": 86, "Limb Bumps": 84, "Scale Bumps": 90, "Banner": 88, "Scale Color": 90, "Wing Veins": 86, "Old Stone": 74, "Old Stone Relief": 62, "Old Stone Shine": 60, "Old Mortar": 72, "Old Mortar Relief": 72}      # pictures that are saved small
+JPEG = {"Evening Sky": 90, "Wing Glow": 88, "Wing Gloss": 80, "Mountain Chains": 69, "Valley Floor": 62, "Roof Fire": 88, "Limb Color": 86, "Limb Bumps": 84, "Scale Bumps": 90, "Banner": 88, "Scale Color": 90, "Wing Veins": 86, "Old Stone": 74, "Old Stone Relief": 62, "Old Stone Shine": 60, "Old Mortar": 72, "Old Mortar Relief": 72}      # pictures that are saved small
 
 
 def start(s, temp, pictures):
@@ -179,7 +179,7 @@ def materials(s):
     m("Town Roofs", (1, 1, 1), .8, emissive=[.020, .015, .016])
     m("Lit Windows", (.1, .05, .02), .5, emissive=[4.2, 1.9, .55])
     m("Burning Roofs", (.05, .02, .01), .8, emissive=[1.5, .32, .04])
-    m("Town Fires", (.0, .0, .0), .8, emissive=[3.4, .92, .12])
+    m("Town Fires", (.0, .0, .0), .8, emissive=[3.4] * 3)
     m("Evening Sky", (0, 0, 0), 1, emissive=[SKY_TOP] * 3, doubleSided=True)
     def texture(material, channel, picture, wrap="repeat"): return {"op": "material.texture", "materialID": material, "channel": channel, "imageID": picture, "settings": {"wrap": wrap}}
     s.tool("build_steps", label="Pictures", steps=[
@@ -187,7 +187,7 @@ def materials(s):
         # Only the live view can see the room around the scene. The red part of the gloss picture keeps that room from shining on the wings.
         # It must not be set as "occlusion" too: the realistic view darkens the color of the skin with that.
         texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), 
-        texture("Valley Fields", "emissive", "Valley Floor", "clampToEdge"), texture("Valley Fields", "metallicRoughness", "Wing Gloss", "clampToEdge"),
+        texture("Town Fires", "emissive", "Roof Fire", "clampToEdge"), texture("Valley Fields", "emissive", "Valley Floor", "clampToEdge"), texture("Valley Fields", "metallicRoughness", "Wing Gloss", "clampToEdge"),
         texture("Mountain Chains", "emissive", "Mountain Chains", "clampToEdge"), texture("Mountain Chains", "occlusion", "Wing Gloss", "clampToEdge"),
         texture("Limb Hide", "baseColor", "Limb Color"), texture("Limb Hide", "normal", "Limb Bumps"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
         texture("Wing Skin", "emissive", "Wing Glow", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
@@ -211,6 +211,8 @@ def dragon(s, made, pictures):
     put(s, "Raised Scales", plates, "Dragon Scales")
     put(s, "Belly Plates", belly, "Belly Plates"); smooth("Belly Plates", 2)
     put(s, "Spine Ridge", ridge, "Horn"); smooth("Spine Ridge", 2)
+    ahead = unit(sub(AIM, CAMERA)); right = unit(cross(ahead, (0, 1, 0)))
+    put(s, "Tail Spade", tail_spade(CAMERA, right, cross(right, ahead)), "Bare Skin"); smooth("Tail Spade", 2)
     toes, claws, bones = Skin(), Skin(), Skin()
     for k, (_, _, _, paw) in enumerate(FORE): foot(toes, claws, paw, (1, 0, .10 if k == 0 else -.05), .46, ground, size=1.12, seed=k + 1)
     for k, (_, _, _, paw) in enumerate(HIND): foot(toes, claws, paw, (1, 0, .42 if k == 0 else .10), .50, perch(k), size=1.34, seed=k + 5, hook=.8)
@@ -290,7 +292,9 @@ def world(s, chains):
     m, fires = town(cx, cz)
     put(s, "Burning Town", m, ["Town Walls", "Town Roofs", "Lit Windows", "Burning Roofs"])
     rng = random.Random(12)
-    for k in range(3): put(s, f"Town Fire {k + 1}", flame_tongues(k + 2), "Town Fires", fires[k], (0, 40 * k, 0), (1.5, 1.0, .7)[k])
+    for k in range(3):
+        put(s, f"Town Fire {k + 1}", flame_tongues(k + 2), "Town Fires", fires[k], (0, 40 * k, 0), (1.5, 1.0, .7)[k])
+        s.modifier(f"Town Fire {k + 1}", "subdivide", levels=1)
     for k, p in enumerate(fires[3:], 4):
         size = rng.choice((.35, .5, .7, 1.0, 1.5))
         s.instance(f"Town Fire {k % 3 + 1}", f"Town Fire {k}", p, (rng.uniform(-9, 9), rng.uniform(-35, 35), 0), (size * rng.uniform(.9, 1.5), size, size))
@@ -383,7 +387,7 @@ def build(s):
     pictures = start(s, temp, {"Old Stone": (wide, high, faces), "Old Stone Relief": (wide, high, faces_relief), "Old Stone Shine": (wide, high, faces_shine),
                                "Old Mortar": (256, 256, filling), "Old Mortar Relief": (256, 256, filling_relief),
                                "Evening Sky": (SKY_W, SKY_H, sky), "Mountain Chains": (RANGE_W, sum(CHAIN_ROWS), [row for rows, _ in chains for row in rows]),
-                               "Valley Floor": (VALLEY_W, VALLEY_H, fields),
+                               "Valley Floor": (VALLEY_W, VALLEY_H, fields), "Roof Fire": (64, 64, [bytes(_TONE[int(clamp(v) * 4095)] for c in row for v in c) for row in roof_fire()]),
                                "Limb Height": (240, 496, made[9][0]), "Limb Color": (240, 496, made[9][1]), "Limb Bumps": (240, 496, made[9][2]), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Wing Glow": (256, 256, made[6][2]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
                                "Scale Height": (384, 384, height), "Scale Color": (384, 384, color), "Scale Bumps": (384, 384, bumps)})
     materials(s)
