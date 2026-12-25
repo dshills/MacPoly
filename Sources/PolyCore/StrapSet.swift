@@ -42,7 +42,7 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
             }
         case .belt:
             // What hangs on it stays in front, where a hanging arm does not reach it. StrapArmTests measures that.
-            return [("Belt", Strap(route: .init(around: .hips, height: 0.92, tilt: 12, turn: 57), width: 0.050, thickness: 0.005, overlap: 0.20, holes: 5,
+            return [("Belt", Strap(route: .init(around: .hips, height: 0.92, tilt: 12, turn: 63), width: 0.050, thickness: 0.005, overlap: 0.20, holes: 5,
                                    fittings: [.init(.buckle), .init(.loop, at: 0.065), .init(.rivet, at: 0.30, count: 4, spacing: 0.1),
                                               .init(.tail, at: 0.06, size: 0.68), .init(.pouch, at: 0.832, size: 0.9), .init(.vial, at: 0.911), .init(.key, at: 0.932), .init(.watch, at: 0.954)]))]
         case .thigh:
