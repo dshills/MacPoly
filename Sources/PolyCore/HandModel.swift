@@ -99,7 +99,7 @@ public struct HandPose: Sendable, Equatable, Codable {
             case .open: HandPose(fingers: [[-8, 3, 2, 8], [-6, 3, 2, 1], [-5, 5, 2, -7], [-4, 7, 3, -15]], thumb: [2, -20, -4, -6])
             case .fist: HandPose(fingers: [[88, 108, 64, 0], [90, 107, 66, 0], [92, 105, 66, 2], [94, 102, 64, 6]], thumb: [78, -10, 30, 52])
             case .point: HandPose(fingers: [[2, 5, 3, 0], [88, 106, 64, 0], [91, 105, 64, 2], [93, 102, 62, 5]], thumb: [74, -4, 28, 48])
-            case .hip: HandPose(fingers: [[20, 12, 6, 4], [28, 16, 8, 0], [32, 18, 10, 0], [36, 22, 12, -2]], thumb: [6, -24, -6, 0])
+            case .hip: HandPose(fingers: [[9, 12, 6, 7], [21, 19, 9, 2], [31, 24, 12, -4], [38, 34, 17, -11]], thumb: [6, -24, -6, 0])
             case .hold: HandPose(fingers: [[58, 70, 40, 0], [62, 72, 42, 0], [66, 72, 42, 1], [70, 70, 40, 3]], thumb: [84, -14, 18, 44])
             }
         }

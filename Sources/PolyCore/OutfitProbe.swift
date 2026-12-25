@@ -67,11 +67,13 @@ public struct OutfitProbe: Sendable {
         let body = ClothSearch([(points[0], skin)], cell: height * 0.025)
         for over in 1..<layers.count {
             let cloth = search(over, points), isHat = scene.objects[layers[over].id]?.garment?.kind == .hat
+            // Leather lies close to a finger. What is further away covers the finger beside it.
+            let isGlove = scene.objects[layers[over].id]?.garment?.kind == .gloves
             for (l, layer) in layers[..<over].enumerated() {
                 /// Whether a place is covered at rest. The side of a cuff or collar that looks at the skin is never seen.
                 func isUnder(_ p: SIMD3<Double>, _ way: SIMD3<Double>, _ i: Int) -> Bool {
                     if l == 0 { if !isHat, layer.bones[i][0] == head { return false } } else if body.reach(from: p, along: way, within: height * 0.012) > 0 { return false }
-                    return cloth.reach(from: p, along: way, within: height * 0.05) > 0
+                    return cloth.reach(from: p, along: way, within: height * (isGlove ? 0.003 : 0.05)) > 0
                 }
                 let normals = FittingBody.normals(points[l], layer.faces)
                 var seen = Set<Int>()

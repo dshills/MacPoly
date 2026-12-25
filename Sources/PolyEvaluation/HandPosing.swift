@@ -79,7 +79,11 @@ public enum HandPosing {
             for target in targets {
                 if let id = target, let clip = scene.clips[id] {
                     var keys = [(frame: Int, pose: HandPose)]()
-                    if let frame = request.frame { keys = [(frame, try pose(id, clip.tick(atFrame: frame)).0)] } else {
+                    if let frame = request.frame {
+                        let (now, touch) = try pose(id, clip.tick(atFrame: frame))
+                        touching[side] = max(touching[side] ?? 0, touch)
+                        keys = [(frame, now)]
+                    } else {
                         let last = request.gripID == nil ? clip.startFrame : max(clip.startFrame, clip.endFrame)
                         // Eight or more times a second is enough: between its keys a hand turns evenly along with the thing.
                         let step = max(1, clip.fps / 10)

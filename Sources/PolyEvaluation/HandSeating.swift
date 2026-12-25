@@ -58,6 +58,8 @@ struct HandSeating {
             let slant = min(max(atan2(axis.x, max(axis.z, 1e-6)), -0.15), 0.60), wanted = V(sin(slant), 0, cos(slant)), across = simd_cross(axis, wanted), sine = simd_length(across)
             if sine > 1e-9 { turn = Quatd(axis: across / sine, angleRadians: atan2(sine, simd_dot(axis, wanted))) }
             to.y -= radius
+            // A thick handle lies deeper in the hand, so that the thumb still reaches around it.
+            to.x -= min(max(radius - 0.42 * s, 0), 0.35 * s)
         } else {
             // Anything else only comes up to the palm as it lies.
             from = first

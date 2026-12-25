@@ -173,17 +173,18 @@ extension DetailedBody {
                     return c.add([sign * g.x, g.y, g.z], pull)
                 }
             }
-            let up = "Upper Arm." + e, fo = "Forearm." + e, ha = "Hand." + e, a = s.arm
+            // Full hands come with a bone that carries half of the hand's roll into the forearm.
+            let up = "Upper Arm." + e, fo = "Forearm." + e, tw = form.hand == nil ? fo : SkeletonResource.twistName + "." + e, ha = "Hand." + e, a = s.arm
             let start = max(s.sx, s.half)
             let arms: [([Int], Part)] = [
                 (cuff(start + a * 0.045, lean: -0.30, limb, [("Chest", 0.16), (up, 0.84)]), .top), (cuff(start + a * 0.125, lean: -0.1, limb, [(up, 1)]), .top), (cuff(s.sx + a * 0.27, limb, [(up, 1)]), .top),
                 (cuff(s.sx + a * 0.345, limb, [(up, 1)]), .top), (cuff(s.sx + a * 0.362, limb, [(up, 1)]), .top),
                 (cuff(s.ex - r * 1.45, limb, [(up, 0.98), (fo, 0.02)]), .skin), (cuff(s.ex - r * 0.72, limb, [(up, 0.80), (fo, 0.20)]), .skin), (cuff(s.ex, limb, [(up, 0.5), (fo, 0.5)]), .skin),
                 (cuff(s.ex + r * 0.72, limb, [(up, 0.20), (fo, 0.80)]), .skin), (cuff(s.ex + r * 1.5, limb, [(up, 0.02), (fo, 0.98)]), .skin),
-                (cuff(s.ex + a * 0.22, limb, [(fo, 1)]), .skin), (cuff(s.wx - a * 0.12, limb, [(fo, 1)]), .skin), (cuff(s.wx - s.palm * 0.55, limb, [(fo, 0.88), (ha, 0.12)]), .skin)]
+                (cuff(s.ex + a * 0.22, limb, [(fo, 1)]), .skin), (cuff(s.wx - a * 0.12, limb, tw == fo ? [(fo, 1)] : [(fo, 0.15), (tw, 0.85)]), .skin), (cuff(s.wx - s.palm * 0.55, limb, [(tw, 0.88), (ha, 0.12)]), .skin)]
             for (row, part) in arms { c.wall(last, row) { _ in part }; last = row }
             func full(_ hand: HandModel, _ arm: [Int]) {
-                let names = [fo, ha] + ["Thumb", "Thumb Tip", "Thumb 3"].map { $0 + "." + e } + HandModel.Finger.allCases.dropFirst().flatMap { f in (1...3).map { "\(f.bone) \($0).\(e)" } }
+                let names = [tw, ha] + ["Thumb", "Thumb Tip", "Thumb 3"].map { $0 + "." + e } + HandModel.Finger.allCases.dropFirst().flatMap { f in (1...3).map { "\(f.bone) \($0).\(e)" } }
                 let wrist = arm.map { abs(c.p[$0].z) }.max()! / s.palm * 0.90
                 hand.build(arm, wrist: wrist / hand.look.size, add: { p, shares in c.add([sign * (s.wx + s.palm * p.x), s.sy + s.palm * p.y, s.palm * p.z], shares.map { (names[$0.bone + 1], $0.share) }, hold: 1) },
                            quad: { c.quad($0, $1, $2, $3, .skin) })

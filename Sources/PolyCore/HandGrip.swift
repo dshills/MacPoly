@@ -23,8 +23,8 @@ public struct HandGrip: Sendable {
                 for i in 1...4 {
                     let t = Double(i) / 4 - (k == 2 ? 0.05 : 0), p = simd_mix(at[k], at[k + 1], V(repeating: t)), gap = (way(p) - simd_mix(r[k], r[k + 1], t) * 0.97) / s
                     // Into the thing costs far more than away from it, and what is far off matters less.
-                    let weight = (k == 2 ? 1.5 : 1) * (f == 0 && k == 1 ? 0.3 : 1)
-                    sum += weight * (gap < 0 ? 40 * gap * gap : gap * gap / (1 + gap * gap * 2))
+                    let weight = k == 2 ? 1.5 : f == 0 ? 0.3 : 1.0
+                    sum += gap < 0 ? max(weight, 1) * 40 * gap * gap : weight * gap * gap / (1 + gap * gap * 2)
                 }
             }
             let now = f == 0 ? pose.thumb : pose.fingers[f - 1], own = f == 0 ? start.thumb : start.fingers[f - 1], d = (now - own) / 90
