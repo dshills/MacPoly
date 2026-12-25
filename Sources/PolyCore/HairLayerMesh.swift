@@ -275,7 +275,7 @@ struct HairLayerGrowth {
                 let t = Double(i) / Double(steps), q = 2 * .pi * (t * around + Double(k) / 3), (at, side, out) = frame(t), s = size(t)
                 // In front a strand comes from the edge to the middle, and it is plump there.
                 let front = -sin(2 * q), plump = 0.56 + 0.48 * pow(max(0, front), 0.7)
-                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.62 * s * front))
+                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.52 * s * front))
                 outs.append(out + side * (0.55 * sin(q)))
                 sizes.append([wide * 0.60 * s * plump, layer.thickness * 0.85 * s * plump])
                 fronts.append(front)
