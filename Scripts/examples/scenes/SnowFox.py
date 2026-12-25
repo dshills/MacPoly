@@ -474,10 +474,10 @@ def snow(s, temp):
     def normal(x, y):
         gx = grain[y][(x + 1) % size] - grain[y][x - 1]
         gy = grain[(y + 1) % size][x] - grain[y - 1][x]
-        n = unit((-gx * .32, gy * .32, 1))
+        n = unit((-gx * .55, gy * .55, 1))
         return tuple(v * .5 + .5 for v in n)
     s.tool("image_add", name="Snow Grain", path=write_png(temp / "grain.png", size, size, normal))
-    s.material("Snow", (.84, .88, .95), .55, subsurface=.10, subsurfaceColor=[.72, .82, 1])
+    s.material("Snow", (.68, .71, .76), .55, subsurface=.10, subsurfaceColor=[.72, .82, 1])
     s.tool("build_steps", label="Snow grain", steps=[{"op": "material.texture", "materialID": "Snow", "channel": "normal", "imageID": "Snow Grain"}])
     xs = spaced(-14.5, -1.30, .50, 14.5, .040, 9)
     zs = spaced(-14, -.62, .55, 15.5, .040, 10)
@@ -619,8 +619,8 @@ def build(s):
     s.tool("environment_set", preset="studio", backgroundColor=list(SKY), exposureStops=0, ambientIntensity=.22, hdriVisibleInBackground=False)
     away = 30 * sin(SUN), 30 * tan(15 * pi / 180), -30 * cos(SUN)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[away[0], away[1] + .3, away[2]], target=[0, .3, 0], color=[1, .60, .32], intensity=5.2, castsShadows=True)
-    s.tool("add_area_light", name="Rim Glow", position=[-.55, .98, -1.30], target=[-.02, .3, 0], width=2.4, height=.8, color=[1, .52, .18], intensity=7, castsShadows=False)
-    s.tool("add_area_light", name="Open Sky", position=[0, 7, -2.5], target=[0, 0, -2.5], width=13, height=13, color=[.70, .81, 1], intensity=2.2, castsShadows=False)
+    s.tool("add_area_light", name="Rim Glow", position=[-.55, .98, -1.30], target=[-.02, .3, 0], width=2.4, height=.8, color=[1, .52, .18], intensity=10, castsShadows=False)
+    s.tool("add_area_light", name="Open Sky", position=[0, 7, -2.5], target=[0, 0, -2.5], width=13, height=13, color=[.80, .87, 1], intensity=1.5, castsShadows=False)
     s.tool("add_area_light", name="Sky Glow", position=[2.6, 2.2, 3.6], target=[.1, .3, 0], width=3.2, height=2.4, color=[.86, .90, 1], intensity=1.3, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="fujiVelvia", bloomEnabled=True, bloomThreshold=1.1, bloomIntensity=.22, vignetteIntensity=.16, ssaoEnabled=True, ssaoRadius=.06, ssaoIntensity=.6)
     s.tool("configure_atmosphere", fogDensity=.010, fogColor=[.42, .40, .46], fogHeightFalloff=.12, fogBaseHeight=0, fogStartDistance=9, fogMaxOpacity=.6)

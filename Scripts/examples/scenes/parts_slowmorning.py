@@ -278,9 +278,9 @@ def wood_maps(folder, name, boards, wide=3072, deep=288, seed=31):
     for b, look in enumerate(boards):
         top, wear = b * deep, look["wear"]
         # Pores are short dark slits that lie along the grain, a fraction of a millimeter wide.
-        for _ in range(int(9000 * look["pores"] * total / len(boards) / 884736)):
+        for _ in range(int(6200 * look["pores"] * total / len(boards) / 884736)):
             x, y, long = rng.randrange(width), top + rng.randrange(2, deep - 2), int(rng.triangular(4, 46, 9))
-            k, slope = rng.uniform(.35, 1), rng.uniform(-.02, .02)
+            k, slope = rng.uniform(.2, 1) ** 1.4, rng.uniform(-.02, .02)
             for i in range(long):
                 at = min(height - 1, int(y + i * slope)) * width + (x + i) % width
                 fade = k * min(1, 4 * min(i + 1, long - i) / long)
@@ -316,6 +316,12 @@ def wood_maps(folder, name, boards, wide=3072, deep=288, seed=31):
                 e = clamp(half + .5 - abs(o))
                 mark[int(y + o) * width + i] -= 5 * e; dark[int(y + o) * width + i] *= 1 - .9 * e
     ring = [(.08 + .92 * (f / 256) ** 2.4) * smoothstep(256, 240, f) for f in range(256)]
+    # Good and bad summers: every ring has its own width and strength.
+    years = random.Random(seed + 5)
+    warp, strong, at = [], [], 0.0
+    for _ in range(4096):
+        warp.append(at); at += years.uniform(.45, 1.6); strong.append(years.triangular(.25, 1.25, .6))
+    steps_ = array("f", bytes(4 * 16384))  # the darkness of the wood at each quarter pixel of growth, filled for each board
     rough = array("f", bytes(4 * total))
     cells = lambda along, across, k: layer(width, height, max(2, round(along * unit_)), max(2, round(across * height / 1728)), seed + k)
     makers = [cells(90, 860, 1), cells(420, 1728, 2), cells(22, 60, 3), cells(7, 30, 4), cells(60, 24, 5), cells(900, 430, 6), cells(36, 420, 7)]
@@ -332,7 +338,12 @@ def wood_maps(folder, name, boards, wide=3072, deep=288, seed=31):
                     d = look["cut"] + look["taper"] * width * f + 9 * sin(tau * 3 * x / width + p[1]) + 5 * sin(tau * 7 * x / width + p[2])
                     far.append(d * d)
                 bend = [11 * sin(tau * x / width + p[3]) + 5 * sin(tau * 3 * x / width + p[1]) + 2.5 * sin(tau * 8 * x / width + p[4]) for x in range(width)]
-                (lr, lg, lb), high, count = look["dark"], look["pale"], look["rings"] * 256
+                (lr, lg, lb), high, count = look["dark"], look["pale"], look["rings"]
+                year = 0
+                for i in range(16384):
+                    grown = i / 4 * count
+                    while warp[year + 1] < grown: year += 1
+                    steps_[i] = ring[int(255 * (grown - warp[year]) / (warp[year + 1] - warp[year]))] * strong[(year + y) % 4096]
                 hr, hg, hb = (h - l for h, l in zip(high, look["dark"]))
             off = (v - look["middle"]) * deep
             grow = [sqrt(d + (off + e) * (off + e)) for d, e in zip(far, bend)]
@@ -349,7 +360,7 @@ def wood_maps(folder, name, boards, wide=3072, deep=288, seed=31):
             reds, greens, blues = [], [], []
             mr, dr, kr = mark[start:start + width], dull[start:start + width], dark[start:start + width]
             for x, (g, f, h, t, n, w, fl, st, m, d, k) in enumerate(zip(grow, *noises, mr, dr, kr)):
-                late = ring[int((g + 1.6 * w + .7 * f) * count) & 255] * (.72 + .28 * n)
+                late = steps_[int(4 * abs(g + 1.6 * w + .7 * f)) & 16383] * (.80 + .28 * n)
                 if x in inside:
                     q = inside[x]
                     core = 1 if q < 1 else (1.35 - q) / .35
