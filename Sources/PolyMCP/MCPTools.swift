@@ -8118,7 +8118,7 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         _ = try await host.applyCommand(
-            HairMotion.settling(.poseJoint(skeletonID: skeleton.id, jointID: joint.id, transform: transform), in: snapshot),
+            .poseJoint(skeletonID: skeleton.id, jointID: joint.id, transform: transform),
             label: "Pose Joint \(joint.name)"
         )
 

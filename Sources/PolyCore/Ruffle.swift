@@ -819,7 +819,7 @@ public extension DocumentSnapshot {
             group.weights = VertexWeights(group.weights.dictionary.filter { present.contains($0.key) })
             return group
         }
-        if first < ids.count { groups.append(VertexGroup(name: groupTitle, weights: VertexWeights(Dictionary(uniqueKeysWithValues: ids[first...].map { ($0, Float(1)) })))) }
+        if first < ids.count { groups.append(VertexGroup(id: before?.kind.meshData?.vertexGroups.first { $0.name == groupTitle }?.id ?? VertexGroupID(), name: groupTitle, weights: VertexWeights(Dictionary(uniqueKeysWithValues: ids[first...].map { ($0, Float(1)) })))) }
         if groups != before?.kind.meshData?.vertexGroups ?? [] { commands.append(.setVertexGroups(objectID: id, groups: groups)) }
         if first < ids.count {
             // With two skirts only what both of them cover goes, so that either can be taken off.

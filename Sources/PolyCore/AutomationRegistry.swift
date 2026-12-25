@@ -557,6 +557,12 @@ public enum AutomationRegistry {
             "selection":current.selectedObjectIDs.map(\.uuidString)]
         let reply = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys,.withoutEscapingSlashes])
         guard reply.count <= maxBytes else { throw AutomationError("Reply exceeds 24 MiB.", code: .limit) }
+        // Once for all commands together: hair and skirts lie as the last pose wants it.
+        if let settled = services.settlePoses?(.batch(commands: edits, label: label), snapshot) {
+            let chosen = edits.filter { if case .selectObjects = $0 { true } else { false } }.suffix(1)
+            edits = [settled] + chosen
+            scene = try DocumentReducer.apply(command: settled, to: snapshot, selection: selection, nextRevision: snapshot.revision).get().snapshot
+        }
         progress.edits = edits
         if !edits.isEmpty {
             edits.insert(.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), at: 0)

@@ -30,34 +30,51 @@ public enum HairMotion {
         return after == next ? command : scene.change(to: after, label: command.undoLabel)
     }
 
-    /// A change of poses, with the hair settled in them and in the clips that show them, as one undo step. Any other command comes back as it is.
-    public static func settling(_ command: DocumentCommand, in scene: DocumentSnapshot) -> DocumentCommand {
-        var posed: [SkeletonID] = []
-        // Hands and feet follow goals, and a goal can be an object. Moving it poses the figure just the same.
-        let goals = scene.skeletons.values.reduce(into: [ObjectID: [SkeletonID]]()) { all, rig in
-            for goal in rig.ikConstraints { if let object = goal.targetObjectID { all[object, default: []].append(rig.id) } }
-        }
+    /// A change of poses or keys, with hair and skirts settled in them, as one undo step. Any other command comes back as it is.
+    public static func settling(_ command: DocumentCommand, in scene: DocumentSnapshot) -> DocumentCommand { settled(command, in: scene) ?? command }
+
+    /// The same, or nil when nothing has to settle.
+    static func settled(_ command: DocumentCommand, in scene: DocumentSnapshot) -> DocumentCommand? {
+        var posed = Set<SkeletonID>(), moved = Set<ObjectID>(), keyed = Set<ClipID>(), isWhole = false
         func look(_ command: DocumentCommand) {
             switch command {
             case .batch(let commands, _): commands.forEach(look)
-            case .poseJoint(let id, _, _): posed.append(id)
-            case .setTransform(let object, _): posed += goals[object] ?? []
-            case .transformObjects(let moved, _): posed += moved.keys.flatMap { goals[$0] ?? [] }
-            case .updateSkeleton(let rig) where scene.skeletons[rig.id].map { $0.poseOverrides != rig.poseOverrides || $0.ikConstraints != rig.ikConstraints } ?? false: posed.append(rig.id)
+            case .poseJoint(let id, _, _): posed.insert(id)
+            case .setTransform(let object, _): moved.insert(object)
+            case .transformObjects(let objects, _): moved.formUnion(objects.keys)
+            case .updateSkeleton(let rig) where scene.skeletons[rig.id].map { $0.poseOverrides != rig.poseOverrides || $0.ikConstraints != rig.ikConstraints } ?? false: posed.insert(rig.id)
+            case .createClip(let clip): keyed.insert(clip.id)
+            case .insertKeyframe(let id, _, _, _), .deleteKeyframes(let id, _), .moveKeyframes(let id, _, _, _), .scaleKeyframes(let id, _, _, _, _), .editCurves(let id, _), .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _): keyed.insert(id)
+            case .updateKeyframeTangents, .updateClipRange: keyed.formUnion(scene.clips.keys)
+            case .applyLibrary: isWhole = true
             default: break
             }
         }
         look(command)
         // Hair is an extra here. Where it cannot settle, the pose itself still goes ahead and gives its own message.
-        guard !posed.isEmpty, posed.contains(where: { id in scene.objects.values.contains { ($0.hair?.moving ?? $0.ruffle?.moving) != nil && $0.kind.meshData?.skinBinding?.skeletonID == id } }),
-              case .success(let done) = DocumentReducer.apply(command: command, to: scene, selection: .init()) else { return command }
-        let settled = Set(posed).sorted().compactMap { try? done.snapshot.settlingHair(on: $0, from: scene) }
-        // A clip shows the new pose wherever it has no keys of its own, so what hangs swings anew in it. Otherwise the keys from the old pose would hold it back.
+        guard isWhole || !(posed.isEmpty && moved.isEmpty && keyed.isEmpty) else { return nil }
+        func hangs(_ scene: DocumentSnapshot) -> Bool { scene.objects.values.contains { ($0.hair?.moving ?? $0.ruffle?.moving) != nil } }
+        // Whatever a step adds may hang as well, so without anything yet only a step of several parts is worth a look.
+        if !hangs(scene) { guard case .batch(let commands, _) = command, commands.count > 1 else { return nil } }
+        guard case .success(let done) = DocumentReducer.apply(command: command, to: scene, selection: .init()) else { return nil }
         var base = done.snapshot
+        let hanging = Set(base.objects.values.compactMap { ($0.hair?.moving ?? $0.ruffle?.moving) == nil ? nil : $0.kind.meshData?.skinBinding?.skeletonID }).filter { base.skeletons[$0] != nil }
+        guard !hanging.isEmpty else { return nil }
+        // Hands and feet follow goals, and a goal can be an object. Moving it poses the figure just the same.
+        for rig in base.skeletons.values where rig.ikConstraints.contains(where: { $0.targetObjectID.map(moved.contains) ?? false }) { posed.insert(rig.id) }
+        // A change made of many parts brings the swing of its clips along, where whoever made it has thought of it.
+        if isWhole { keyed.formUnion(base.clips.values.filter { !$0.tracks.contains(where: \.isSwing) }.map(\.id)) }
+        // Keys of the swing itself ask for nothing.
+        func own(_ clip: AnimationClip?) -> [AnimationTrack] { (clip?.tracks ?? []).filter { !$0.isSwing } }
+        keyed = keyed.filter { id in base.clips[id].map { own($0) != own(scene.clips[id]) || $0.startFrame != scene.clips[id]?.startFrame || $0.endFrame != scene.clips[id]?.endFrame } ?? false }
+        posed.formIntersection(hanging)
+        guard !posed.isEmpty || !keyed.isEmpty else { return nil }
+        let settled = posed.sorted().compactMap { try? base.settlingHair(on: $0, from: scene) }
         for rig in settled { base.skeletons[rig.id] = rig }
-        let after = Set(posed).sorted().reduce(base) { all, id in (try? swinging(id, in: all) { $0.tracks.contains(where: \.isSwing) }) ?? all }
+        // A clip shows the new pose wherever it has no keys of its own, so what hangs swings anew in it. Otherwise the keys from the old pose would hold it back.
+        let after = hanging.sorted().reduce(base) { all, id in (try? swinging(id, in: all) { keyed.contains($0.id) || posed.contains(id) && $0.tracks.contains(where: \.isSwing) }) ?? all }
         if after.clips != base.clips { return scene.change(to: after, label: command.undoLabel) }
-        return settled.isEmpty ? command : .batch(commands: [command] + settled.map { .updateSkeleton(skeleton: $0) }, label: command.undoLabel)
+        return settled.isEmpty ? nil : .batch(commands: [command] + settled.map { .updateSkeleton(skeleton: $0) }, label: command.undoLabel)
     }
 
     private static func swinging(_ id: SkeletonID, in scene: DocumentSnapshot, _ isWanted: (AnimationClip) -> Bool) throws -> DocumentSnapshot {
@@ -77,19 +94,16 @@ public enum HairMotion {
             var still = scene
             still.clips[clip.id]?.tracks.removeAll(where: isHair)
             guard let own = still.clips[clip.id], !own.tracks.isEmpty else { continue }
-            let motion = try SkeletonMotion(own, of: id, in: still)
-            let last = clip.terminalKeyFrame.map { max($0, clip.endFrame) } ?? clip.endFrame
-            guard last > clip.startFrame else {
-                after.clips[clip.id] = own
-                continue
-            }
+            // A clip can also be one single pose, in which everything hangs still.
+            let last = max(clip.startFrame, clip.terminalKeyFrame.map { max($0, clip.endFrame) } ?? clip.endFrame)
             let frames = try (clip.startFrame...last).map { frame in
                 let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: still, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
                 let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: still, pose: pose)
                 return SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: still.rigCurves, inOwnSpace: true).jointWorldMatrices
             }
             // A clip that only comes near its first pose gets a frame more there, so that is no round of these frames.
-            let loops = motion.loops && motion.poses.count == frames.count
+            let motion = frames.count > 1 ? try SkeletonMotion(own, of: id, in: still) : nil
+            let loops = motion.map { $0.loops && $0.poses.count == frames.count } ?? false
             for hanging in parts {
                 for chain in hanging.chains {
                     let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs)

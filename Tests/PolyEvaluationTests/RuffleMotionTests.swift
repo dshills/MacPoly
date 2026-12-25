@@ -147,8 +147,12 @@ final class RuffleMotionTests: XCTestCase {
     func testTiersFollowALegOnARealisticBody() throws { try lunge(.realistic, .medium, [(65, -30), (75, -30)]) }
     func testTiersFollowALegOnALowPolyBody() throws { try lunge(.hero, .lowPoly, [(40, -15), (65, -30), (75, -30), (90, -35)]) }
     /// The same with the feet moved by their goals, as in the app and by agents: a step, a lunge and a deep one.
+    /// A fighting stance: both knees forward and far out to the sides.
+    func testTiersFollowLegsThatStandWide() throws { try lunge(.tall, .medium, [(30, 15), (45, 30)], wide: 40) }
     func testTiersFollowAFootThatIsMovedByItsGoal() throws { try lunge(.tall, .medium, [(0.5, 0.5), (1, 1), (1.2, 1.2)], byGoals: true) }
     /// The same while a clip plays that has the skirt in it, one foot after the other, with clothes and an overskirt.
+    /// The pose is only keys at the first frame of a new clip, written after the skirt was put on.
+    func testTiersFollowAPoseInAClip() throws { for end in [0, 24] { try lunge(.tall, .medium, [(72, -32)], keyedUntil: end) } }
     func testTiersFollowAFootInAClip() throws { try lunge(.tall, .medium, [(0.75, 0.75)], byGoals: true, dressed: true, isCovered: true, inTurn: true, moves: HumanMove.basic) }
     /// Without bones of its own, the same skirt lets the thigh through.
     func testALegThatComesThroughIsNoticed() throws { try lunge(.tall, .medium, [(72, -32)], isStiff: true) }
@@ -187,7 +191,7 @@ final class RuffleMotionTests: XCTestCase {
         }
     }
 
-    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = []) throws {
+    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = [], wide: Double = 0, keyedUntil: Int? = nil) throws {
         let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6).swinging(0.7, 0.35)
         var shown = 0
         do {
@@ -206,6 +210,8 @@ final class RuffleMotionTests: XCTestCase {
                     if !byGoals { scene.skeletons[rigID]?.ikConstraints = [] }
                     let bare = try XCTUnwrap(scene.skeletons[rigID]), body = try HumanBones(bare), rest = bare.restWorldMatrices(), front = simd_normalize(body.forward), up = simd_normalize(body.up)
                     var commands = [DocumentCommand]()
+                    let keyed = keyedUntil.map { AnimationClip(name: "Match", startFrame: 0, endFrame: $0) }
+                    if let keyed { commands.append(.createClip(clip: keyed)) }
                     if byGoals {
                         var both = PoseChange()
                         let left = simd_cross(up, front) * (simd_dot(rest[body.left.thigh]!.transformPoint(.zero) - rest[body.right.thigh]!.transformPoint(.zero), simd_cross(up, front)) > 0 ? 1 : -1)
@@ -220,13 +226,16 @@ final class RuffleMotionTests: XCTestCase {
                         for (bone, turn) in [(leg.thigh, -angle), (leg.shin, knee)] {
                             let joint = try XCTUnwrap(bare.joints.first { $0.id == bone }), axis = simd_normalize(rest[bone]!.inverse.transformDirection(simd_cross(up, front)))
                             var place = joint.restLocalTransform
-                            place.rotation = place.rotation * Quatd(axis: axis, angleRadians: turn * .pi / 180)
-                            commands.append(.poseJoint(skeletonID: rigID, jointID: bone, transform: place))
+                            let out = simd_dot(rest[leg.thigh]!.transformPoint(.zero) - rest[body.hips]!.transformPoint(.zero), simd_cross(up, front)) > 0 ? 1.0 : -1
+                            let aside = Quatd(axis: simd_normalize(rest[bone]!.inverse.transformDirection(front)), angleRadians: (bone == leg.thigh ? wide * out : 0) * .pi / 180)
+                            place.rotation = place.rotation * aside * Quatd(axis: axis, angleRadians: turn * .pi / 180)
+                            commands.append(keyed.map { .insertKeyframe(clipID: $0.id, target: .jointRotation(rigID, bone), keyframe: Keyframe(tick: 0, value: .quat(place.rotation))) } ?? .poseJoint(skeletonID: rigID, jointID: bone, transform: place))
                         }
                     }
                     if !commands.isEmpty { try run(HairMotion.settling(.batch(commands: commands, label: "Lunge"), in: scene)) }
-                    let clip = scene.clips.values.first { $0.name.contains("Idle") }?.id
-                    XCTAssertEqual(clip == nil, moves.isEmpty)
+                    let clip = keyed?.id ?? scene.clips.values.first { $0.name.contains("Idle") }?.id
+                    XCTAssertEqual(clip == nil, moves.isEmpty && keyed == nil)
+                    if let keyed { XCTAssertTrue(scene.clips[keyed.id]!.tracks.contains(where: \.isSwing), "the skirt is keyed along") }
                     let rig = try XCTUnwrap(scene.skeletons[rigID]), pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip, tick: 0).pose
                     let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose), curves: scene.rigCurves, inOwnSpace: true).jointWorldMatrices
                     let skin = rig.joints.map { worlds[$0.id]! * rest[$0.id]!.inverse }
@@ -238,7 +247,8 @@ final class RuffleMotionTests: XCTestCase {
                     }
                     let shin = skin[rig.joints.firstIndex { $0.id == body.left.thigh }!].transformPoint(rest[body.left.shin]!.transformPoint(.zero)) - worlds[body.left.thigh]!.transformPoint(.zero)
                     let angle = atan2(simd_dot(shin, front), -simd_dot(shin, up)) * 180 / .pi
-                    if byGoals { ahead = angle; XCTAssertGreaterThan(angle, 30, "the leg follows its goal") } else { XCTAssertEqual(angle, ahead, accuracy: 12, "the leg comes forward") }
+                    if byGoals { ahead = angle; XCTAssertGreaterThan(angle, 30, "the leg follows its goal") } else { XCTAssertEqual(angle, ahead, accuracy: wide > 0 ? 25 : 12, "the leg comes forward") }
+                    if wide > 0 { XCTAssertGreaterThan(abs(simd_dot(shin, simd_cross(up, front))), simd_length(shin) * 0.4, "and out to the side") }
                     let man = try moved(id), cloth = try moved(made.id), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Cloth ") })
                     XCTAssertEqual(own.isEmpty, isStiff)
                     let lined = Ruffle.liningPoints(of: scene.meshes[scene.objects[made.id]!.kind.meshData!.meshID]!)

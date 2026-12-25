@@ -1179,7 +1179,7 @@ public final class DocumentEditorState {
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         try execute(label: label, author: author, joiningPrevious: joiningPrevious, action: LastAction(command),
                     shapesMeshes: isGeometryEditingCommand(command)) {
-            history.commit(command: releasing(command), policy: .warn)
+            history.commit(command: HairMotion.settling(releasing(command), in: history.committedSnapshot), policy: .warn)
         }
     }
 

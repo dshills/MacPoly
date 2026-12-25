@@ -44,6 +44,7 @@ public extension AutomationServices {
               attachments: { try BoneAttachmentMotion.command(for: $0, in: $1) })
         services.poseHands = { try HandPosing.command(for: $0, in: $1) }
         services.swingHair = { try HairMotion.adding(to: $0, of: $1, in: $2) }
+        services.settlePoses = { HairMotion.settled($0, in: $1) }
         services.budgetPoses = { $1.budgetPoses(for: $0) }
         services.removeLight = { ids, scene in try LightBaker.removal(ids, in: scene) }
         return services

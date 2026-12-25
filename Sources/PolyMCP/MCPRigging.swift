@@ -135,7 +135,7 @@ extension MCPToolRegistry {
         guard await host.readSnapshot().revision == snapshot.revision else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
         }
-        return try await host.applyCommand(.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), HairMotion.settling(command, in: snapshot)], label: label), label: label).snapshot
+        return try await host.applyCommand(.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), command], label: label), label: label).snapshot
     }
 
     private func number(_ key: String, _ args: [String: JSONValue], _ fallback: Double) throws -> Double {

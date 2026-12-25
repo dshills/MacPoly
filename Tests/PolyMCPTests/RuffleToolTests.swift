@@ -1,5 +1,6 @@
 import PolyCore
 @testable import PolyMCP
+import simd
 import XCTest
 
 final class RuffleToolTests: XCTestCase {
@@ -43,6 +44,23 @@ final class RuffleToolTests: XCTestCase {
         XCTAssertEqual(listed["ruffles"]?.arrayValue?.compactMap { $0["ruffle"]?.stringValue }, ["Hero Skirt", "Hero Skirt 2"])
         let left = try await call("character_ruffle", #"{"character":"Hero","action":"remove","ruffle":"Hero Skirt 2"}"#)
         XCTAssertEqual(left["ruffles"]?.arrayValue?.count, 1)
+    }
+
+    /// A skirt lies over the legs whichever tool poses them: the goal of a foot can also be moved like any object.
+    func testASkirtFollowsAGoalThatIsMovedAsAnObject() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
+        try await call("character_ruffle", #"{"character":"Hero","action":"add","place":"waist","swing":0.7}"#)
+        let before = await host.readSnapshot(), rig = try XCTUnwrap(before.skeletons.values.first), cloth = Set(rig.joints.filter { $0.name.hasPrefix("Cloth ") }.map(\.id))
+        XCTAssertFalse(cloth.isEmpty)
+        let foot = try XCTUnwrap(rig.ikConstraints.first { $0.name.contains("Foot") && $0.name.hasSuffix(".L") }), goal = try XCTUnwrap(foot.targetObjectID.flatMap { before.objects[$0] })
+        var place = goal.transform
+        place.translation += [0, 0.3, 0] + simd_normalize(try HumanBones(rig).forward) * 0.5
+        _ = try await host.applyCommand(.setTransform(objectID: goal.id, transform: place), label: "Move")
+        let after = await host.readSnapshot(), now = try XCTUnwrap(after.skeletons[rig.id])
+        XCTAssertNotEqual(now.poseOverrides.filter { cloth.contains($0.key) }, rig.poseOverrides.filter { cloth.contains($0.key) }, "the skirt goes along")
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), before.semanticHash(), "in the same step")
     }
 
     func testWrongSettingsAreRefusedAndChangeNothing() async throws {
