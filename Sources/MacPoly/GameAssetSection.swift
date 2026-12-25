@@ -86,9 +86,8 @@ struct GameAssetSection: View {
                                     .help("Create the generated mesh beside this object and use it as the level")
                             }
                             Button("Remove", role: .destructive) { edit { $0.levels.remove(at: index) } }
-                        } label: { Image(systemName: "ellipsis.circle") }
+                        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("LOD\(index + 1) actions") }
                         .menuStyle(.borderlessButton).fixedSize()
-                        .accessibilityLabel("LOD\(index + 1) actions")
                     }
                     PercentField(title: "Below", value: level.screenCoverage) { value in edit { $0.levels[index].screenCoverage = value } }
                         .help("Shown when the object is smaller than this share of the screen height")
@@ -124,6 +123,9 @@ struct GameAssetSection: View {
                 Text("Collision").foregroundStyle(.secondary)
                 Spacer()
                 Menu {
+                    Button("Keep Openings Free") { keepOpeningsFree() }
+                        .accessibilityIdentifier("macpoly.inspector.gameAsset.keepOpenings")
+                    Divider()
                     ForEach(CollisionShape.Fit.allCases, id: \.self) { fit in Button(fit.displayName) { addCollision(fit) } }
                     Menu("Convex Hull of Object") {
                         ForEach(candidates, id: \.id) { mesh in
@@ -137,7 +139,11 @@ struct GameAssetSection: View {
                 .help("Fit a shape to this object")
                 .accessibilityIdentifier("macpoly.inspector.gameAsset.addCollision")
             }
-            ForEach(Array(spec.collisions.enumerated()), id: \.element.id) { index, shape in
+            if spec.collisions.isEmpty {
+                Text("Keep Openings Free suits arches, huts and chairs. It replaces the other shapes.").font(.caption2).foregroundStyle(.secondary)
+            }
+            if spec.hasFittedHulls { fittedHulls }
+            ForEach(Array(spec.collisions.enumerated()).filter { !$0.element.geometry.isFittedHull }, id: \.element.id) { index, shape in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text(shape.geometry.displayName)
@@ -156,6 +162,34 @@ struct GameAssetSection: View {
         .font(.caption)
     }
 
+    /// Many hulls make one shape, so they share a row.
+    private var fittedHulls: some View {
+        let count = spec.collisions.filter(\.geometry.isFittedHull).count
+        return HStack {
+            Text("Openings Free")
+            Text(count == 1 ? "1 hull" : "\(count) hulls").foregroundStyle(.secondary).monospacedDigit()
+            Spacer()
+            Button { keepOpeningsFree() } label: { Image(systemName: "arrow.clockwise").font(.caption2) }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .help("Fit again after changing the mesh").accessibilityLabel("Fit the hulls again")
+            Button { edit { $0.collisions.removeAll { $0.geometry.isFittedHull } } } label: { Image(systemName: "trash").font(.caption2) }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .accessibilityLabel("Remove the fitted hulls")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.inspector.gameAsset.fittedHulls")
+    }
+
+    private func keepOpeningsFree() {
+        run { snapshot, owner in
+            let made = try GameAssetRealization.hollowCollision(of: owner, in: snapshot)
+            var spec = snapshot.objects[owner]?.gameAsset ?? GameAssetSpec()
+            // Any shape around the whole object would close the openings again. A second fit leaves shapes added since.
+            spec.collisions = (spec.hasFittedHulls ? spec.collisions.filter { !$0.geometry.isFittedHull } : []) + made.shapes
+            return .setGameAsset(objectID: owner, spec: spec)
+        }
+    }
+
     @ViewBuilder
     private func dimensions(_ index: Int, _ shape: CollisionShape) -> some View {
         switch shape.geometry {
@@ -171,7 +205,7 @@ struct GameAssetSection: View {
                 MeterField(title: "Height", value: height) { value in edit { $0.collisions[index].geometry = .capsule(radius: radius, height: value) } }
             }
             centre(index, shape)
-        case .convexHull, .mesh: EmptyView()
+        case .convexHull, .mesh, .fittedHull: EmptyView()
         }
     }
 

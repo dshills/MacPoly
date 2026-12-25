@@ -15,7 +15,7 @@ public struct ModifierAreaPreview: Sendable {
               let place = data.modifiers.firstIndex(where: { $0.id == modifierID }), let reach = data.modifiers[place].reach else { return nil }
         let world = packet.worldMatrices[host] ?? snapshot.worldMatrix(objectID: host)
         let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        let bent = SkinningEvaluator.deformMesh(baseMesh: base, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+        let bent = SkinningEvaluator.deformMesh(baseMesh: base, meshWorldMatrix: world, shapeKeys: data.shownShapeKeys(), skinBinding: data.skinBinding,
                                                 evaluatedSkeleton: packet.skeletons.first { $0.id == rig?.id }, pose: packet.evaluatedPose ?? EvaluatedPose(), skeleton: rig)
         var before = data
         before.modifiers = Array(data.modifiers[..<place])

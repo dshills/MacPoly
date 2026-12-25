@@ -1239,6 +1239,165 @@ impl Fields for VolumeRemoveSourceFields<'_> {
     }
 }
 
+/// The fields of particles.set.
+#[derive(Clone, Copy, Default)]
+pub struct ParticlesSetFields<'a> {
+    pub id: &'a str,
+    /// sparks, droplets, snow, bubbles, embers, burst
+    pub starter: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ParticlesSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("starter", &self.starter);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of particles.remove.
+#[derive(Clone, Copy, Default)]
+pub struct ParticlesRemoveFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for ParticlesRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// The fields of force.add.
+#[derive(Clone, Copy, Default)]
+pub struct ForceAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// wind, vortex, attraction, turbulence
+    pub kind: &'a str,
+    pub near_id: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ForceAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("nearID", &self.near_id);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What force.add returns.
+#[derive(Clone, Debug)]
+pub struct ForceAddResult {
+    pub id: String,
+}
+
+impl FromJson for ForceAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ForceAddResult { id: needed(json, "id")? })
+    }
+}
+
+/// The fields of force.set.
+#[derive(Clone, Copy, Default)]
+pub struct ForceSetFields<'a> {
+    pub id: &'a str,
+    /// wind, vortex, attraction, turbulence
+    pub kind: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ForceSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("kind", &self.kind);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of force.remove.
+#[derive(Clone, Copy, Default)]
+pub struct ForceRemoveFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for ForceRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// The fields of shatter.break.
+#[derive(Clone, Copy, Default)]
+pub struct ShatterBreakFields<'a> {
+    pub id: &'a str,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ShatterBreakFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What shatter.break returns.
+#[derive(Clone, Debug)]
+pub struct ShatterBreakResult {
+    pub pieces: Vec<String>,
+    pub mass: f64,
+}
+
+impl FromJson for ShatterBreakResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ShatterBreakResult {
+            pieces: needed(json, "pieces")?,
+            mass: needed(json, "mass")?,
+        })
+    }
+}
+
+/// The fields of shatter.set.
+#[derive(Clone, Copy)]
+pub struct ShatterSetFields<'a> {
+    pub id: &'a str,
+    pub settings: &'a dyn Fields,
+}
+
+impl Fields for ShatterSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("settings", &self.settings);
+    }
+}
+
+/// The fields of shatter.restore.
+#[derive(Clone, Copy, Default)]
+pub struct ShatterRestoreFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for ShatterRestoreFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// What shatter.restore returns.
+#[derive(Clone, Debug)]
+pub struct ShatterRestoreResult {
+    pub id: String,
+}
+
+impl FromJson for ShatterRestoreResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ShatterRestoreResult { id: needed(json, "id")? })
+    }
+}
+
 /// What rigs.list returns.
 #[derive(Clone, Debug)]
 pub struct RigsListResult {
@@ -1446,6 +1605,74 @@ impl Fields for RigLockBoneFields<'_> {
         out.field("skeletonID", &self.skeleton_id);
         out.field("boneID", &self.bone_id);
         out.field("locked", &self.locked);
+    }
+}
+
+/// The fields of rig.getWeights.
+#[derive(Clone, Copy, Default)]
+pub struct RigGetWeightsFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for RigGetWeightsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// What rig.getWeights returns.
+#[derive(Clone, Debug)]
+pub struct RigGetWeightsResult {
+    pub skeleton_id: String,
+    pub bones: Vec<String>,
+    pub joints: Vec<u32>,
+    pub weights: Vec<f32>,
+}
+
+impl FromJson for RigGetWeightsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigGetWeightsResult {
+            skeleton_id: needed(json, "skeletonID")?,
+            bones: needed(json, "bones")?,
+            joints: needed(json, "joints")?,
+            weights: needed(json, "weights")?,
+        })
+    }
+}
+
+/// The fields of rig.setWeights.
+#[derive(Clone, Copy, Default)]
+pub struct RigSetWeightsFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub bones: &'a [&'a str],
+    pub joints: &'a [u32],
+    pub weights: &'a [f32],
+    pub indices: Option<&'a [u32]>,
+}
+
+impl Fields for RigSetWeightsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("bones", &self.bones);
+        out.field("joints", &self.joints);
+        out.field("weights", &self.weights);
+        out.optional("indices", &self.indices);
+    }
+}
+
+/// What rig.setWeights returns.
+#[derive(Clone, Debug)]
+pub struct RigSetWeightsResult {
+    pub changed: i64,
+}
+
+impl FromJson for RigSetWeightsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigSetWeightsResult {
+            changed: needed(json, "changed")?,
+        })
     }
 }
 
@@ -1706,6 +1933,85 @@ impl FromJson for CharacterHairResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CharacterHairResult {
             id: needed(json, "id")?,
+            triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
+/// The fields of character.blink.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterBlinkFields<'a> {
+    pub id: &'a str,
+    pub enabled: Option<bool>,
+}
+
+impl Fields for CharacterBlinkFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("enabled", &self.enabled);
+    }
+}
+
+/// What character.blink returns.
+#[derive(Clone, Debug)]
+pub struct CharacterBlinkResult {
+    pub id: String,
+    pub enabled: bool,
+}
+
+impl FromJson for CharacterBlinkResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterBlinkResult {
+            id: needed(json, "id")?,
+            enabled: needed(json, "enabled")?,
+        })
+    }
+}
+
+/// The fields of character.dress.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterDressFields<'a> {
+    pub skeleton_id: &'a str,
+    /// everyday, explorer, rider, winter
+    pub outfit: Option<&'a str>,
+    pub pieces: Option<&'a [&'a str]>,
+    pub take_off: Option<&'a [&'a str]>,
+    pub looseness: Option<f64>,
+    pub length: Option<f64>,
+    pub sleeves: Option<f64>,
+    pub color: Option<Color>,
+    pub trim: Option<Color>,
+    pub triangles: Option<i64>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for CharacterDressFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("outfit", &self.outfit);
+        out.optional("pieces", &self.pieces);
+        out.optional("takeOff", &self.take_off);
+        out.optional("looseness", &self.looseness);
+        out.optional("length", &self.length);
+        out.optional("sleeves", &self.sleeves);
+        out.optional("color", &self.color);
+        out.optional("trim", &self.trim);
+        out.optional("triangles", &self.triangles);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What character.dress returns.
+#[derive(Clone, Debug)]
+pub struct CharacterDressResult {
+    pub pieces: Vec<Json>,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterDressResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterDressResult {
+            pieces: needed(json, "pieces")?,
             triangles: needed(json, "triangles")?,
         })
     }
@@ -2531,6 +2837,56 @@ impl FromJson for TexturesBakeResult {
     }
 }
 
+/// The fields of textures.bakeLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakeLightFields<'a> {
+    pub ids: &'a [&'a str],
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakeLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bakeLight returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakeLightResult {
+    pub image_id: String,
+    pub material_i_ds: Vec<String>,
+    pub width: i64,
+    pub height: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakeLightResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakeLightResult {
+            image_id: needed(json, "imageID")?,
+            material_i_ds: needed(json, "materialIDs")?,
+            width: needed(json, "width")?,
+            height: needed(json, "height")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of textures.removeLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesRemoveLightFields<'a> {
+    pub ids: &'a [&'a str],
+}
+
+impl Fields for TexturesRemoveLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+    }
+}
+
 /// The fields of modifiers.list.
 #[derive(Clone, Copy, Default)]
 pub struct ModifiersListFields<'a> {
@@ -2958,6 +3314,46 @@ impl Scene {
         self.command("volume.removeSource", &fields).map(|_: Json| ())
     }
 
+    /// Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.
+    pub fn particles_set(&self, fields: ParticlesSetFields) -> Result<()> {
+        self.command("particles.set", &fields).map(|_: Json| ())
+    }
+
+    /// Stops a mesh from giving off particles.
+    pub fn particles_remove(&self, fields: ParticlesRemoveFields) -> Result<()> {
+        self.command("particles.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.
+    pub fn force_add(&self, fields: ForceAddFields) -> Result<ForceAddResult> {
+        self.command("force.add", &fields)
+    }
+
+    /// Changes a force, or turns an empty object into one.
+    pub fn force_set(&self, fields: ForceSetFields) -> Result<()> {
+        self.command("force.set", &fields).map(|_: Json| ())
+    }
+
+    /// Makes a force a plain empty object again.
+    pub fn force_remove(&self, fields: ForceRemoveFields) -> Result<()> {
+        self.command("force.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
+    pub fn shatter_break_(&self, fields: ShatterBreakFields) -> Result<ShatterBreakResult> {
+        self.command("shatter.break", &fields)
+    }
+
+    /// Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.
+    pub fn shatter_set(&self, fields: ShatterSetFields) -> Result<()> {
+        self.command("shatter.set", &fields).map(|_: Json| ())
+    }
+
+    /// Deletes the pieces and brings the original back as it was.
+    pub fn shatter_restore(&self, fields: ShatterRestoreFields) -> Result<ShatterRestoreResult> {
+        self.command("shatter.restore", &fields)
+    }
+
     /// Lists the armatures in the project.
     pub fn rigs_list(&self) -> Result<RigsListResult> {
         self.command("rigs.list", &NoFields)
@@ -2998,6 +3394,16 @@ impl Scene {
         self.command("rig.lockBone", &fields).map(|_: Json| ())
     }
 
+    /// Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+    pub fn rig_get_weights(&self, fields: RigGetWeightsFields) -> Result<RigGetWeightsResult> {
+        self.command("rig.getWeights", &fields)
+    }
+
+    /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+    pub fn rig_set_weights(&self, fields: RigSetWeightsFields) -> Result<RigSetWeightsResult> {
+        self.command("rig.setWeights", &fields)
+    }
+
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
     pub fn rig_parent_bone(&self, fields: RigParentBoneFields) -> Result<()> {
         self.command("rig.parentBone", &fields).map(|_: Json| ())
@@ -3036,6 +3442,16 @@ impl Scene {
     /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
+    }
+
+    /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
+    pub fn character_blink(&self, fields: CharacterBlinkFields) -> Result<CharacterBlinkResult> {
+        self.command("character.blink", &fields)
+    }
+
+    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+    pub fn character_dress(&self, fields: CharacterDressFields) -> Result<CharacterDressResult> {
+        self.command("character.dress", &fields)
     }
 
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
@@ -3171,6 +3587,16 @@ impl Scene {
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
     pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
         self.command("textures.bake", &fields)
+    }
+
+    /// Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
+    pub fn textures_bake_light(&self, fields: TexturesBakeLightFields) -> Result<TexturesBakeLightResult> {
+        self.command("textures.bakeLight", &fields)
+    }
+
+    /// Takes baked light and its UV map away again.
+    pub fn textures_remove_light(&self, fields: TexturesRemoveLightFields) -> Result<()> {
+        self.command("textures.removeLight", &fields).map(|_: Json| ())
     }
 
     /// Lists the modifiers of an object, first to last.

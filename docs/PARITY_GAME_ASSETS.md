@@ -7,13 +7,15 @@ Give a mesh detail levels and collision shapes, then deliver them with its mater
 Select a mesh and open **Game Asset** in the Object inspector.
 
 - **Levels of Detail.** LOD0 is the object itself. A generated level reduces the evaluated mesh to a share of its triangles. A level can also use another mesh you modeled. **Below** is the share of the screen height under which the level replaces the previous one. **Hide below** removes the object at small sizes. **Make Editable** turns a generated level into a mesh beside the object.
-- **Collision.** Fit a box, sphere, capsule or convex hull to the evaluated mesh, use the mesh itself, or take the convex hull of another object. Several hulls can cover a hollow prop.
+- **Collision.** Fit a box, sphere, capsule or convex hull to the evaluated mesh, use the mesh itself, or take the convex hull of another object.
+- **Keep Openings Free**, at the top of the collision menu, is for hollow props. It splits the mesh into up to 16 convex hulls that follow it, so that a character can walk through an arch, enter a hut or sit on a chair. It replaces the other shapes. The hulls keep their form when the mesh changes, so press the round arrow to fit them again.
+- Select the object to see its collision as fine lines on the canvas. **Show physics shapes, joints and pins** in the view options hides them.
 
 An authored level is placed as if its origin were the owner's origin, so it can stand beside the owner in the scene. A collision object counts where it stands relative to the owner. Meshes used as levels or collision are not exported a second time on their own.
 
-The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
+The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Fitted hulls add `hollow-collision.v1`, which needs 1.17. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
 
-From the command line, write a new package and export it.
+From the command line, write a new package and export it. For an arch, a hut or a chair, use `--collision hollow`. AI agents use `game_asset_hollow`.
 
 ```sh
 macpoly exchange game-asset Crate.macpoly --object Crate --output Asset.macpoly \
@@ -22,7 +24,7 @@ macpoly exchange preflight Asset.macpoly --format fbx --engine unreal
 macpoly exchange export Asset.macpoly --format fbx --engine unreal --output Crate.fbx --allow-loss lighting
 ```
 
-In the app, choose **File → Exchange Profiles**, then GLB, GLTF or FBX. **Detail levels and collision** selects the engine once the scene has any. **Collection Batch** writes one FBX per asset.
+In the app, choose **File → Exchange Profiles**, then GLB, GLTF or FBX. **Game engine** appears once the scene has detail levels or collision, and for FBX also with pictures of roughness, metal or occlusion. **Collection Batch** writes one FBX per asset.
 
 ## Why each engine gets its own spelling
 
@@ -38,7 +40,7 @@ No convention is read everywhere, so the engine is a choice and the file format 
 Two details follow from reading the importers rather than the specifications.
 
 - OMI capsules go out as convex meshes. The specification measures the straight section, while Godot reads the same number as the full height.
-- Unreal treats every `UCX_` mesh as convex. Mesh collision gets a warning, because hollows would be filled.
+- Unreal treats every `UCX_` mesh as convex. Mesh collision gets a warning, because hollows would be filled. Fitted hulls are convex already, so they arrive as they are.
 
 Other formats omit detail levels and collision with a `hierarchy` loss.
 
@@ -49,11 +51,37 @@ FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with e
 - Polygons are written as triangles.
 - Stepped keys blend over the last frame before the step.
 - Shape keys carry positions. Importers recompute their normals.
-- Materials carry base color, normal and emission. Roughness and metallic use the legacy Phong fields, which importers read differently.
+- Materials carry base color, normal and emission. Roughness and metallic use the legacy Phong fields, which importers read differently. With a picture, they hold its average.
+- Pictures of roughness, metal and occlusion have no slot in FBX. See below.
 - Cameras carry their whole [lens](COMPATIBILITY.md) and its motion. Lights and the environment are omitted with loss codes. GLB carries lights.
 - An unselected parent is written as an empty transform.
 
 [Importing FBX](OPEN_MORE_FILES.md) reads the hierarchy, materials, skeletons, shape keys and clips. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import reads lights, skins and motion but ignores the detail level and physics records.
+
+### Roughness, metal and occlusion
+
+These pictures go into a folder beside the FBX file, packed the way the chosen engine reads them. The file links each one to its material through a property of its own (`MacPoly|…`), so no engine mistakes the channels for something else. MacPoly reads them back when the folder is still beside the file. Factors of the material are already in the pixels.
+
+| Engine | Picture | Red | Green | Blue | Alpha | By hand |
+| --- | --- | --- | --- | --- | --- | --- |
+| Unreal Engine | `Wood_ORM.png` | Occlusion | Roughness | Metal | | Choose Masks compression, then connect the channels to Ambient Occlusion, Roughness and Metallic |
+| Unity | `Wood_MetalOcclusionSmoothness.png` | Metal | Occlusion | | Smoothness | Turn off sRGB, then choose it as [Metallic Map and Occlusion Map](https://docs.unity3d.com/Manual/urp/shaders-in-universalrp-channel-packed-texture.html) |
+| Godot | `Wood_ORM.png` | Occlusion | Roughness | Metal | | Choose it in an [ORM Material 3D](https://docs.godotengine.org/en/stable/tutorials/3d/standard_material_3d.html) |
+
+When occlusion uses another UV map than roughness, it gets a picture of its own, ending in `_Occlusion`. The export window and `game_asset_export` name the step. This follows the documentation of the engines and has not been tried in them yet. GLB carries all of it without a step.
+
+## Join plain colors into one material
+
+A game draws an object once for every material on it. A low-poly figure with nine plain colors takes nine draw calls. **Join plain colors into one material** in the export window puts the colors into one small picture, points the texture coordinates at them and writes one material. It is off by default, and the window says what it would save. Only the file changes.
+
+- It works on the finished shapes, after modifiers, geometry nodes and detail levels. Bones, weights, face shapes and collision stay the same.
+- All objects and detail levels in a file share the picture. Objects stay separate, so a street becomes one material and not one object. Engines can then batch them.
+- Glass, glow, textures, shader nodes, coats, animated materials and painted parts keep their own material. So do materials that show their back sides, unless several do, which then share one. The review names what stays apart.
+- GLB and glTF carry different roughness and metal in a second picture. FBX has no such picture here, so only colors with equal roughness and metal join.
+- A picture holds 256 colors. More colors get another picture and material.
+- Swatches are as large as the number of colors allows and every corner points to the middle of one. GLB and glTF ask for nearest sampling without smaller copies. In an engine that makes them anyway, colors stay pure down to 4 pixels for up to 16 colors, and 16 pixels for 256.
+
+From the command line, add `--join-colors` to `exchange preflight` or `exchange export`. Agents and scripts pass `joinColors` to `game_asset_export`, and `game_asset_check` with an engine or format tells the saving. To share one material inside the project itself, use `game_asset_palette` or [shared textures](TEXTURE_SETS.md).
 
 ## Lights in GLB
 

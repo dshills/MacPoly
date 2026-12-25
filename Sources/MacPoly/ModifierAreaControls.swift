@@ -229,6 +229,7 @@ struct VertexGroupsSection: View {
                         Button("\(percent)%") { editor.assignSelection(to: group.id, of: object.id, weight: Float(percent) / 100) }
                     }
                 }
+                Button("Soften Edge") { editor.softenGroup(group.id, of: object.id) }.disabled(group.weights.isEmpty)
                 Menu("Fill") {
                     Button("Above a Height") { fill(group, .height(.suggested(for: bounds))) }
                     Menu("Near an Object") {
@@ -243,8 +244,8 @@ struct VertexGroupsSection: View {
                 }
                 Divider()
                 Button("Remove Group", role: .destructive) { editor.removeGroup(group.id, of: object.id) }
-            } label: { Image(systemName: "ellipsis.circle") }
-                .menuIndicator(.hidden).fixedSize().accessibilityLabel("More for \(group.name)")
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(group.name)") }
+                .menuIndicator(.hidden).fixedSize()
         }
         .buttonStyle(.borderless)
     }

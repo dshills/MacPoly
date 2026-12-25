@@ -99,7 +99,7 @@ enum CalibratedGloss {
     }
 }
 
-private struct RaySampler {
+struct RaySampler {
     let sampleIndex: UInt32
     let stratified: Bool
     var dimension: UInt32
@@ -148,7 +148,7 @@ private struct RaySampler {
         return SIMD2(cos(angle),sin(angle)) * sqrt(draw.y)
     }
     // Sample the isotropic GGX distribution conditioned on the view direction.
-    mutating func visibleNormal(view: RGB, normal n: RGB, roughness: Float) -> RGB {
+    mutating func visibleNormal(view: SIMD3<Float>, normal n: SIMD3<Float>, roughness: Float) -> SIMD3<Float> {
         guard roughness >= 0.04 else { return n }
         let alpha = max(0.001,roughness*roughness)
         let nv = simd_dot(n,view)
@@ -165,11 +165,60 @@ private struct RaySampler {
         return simd_normalize(alpha*(h-nh*n) + max(0,nh)*n)
     }
 
-    mutating func hemisphere(_ n: RGB) -> RGB {
+    mutating func hemisphere(_ n: SIMD3<Float>) -> SIMD3<Float> {
         let u = simd_normalize(simd_cross(abs(n.x) < 0.8 ? RGB(1,0,0) : RGB(0,1,0),n))
         let v = simd_cross(n,u)
         let p = disk()
         return u*p.x + v*p.y + n*sqrt(max(0,1-simd_length_squared(p)))
+    }
+}
+
+/// Light from one place of a lamp, before anything stands in its way.
+struct LampSample {
+    let direction: SIMD3<Float>
+    let distance: Float
+    let flux: SIMD3<Float>
+
+    /// - Parameter draw: Where on a rectangle, from 0 to 1.
+    init?(_ l: EvaluatedLight, at p: SIMD3<Float>, draw: SIMD2<Float>, calibrated: Bool) {
+        var power = RGB(l.linearColor)*Float(l.intensity)
+        let axis = RGB(l.worldDirection)
+        if case .directional = l.kind {
+            (direction, distance, flux) = (-axis, .greatestFiniteMagnitude, power)
+            return
+        }
+        var source = RGB(l.worldPosition)
+        if case .area = l.kind {
+            source += RGB(l.worldRight)*((draw.x-0.5)*Float(l.areaWidth))
+            source += RGB(l.worldUp)*((draw.y-0.5)*Float(l.areaHeight))
+        }
+        let delta = source-p
+        let r = simd_length(delta)
+        guard r > 0.0001 else { return nil }
+        let dir = delta/r
+        let cosine = simd_dot(-dir,axis)
+        if let limit = l.range, limit > 0 {
+            let ratio = r/Float(limit)
+            let w = max(0,1-ratio*ratio*ratio*ratio)
+            power *= w*w
+        }
+        power /= r*r
+        switch l.kind {
+        case .area:
+            guard cosine > 0 else { return nil }
+            // Without physical units the intensity is per square meter, as on the graphics chip.
+            power *= cosine * (calibrated ? 1 / .pi : max(Float(l.areaWidth), 0.001) * max(Float(l.areaHeight), 0.001))
+        case .spot:
+            let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
+            guard cosine > lo else { return nil }
+            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
+            power *= s*s*(3-2*s)
+            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
+        case .point:
+            if calibrated { power /= 4 * .pi }
+        case .directional: break
+        }
+        (direction, distance, flux) = (dir, r, power)
     }
 }
 
@@ -243,6 +292,9 @@ private struct CPUIntegrator: Sendable {
     let inverse: simd_double4x4
     let surfaces: [MaterialID:Surface]
     let maps: [ImageID:TexturePaintCanvas]
+    /// Real-world light units, which always come with realistic surfaces.
+    let units: Bool
+    /// Realistic surfaces and their sampling.
     let calibrated: Bool
     let portals: [MaterialID: RayPortal]
     let shaderPasses: ShaderPassProgram
@@ -258,7 +310,8 @@ private struct CPUIntegrator: Sendable {
         self.settings = settings
         self.plan = plan
         volumes = try CPUVolumeTracer(packet: packet)
-        self.calibrated = packet.calibratedLighting || plan.calibrated
+        units = packet.calibratedLighting || plan.calibrated
+        calibrated = units || packet.realisticSurfaces
         hasAreaLight = packet.lights.contains { light in
             if case .area = light.kind { return light.renderVisible && light.intensity > 0 }
             return false
@@ -295,7 +348,7 @@ private struct CPUIntegrator: Sendable {
     func ray(_ x: Int, _ y: Int, _ sample: Int, _ rng: inout RaySampler) -> (RGB,RGB) {
         let u = rng.unit(), v = rng.unit()
         var jitter = SIMD2(Double(u),Double(v))
-        if calibrated {
+        if units {
             let film = CalibratedGloss.filmSample(sample, x:x, y:y)
             jitter = SIMD2(CalibratedGloss.camera(film.x),CalibratedGloss.camera(film.y))
         }
@@ -319,43 +372,10 @@ private struct CPUIntegrator: Sendable {
         return (o,d)
     }
 
-    func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> (direction: RGB, distance: Float, flux: RGB)? {
-        var power = RGB(l.linearColor)*Float(l.intensity)
-        let axis = RGB(l.worldDirection)
-        if case .directional = l.kind { return (-axis,.greatestFiniteMagnitude,power) }
-        var source = RGB(l.worldPosition)
-        if case .area = l.kind {
-            let draw = rng.pair()
-            source += RGB(l.worldRight)*((draw.x-0.5)*Float(l.areaWidth))
-            source += RGB(l.worldUp)*((draw.y-0.5)*Float(l.areaHeight))
-        }
-        let delta = source-p
-        let r = simd_length(delta)
-        guard r > 0.0001 else { return nil }
-        let dir = delta/r
-        let cosine = simd_dot(-dir,axis)
-        if let limit = l.range, limit > 0 {
-            let ratio = r/Float(limit)
-            let w = max(0,1-ratio*ratio*ratio*ratio)
-            power *= w*w
-        }
-        power /= r*r
-        switch l.kind {
-        case .area:
-            guard cosine > 0 else { return nil }
-            // Without physical units the intensity is per square meter, as on the graphics chip.
-            power *= cosine * (calibrated ? 1 / .pi : max(Float(l.areaWidth), 0.001) * max(Float(l.areaHeight), 0.001))
-        case .spot:
-            let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
-            guard cosine > lo else { return nil }
-            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
-            power *= s*s*(3-2*s)
-            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
-        case .point:
-            if calibrated { power /= 4 * .pi }
-        case .directional: break
-        }
-        return (dir,r,power)
+    func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> LampSample? {
+        var draw = SIMD2<Float>.zero
+        if case .area = l.kind { draw = rng.pair() }
+        return LampSample(l, at: p, draw: draw, calibrated: units)
     }
 
     private func interfaceReflectance(_ cosine: Float, eta: Float) -> Float {
@@ -398,7 +418,7 @@ private struct CPUIntegrator: Sendable {
                 } else if scene.intersect(origin: origin, direction: d, near: 0.00005,
                                           far: t - 0.00005) != nil { continue }
             }
-            var le = Float(light.intensity) / (.pi * width * height)
+            var le = units ? Float(light.intensity) / (.pi * width * height) : Float(light.intensity)
             if let limit = light.range, limit > 0 {
                 let q = t / Float(limit)
                 let w = max(0,1-q*q*q*q)
@@ -447,6 +467,8 @@ private struct CPUIntegrator: Sendable {
             return sum > cap ? rgb*(cap/sum) : rgb
         }
         var transmitted: (origin: RGB, receiver: UInt32)?
+        /// Whether the last step went into, through or out of a clear object.
+        var clearStep = false
         func scoreTransmitted(until surface: RGB?) {
             guard let segment = transmitted else { return }
             let distance = surface.map { simd_distance($0, segment.origin) } ?? Float.infinity
@@ -498,6 +520,7 @@ private struct CPUIntegrator: Sendable {
             o = event.place
             bounce += 1
             transmitted = nil
+            clearStep = false
             if calibrated { minAlpha = max(minAlpha, 0.4) }
             let peak = throughput.max()*rouletteEta
             if peak < 0.0001 { return false }
@@ -509,13 +532,13 @@ private struct CPUIntegrator: Sendable {
             }
             return true
         }
-        while bounce < settings.maxBounces || transmitted != nil {
+        while bounce < settings.maxBounces || transmitted != nil || clearStep {
             let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
                 ? Float(packet.activeCamera.near) : epsilon
             guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far)) else {
                 travel(until: 1e6)
                 scoreTransmitted(until: waiting?.place)
-                guard bounce < settings.maxBounces else { break }
+                guard bounce < settings.maxBounces || clearStep else { break }
                 if waiting != nil {
                     if scatter() { continue }
                     break
@@ -537,13 +560,13 @@ private struct CPUIntegrator: Sendable {
             travel(until: hit.distance)
             if waiting != nil && bounce > 0 {
                 scoreTransmitted(until: waiting?.place)
-                guard bounce < settings.maxBounces, scatter() else { break }
+                guard bounce < settings.maxBounces || clearStep, scatter() else { break }
                 continue
             }
             if !portals.isEmpty, let id = hit.materialID, let portal = portals[id] {
                 let p = o + d*hit.distance
                 scoreTransmitted(until: p)
-                guard bounce < settings.maxBounces else { break }
+                guard bounce < settings.maxBounces || clearStep else { break }
                 guard crossings < RayPortal.maximumCrossings else {
                     if bounce == 0 { result.alpha = 1 }
                     if waiting != nil && scatter() { continue }
@@ -572,7 +595,7 @@ private struct CPUIntegrator: Sendable {
                 continue
             }
             scoreTransmitted(until: p)
-            guard bounce < settings.maxBounces else { break }
+            guard bounce < settings.maxBounces || clearStep else { break }
             let color = RGB(base.x,base.y,base.z)
             // The triangle decides which side of the interface we hit.
             // A smoothed normal can point below the facet near silhouettes.
@@ -737,6 +760,7 @@ private struct CPUIntegrator: Sendable {
             // and diffuse intervals. The other dimension selects the branch
             // at a dielectric interface independently of the sampled normal.
             let decision = calibrated ? rng.pair() : .zero
+            clearStep = false
             if calibrated && decision.x < m.glass {
                 // The sampled lobe probability cancels its BSDF weight.
                 // A total internal reflection never crosses an interface.
@@ -767,6 +791,8 @@ private struct CPUIntegrator: Sendable {
                     let ll = smithLambda(simd_dot(n,d),alpha:a)
                     throughput *= (1+lv)/(1+lv+ll)
                 }
+                // Light inside a clear object goes on past the chosen number of bounces, as in the ray tracer (kPTMaxClearBounces).
+                clearStep = bounce + 1 < 16 && (inside || simd_dot(d,ng) < 0)
             } else if calibrated ? decision.x < m.glass + (1-m.glass)*pr : rng.unit() < pr {
                 if calibrated {
                     let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
@@ -937,7 +963,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? "cpu-v7" : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count

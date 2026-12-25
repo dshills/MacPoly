@@ -72,6 +72,14 @@ public extension DocumentSnapshot {
         return result
     }
 
+    /// The scene as in the first pass of the clip on show, for everything that is worked out once and shown in every pass.
+    func inFirstPass() -> DocumentSnapshot {
+        guard skeletons.values.contains(where: { $0.carrier.map { $0.ahead != 0 } == true }) else { return self }
+        var result = self
+        for id in skeletons.keys { result.skeletons[id]?.carrier?.ahead = 0 }
+        return result
+    }
+
     /// The same scene where every clip moves only what it has keys for. Files hold their clips this way.
     func withoutCompanions() -> DocumentSnapshot {
         guard skeletons.values.contains(where: { $0.carrier?.clipID != nil }) else { return self }

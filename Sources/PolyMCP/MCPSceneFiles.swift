@@ -54,11 +54,12 @@ extension MCPToolRegistry {
         }
         let choices = args["versions"]?.objectValue?.compactMapValues(\.stringValue) ?? [:], root = args["root"]?.stringValue.map(Self.location)
         let before = await host.readSnapshot()
+        let rate = args["replaceScene"]?.boolValue == true ? nil : before.renderSettings.activeClipID.flatMap { before.clips[$0]?.fps }
         var results = [ExchangeImportResult](), files = [JSONValue](), offered = Set<String>()
         for path in paths {
             let url = Self.location(path)
             guard FileManager.default.fileExists(atPath: url.path) else { throw MCPToolError(code: "FILE_NOT_FOUND", message: "No file at '\(url.path)'.") }
-            let result = try settings.read(url, folder: root, variants: choices), summary = SceneImportSummary(result)
+            let result = try settings.read(url, folder: root, variants: choices, projectRate: rate), summary = SceneImportSummary(result)
             results.append(result)
             offered.formUnion(result.variants.map(\.id))
             files.append(.object([

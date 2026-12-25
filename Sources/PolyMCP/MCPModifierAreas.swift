@@ -59,15 +59,16 @@ extension MCPToolRegistry {
                     "replace": S.boolean("Remove the modifiers that the other objects have (default false).")
                 ], required: ["from", "to"])),
             MCPToolSchema(name: "group_edit",
-                description: "List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.",
+                description: "List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.",
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."),
-                    "action": S.string("assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture.",
-                                       enumValues: ["list", "assign", "fill", "rename", "remove"]),
+                    "action": S.string("assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge.",
+                                       enumValues: ["list", "assign", "fill", "soften", "rename", "remove"]),
                     "group": S.string("Name or UUID of the group."),
                     "name": S.string("rename: the new name."),
                     "vertexIDs": ids("assign: the vertices. Without IDs the current selection is used."),
                     "weight": S.number("assign: from 0 to 1 (default 1). 0 takes vertices out."),
+                    "width": S.number("soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it."),
                     "area": S.string("fill: what to measure.", enumValues: ["height", "near", "picture"])
                 ].merging(areaProperties) { a, _ in a }, required: ["object", "action"]))
         ]
@@ -254,6 +255,15 @@ extension MCPToolRegistry {
             let source = try measured(try requireString("area", in: args), args, snapshot), i = try place()
             groups[i].weights = try ModifierAreaPreview.measure(source, on: object.id, snapshot: snapshot)
             label = "Fill Group"
+        case "soften":
+            let found = try group(try requireString("group", in: args), in: data), i = groups.firstIndex { $0.id == found.id }!
+            guard !found.weights.isEmpty else { throw wrong("'\(found.name)' is empty.", "Give it vertices with assign or fill first.") }
+            if args["width"] == nil { groups[i].weights = found.weights.softer(on: mesh) } else {
+                let width = try number("width", args)
+                guard width > 0 else { throw wrong("'width' has to be above 0.") }
+                groups[i].weights = found.weights.softened(by: width, on: mesh)
+            }
+            label = "Soften Group"
         case "rename":
             let found = try group(try requireString("group", in: args), in: data), name = try requireString("name", in: args)
             groups[groups.firstIndex { $0.id == found.id }!].name = name
@@ -261,13 +271,14 @@ extension MCPToolRegistry {
         case "remove":
             let found = try group(try requireString("group", in: args), in: data)
             groups.removeAll { $0.id == found.id }
-            // Modifiers that it limited work on the whole mesh again.
+            // Modifiers and shape keys that it limited work on the whole mesh again.
+            if let keys = data.shapeKeys(leaving: found.id) { commands.append(.setShapeKeys(objectID: object.id, keys: keys, label: "Remove Group")) }
             for var used in data.modifiers where used.reach?.source == .group(found.id) {
                 used.reach = nil
                 commands.append(.updateModifier(objectID: object.id, modifier: used))
             }
             label = "Remove Group"
-        default: throw wrong("'action' must be list, assign, fill, rename or remove.")
+        default: throw wrong("'action' must be list, assign, fill, soften, rename or remove.")
         }
         if groups != data.vertexGroups {
             commands.append(.setVertexGroups(objectID: object.id, groups: groups, label: label))

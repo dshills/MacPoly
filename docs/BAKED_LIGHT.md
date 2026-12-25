@@ -1,0 +1,40 @@
+# Baked Light
+
+Soft light and shadow cost a game a lot when it works them out for every picture. **Baked Light**, below Shared Textures in the Materials panel, traces them once and draws them into an image. A low-poly model then looks lit at almost no cost.
+
+The light gets a second UV map of its own, in which no two places share a point. Colors and their UV map stay as they are.
+
+## Bake
+
+Select the objects that should keep their light and choose **Bake Light**. They share one image. Everything else in the scene still casts shadows on them. Baking runs in the background, can be cancelled, and is one undo step.
+
+* **Draft**, **Good** and **Fine** trace 16, 64 or 256 rays for each point. More rays give less noise and take longer.
+* **Image size** can be small, because light is soft.
+* **Light bounces between surfaces** lets a red wall tint the floor beside it and keeps corners brighter.
+* **Smooth out noise** evens the light out without crossing edges.
+
+Large walls get fewer points for each meter than small objects, which people see from nearby. The difference is at most four times. With smoothing on, light goes on evenly where one piece of the new UV map meets the next.
+
+Lamps, the sky and glowing surfaces give light. Glass lets it through. The scene is lit as it stands at its first frame, and objects that rendering leaves out cast no shadow. The sky counts with the strength set for the scene, as in the ordinary view. A path traced render lifts a dim sky to at least a quarter of its strength, so its shadows can be lighter.
+
+Baking again replaces the earlier light. Do that after you move lamps or objects. **Remove** takes the light and its UV map away.
+
+Objects that share a mesh get meshes of their own, because the light differs from place to place. A material that other objects use too stays as it is, and the lit objects get a copy of it named *Lit*. Apply modifiers that do not keep UV maps first.
+
+## See what the game shows
+
+**In the Game** shows color times baked light, without lamps and sky. **Lamps** goes back to the light of the scene. Highlights and reflections are not part of baked light, because they move with the viewer. Path tracing and final renders always use the real lamps.
+
+## Export
+
+* **GLB and glTF** write the light map as the second UV map and the image as `MOZ_lightmap`. MacPoly reads both back. That extension is not part of core glTF, so many engines need a plug-in for it, or the image set by hand.
+* **FBX** writes the second UV map too. FBX has no place for a light image, so it lies in a folder beside the file. The export notes name the image and its strength.
+* **OBJ, USD and Blender files** leave the light out and say so.
+* Detail levels that MacPoly reduces by itself have one UV map and go without light. Choose **Make Editable** for a level and bake it as well.
+
+The image is sRGB. A point holds what a white, matte surface would send back there, divided by the strength. A shader for it is `color × light × strength`. An engine that expects the light that arrives instead needs the strength times pi.
+
+## Tools and scripts
+
+* MCP: `light_bake` with `objects`, and `remove` to take light away.
+* Scripts and `build_steps`: `textures.bakeLight` with `ids`, `name` and `settings` (`size`, `samples`, `bounces`, `padding`, `smooth`), and `textures.removeLight` with `ids`.

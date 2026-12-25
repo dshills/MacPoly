@@ -23,7 +23,7 @@ struct AssetsPage: View {
             case .materials: target.kind == .material
             case .worlds: target.kind == .world
             case .poses: target.kind == .pose
-            case .nodes: target.kind == .nodes
+            case .nodes: target.kind == .nodes || target.kind == .group
             }
         }
     }
@@ -102,6 +102,9 @@ struct AssetsPage: View {
                     if let name = editor.snapshot.materials[material]?.name { Button("Add Material “\(name)”…") { mark(.material(material)) } }
                 }
                 if let graph = object.kind.meshData?.geometryGraph { Button("Add Geometry Nodes “\(graph.name)”…") { mark(.nodes(graph.id)) } }
+                ForEach(object.kind.meshData?.geometryGraph?.directGroups ?? []) { group in
+                    Button("Add Group “\(group.name)”…") { mark(.group(group.id)) }
+                }
                 if let binding = object.kind.meshData?.skinBinding {
                     ForEach(editor.snapshot.skeletons[binding.skeletonID]?.rigAuthoring?.poses ?? []) { pose in
                         Button("Add Pose “\(pose.name)”…") { mark(.pose(pose.id)) }
@@ -116,7 +119,7 @@ struct AssetsPage: View {
                     ForEach(places, id: \.self) { url in Button(url.lastPathComponent) { shelf.remove(url) } }
                 }
             }
-        } label: { Label("Libraries", systemImage: "folder.badge.gearshape") }
+        } label: { Label("Libraries", systemImage: "folder") }
         .fixedSize()
         .accessibilityIdentifier("macpoly.assets.libraries")
     }
@@ -322,8 +325,22 @@ extension DocumentEditorState {
         editAsset(.nodes(graph.id))
     }
 
+    /// Keeps a group of the selected object, first one that the library does not have yet.
+    func addGroupAsset() {
+        let groups = activeObject?.kind.meshData?.geometryGraph?.directGroups ?? []
+        guard let group = groups.first(where: { snapshot.asset(.group($0.id)) == nil }) ?? groups.first else {
+            return reportTransientError("Select an object whose geometry nodes have a group first. Add a Group in the inspector gives it one.")
+        }
+        editAsset(.group(group.id))
+    }
+
     func unmarkAsset(_ target: AssetTarget) {
-        do { _ = commit(try AssetMark.remove([target], in: snapshot)) } catch { reportTransientError(error.localizedDescription) }
+        let name = snapshot.assetName(target) ?? ""
+        let isLast = target.kind == .group && snapshot.objects(usingGeometryGroup: .init(rawValue: target.id)).isEmpty
+        do {
+            guard commit(try AssetMark.remove([target], in: snapshot)) else { return }
+            if isLast { statusBannerMessage = "No object used “\(name)”, so the group is gone from this project. Undo brings it back." }
+        } catch { reportTransientError(error.localizedDescription) }
     }
 }
 
@@ -389,8 +406,8 @@ struct AssetSheet: View {
                             .accessibilityLabel("Catalog").accessibilityIdentifier("macpoly.asset.catalog")
                         let known = AssetCatalog.catalogs(of: AssetShelf.shared.entries + AssetCatalog.assets(in: editor.snapshot, url: nil))
                         if !known.isEmpty {
-                            Menu { ForEach(known, id: \.self) { path in Button(path) { mark.catalog = path } } } label: { Image(systemName: "chevron.down") }
-                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Existing Catalogs")
+                            Menu { ForEach(known, id: \.self) { path in Button(path) { mark.catalog = path } } } label: { Image(systemName: "chevron.down").accessibilityLabel("Existing Catalogs") }
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         }
                     }
                     TextField("Tags", text: $tags, prompt: Text("wood, dining")).accessibilityLabel("Tags").accessibilityIdentifier("macpoly.asset.tags")

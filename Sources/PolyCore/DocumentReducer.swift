@@ -161,6 +161,7 @@ public indirect enum DocumentCommand: Sendable {
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
     case setCalibratedLighting(Bool)
+    case setRealisticSurfaces(Bool)
     case setCompositeGraph(CompositeGraph?)
     case setPropertyAnimation(PropertyAnimation?)
     case setTracking(TrackingProject?)
@@ -248,6 +249,7 @@ public indirect enum DocumentCommand: Sendable {
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
     /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
     case setHairStyle(objectID: ObjectID, HairStyle?)
+    case setGarment(objectID: ObjectID, Garment?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -256,6 +258,16 @@ public indirect enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Replace particle settings of mesh objects. Nil stops an object from giving off particles.
+    case setParticles(settings: [ObjectID: ParticleEmitter?])
+    /// Replace the forces of empty objects. Nil leaves a plain empty object.
+    case setForceField(settings: [ObjectID: ForceField?])
+    /// Add the pieces of a shattered object and hide the original.
+    case shatter(ShatterResult)
+    /// Newtons per square metre that the bonds of one shattered object withstand.
+    case setShatterStrength(group: UUID, strength: Double)
+    /// Kilograms of all pieces of one shattered object together. Their bonds change along, so its strength still feels the same.
+    case setShatterMass(group: UUID, mass: Double)
     /// Turn an empty object into smoke, fire or fog, or change it. Nil makes it an ordinary empty again and drops its bake.
     case setVolume(objectID: ObjectID, SceneVolume?)
     /// Store baked smoke or fire, or clear it with nil.
@@ -328,6 +340,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setShaderAOVs: return "Change Separate Layers"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
+        case .setRealisticSurfaces: return "Change Realistic Surfaces"
         case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
         case .setTracking: return "Edit Tracking and Masks"
@@ -379,11 +392,17 @@ public indirect enum DocumentCommand: Sendable {
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
+        case .setGarment(_, let garment): return garment == nil ? "Keep Clothes as Mesh" : "Edit Clothes"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
         case .setMeshCaches(let caches): return caches.values.contains { $0 != nil } ? "Set Motion Cache" : "Remove Motion Cache"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
+        case .setParticles: return "Edit Particles"
+        case .setForceField: return "Edit Force"
+        case .shatter: return "Shatter"
+        case .setShatterStrength: return "Edit Shatter Strength"
+        case .setShatterMass: return "Set Mass of Pieces"
         case .setVolume(_, let volume): return volume == nil ? "Remove Volume" : "Edit Volume"
         case .setVolumeBake(_, let bake): return bake == nil ? "Clear Smoke Bake" : "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
@@ -499,7 +518,7 @@ public enum DocumentReducer {
                 pending.append(contentsOf: children.reversed())
                 continue
             }
-            switch applyOne(command: operation, to: next, selection: current, nextRevision: snapshot.revision) {
+            switch applyOne(command: operation, to: next, selection: current, nextRevision: snapshot.revision, isPart: true) {
             case .failure(let error): return .failure(error)
             case .success(let applied):
                 next = applied.snapshot
@@ -509,6 +528,7 @@ public enum DocumentReducer {
                 created.append(contentsOf: applied.createdObjectIDs)
             }
         }
+        next.settleLinkedColors(since: snapshot)
         next.revision = nextRevision ?? (snapshot.revision + 1)
         let inverse = InversePatch(label: label, previousSnapshot: snapshot, previousSelection: selection,
                                    affectedObjectIDs: orderedUnique(affected))
@@ -519,7 +539,7 @@ public enum DocumentReducer {
 
     @inline(never)
     private static func applyOne(
-        command: DocumentCommand, to snapshot: DocumentSnapshot, selection: SelectionState, nextRevision: UInt64?
+        command: DocumentCommand, to snapshot: DocumentSnapshot, selection: SelectionState, nextRevision: UInt64?, isPart: Bool = false
     ) -> Result<TransactionOutcome, PolyCoreError> {
         if snapshot.isReadOnly {
             return .failure(.readOnlyDocument)
@@ -679,7 +699,10 @@ public enum DocumentReducer {
                             return copy
                         },
                         volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 },
-                        hair: src.hair
+                        particles: src.particles?.remapping(oldToNewObject),
+                        forceField: src.forceField,
+                        hair: src.hair,
+                        garment: src.garment
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -712,6 +735,14 @@ public enum DocumentReducer {
                     joint.first = first
                     joint.second = joint.second.flatMap { oldToNewObject[$0] }
                     next.physics?.joints.append(joint)
+                }
+                // Copied pieces hold on to each other as the first ones do.
+                for group in next.shatterGroups {
+                    guard var copy = group.copied({ oldToNewObject[$0] }) else { continue }
+                    copy.id = UUID()
+                    // Copies of the pieces alone still belong to the first original.
+                    if copy.original == nil { (copy.original, copy.before) = (group.original, group.before) }
+                    next.shatterGroups.append(copy)
                 }
 
                 nextSelection.selectedObjectIDs = chosen.compactMap { oldToNewObject[$0] }
@@ -1235,6 +1266,9 @@ public enum DocumentReducer {
 
                 case .setCalibratedLighting(let enabled):
                     next.calibratedLighting = enabled
+
+                case .setRealisticSurfaces(let enabled):
+                    next.realisticSurfaces = enabled
 
                 case .setCompositeGraph(let graph):
                     try graph?.validate()
@@ -2155,6 +2189,9 @@ public enum DocumentReducer {
                         guard case .group(let id)? = modifier.reach?.source, !left.contains(id) else { continue }
                         throw PolyCoreError.invalidOperation("\(modifier.name) works on this vertex group. Choose another area for it first.")
                     }
+                    if let key = data.shapeKeys.first(where: { key in key.area.map { !left.contains($0.group) } ?? false }) {
+                        throw PolyCoreError.invalidOperation("‘\(key.name)’ is limited to this vertex group. Choose another area for it first.")
+                    }
                     data.vertexGroups = groups
                     next.objects[objectID]?.kind = .mesh(data)
                     affectedObjectIDs = [objectID]
@@ -2205,6 +2242,7 @@ public enum DocumentReducer {
                     // A known ID takes the place of its key, so that an edit can update it.
                     if let index = mData.shapeKeys.firstIndex(where: { $0.id == shapeKey.id }) { mData.shapeKeys[index] = shapeKey }
                     else { mData.shapeKeys.append(shapeKey) }
+                    try mData.validateShapeAreas()
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -2259,7 +2297,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setIsolation, .setRenderIncluded,
-                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting, .setRealisticSurfaces,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection, .arrangeScene,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2293,6 +2331,13 @@ public enum DocumentReducer {
                 next.objects[objectID]?.hair = style
                 affectedObjectIDs = [objectID]
 
+            case .setGarment(let objectID, let garment):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("Clothes need a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = garment?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.garment = garment
+                affectedObjectIDs = [objectID]
+
             case .setObjectPhysics(let settings):
                 for (id, physics) in settings {
                     guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
@@ -2308,6 +2353,46 @@ public enum DocumentReducer {
             case .setPhysicsResult(let bake):
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
+
+            case .setParticles(let settings):
+                for (id, particles) in settings {
+                    guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
+                    try ensureUnlocked(id, in: next)
+                    next.objects[id]?.particles = particles
+                }
+                // Later pruning is for objects that go away. A new reference to nothing is a mistake.
+                try next.validateEffects()
+                affectedObjectIDs = settings.keys.sorted()
+            case .setForceField(let settings):
+                for (id, force) in settings {
+                    guard next.objects[id] != nil else { throw PolyCoreError.objectNotFound(id) }
+                    try ensureUnlocked(id, in: next)
+                    next.objects[id]?.forceField = force
+                }
+                try next.validateEffects()
+                affectedObjectIDs = settings.keys.sorted()
+            case .shatter(let result):
+                try ensureUnlocked(result.original, in: next)
+                var result = result
+                for index in result.pieces.indices {
+                    result.pieces[index].transform = try validateTransform(result.pieces[index].transform)
+                }
+                try next.applyShatter(result)
+                if let material = result.insideMaterial { try validateMaterial(material, in: next) }
+                try next.validateEffects()
+                try next.validatePhysics()
+                createdObjectIDs = result.pieces.map(\.id)
+                affectedObjectIDs = [result.original] + createdObjectIDs
+                nextSelection = SelectionState(selectedObjectIDs: createdObjectIDs, activeObjectID: createdObjectIDs.last)
+            case .setShatterStrength(let group, let strength):
+                affectedObjectIDs = try next.setShatterStrength(strength, of: group)
+                for id in affectedObjectIDs { try ensureUnlocked(id, in: next) }
+                try next.validateEffects()
+            case .setShatterMass(let group, let mass):
+                affectedObjectIDs = try next.setShatterMass(mass, of: group)
+                for id in affectedObjectIDs { try ensureUnlocked(id, in: next) }
+                try next.validateEffects()
+                try next.validatePhysics()
 
             case .setVolume(let objectID, let volume):
                 guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
@@ -2355,6 +2440,7 @@ public enum DocumentReducer {
                 if let lost = next.geometryKeysLost(to: changes) {
                     throw PolyCoreError.invalidOperation("This change would leave keys or drivers without a value to move: \(lost.names.joined(separator: ", ")). Remove them first, or in the same step.")
                 }
+                try next.followGroupEdits(from: mData.geometryGraph, to: graph)
                 mData.geometryGraph = graph
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
@@ -2461,11 +2547,16 @@ public enum DocumentReducer {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
+            next.reconcileNodeGroups()
             next.pruneAssets()
             next.separateGroupsOfNewObjects(since: snapshot)
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()
+            }
+            if next.usesEffects {
+                next.pruneEffects()
+                try next.validateEffects()
             }
             if next.usesVolumes {
                 next.pruneVolumes(before: snapshot)
@@ -2481,6 +2572,7 @@ public enum DocumentReducer {
             try next.propertyAnimation?.validate(in: next)
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)
+            if !isPart { next.settleLinkedColors(since: snapshot) }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
@@ -2847,6 +2939,7 @@ public enum DocumentReducer {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
         if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
+        if before.nodeGroups != after.nodeGroups { bytes += 4096 * (before.nodeGroups.count + after.nodeGroups.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0
@@ -2891,6 +2984,9 @@ public enum DocumentReducer {
         }
         if before.physics != after.physics {
             bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256
+        }
+        if before.shatterGroups != after.shatterGroups {
+            bytes += (before.shatterGroups + after.shatterGroups).reduce(0) { $0 + 64 + $1.bonds.count * MemoryLayout<ShatterGroup.Bond>.stride }
         }
         if before.libraryLinks != after.libraryLinks {
             bytes += (try? LibraryCoding.data(before.libraryLinks).count) ?? 0

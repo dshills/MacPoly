@@ -145,7 +145,7 @@ struct GeometryGroupPathBar: View {
 
     var body: some View {
         if let level = open.levels.last {
-            let users = editor.snapshot.objects(usingGeometryGroup: level.group.id).count
+            let users = editor.snapshot.objects(sharing: level.group).count, standing = editor.snapshot.standing(of: level.group)
             HStack(spacing: 6) {
                 Button { back(open.levels.count - 1) } label: { Image(systemName: "chevron.left") }
                     .help("Close this group").accessibilityLabel("Close Group")
@@ -168,8 +168,16 @@ struct GeometryGroupPathBar: View {
                         GeometryGroupSettings(editor: editor, host: object.id, graph: open.graph, save: save)
                     }
                 Spacer(minLength: 4)
-                Text(users == 1 ? "Used by 1 object" : "Changes reach all \(users) objects that use it")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                if standing == .separate {
+                    Label("Its own version", systemImage: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1)
+                        .help("The library of this project has another version of “\(level.name)”. Changes here do not reach it, and changes there do not reach this object.")
+                        .accessibilityIdentifier("macpoly.nodeEditor.group.separate")
+                } else {
+                    Text((users == 1 ? "Used by 1 object" : "Changes reach all \(users) objects that use it") + (standing == .shared ? " and the library" : ""))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                AssetMenuButton(editor: editor, target: .group(level.group.id)).lineLimit(1).fixedSize()
+                    .help("Keep this group for objects in all your projects").accessibilityIdentifier("macpoly.nodeEditor.group.asset")
             }
             .controlSize(.small).padding(.horizontal, 10).padding(.vertical, 5)
             .background(Color(nsColor: .windowBackgroundColor))
@@ -295,9 +303,9 @@ struct GeometryGroupSettings: View {
                     next.removeInput(input.id)
                     save(next, false)
                 }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(input.name)") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More for \(input.name)").accessibilityLabel("More for \(input.name)")
+            .help("More for \(input.name)")
         }
         .popover(isPresented: Binding(get: { edited == input.id }, set: { if !$0 { edited = nil } })) {
             GeometryInputForm(input: input, graph: graph) { form in
@@ -385,7 +393,8 @@ struct GeometryGroupRows: View {
         let words = text.lowercased().split(separator: " "), choices = snapshot.geometryGroupsToAdd()
         let all = choices.project.map { group in
             let users = snapshot.objects(usingGeometryGroup: group.id).count
-            return Item(id: group.id, name: group.name, about: "In this project, used by \(users) \(users == 1 ? "object" : "objects").")
+            return Item(id: group.id, name: group.name, about: users == 0 ? "In the library of this project."
+                        : "In this project, used by \(users) \(users == 1 ? "object" : "objects").")
         } + choices.ready.map { Item(id: $0.groupID, name: $0.title, about: $0.summary) }
         return all.filter { item in words.allSatisfy { "\(item.name) \(item.about) group".lowercased().contains($0) } }
     }

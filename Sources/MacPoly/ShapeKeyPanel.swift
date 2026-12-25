@@ -124,7 +124,7 @@ struct ShapeKeyPanel: View {
     private func picture(_ key: ShapeKey?, badge: String?, chosen: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
-                if let mesh, let base = data?.shapeKeys {
+                if let mesh, let base = data?.shownShapeKeys() {
                     let mark = tool.signature(key.flatMap { base.key($0.id) }, keys: base, mesh: mesh, revision: editor.committedSnapshot.revision)
                     let sculpt = data.flatMap { editor.committedSnapshot.sculpts[$0.meshID] }.flatMap { $0.activeLevel > 0 ? $0 : nil }
                     StudioThumbnail(key: "shape.\(mark).\(base.count).\(worn.hashValue).\(sculpt?.surface.contentHashHex ?? "")", group: "shape.\(object.id.uuidString).\(key?.id.uuidString ?? "base")", symbol: "face.smiling") {
@@ -247,9 +247,9 @@ struct ShapeKeyPanel: View {
             HStack(spacing: 8) {
                 Text(key.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
-                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle") }
+                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(key.name)") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("More for \(key.name)").accessibilityLabel("More for \(key.name)")
+                    .help("More for \(key.name)")
             }
             HStack(spacing: 8) {
                 if tool.shapedKey(editor)?.id == key.id {
@@ -284,9 +284,55 @@ struct ShapeKeyPanel: View {
                 }
                 .help("A shape that builds on another adds only its own difference")
             }
+            area(key)
         }
         .padding(10)
         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func area(_ key: ShapeKey) -> some View {
+        let groups = data?.vertexGroups ?? [], group = key.area.flatMap { area in groups.first { $0.id == area.group } }
+        HStack(spacing: 8) {
+            StudioCaption("Works on")
+            Menu(group?.name ?? "Whole Shape") {
+                Button("Whole Shape") { tool.perform(.limit(key.id, to: .everywhere), on: object.id, editor: editor) }
+                Divider()
+                if !editor.selectedPoints(of: object.id).isEmpty {
+                    Button("Only the Selection") { tool.limitToSelection(key.id, on: object.id, editor: editor) }
+                }
+                Button("Paint an Area…") { tool.paintArea(of: key.id, on: object.id, editor: editor) }.disabled(key.area != nil)
+                if !groups.isEmpty {
+                    Section("Groups") {
+                        ForEach(groups) { other in
+                            Button(other.name) { tool.perform(.limit(key.id, to: .group(other.id, inverted: key.area?.inverted ?? false)), on: object.id, editor: editor) }
+                        }
+                    }
+                }
+            }
+            .controlSize(.small).fixedSize()
+            .accessibilityLabel("Area of \(key.name)").accessibilityIdentifier("macpoly.inspector.shapeKeys.area")
+            Spacer(minLength: 0)
+        }
+        .help("Let this shape change only one part of the mesh")
+        if let group, let area = key.area {
+            HStack(spacing: 8) {
+                Button("Paint") { tool.paintArea(of: key.id, on: object.id, editor: editor) }
+                    .help("Paint where this shape works").accessibilityIdentifier("macpoly.inspector.shapeKeys.area.paint")
+                Button("Softer Edge") { editor.softenGroup(group.id, of: object.id) }.disabled(group.weights.isEmpty)
+                    .help("Let the shape fade out further around the area").accessibilityIdentifier("macpoly.inspector.shapeKeys.area.soften")
+                Spacer(minLength: 0)
+            }
+            .controlSize(.small)
+            Toggle("Everywhere else", isOn: Binding(get: { area.inverted }, set: { tool.perform(.limit(key.id, to: .group(group.id, inverted: $0)), on: object.id, editor: editor) }))
+                .toggleStyle(.checkbox).font(.system(size: 11.5)).help("Change what is outside the area instead")
+                .accessibilityIdentifier("macpoly.inspector.shapeKeys.area.invert")
+            if group.weights.isEmpty {
+                StudioHint("This area is empty, so nothing changes yet. Paint it, or select points in Edit mode.")
+            } else if tool.shapedKey(editor)?.id == key.id {
+                StudioHint("While you edit, the whole shape shows. The area counts again when you are done.")
+            }
+        }
     }
 
     private func limit(_ value: Double, _ change: @escaping (Double) -> Void) -> some View {

@@ -166,7 +166,7 @@ public struct MotionTrails: Sendable, Equatable {
             return [[0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1]].flatMap { [world.transformPoint(-$0), world.transformPoint($0)] }
         }
         let rig = data.skinBinding?.skeletonID
-        let shown = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+        let shown = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shownShapeKeys(), skinBinding: data.skinBinding,
                                                  evaluatedSkeleton: rig.flatMap { rigs[$0] }, pose: pose, skeleton: rig.flatMap { snapshot.skeletons[$0] })
         let edges = shown.edges, step = max(1, (edges.count + room - 1) / room)
         var lines = [SIMD3<Double>]()

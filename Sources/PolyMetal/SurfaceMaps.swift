@@ -8,6 +8,7 @@ import PolyEvaluation
 /// Shared shader ABI for raster, picking, shadow and path tracing. Each map
 /// stores the per-vertex UV offset, the first tile index, the tile count and
 /// the single-image slice. A sentinel offset uses the native render UV.
+/// Without tiles, the second number says how the image goes on past its edges. See `edges(_:)`.
 /// closure.w is zero, or one more than the index of a real size record in the tile table.
 struct SurfaceMapUniforms: Sendable {
     static let empty = SIMD4<UInt32>(.max, 0, 0, .max)
@@ -16,15 +17,31 @@ struct SurfaceMapUniforms: Sendable {
     var combined = empty
     var emission = empty
     var occlusion = empty
+    /// Baked light never has tiles. Its y holds the bits of what white in the image stands for.
+    var light = empty
+    /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
     /// x: where the corner colors start.
     var pointColor = empty
+
+    /// The path tracer reads all images through one repeating sampler and follows these settings by itself.
+    /// Two bits for each direction (0 repeats, 1 holds the edge, 2 mirrors), then one for sharp pixels.
+    static func edges(_ binding: TextureBinding) -> UInt32 {
+        func code(_ wrap: SamplerWrap) -> UInt32 {
+            switch wrap {
+            case .repeat: 0
+            case .clampToEdge: 1
+            case .mirroredRepeat: 2
+            }
+        }
+        return code(binding.wrapS) | code(binding.wrapT) << 2 | (binding.magFilter == .nearest ? 16 : 0)
+    }
 }
 
 enum MapRole: Int, CaseIterable {
-    case base, normal, combined, emission, occlusion
+    case base, normal, combined, emission, occlusion, light
 
-    var srgb: Bool { self == .base || self == .emission }
+    var srgb: Bool { self == .base || self == .emission || self == .light }
 
     func binding(_ material: MaterialResource) -> TextureBinding? {
         switch self {
@@ -33,6 +50,7 @@ enum MapRole: Int, CaseIterable {
         case .combined: material.metallicRoughnessTexture
         case .emission: material.emissiveTexture
         case .occlusion: material.occlusionTexture
+        case .light: material.bakedLight?.texture
         }
     }
 }
@@ -58,6 +76,7 @@ final class SurfaceMaps: @unchecked Sendable {
     let textures: [any MTLTexture]
     let warnings: [String]
     let hasBlend: Bool
+    let hasClear: Bool
     let supportsStudioLighting: Bool
     /// Where the corner colors of each mesh start. See `PointColors`.
     let pointColors: [String: UInt32]
@@ -82,7 +101,7 @@ final class SurfaceMaps: @unchecked Sendable {
         var slices = Array(repeating: [String: UInt32](), count: MapRole.allCases.count)
         var records: [MaterialID: SurfaceMapUniforms] = [:]
         var tiles: [SIMD2<UInt32>] = []
-        var blend = false
+        var blend = false, clear = false
         var sized = false
         var studio = true
         for id in Set(used.keys.map(\.material)).sorted() {
@@ -94,6 +113,7 @@ final class SurfaceMaps: @unchecked Sendable {
                 for message in ir.approximations { warnings.insert("\(mat.name): \(message)") }
             }
             if case .blend = mat.alphaMode { blend = true }
+            if SurfaceBinding.isClear(mat) { clear = true }
             if mat.alphaMode != .opaque || mat.normalTexture != nil || mat.surfacePattern.shaderCode != 0 {
                 studio = false
             }
@@ -128,7 +148,7 @@ final class SurfaceMaps: @unchecked Sendable {
                     }
                     return SIMD4(.max, offset, UInt32(table.count), .max)
                 }
-                return SIMD4(.max, 0, 0, try slice(binding.imageID, tile: 1001))
+                return SIMD4(.max, SurfaceMapUniforms.edges(binding), 0, try slice(binding.imageID, tile: 1001))
             }
             var layout = SurfaceMapUniforms()
             layout.base = try map(.base)
@@ -136,6 +156,8 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined = try map(.combined)
             layout.emission = try map(.emission)
             layout.occlusion = try map(.occlusion)
+            layout.light = try map(.light)
+            layout.light.y = Float(mat.bakedLight?.strength ?? 0).bitPattern
             layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), 0)
             records[id] = layout
         }
@@ -168,6 +190,7 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined.x = try offset(mat.metallicRoughnessTexture)
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
+            layout.light.x = try offset(mat.bakedLight?.texture)
             if let size = mat.realSize {
                 let maps = [mat.baseColorTexture, mat.metallicRoughnessTexture, mat.normalTexture].compactMap { $0 }
                 if mat.alphaMode != .opaque || maps.isEmpty || maps.contains(where: { $0.udimTiles != nil }) {
@@ -196,6 +219,7 @@ final class SurfaceMaps: @unchecked Sendable {
         self.materials = resolved
         self.warnings = warnings.sorted()
         hasBlend = blend
+        hasClear = clear
         supportsStudioLighting = studio
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")

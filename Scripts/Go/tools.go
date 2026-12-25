@@ -202,7 +202,7 @@ func (t Tools) GeoNodesKeyInput(settings GeoNodesKeyInputTool) (*ToolReply, erro
 	return t.scene.Tool("geo_nodes_key_input", settings)
 }
 
-// GeoGroupList: List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+// GeoGroupList: List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof.
 func (t Tools) GeoGroupList() (*ToolReply, error) {
 	return t.scene.Tool("geo_group_list", nil)
 }
@@ -286,16 +286,22 @@ type BuildingAddTool struct {
 	Balconies *float64 `json:"balconies,omitempty"`
 	// Depth in meters. By default 8.
 	Depth *float64 `json:"depth,omitempty"`
+	// Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
+	DoorColor *[4]float64 `json:"doorColor,omitempty"`
 	// Number of floors. By default 5.
 	Floors *int `json:"floors,omitempty"`
 	// Windows in a row on the front and back. By default 5.
 	Front *int `json:"front,omitempty"`
+	// Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
+	GlassColor *[4]float64 `json:"glassColor,omitempty"`
 	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
 	GroundColor *[4]float64 `json:"groundColor,omitempty"`
 	// Height of one floor in meters. By default 3.2.
 	Height *float64 `json:"height,omitempty"`
 	// Share of the windows that are lit, 0 to 1. By default 0.35.
 	Lights *float64 `json:"lights,omitempty"`
+	// Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
+	LitColor *[4]float64 `json:"litColor,omitempty"`
 	// Name of the new object. By default Building.
 	Name *string `json:"name,omitempty"`
 	// Panes of glass side by side in a window. By default 2.
@@ -304,6 +310,8 @@ type BuildingAddTool struct {
 	PanesDown *int `json:"panesDown,omitempty"`
 	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
 	Position *Vector `json:"position,omitempty"`
+	// Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
+	RoofColor *[4]float64 `json:"roofColor,omitempty"`
 	// Another number puts balconies and lights elsewhere. By default 4.
 	Seed *int `json:"seed,omitempty"`
 	// Windows in a row on each side. By default 3.
@@ -1283,6 +1291,31 @@ func (t Tools) DetailBake(settings DetailBakeTool) (*ToolReply, error) {
 	return t.scene.Tool("detail_bake", settings)
 }
 
+// LightBakeTool holds the settings of Tools.LightBake.
+type LightBakeTool struct {
+	// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
+	Objects []string `json:"objects"`
+	// How often light passes on from surface to surface, 0 to 16 (default 3).
+	Bounces *int `json:"bounces,omitempty"`
+	// Name of the image and the UV map (default Light).
+	Name *string `json:"name,omitempty"`
+	// Pixels kept free around each piece (default 4).
+	Padding *int `json:"padding,omitempty"`
+	// Take baked light away from the objects instead (default false).
+	Remove *bool `json:"remove,omitempty"`
+	// Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer.
+	Samples *int `json:"samples,omitempty"`
+	// Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
+	Size *int `json:"size,omitempty"`
+	// Even out noise without crossing edges (default true).
+	Smooth *bool `json:"smooth,omitempty"`
+}
+
+// LightBake: Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+func (t Tools) LightBake(settings LightBakeTool) (*ToolReply, error) {
+	return t.scene.Tool("light_bake", settings)
+}
+
 // SceneReferencePictureTool holds the settings of Tools.SceneReferencePicture.
 type SceneReferencePictureTool struct {
 	// Operation One of: list, add, update, calibrate, duplicate, remove.
@@ -1340,7 +1373,7 @@ type RigShapeWeightsTool struct {
 	UseDualQuaternion *bool `json:"useDualQuaternion,omitempty"`
 }
 
-// RigShapeWeights: Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+// RigShapeWeights: Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
 func (t Tools) RigShapeWeights(settings RigShapeWeightsTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_shape_weights", settings)
 }
@@ -1369,7 +1402,7 @@ type RigWeightToolTool struct {
 	Strength *float64 `json:"strength,omitempty"`
 	// clean: remove weights below this, default 0.01.
 	Threshold *float64 `json:"threshold,omitempty"`
-	// Only these vertices. Default all.
+	// Only these vertices. IDs start at 1. Default all.
 	VertexIDs []int `json:"vertexIDs,omitempty"`
 }
 
@@ -1542,6 +1575,48 @@ func (t Tools) MotionTrails(settings MotionTrailsTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_trails", settings)
 }
 
+// RigGetWeightsTool holds the settings of Tools.RigGetWeights.
+type RigGetWeightsTool struct {
+	// Bound mesh name or UUID.
+	Object string `json:"object"`
+	// Go on behind this vertex ID, for long lists.
+	After *int `json:"after,omitempty"`
+	// Only points that this bone moves. Name or UUID.
+	Bone *string `json:"bone,omitempty"`
+	// 1 to 5000 points, default 500.
+	Limit *int `json:"limit,omitempty"`
+	// Only these. Default all.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// RigGetWeights: Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+func (t Tools) RigGetWeights(settings RigGetWeightsTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_get_weights", settings)
+}
+
+// RigSetWeightsWeights is one part of RigSetWeightsWeights.
+type RigSetWeightsWeights struct {
+	// One to four bone names or UUIDs with their shares, such as {"Hand.L": 0.7, "Forearm.L": 0.3}. They are brought to a sum of 1.
+	Bones map[string]any `json:"bones"`
+	// Points that get these weights. IDs start at 1. Leave out for all points.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// RigSetWeightsTool holds the settings of Tools.RigSetWeights.
+type RigSetWeightsTool struct {
+	// Mesh name or UUID.
+	Object string `json:"object"`
+	// Groups of points. A later group wins.
+	Weights []RigSetWeightsWeights `json:"weights"`
+	// Armature name or UUID. Default: the one the mesh follows.
+	Skeleton *string `json:"skeleton,omitempty"`
+}
+
+// RigSetWeights: Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+func (t Tools) RigSetWeights(settings RigSetWeightsTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_set_weights", settings)
+}
+
 // CharacterAddColors is one part of CharacterAddColors.
 type CharacterAddColors struct {
 	// Color of the belt, such as #c98a5e. Not for lowPoly.
@@ -1605,7 +1680,7 @@ type CharacterAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_add", settings)
 }
@@ -1675,7 +1750,7 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 type CharacterHairTool struct {
 	// Name or UUID of the character, its armature or its hair.
 	Character string `json:"character"`
-	// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+	// Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.
 	Color *string `json:"color,omitempty"`
 	// 0 straight to 1 curly.
 	Curl *float64 `json:"curl,omitempty"`
@@ -1700,6 +1775,37 @@ type CharacterHairTool struct {
 // CharacterHair: Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 func (t Tools) CharacterHair(settings CharacterHairTool) (*ToolReply, error) {
 	return t.scene.Tool("character_hair", settings)
+}
+
+// CharacterDressTool holds the settings of Tools.CharacterDress.
+type CharacterDressTool struct {
+	// Name or UUID of the character, its armature or a piece of its clothing.
+	Character string `json:"character"`
+	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+	Color *string `json:"color,omitempty"`
+	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+	Length *float64 `json:"length,omitempty"`
+	// 0 close to the body to 1 wide.
+	Looseness *float64 `json:"looseness,omitempty"`
+	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+	Outfit *string `json:"outfit,omitempty"`
+	// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+	Pieces []string `json:"pieces,omitempty"`
+	// True takes off everything that is not named here. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+	Sleeves *float64 `json:"sleeves,omitempty"`
+	// Pieces to take off.
+	TakeOff []string `json:"takeOff,omitempty"`
+	// A limit for all clothes together. If it is too small, the reply names the smallest that works.
+	Triangles *int `json:"triangles,omitempty"`
+	// The color of collars, cuffs, soles and hat bands.
+	Trim *string `json:"trim,omitempty"`
+}
+
+// CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
+	return t.scene.Tool("character_dress", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
@@ -2076,7 +2182,7 @@ type ObjectPhysicsTool struct {
 	Shape *string `json:"shape,omitempty"`
 	// Resistance to skewing, 0 to 1.
 	Shear *float64 `json:"shear,omitempty"`
-	// Stay still until something touches it.
+	// Stay still until something touches it or a force is strong enough to move it.
 	StartsAsleep *bool `json:"startsAsleep,omitempty"`
 	// Resistance to stretching, 0 to 1.
 	Stretch *float64 `json:"stretch,omitempty"`
@@ -2178,6 +2284,151 @@ type PhysicsSimulateTool struct {
 // PhysicsSimulate: Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
 func (t Tools) PhysicsSimulate(settings PhysicsSimulateTool) (*ToolReply, error) {
 	return t.scene.Tool("physics_simulate", settings)
+}
+
+// ObjectParticlesTool holds the settings of Tools.ObjectParticles.
+type ObjectParticlesTool struct {
+	// Operation One of: add, apply, remove, inspect, solve.
+	Action string `json:"action"`
+	// Speed kept by a bounce, 0 to 1.
+	Bounce *float64 `json:"bounce,omitempty"`
+	// Particles born at once at the start of the first frame.
+	Burst *int `json:"burst,omitempty"`
+	// [life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material.
+	ColorOverLife [][]float64 `json:"colorOverLife,omitempty"`
+	// How quickly particles take on the speed of the air, per second. At 0 wind does not move them.
+	Drag *float64 `json:"drag,omitempty"`
+	// False keeps the settings and makes no particles.
+	Enabled *bool `json:"enabled,omitempty"`
+	// Last frame in which particles are born.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// solve: the frame to solve up to. Default: the last frame in which particles are born.
+	Frame *int `json:"frame,omitempty"`
+	// 0 to 10.
+	Friction *float64 `json:"friction,omitempty"`
+	// Share of the scene's gravity. Negative rises.
+	Gravity *float64 `json:"gravity,omitempty"`
+	// What happens at physics obstacles, falling bodies and the floor. One of: ignore, bounce, stick, die.
+	Hit *string `json:"hit,omitempty"`
+	// How much of the emitter's own motion particles keep.
+	Inherit *float64 `json:"inherit,omitempty"`
+	// Seconds.
+	Life *float64 `json:"life,omitempty"`
+	// How much life differs between particles, 0 to 1.
+	LifeVariation *float64 `json:"lifeVariation,omitempty"`
+	// ball: round balls in the emitter's first material. Or use lookObjects or lookCollection. One of: ball.
+	Look *string `json:"look,omitempty"`
+	// Name or UUID of a collection whose meshes the particles are copies of.
+	LookCollection *string `json:"lookCollection,omitempty"`
+	// Mesh objects that the particles are copies of, 1 to 64.
+	LookObjects []string `json:"lookObjects,omitempty"`
+	// add: name of the new object. By default the starter.
+	Name *string `json:"name,omitempty"`
+	// Mesh object names or UUIDs. Required for apply, remove and solve.
+	Objects []string `json:"objects,omitempty"`
+	// faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh. One of: faces, points, volume.
+	Origin *string `json:"origin,omitempty"`
+	// add: world position of the new object. By default just above the ground, and snow high up.
+	Position *Vector `json:"position,omitempty"`
+	// Particles per second.
+	Rate *float64 `json:"rate,omitempty"`
+	// Another seed gives another pattern.
+	Seed *int `json:"seed,omitempty"`
+	// Draw the emitting mesh as well.
+	ShowEmitter *bool `json:"showEmitter,omitempty"`
+	// Meters across.
+	Size *float64 `json:"size,omitempty"`
+	// [life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size.
+	SizeOverLife [][2]float64 `json:"sizeOverLife,omitempty"`
+	// How much size differs between particles, 0 to 1.
+	SizeVariation *float64 `json:"sizeVariation,omitempty"`
+	// Meters per second along the surface normal.
+	Speed *float64 `json:"speed,omitempty"`
+	// How much speed differs between particles, 0 to 1.
+	SpeedVariation *float64 `json:"speedVariation,omitempty"`
+	// 0 leaves straight out of the surface, 180 in every direction.
+	SpreadDegrees *float64 `json:"spreadDegrees,omitempty"`
+	// First frame in which particles are born. May lie before the clip, to have some in the air already.
+	StartFrame *int `json:"startFrame,omitempty"`
+	// Settings that look right at once, scaled to each object. Other fields change them further. One of: sparks, droplets, snow, bubbles, embers, burst.
+	Starter *string `json:"starter,omitempty"`
+	// Steps per frame, 1 to 64.
+	Substeps *int `json:"substeps,omitempty"`
+	// Degrees per second about an axis of each particle's own.
+	Turn *float64 `json:"turn,omitempty"`
+	// How much turn differs between particles, 0 to 1.
+	TurnVariation *float64 `json:"turnVariation,omitempty"`
+}
+
+// ObjectParticles: Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.
+func (t Tools) ObjectParticles(settings ObjectParticlesTool) (*ToolReply, error) {
+	return t.scene.Tool("object_particles", settings)
+}
+
+// ForceFieldTool holds the settings of Tools.ForceField.
+type ForceFieldTool struct {
+	// Operation One of: add, update, remove, list.
+	Action string `json:"action"`
+	// What it moves. Default all of them.
+	Affects []string `json:"affects,omitempty"`
+	// add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright.
+	Direction *Vector `json:"direction,omitempty"`
+	// How it fades toward the radius, 0 to 10. 0 is even all the way.
+	Falloff *float64 `json:"falloff,omitempty"`
+	// Name or UUID of the force object. Required for update and remove.
+	Force *string `json:"force,omitempty"`
+	// remove: true leaves a plain empty object. Default false.
+	KeepObject *bool `json:"keepObject,omitempty"`
+	// Required for add. One of: wind, vortex, attraction, turbulence.
+	Kind *string `json:"kind,omitempty"`
+	// add: name of the new object. By default the kind.
+	Name *string `json:"name,omitempty"`
+	// add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X.
+	Near *string `json:"near,omitempty"`
+	// add: world position. Default [0, 1, 0].
+	Position *Vector `json:"position,omitempty"`
+	// Meters. Nothing is felt further away. null or 0 has no end. Null clears it.
+	Radius any `json:"radius,omitempty"`
+	// Turbulence: another seed gives other swirls.
+	Seed *int `json:"seed,omitempty"`
+	// Meters per second of moving air. For attraction, meters per second squared.
+	Strength *float64 `json:"strength,omitempty"`
+	// Turbulence: meters across one swirl.
+	SwirlSize *float64 `json:"swirlSize,omitempty"`
+}
+
+// ForceField: Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force.
+func (t Tools) ForceField(settings ForceFieldTool) (*ToolReply, error) {
+	return t.scene.Tool("force_field", settings)
+}
+
+// ObjectShatterTool holds the settings of Tools.ObjectShatter.
+type ObjectShatterTool struct {
+	// Operation One of: run, strength, mass, restore, select, inspect.
+	Action string `json:"action"`
+	// World position that gets the smallest pieces. By default they are all about the same size.
+	Focus *Vector `json:"focus,omitempty"`
+	// 0 is even, 1 puts most pieces at the focus. Default 0.7.
+	FocusStrength *float64 `json:"focusStrength,omitempty"`
+	// Pieces stay together until something hits them or a strong force breaks them apart. Default true.
+	Hold *bool `json:"hold,omitempty"`
+	// Material name or UUID for the broken faces. By default a new one.
+	InsideMaterial *string `json:"insideMaterial,omitempty"`
+	// Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
+	Mass *float64 `json:"mass,omitempty"`
+	// Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
+	Object *string `json:"object,omitempty"`
+	// 2 to 500. Default 20.
+	Pieces *int `json:"pieces,omitempty"`
+	// Another seed breaks along other lines.
+	Seed *int `json:"seed,omitempty"`
+	// How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+	Strength *float64 `json:"strength,omitempty"`
+}
+
+// ObjectShatter: Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+func (t Tools) ObjectShatter(settings ObjectShatterTool) (*ToolReply, error) {
+	return t.scene.Tool("object_shatter", settings)
 }
 
 // SceneVolumeTool holds the settings of Tools.SceneVolume.
@@ -2340,7 +2591,7 @@ func (t Tools) CameraEdit(settings CameraEditTool) (*ToolReply, error) {
 
 // ShapeKeyEditTool holds the settings of Tools.ShapeKeyEdit.
 type ShapeKeyEditTool struct {
-	// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+	// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, limit, copy, clear, remove.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -2348,8 +2599,12 @@ type ShapeKeyEditTool struct {
 	ShapeKey string `json:"shapeKey"`
 	// Share to blend. Default 1.
 	Amount *float64 `json:"amount,omitempty"`
-	// For move_points without points: middle of the area, in the object's space.
+	// For move_points without points, or limit without group: middle of the area, in the object's space.
 	Center *Vector `json:"center,omitempty"`
+	// For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+	Group *string `json:"group,omitempty"`
+	// For limit: true to work everywhere but in the area. Default false.
+	Inverted *bool `json:"inverted,omitempty"`
 	// Highest weight for range, up to 10. Default: as it is.
 	Maximum *float64 `json:"maximum,omitempty"`
 	// Lowest weight for range, from -10. Default: as it is.
@@ -2358,7 +2613,7 @@ type ShapeKeyEditTool struct {
 	Name *string `json:"name,omitempty"`
 	// How far the middle of the area moves.
 	Offset *Vector `json:"offset,omitempty"`
-	// For mute and solo. Default true.
+	// For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
 	On *bool `json:"on,omitempty"`
 	// Other shape key for build_on and blend. Leave out for the base shape.
 	Other *string `json:"other,omitempty"`
@@ -2366,7 +2621,7 @@ type ShapeKeyEditTool struct {
 	Place *int `json:"place,omitempty"`
 	// For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
 	Points map[string]any `json:"points,omitempty"`
-	// Size of that area. The move fades out toward its edge.
+	// Size of that area. It fades out toward its edge. limit makes a vertex group from it.
 	Radius *float64 `json:"radius,omitempty"`
 	// Objects that get the key with copy. They need the same points.
 	Targets []string `json:"targets,omitempty"`
@@ -2505,6 +2760,8 @@ type AssetLibraryTool struct {
 	Catalog *string `json:"catalog,omitempty"`
 	// mark and unmark: name or ID of a collection.
 	Collection *string `json:"collection,omitempty"`
+	// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
+	Group *string `json:"group,omitempty"`
 	// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
 	Library *string `json:"library,omitempty"`
 	// mark and unmark: name or ID of a material.
@@ -2515,7 +2772,7 @@ type AssetLibraryTool struct {
 	Nodes *string `json:"nodes,omitempty"`
 	// use: direction the surface there faces. Default is up.
 	Normal *Vector `json:"normal,omitempty"`
-	// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
+	// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
 	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
 	Picture *bool `json:"picture,omitempty"`
@@ -2537,7 +2794,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+// AssetLibrary: Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }
@@ -2599,7 +2856,7 @@ type GameAssetSetLevels struct {
 type GameAssetSetTool struct {
 	// Mesh objects to set up alike.
 	Objects []string `json:"objects"`
-	// Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.
+	// Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
 	Collision []GameAssetSetCollision `json:"collision,omitempty"`
 	// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
 	HideBelow *float64 `json:"hideBelow,omitempty"`
@@ -2624,7 +2881,7 @@ type GameAssetCheckTool struct {
 	Objects []string `json:"objects,omitempty"`
 }
 
-// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 func (t Tools) GameAssetCheck(settings GameAssetCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_check", settings)
 }
@@ -2649,6 +2906,8 @@ type GameAssetExportTool struct {
 	Format *string `json:"format,omitempty"`
 	// Freeze this frame instead of including the clips.
 	Frame *int `json:"frame,omitempty"`
+	// Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.
+	JoinColors *bool `json:"joinColors,omitempty"`
 	// Folder for one file per object. Made when it is not there.
 	OutputDirectory *string `json:"outputDirectory,omitempty"`
 	// One file for all objects, ending in the format's own extension.
@@ -2660,6 +2919,21 @@ type GameAssetExportTool struct {
 // GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_export", settings)
+}
+
+// GameAssetHollowTool holds the settings of Tools.GameAssetHollow.
+type GameAssetHollowTool struct {
+	// Mesh objects, each fitted on its own.
+	Objects []string `json:"objects"`
+	// Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.
+	KeepOthers *bool `json:"keepOthers,omitempty"`
+	// Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough.
+	Limit *int `json:"limit,omitempty"`
+}
+
+// GameAssetHollow: Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+func (t Tools) GameAssetHollow(settings GameAssetHollowTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_hollow", settings)
 }
 
 // GameAssetPaletteColors is one part of GameAssetPaletteColors.
@@ -3088,7 +3362,7 @@ func (t Tools) ModifierCopy(settings ModifierCopyTool) (*ToolReply, error) {
 
 // GroupEditTool holds the settings of Tools.GroupEdit.
 type GroupEditTool struct {
-	// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+	// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. One of: list, assign, fill, soften, rename, remove.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -3118,9 +3392,11 @@ type GroupEditTool struct {
 	VertexIDs []int `json:"vertexIDs,omitempty"`
 	// assign: from 0 to 1 (default 1). 0 takes vertices out.
 	Weight *float64 `json:"weight,omitempty"`
+	// soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
+	Width *float64 `json:"width,omitempty"`
 }
 
-// GroupEdit: List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+// GroupEdit: List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
 func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
 }
@@ -4169,6 +4445,8 @@ type RenderFrameTool struct {
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
+	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+	ViewLight *string `json:"viewLight,omitempty"`
 	// Render width in pixels (16-4096, default 512).
 	Width *int `json:"width,omitempty"`
 }
@@ -4913,6 +5191,8 @@ type ConfigurePostProcessTool struct {
 	FxaaEnabled *bool `json:"fxaaEnabled,omitempty"`
 	// Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
 	Preset *string `json:"preset,omitempty"`
+	// Physically right reflections in final pictures. New scenes have it on.
+	RealisticSurfaces *bool `json:"realisticSurfaces,omitempty"`
 	// Enable real-time depth-based Screen-Space Ambient Occlusion.
 	SsaoEnabled *bool `json:"ssaoEnabled,omitempty"`
 	// SSAO strength [0..2].
@@ -9833,7 +10113,7 @@ type ObjectAddParticleEmitterTool struct {
 	SpreadDegrees *float64 `json:"spreadDegrees,omitempty"`
 }
 
-// ObjectAddParticleEmitter: Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.
+// ObjectAddParticleEmitter: Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.
 func (t Tools) ObjectAddParticleEmitter(settings ObjectAddParticleEmitterTool) (*ToolReply, error) {
 	return t.scene.Tool("object_add_particle_emitter", settings)
 }

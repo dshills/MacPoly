@@ -75,7 +75,7 @@ struct InstanceUniforms {
 // Shared SurfaceMapUniforms layout. Ordinary bindings use their sampler wrap.
 // UDIM coordinates are validated per axis before calculating a tile number.
 struct SurfaceMapUniforms {
-    uint4 base, normal, combined, emission, occlusion;
+    uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
     uint4 pointColor; // x = offset of the corner colors, two entries each
 };
@@ -376,6 +376,8 @@ inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent
 }
 
 constant uint kMatBlend = 1u << 16;
+constant uint kMatBakedLight = 1u << 17;
+constant uint kFrameBakedLight = 1u << 4;
 
 struct MaterialUniforms {
     float4 baseColorFactor;
@@ -561,6 +563,22 @@ inline float visibilityAshikhmin(float NdotV, float NdotL) {
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
+// How much of an even sky the fibers of cloth send back: the Charlie lobe with Ashikhmin's visibility, integrated and
+// fitted to within 0.016 from roughness 0.2 up. Keep the live view and the ray tracer alike.
+inline float sheenReach(float nv, float roughness) {
+    float m = saturate(nv), s = sqrt(m), i = 1.0f / roughness;
+    float3 p = float3(1.0f, i, i * i);
+    return exp(dot(p, float3(-0.878f, 0.473f, -0.030f)) + s * dot(p, float3(-0.496f, -0.160f, 0.015f))
+        + m * dot(p, float3(0.111f, -0.572f, -0.099f)) + m * m * dot(p, float3(0.589f, -1.003f, 0.145f)));
+}
+
+// x = the brake on the fiber lobe, which alone would return more light than it gets at the very edge,
+// y = what the fibers leave for the surface below, z = the share of an even sky they return.
+inline float3 sheenBalance(float nv, float roughness, float strength) {
+    float reach = sheenReach(nv, roughness), share = min(reach, 1.0f);
+    return float3(share / reach, saturate(1.0f - strength * share), share);
+}
+
 inline float3 fresnelSchlick(float cosTheta, float3 F0) {
 #pragma METAL fp math_mode(relaxed)
     float x = saturate(1.0f - cosTheta);
@@ -568,11 +586,52 @@ inline float3 fresnelSchlick(float cosTheta, float3 F0) {
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
 
-inline float3 fresnelSchlickRoughness(float cosTheta, float3 F0, float roughness) {
+// Unpolarized reflectance of a clear surface. eta is the incident/transmitted index ratio.
+inline float interfaceReflectance(float cosine, float eta) {
 #pragma METAL fp math_mode(relaxed)
-    float x = saturate(1.0f - cosTheta);
-    float x2 = x * x;
-    return F0 + (max(float3(1.0f - roughness), F0) - F0) * (x2 * x2 * x);
+    float c = saturate(cosine);
+    float s2 = eta * eta * (1.0f - c * c);
+    if (s2 >= 1.0f) return 1.0f;
+    float t = sqrt(max(0.0f, 1.0f - s2));
+    float rs = (eta * c - t) / max(1e-7f, eta * c + t);
+    float rp = (c - eta * t) / max(1e-7f, c + eta * t);
+    return 0.5f * (rs * rs + rp * rp);
+}
+
+// The fit behind ptSurfaceEnergy in the ray tracer. Keep both alike, or live and final pictures drift apart.
+// x = cosine at which a mirror reflects as much as the average facet, y = light lost between facets over light that leaves,
+// z = part of the lost light that a second bounce brings back.
+inline float3 facetFit(float nv, float roughness) {
+    float m = saturate(nv), a = roughness * roughness;
+    float c = m + 6.33f * a * a * (1.0f - m) / max(m + 3.27f * a + 9.61f * a * a + 9.19f * m * m, 1e-7f);
+    float lambda = m + 1.43f * a;
+    float bias = -0.141f + 0.761f * a + 1.87f * m + 0.995f * m * a - 0.921f * m * m - 0.661f * a * a;
+    float loss = a * a * max(0.0f, 1.98f * m / max(lambda * lambda * lambda, 1e-12f) + bias);
+    return float3(c, loss, 1.0f / (1.0f + 1.6f * a * a));
+}
+
+// Where a rough surface looks for its share of the sky. The rougher it is, the more its facets favor light from straight above
+// the surface over the mirror direction, most of all at the edge. Fitted to the lobe of the ray tracer. Smooth surfaces mirror exactly.
+inline float3 skyLean(float3 R, float3 N, float nv, float roughness) {
+    return mix(R, N, saturate((roughness - 0.15f) / 0.85f) * mix(1.0f, roughness * roughness, saturate(nv)));
+}
+
+// What a facet mirrors: the exact share for a clear surface, and the artist's color with a bright edge for metal. Schlick's edge is
+// far too bright on what hardly bends light. The ray tracer uses the same rule for realistic surfaces (ptSurfaceFresnel).
+inline float3 surfaceFresnel(float vh, float3 color, float metallic, float ior) {
+#pragma METAL fp math_mode(relaxed)
+    return mix(float3(interfaceReflectance(vh, 1.0f / ior)), fresnelSchlick(vh, color), metallic);
+}
+
+// How much of an even sky a surface reflects. rgb = the whole surface, w = only its clear layer, which is missing from the color below.
+inline float4 skyShare(float nv, float roughness, float3 F0, float3 color, float metallic, float ior, bool film) {
+    float3 fit = facetFit(nv, roughness);
+    float clear = interfaceReflectance(fit.x, 1.0f / ior);
+    float3 F = film ? fresnelSchlick(fit.x, F0) : surfaceFresnel(fit.x, color, metallic, ior);
+    float3 average = F0 + (1.0f - F0) / 21.0f;
+    float3 gain = 1.0f + average * (fit.z * fit.y) / (1.0f - average * (1.0f - fit.z));
+    float f = (ior - 1.0f) / (ior + 1.0f), plain = f * f + (1.0f - f * f) / 21.0f;
+    return float4(F * gain, clear * (1.0f + plain * fit.y)) / (1.0f + fit.y);
 }
 
 // Equirectangular HDRI sampling (Y-up, right-handed, wrap-S / clamp-T)
@@ -2864,7 +2923,7 @@ inline float faceSetOf(float packed) { return floor(packed * 0.5f + 0.25f); }
 inline float maskOf(float packed) { return packed > 1.0f ? saturate(packed - 2.0f * faceSetOf(packed)) : packed; }
 
 struct MeshVaryings {
-    float2 normalUV, combinedUV, emissionUV, occlusionUV;
+    float2 normalUV, combinedUV, emissionUV, occlusionUV, lightUV;
     float4 position [[position]];
     float3 worldPos;
     float3 localPos;
@@ -2921,6 +2980,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
     out.occlusionUV = mapUV(maps.occlusion, vid, float2(v.uv), coordinates);
+    out.lightUV = mapUV(maps.light, vid, float2(v.uv), coordinates);
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     out.mask = maskOf(v.mask);
     out.vertexIDLo = v.vertexIDLo;
@@ -3084,6 +3144,161 @@ inline float3 skyReflection(texture2d<float> sky, texture2d_array<float> light, 
 // Any discard makes the GPU shade surfaces hidden behind nearer ones. Only
 // cut-out materials need it, so opaque surfaces use a version compiled without it.
 constant bool kAlphaCutout [[function_constant(0)]];
+// Set for materials without a real size, pattern, clear coat, sheen, subsurface or stretched highlights. The chip pays for such parts
+// in every pixel, even where no material uses them. SurfaceBinding.isPlain decides, and must know every part that is left out here.
+constant bool kPlain [[function_constant(4)]];
+constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
+
+// Set while glass and water are drawn, after everything solid. They then show what lies behind them. See LiveGlass.
+constant bool kClear [[function_constant(6)]];
+constant bool kSeesThrough = is_function_constant_defined(kClear) && kClear;
+
+struct ClearScene {
+    float4 ground; // x = height of the stage's ground relative to the camera, y = 1 when there is one, z = 1 when the background may show, w = 1 when there are smaller copies for blur
+};
+
+// Which object a place belongs to. Small enough for half precision.
+inline float clearOwner(thread const InstanceUniforms& inst) { return float((inst.pickID & 1023u) + 1u); }
+
+fragment float4 glass_exit_fragment(MeshVaryings in [[stage_in]],
+                                    constant InstanceUniforms* instances [[buffer(2)]],
+                                    device const Placement* placements [[buffer(5)]]) {
+    InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
+    return float4(safeNormalize(in.worldNormal, float3(0.0f, 1.0f, 0.0f)), clearOwner(inst));
+}
+
+constant float kGlassBlur = 0.75f; // How wide frosted glass spreads what is behind it, compared with the ray tracer
+
+inline float3 clearToScreen(constant FrameUniforms& frame, float4 clip) {
+    float3 p = clip.xyz / max(clip.w, 1e-6f);
+    return float3((p.xy + frame.viewportParams.zw) * float2(0.5f, -0.5f) + 0.5f, p.z);
+}
+
+inline float3 clearToWorld(constant FrameUniforms& frame, float2 uv, float z) {
+    float2 ndc = (uv - 0.5f) * float2(2.0f, -2.0f) - frame.viewportParams.zw;
+    float4 p = frame.invViewProjMatrix * float4(ndc, z, 1.0f);
+    return p.xyz / p.w;
+}
+
+inline bool clearOnScreen(float2 uv) { return all(uv > 0.0f) && all(uv < 1.0f); }
+
+struct ClearLine { float3 from, along; float4 clip, clipStep; };
+
+inline ClearLine clearLine(constant FrameUniforms& frame, float3 from, float3 along) {
+    return { from, along, frame.viewProjMatrix * float4(from, 1.0f), frame.viewProjMatrix * float4(along, 0.0f) };
+}
+
+// Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
+inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, thread bool& gone) {
+    float4 clip = line.clip + line.clipStep * t;
+    gone = clip.w <= 1e-5f;
+    if (gone) return -1.0f;
+    float3 s = clearToScreen(frame, clip);
+    gone = !clearOnScreen(s.xy) || s.z >= 1.0f;
+    if (gone) {
+        // A wall or floor usually goes on past the edge of the picture. Show its last visible part instead of the sky.
+        float4 last = line.clip + line.clipStep * before;
+        if (s.z >= 1.0f || last.w <= 1e-5f) return -1.0f;
+        float2 a = clearToScreen(frame, last).xy, way = s.xy - a;
+        float2 room = select((select(float2(0.0f), float2(1.0f), way > 0.0f) - a) / way, float2(1.0f), abs(way) < 1e-6f);
+        float2 edge = clamp(a + way * saturate(min(room.x, room.y)), 0.5f / frame.viewportParams.xy, 1.0f - 0.5f / frame.viewportParams.xy);
+        return clearOnScreen(a) && depth.sample(point, edge) < 1.0f ? t : -1.0f;
+    }
+    float z = depth.sample(point, s.xy);
+    if (z >= 1.0f || s.z < z || distance(clearToWorld(frame, s.xy, z), line.from + line.along * t) >= 2.0f * (t - before) + slack) return -1.0f;
+    float near = before, far = t;
+    for (uint k = 0u; k < 6u; ++k) {
+        float middle = 0.5f * (near + far);
+        float3 m = clearToScreen(frame, line.clip + line.clipStep * middle);
+        if (m.z >= depth.sample(point, m.xy)) far = middle; else near = middle;
+    }
+    return far;
+}
+
+// Follows the view through a clear object: it bends where it enters, and again where it leaves. Returns the light from there in rgb.
+// w is 0 when the picture doesn't show that place. `leave` is then the direction to look up in the sky.
+inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearScene& scene, texture2d<float> behind, depth2d<float> behindDepth,
+                                texture2d<float> exitNormal, depth2d<float> exitDepth, float3 P, float4 place, float3 V, float3 N,
+                                bool front, float owner, float ior, float roughness, thread float3& leave) {
+    constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    constexpr sampler point(filter::nearest, address::clamp_to_edge);
+    const float2 size = frame.viewportParams.xy;
+    float3 from = P;
+    leave = -V;
+    float2 here = place.xy / size;
+    float zOut = exitDepth.sample(point, here);
+    const float unit = 0.01f * max(length(P), 1e-3f);
+    float reach = -1.0f;
+    bool gone = false;
+    // A single sheet has no far side, and light goes straight on.
+    if (front && zOut < 1.0f && zOut > place.z && abs(exitNormal.sample(point, here).w - owner) < 0.5f) {
+        float3 inside = refract(-V, N, 1.0f / ior);
+        float thick = distance(clearToWorld(frame, here, zOut), P);
+        from = P + inside * thick;
+        float3 out = exitNormal.sample(point, here).xyz;
+        // The bent line leaves somewhere else. Step to the surface that lies there, a few times, each time closer.
+        for (uint i = 0u; i < 4u; ++i) {
+            float2 uv = clearToScreen(frame, frame.viewProjMatrix * float4(from, 1.0f)).xy;
+            if (!clearOnScreen(uv)) break;
+            float4 there = exitNormal.sample(point, uv);
+            if (abs(there.w - owner) > 0.5f) break;
+            float3 place = clearToWorld(frame, uv, exitDepth.sample(point, uv));
+            float down = dot(inside, there.xyz), t = dot(place - P, there.xyz) / max(down, 1e-3f);
+            if (down < 0.05f || t <= 0.0f || t > 3.0f * distance(place, P)) break;
+            from = P + inside * t;
+            thick = t;
+            out = there.xyz;
+        }
+        // Things may stand inside, like the floor of a pool.
+        const ClearLine through = clearLine(frame, P, inside);
+        for (uint i = 0u; i < 8u && reach < 0.0f && !gone; ++i) {
+            // Stop just before the far side, so that glass standing on a floor always ends at the glass.
+            const float part = 0.97f * thick / 8.0f;
+            reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
+        }
+        gone = false;
+        out = safeNormalize(out, inside);
+        if (dot(out, inside) <= 0.0f) out = inside;
+        leave = refract(inside, -out, ior);
+        if (dot(leave, leave) < 1e-6f) leave = reflect(inside, out); // Mirrored inside
+        leave = safeNormalize(leave, -V);
+        if (reach >= 0.0f) {
+            from = P;
+            leave = inside;
+        }
+    }
+
+    // Walk on from there in growing steps until the way passes behind something in the picture.
+    const ClearLine onward = clearLine(frame, from, leave);
+    float before = 0.0f;
+    for (uint i = 1u; i <= 18u && reach < 0.0f && !gone; ++i) {
+        float t = unit * (pow(1.55f, float(i)) - 1.0f);
+        reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, gone);
+        before = t;
+    }
+    if (reach < 0.0f && scene.ground.y > 0.5f && leave.y < -1e-3f) {
+        // The stage's ground has no depth.
+        float t = (scene.ground.x - from.y) / leave.y;
+        if (t > 0.0f) reach = t;
+    }
+    float4 clip = reach >= 0.0f ? frame.viewProjMatrix * float4(from + leave * reach, 1.0f) : frame.viewProjMatrix * float4(leave, 0.0f);
+    if (clip.w <= 1e-5f) return float4(0.0f);
+    float2 at = clearToScreen(frame, clip).xy;
+    const float2 wanted = at;
+    if (reach >= 0.0f) at = clamp(at, 0.5f / size, 1.0f - 0.5f / size); else if (!clearOnScreen(at)) return float4(0.0f);
+    if (reach < 0.0f) {
+        // Nothing solid that way. The background has no depth, and anything else there stands in front of it.
+        if (scene.ground.z < 0.5f || behindDepth.sample(point, at) < 1.0f) return float4(0.0f);
+    }
+    // Past the edge of the picture this is a guess, so it fades into the sky.
+    float2 beyond = max(wanted - 1.0f, -wanted);
+    float sure = 1.0f - smoothstep(0.0f, 0.6f, max(beyond.x, beyond.y));
+    // Frosted glass blurs what is far behind it more than what touches it.
+    float spread = kGlassBlur * roughness * roughness * max(reach, 0.0f);
+    float3 up = float3(frame.viewProjMatrix[0].y, frame.viewProjMatrix[1].y, frame.viewProjMatrix[2].y);
+    float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : kGlassBlur * roughness * roughness * length(up) * 0.5f * size.y;
+    return float4(behind.sample(smooth, at, level(scene.ground.w * log2(max(2.0f * pixels, 1.0f)))).rgb, sure);
+}
 
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
@@ -3103,6 +3318,12 @@ fragment float4 pbr_fragment_instanced(
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
     texture2d_array<float> skyLightTex [[texture(8)]],
+    texture2d_array<float> bakedLightTex [[texture(9)]],
+    constant ClearScene& clearScene [[buffer(18), function_constant(kSeesThrough)]],
+    texture2d<float> behindTex [[texture(10), function_constant(kSeesThrough)]],
+    depth2d<float> behindDepthTex [[texture(11), function_constant(kSeesThrough)]],
+    texture2d<float> glassExitTex [[texture(12), function_constant(kSeesThrough)]],
+    depth2d<float> glassExitDepthTex [[texture(13), function_constant(kSeesThrough)]],
 #if MACPOLY_VOLUMES
     constant SmokeLight& smokeLight [[buffer(8)]],
     texture3d<float> smokeMap [[texture(7)]],
@@ -3113,13 +3334,14 @@ fragment float4 pbr_fragment_instanced(
     sampler occlusionSampler [[sampler(3)]],
     sampler emissiveSampler [[sampler(4)]],
     sampler shadowSampler [[sampler(5)]],
-    sampler hdriSampler [[sampler(6)]]
+    sampler hdriSampler [[sampler(6)]],
+    sampler bakedLightSampler [[sampler(7)]]
 ) {
 #pragma METAL fp math_mode(relaxed)
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
-    const bool sized = maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
+    const bool sized = !kPlainSurface && maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
     RealSurface real;
     RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
     if (sized) {
@@ -3183,7 +3405,7 @@ fragment float4 pbr_fragment_instanced(
     }
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
-    uint procPatternCode = (mat.flags >> 8u) & 0xFFu;
+    uint procPatternCode = kPlainSurface ? 0u : (mat.flags >> 8u) & 0xFFu;
     float3 procEmissive = float3(0.0f);
     if (procPatternCode != 0u) {
         float3 procAlbedo = baseColor.rgb;
@@ -3254,22 +3476,24 @@ fragment float4 pbr_fragment_instanced(
 
     // 6. Physically-Based GGX Metallic-Roughness + Extended PBR 2.0 (Clearcoat, Charlie Sheen, Transmission/IOR)
     float NdotV = max(dot(N, V), 1e-4f);
-    float clearcoatFactor = saturate(mat.clearcoatTransmissionParams.x);
+    float clearcoatFactor = kPlainSurface ? 0.0f : saturate(mat.clearcoatTransmissionParams.x);
     float clearcoatRoughness = max(saturate(mat.clearcoatTransmissionParams.y), 0.04f);
     float transmissionFactor = saturate(mat.clearcoatTransmissionParams.z);
     if (sized) transmissionFactor *= 1.0f - cover.film.b;
     float ior = max(mat.clearcoatTransmissionParams.w, 1.0f);
     float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
-    float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
-    float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
-    float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
+    float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.2f, 1.0f);
+    float sheenMax = kPlainSurface ? 0.0f : max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+    const float3 fibers = sheenMax > 1e-5f ? sheenBalance(NdotV, sheenRoughness, sheenMax) : float3(1.0f, 1.0f, 0.0f);
+    float sssFactor = kPlainSurface ? 0.0f : saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
     float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
 
     float f0Dielectric = (ior - 1.0f) / (ior + 1.0f);
     f0Dielectric = f0Dielectric * f0Dielectric;
     float3 F0 = mix(float3(f0Dielectric), baseColor.rgb, metallic);
     float iridFactor = saturate(mat.iridescenceFactor);
-    if (iridFactor > 1e-4f) {
+    const bool film = iridFactor > 1e-4f;
+    if (film) {
         float3 iridSpec = evalThinFilmIridescence(NdotV, clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f), 1.42f);
         float3 iridF0 = mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic);
         F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
@@ -3278,7 +3502,12 @@ fragment float4 pbr_fragment_instanced(
     float NdotV_cc = max(dot(geomN, V), 1e-4f);
     float3 Lo = float3(0.0f);
 
-    uint count = min(frame.lightCount, kMaxLights);
+    // Baked light takes the place of every lamp and the sky, as it does in a game. Glass has none.
+    bool baked = !kPlainSurface && (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
+    if (baked) {
+        Lo = baseColor.rgb * sampleSurfaceMap(bakedLightTex, bakedLightSampler, in.lightUV, maps.light, tiles).rgb * as_type<float>(maps.light.y);
+    }
+    uint count = baked ? 0u : min(frame.lightCount, kMaxLights);
     bool shadowUsed = false;
 
     for (uint i = 0u; i < count; ++i) {
@@ -3393,11 +3622,11 @@ fragment float4 pbr_fragment_instanced(
                 float NdotH = max(dot(N, H), 0.0f);
                 float HdotV = max(dot(H, V), 0.0f);
 
-                float D = maps.closure.x > 0.0f
+                float D = !kPlainSurface && maps.closure.x > 0.0f
                     ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
                     : distributionGGX(NdotH, clampedRoughness);
                 float G = geometrySmith(NdotV, NdotL, clampedRoughness);
-                float3 F = fresnelSchlick(HdotV, F0);
+                float3 F = film ? fresnelSchlick(HdotV, F0) : surfaceFresnel(HdotV, baseColor.rgb, metallic, ior);
 
                 float3 kS = F;
                 float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
@@ -3410,9 +3639,7 @@ fragment float4 pbr_fragment_instanced(
                 if (sheenMax > 1e-5f) {
                     float Dsh = distributionCharlie(NdotH, sheenRoughness);
                     float Vsh = visibilityAshikhmin(NdotV, NdotL);
-                    float3 sheenLobe = sheenColor * (Dsh * Vsh);
-                    float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-                    brdf = brdf * sheenScale + sheenLobe;
+                    brdf = brdf * fibers.y + sheenColor * (Dsh * Vsh * fibers.x);
                 }
 
                 directContrib = brdf * NdotL;
@@ -3445,31 +3672,28 @@ fragment float4 pbr_fragment_instanced(
     }
 
     // 7. HDRI Environment Diffuse Irradiance + Roughness-Driven Specular IBL + Clearcoat/Sheen/Transmission
-    float ambientIntensity = frame.hdriParams.w;
+    float ambientIntensity = baked ? 0.0f : frame.hdriParams.w;
     float rotRad = frame.hdriParams.x;
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
-    if (ambientIntensity > 0.0f || (transmissionFactor > 1e-5f && skyboxVisible)) {
-        float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
-        float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
+    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && (skyboxVisible || kSeesThrough))) {
+        float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
+        float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
         float3 envDiff = skyDiffuse(hdriTex, skyLightTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
-        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
+        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(R, N, NdotV, clampedRoughness), clampedRoughness, rotRad);
 
-        float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
-        float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
+        float3 soft = kDenv * baseColor.rgb;
+        // Cloth fibers catch the soft light, most of all at the edge, and shade what lies below them.
+        if (sheenMax > 1e-5f) {
+            soft = soft * fibers.y + sheenColor * (fibers.z * (1.0f - transmissionFactor));
+            share.rgb *= fibers.y;
+        }
+        float3 iblBase = (soft * envDiff + envSpec * share.rgb) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
-        }
-
-        // Grazing velvet sheen environment bounce
-        if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
-            float sheenGrazing = pow(1.0f - NdotV, 3.0f);
-            float3 sheenEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
-            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-            iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
         }
 
         // Fresnel-weighted transmission / glass blend with refracted HDRI environment lookup
@@ -3480,11 +3704,17 @@ fragment float4 pbr_fragment_instanced(
                 // Total internal reflection fallback
                 refrDir = R;
             }
+            float4 seen = float4(0.0f);
+            if (kSeesThrough) {
+                seen = lightThroughGlass(frame, clearScene, behindTex, behindDepthTex, glassExitTex, glassExitDepthTex,
+                                         in.worldPos, in.position, V, N, isFrontFacing, clearOwner(inst), ior, clampedRoughness, refrDir);
+            }
             // Light bends less than it bounces, so it spreads less. The factor is the one closest to the ray tracer.
             float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.45f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
-            float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
+            float3 through = mix(refrEnv * transScale, seen.rgb, seen.w);
+            float3 transmitted = through * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor;
             // Ensure specular reflection on glass stays bright at grazing angles
             float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - ambientIntensity, 0.0f);
             iblBase += transmitted + glassRefl;
@@ -3492,10 +3722,12 @@ fragment float4 pbr_fragment_instanced(
 
         // Clearcoat IBL specular reflection with Fresnel attenuation of base IBL
         if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
-            float FcEnv = fresnelSchlickRoughness(NdotV_cc, float3(0.04f), clearcoatRoughness).r * clearcoatFactor;
+            float3 coat = facetFit(NdotV_cc, clearcoatRoughness);
+            float coatShare = fresnelSchlick(coat.x, float3(0.04f)).r / (1.0f + coat.y) * clearcoatFactor;
+            float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
-            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
-            iblBase = iblBase * (1.0f - FcEnv) + envSpecCC * (FcEnv * ambientIntensity * ao);
+            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, geomN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
+            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao);
         }
 
         Lo += iblBase;
@@ -3980,11 +4212,16 @@ kernel void post_ssao_kernel(
     float2 uv = (float2(gid) + 0.5f) * invSize;
     float3 centerPos = postReconstructViewPos(uv, centerDepth, pp.invProjMatrix);
 
+    // Far away, depth has steps as large as a pixel. Neighbors further apart still give a good normal there.
+    float depthStep = abs(postReconstructViewPos(uv, centerDepth - 1.2e-7f, pp.invProjMatrix).z - centerPos.z);
+    float pixelSize = max(abs(postReconstructViewPos(uv + float2(invSize.x, 0.0f), centerDepth, pp.invProjMatrix).x - centerPos.x), 1e-9f);
+    uint apart = uint(clamp(ceil(depthStep / (0.06f * pixelSize)), 1.0f, 4.0f));
+
     // Reconstruct geometric normal from neighbor depth derivatives
-    uint2 pxR = uint2(min(gid.x + 1u, pp.width - 1u), gid.y);
-    uint2 pxL = uint2(gid.x > 0u ? gid.x - 1u : 0u, gid.y);
-    uint2 pxU = uint2(gid.x, gid.y > 0u ? gid.y - 1u : 0u);
-    uint2 pxD = uint2(gid.x, min(gid.y + 1u, pp.height - 1u));
+    uint2 pxR = uint2(min(gid.x + apart, pp.width - 1u), gid.y);
+    uint2 pxL = uint2(gid.x > apart ? gid.x - apart : 0u, gid.y);
+    uint2 pxU = uint2(gid.x, gid.y > apart ? gid.y - apart : 0u);
+    uint2 pxD = uint2(gid.x, min(gid.y + apart, pp.height - 1u));
 
     float3 posR = postReconstructViewPos((float2(pxR) + 0.5f) * invSize, depthIn.read(pxR).r, pp.invProjMatrix);
     float3 posL = postReconstructViewPos((float2(pxL) + 0.5f) * invSize, depthIn.read(pxL).r, pp.invProjMatrix);
@@ -4001,7 +4238,15 @@ kernel void post_ssao_kernel(
     float radiusMeters = max(pp.params0.y, 0.05f);
     float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
     float viewDist = max(abs(centerPos.z), 0.1f);
-    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
+    float trueRadius = (radiusMeters / viewDist) * float(pp.height) * 0.45f;
+    // Farther still, the effect is smaller than the picture can show, or depth too coarse for it. Both would draw marks on
+    // surfaces that are smooth, so the effect fades out before.
+    float fade = smoothstep(2.0f * pp.params1.z, 4.0f * pp.params1.z, trueRadius) * (1.0f - smoothstep(0.08f, 0.2f, depthStep / (pixelSize * float(apart))));
+    if (fade <= 0.0f) {
+        hdrOut.write(src, gid);
+        return;
+    }
+    float pixelRadius = clamp(trueRadius, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
@@ -4028,12 +4273,12 @@ kernel void post_ssao_kernel(
         }
         float dist = sqrt(distSq);
         float3 dir = diff / dist;
-        float horizon = max(dot(viewN, dir) - 0.12f, 0.0f);
+        float horizon = max(dot(viewN, dir) - 0.12f - 2.0f * depthStep / dist, 0.0f);
         float rangeFalloff = saturate(1.0f - (dist / (radiusMeters * 1.8f)));
         occluded += horizon * rangeFalloff * rangeFalloff;
     }
 
-    float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity);
+    float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity * fade);
     ao = max(ao, 0.18f);
     hdrOut.write(float4(src.rgb * ao, src.a), gid);
 }

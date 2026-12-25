@@ -513,6 +513,72 @@ export interface VolumeRemoveSourceFields {
   sourceID: string;
 }
 
+/** The fields of particles.set. */
+export interface ParticlesSetFields {
+  id: string;
+  starter?: "sparks" | "droplets" | "snow" | "bubbles" | "embers" | "burst";
+  settings?: object;
+}
+
+/** The fields of particles.remove. */
+export interface ParticlesRemoveFields {
+  id: string;
+}
+
+/** The fields of force.add. */
+export interface ForceAddFields {
+  id: string;
+  name: string;
+  kind: "wind" | "vortex" | "attraction" | "turbulence";
+  nearID?: string;
+  settings?: object;
+}
+
+/** What force.add returns. */
+export interface ForceAddResult {
+  id: string;
+}
+
+/** The fields of force.set. */
+export interface ForceSetFields {
+  id: string;
+  kind?: "wind" | "vortex" | "attraction" | "turbulence";
+  settings?: object;
+}
+
+/** The fields of force.remove. */
+export interface ForceRemoveFields {
+  id: string;
+}
+
+/** The fields of shatter.break. */
+export interface ShatterBreakFields {
+  id: string;
+  settings?: object;
+}
+
+/** What shatter.break returns. */
+export interface ShatterBreakResult {
+  pieces: string[];
+  mass: number;
+}
+
+/** The fields of shatter.set. */
+export interface ShatterSetFields {
+  id: string;
+  settings: object;
+}
+
+/** The fields of shatter.restore. */
+export interface ShatterRestoreFields {
+  id: string;
+}
+
+/** What shatter.restore returns. */
+export interface ShatterRestoreResult {
+  id: string;
+}
+
 /** What rigs.list returns. */
 export interface RigsListResult {
   rigs: Json[];
@@ -596,6 +662,34 @@ export interface RigLockBoneFields {
   skeletonID: string;
   boneID: string;
   locked: boolean;
+}
+
+/** The fields of rig.getWeights. */
+export interface RigGetWeightsFields {
+  id: string;
+}
+
+/** What rig.getWeights returns. */
+export interface RigGetWeightsResult {
+  skeletonID: string;
+  bones: string[];
+  joints: Uint32Array;
+  weights: Float32Array;
+}
+
+/** The fields of rig.setWeights. */
+export interface RigSetWeightsFields {
+  id: string;
+  skeletonID: string;
+  bones: readonly string[];
+  joints: Uint32Array;
+  weights: Float32Array;
+  indices?: Uint32Array;
+}
+
+/** What rig.setWeights returns. */
+export interface RigSetWeightsResult {
+  changed: number;
 }
 
 /** The fields of rig.parentBone. */
@@ -710,6 +804,39 @@ export interface CharacterHairFields {
 /** What character.hair returns. */
 export interface CharacterHairResult {
   id: string;
+  triangles: number;
+}
+
+/** The fields of character.blink. */
+export interface CharacterBlinkFields {
+  id: string;
+  enabled?: boolean;
+}
+
+/** What character.blink returns. */
+export interface CharacterBlinkResult {
+  id: string;
+  enabled: boolean;
+}
+
+/** The fields of character.dress. */
+export interface CharacterDressFields {
+  skeletonID: string;
+  outfit?: "everyday" | "explorer" | "rider" | "winter";
+  pieces?: readonly string[];
+  takeOff?: readonly string[];
+  looseness?: number;
+  length?: number;
+  sleeves?: number;
+  color?: Color;
+  trim?: Color;
+  triangles?: number;
+  replace?: boolean;
+}
+
+/** What character.dress returns. */
+export interface CharacterDressResult {
+  pieces: Json[];
   triangles: number;
 }
 
@@ -1059,6 +1186,27 @@ export interface TexturesBakeResult {
   images: Json;
   notes: string[];
   sets: Json[];
+}
+
+/** The fields of textures.bakeLight. */
+export interface TexturesBakeLightFields {
+  ids: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.bakeLight returns. */
+export interface TexturesBakeLightResult {
+  imageID: string;
+  materialIDs: string[];
+  width: number;
+  height: number;
+  notes: string[];
+}
+
+/** The fields of textures.removeLight. */
+export interface TexturesRemoveLightFields {
+  ids: readonly string[];
 }
 
 /** The fields of modifiers.list. */
@@ -1860,6 +2008,46 @@ export class Commands extends Session {
     await this.command("volume.removeSource", fields);
   }
 
+  /** Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further. */
+  async particlesSet(fields: ParticlesSetFields): Promise<void> {
+    await this.command("particles.set", fields);
+  }
+
+  /** Stops a mesh from giving off particles. */
+  async particlesRemove(fields: ParticlesRemoveFields): Promise<void> {
+    await this.command("particles.remove", fields);
+  }
+
+  /** Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it. */
+  async forceAdd(fields: ForceAddFields): Promise<ForceAddResult> {
+    return (await this.command("force.add", fields)) as unknown as ForceAddResult;
+  }
+
+  /** Changes a force, or turns an empty object into one. */
+  async forceSet(fields: ForceSetFields): Promise<void> {
+    await this.command("force.set", fields);
+  }
+
+  /** Makes a force a plain empty object again. */
+  async forceRemove(fields: ForceRemoveFields): Promise<void> {
+    await this.command("force.remove", fields);
+  }
+
+  /** Breaks a closed mesh into solid pieces that are ready for physics, and hides the original. */
+  async shatterBreak(fields: ShatterBreakFields): Promise<ShatterBreakResult> {
+    return (await this.command("shatter.break", fields)) as unknown as ShatterBreakResult;
+  }
+
+  /** Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original. */
+  async shatterSet(fields: ShatterSetFields): Promise<void> {
+    await this.command("shatter.set", fields);
+  }
+
+  /** Deletes the pieces and brings the original back as it was. */
+  async shatterRestore(fields: ShatterRestoreFields): Promise<ShatterRestoreResult> {
+    return (await this.command("shatter.restore", fields)) as unknown as ShatterRestoreResult;
+  }
+
   /** Lists the armatures in the project. */
   async rigsList(): Promise<RigsListResult> {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
@@ -1900,6 +2088,21 @@ export class Commands extends Session {
     await this.command("rig.lockBone", fields);
   }
 
+  /** Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. */
+  async rigGetWeights(fields: RigGetWeightsFields): Promise<RigGetWeightsResult> {
+    const result = await this.command("rig.getWeights", fields);
+    return {
+      ...result,
+      joints: decode(result.joints, "u32"),
+      weights: decode(result.weights, "f32"),
+    } as unknown as RigGetWeightsResult;
+  }
+
+  /** Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
+  async rigSetWeights(fields: RigSetWeightsFields): Promise<RigSetWeightsResult> {
+    return (await this.command("rig.setWeights", fields)) as unknown as RigSetWeightsResult;
+  }
+
   /** Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */
   async rigParentBone(fields: RigParentBoneFields): Promise<void> {
     await this.command("rig.parentBone", fields);
@@ -1938,6 +2141,16 @@ export class Commands extends Session {
   /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
   async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
+  }
+
+  /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
+  async characterBlink(fields: CharacterBlinkFields): Promise<CharacterBlinkResult> {
+    return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
+  }
+
+  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+  async characterDress(fields: CharacterDressFields): Promise<CharacterDressResult> {
+    return (await this.command("character.dress", fields)) as unknown as CharacterDressResult;
   }
 
   /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
@@ -2073,6 +2286,16 @@ export class Commands extends Session {
   /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
   async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
     return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
+  }
+
+  /** Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+  async texturesBakeLight(fields: TexturesBakeLightFields): Promise<TexturesBakeLightResult> {
+    return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
+  }
+
+  /** Takes baked light and its UV map away again. */
+  async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
+    await this.command("textures.removeLight", fields);
   }
 
   /** Lists the modifiers of an object, first to last. */

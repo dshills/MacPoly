@@ -46,6 +46,19 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertTrue(OverlappingSurfaces.marks([apart])[0].isEmpty)
     }
 
+    /// Many particles must not slow down each frame, and must not switch the search off for the rest of the scene.
+    func testManyParticlesLeaveTheSearchToTheOthers() {
+        let floor = square([0, 0, 0], 4), tile = square([0.5, 0, 0.5], 0.1), leaf = square([-1, 0, 1], 0.1, cuts: 10)
+        func particles(_ count: Int) -> OverlappingSurfaces.Part {
+            .init(vertices: leaf.vertices, indices: leaf.indices, placements: Array(repeating: matrix_identity_float4x4, count: count), isCrowd: true)
+        }
+        let few = OverlappingSurfaces.marks([floor, tile, particles(1)]), many = OverlappingSurfaces.marks([floor, tile, particles(OverlappingSurfaces.limit / 200 + 1)])
+        XCTAssertEqual(count(few[2]), 200, "A few are looked at like everything else")
+        XCTAssertEqual(count(many[1]), 2)
+        XCTAssertEqual(count(many[0]), 1)
+        XCTAssertTrue(many[2].isEmpty)
+    }
+
     /// Without the rule, each new structure may show either surface.
     func testFirstSurfaceInTheSceneWinsInEveryBuild() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
@@ -140,10 +153,11 @@ final class OverlappingSurfacesTests: XCTestCase {
         let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
 
         /// The mean color of the picture. Sheets are given from the bottom up.
-        func mean(_ sheets: [(MaterialResource, Double)]) throws -> SIMD3<Double> {
+        func mean(_ sheets: [(MaterialResource, Double)], realistic: Bool) throws -> SIMD3<Double> {
             var doc = DocumentSnapshot.makeDefault()
             for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
             doc.environment.ambientIntensity = 0
+            doc.realisticSurfaces = realistic
             func add(_ mesh: MeshHandle, _ material: MaterialResource, y: Double) throws {
                 let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, y, 0]),
                                          kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
@@ -163,12 +177,67 @@ final class OverlappingSurfacesTests: XCTestCase {
             return sum / count
         }
 
-        let none = try mean([]), one = try mean([(yellow, 30)]), apart = try mean([(yellow, 30), (pink, 30.1)])
-        XCTAssertGreaterThan(none.z, one.z * 1.2, "the first sheet has to matter")
-        XCTAssertGreaterThan(one.y, apart.y * 1.2, "the second sheet has to matter")
-        for (name, sheets) in [("yellow first", [(yellow, 30.0), (pink, 30.0)]), ("pink first", [(pink, 30.0), (yellow, 30.0)])] {
-            let together = try mean(sheets), off = simd_reduce_max(abs(together - apart) / apart)
-            XCTAssertLessThan(off, 0.03, "\(name): \(together), apart \(apart), one sheet \(one), none \(none)")
+        // Realistic surfaces, which every new scene has, change reflections and never which glass lets a lamp through.
+        for realistic in [false, true] {
+            let none = try mean([], realistic: realistic), one = try mean([(yellow, 30)], realistic: realistic), apart = try mean([(yellow, 30), (pink, 30.1)], realistic: realistic)
+            XCTAssertGreaterThan(none.z, one.z * 1.2, "the first sheet has to matter")
+            XCTAssertGreaterThan(one.y, apart.y * 1.2, "the second sheet has to matter")
+            for (name, sheets) in [("yellow first", [(yellow, 30.0), (pink, 30.0)]), ("pink first", [(pink, 30.0), (yellow, 30.0)])] {
+                let together = try mean(sheets, realistic: realistic), off = simd_reduce_max(abs(together - apart) / apart)
+                XCTAssertLessThan(off, 0.03, "\(name), realistic surfaces \(realistic ? "on" : "off"): \(together), apart \(apart), one sheet \(one), none \(none)")
+            }
+        }
+    }
+
+    func testOnlyShapesWithoutAnInsideAreOpen() throws {
+        func open(_ mesh: MeshHandle, dropping count: Int = 0) throws -> Bool {
+            let shown = try mesh.triangulateDisplay().get().displayMesh
+            let vertices = shown.vertices.map { PTVertex(positionAndU: SIMD4($0.position.x, $0.position.y, $0.position.z, 0), normalAndV: .zero) }
+            let indices = Array(shown.indices.dropLast(count * 3))
+            return OpenSurfaces.slots(vertices: vertices, indices: indices, submeshes: [.init(materialSlot: 0, indexOffset: 0, indexCount: indices.count)]) == [0]
+        }
+        XCTAssertTrue(try open(.plane(width: 1, depth: 2, segX: 40, segZ: 40)))
+        XCTAssertFalse(try open(.cube(size: [1, 1, 0.01])))
+        let ball = MeshHandle.uvSphere(id: MeshID(), radius: 1, segments: 48, rings: 24)
+        XCTAssertFalse(try open(ball))
+        XCTAssertFalse(try open(ball, dropping: 6), "a small hole")
+        XCTAssertTrue(try open(ball, dropping: ball.triangulateDisplay().get().displayMesh.indices.count / 6), "half a ball")
+    }
+
+    /// The back of a petal is lit by what is in front of it. How far away the camera stands does not matter.
+    func testTheBackOfAPetalLooksTheSameFromFarAway() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        for (name, units, glass) in [("petal", false, false), ("petal in real light units", true, false), ("pane", false, true)] {
+            var doc = DocumentSnapshot.makeDefault()
+            for id in doc.objects.keys { doc.objects[id]?.renderVisible = false }
+            doc.calibratedLighting = units
+            var material = MaterialResource(name: name, baseColorFactor: [0.8, 0.3, 0.4, 1], roughnessFactor: 0.6)
+            material.metallicFactor = 0
+            material.doubleSided = true
+            if glass { material.transmissionFactor = 0.5 } else { material.subsurfaceFactor = 0.6; material.subsurfaceColor = [0.9, 0.2, 0.1] }
+            let mesh = MeshHandle.plane(width: 0.2, depth: 0.2)
+            let sheet = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: .identity,
+                                    kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+            // Below the sheet and beside the camera's way.
+            let lamp = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0.6, -0.8, 0]),
+                                   kind: .light(LightData(kind: .point, intensity: 30)))
+            doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: sheet, mesh: mesh), .addObject(object: lamp, mesh: nil)], label: name),
+                                            to: doc, selection: SelectionState()).get().snapshot
+            func color(_ distance: Double) throws -> SIMD3<Double> {
+                let eye = simd_normalize(SIMD3<Double>(0, -1, 0.4)) * distance
+                let packet = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+                    .lookAt(eye: eye, target: .zero, projection: .perspective(focalLengthMM: 200 * distance), aspectRatio: 1))
+                var sum = SIMD3<Double>.zero, count = 0.0
+                _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 4, enableDenoiser: false, enableAOVExport: true),
+                                                                    plan: PathTraceTilePlan(width: 48, height: 48, transparentBackground: true)) { tile in
+                    for pixel in tile.beauty { sum += SIMD3(Double(pixel.x), Double(pixel.y), Double(pixel.z)); count += 1 }
+                }
+                return sum / count
+            }
+            let near = try color(1), far = try color(50)
+            print("PETAL \(name): \(near) from 1 m, \(far) from 50 m")
+            XCTAssertGreaterThan(near.max(), 1e-3, name)
+            XCTAssertLessThan(simd_reduce_max(abs(far - near) / near), 0.08, "\(name): \(near) from 1 m, \(far) from 50 m")
         }
     }
 }

@@ -79,6 +79,14 @@ public struct ObjectPhysics: Codable, Hashable, Sendable {
         guard let object = snapshot.objects[owner] else { throw PolyCoreError.objectNotFound(owner) }
         func fail(_ message: String) -> PolyCoreError { .invalidOperation("‘\(object.name)’: " + message) }
         guard object.kind.meshData != nil else { throw fail("Physics needs a mesh object.") }
+        try validateValues(fail)
+        guard shape != .gameAsset || object.gameAsset?.collisions.isEmpty == false else {
+            throw fail("Add collision shapes in Game Asset first, or choose another shape.")
+        }
+    }
+
+    /// Everything that does not depend on the object it belongs to.
+    func validateValues(_ fail: (String) -> PolyCoreError) throws {
         guard Self.massRange.contains(mass) else { throw fail("Mass must be from 0.0001 to 1,000,000,000 kg.") }
         guard (0...10).contains(friction), (0...1).contains(bounce) else {
             throw fail("Friction must be from 0 to 10 and bounce from 0 to 1.")
@@ -89,9 +97,6 @@ public struct ObjectPhysics: Codable, Hashable, Sendable {
         }
         guard kind == .obstacle || shape != .mesh else {
             throw fail("Only obstacles can use the exact surface. Choose Hull for something that moves.")
-        }
-        guard shape != .gameAsset || object.gameAsset?.collisions.isEmpty == false else {
-            throw fail("Add collision shapes in Game Asset first, or choose another shape.")
         }
         if let releaseFrame, !(-1_000_000...1_000_000).contains(releaseFrame) { throw fail("The release frame is out of range.") }
         do { try fabric.validate() } catch { throw fail(error.localizedDescription) }

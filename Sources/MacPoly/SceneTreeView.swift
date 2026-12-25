@@ -422,11 +422,10 @@ public struct SceneTreeView: View {
             Divider()
             Toggle("Scenes and View Layers", isOn: $showsLayers)
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "ellipsis").accessibilityLabel("Scene panel options")
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("More for this panel")
-        .accessibilityLabel("Scene panel options")
         .accessibilityIdentifier("macpoly.sceneTree.branches")
     }
 
@@ -955,6 +954,7 @@ public struct SceneTreeView: View {
 
     private func iconName(for object: SceneObject) -> String {
         if let volume = object.volume { return volume.kind.symbol }
+        if let force = object.forceField { return force.kind.symbol }
         switch object.kind {
         case .mesh: return "cube.fill"
         case .empty: return "plus.viewfinder"
@@ -974,6 +974,7 @@ public struct SceneTreeView: View {
 
     private func kindLabel(for object: SceneObject) -> String {
         if let volume = object.volume { return volume.kind.title }
+        if object.forceField != nil { return "Force" }
         switch object.kind {
         case .mesh: return "Mesh"
         case .empty: return "Empty"

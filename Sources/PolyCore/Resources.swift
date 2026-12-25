@@ -236,7 +236,7 @@ public enum ModifierKind: Sendable, Hashable, Codable {
         case .wireframe: return "Wireframe"
         case .screw: return "Spin"
         case .hairStrands: return "Hair / Fur / Grass"
-        case .particleEmitter(let preset, _, _, _, _, _, _, _, _): return "Particles (\(preset.displayName))"
+        case .particleEmitter(let preset, _, _, _, _, _, _, _, _): return "Particle Loop (\(preset.displayName))"
         }
     }
 }
@@ -553,7 +553,9 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
 public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public private(set) var id: MaterialID
 
-    func copy(id: MaterialID, name: String) -> Self {
+    public func copied(id: MaterialID, name: String) -> Self { copy(id: id, name: name) }
+
+    public func copy(id: MaterialID, name: String) -> Self {
         var clone = self
         clone.id = id
         clone.name = name
@@ -576,6 +578,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var normalTexture: TextureBinding?
     public var occlusionTexture: TextureBinding?
     public var emissiveTexture: TextureBinding?
+    /// Light and shadow for games. Only the view of baked light and exports use it.
+    public var bakedLight: BakedLight?
 
     /// Extended PBR 2.0 properties (optional/backward-compatible with MacPoly 1.0 schema)
     public var clearcoatFactor: Double
@@ -603,6 +607,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var hairRoughness: Double
     /// Lay the pictures over the object at their true size. Nil follows the UV map.
     public var realSize: RealSize?
+    /// The color is a shade of that of another material. Nil is a color of its own.
+    public var colorLink: ColorLink?
     /// Optional procedural shader node graph (V1.6 / Track C).
     public var shaderGraph: ShaderNodeGraph?
 
@@ -684,10 +690,10 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, baseColorFactor, metallicFactor, roughnessFactor
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
-        case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
+        case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
-        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize
+        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, colorLink
     }
 
     public init(from decoder: any Decoder) throws {
@@ -707,6 +713,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         normalTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .normalTexture)
         occlusionTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .occlusionTexture)
         emissiveTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .emissiveTexture)
+        bakedLight = try c.decodeIfPresent(BakedLight.self, forKey: .bakedLight)
         clearcoatFactor = try c.decodeIfPresent(Double.self, forKey: .clearcoatFactor) ?? 0.0
         clearcoatRoughness = try c.decodeIfPresent(Double.self, forKey: .clearcoatRoughness) ?? 0.0
         sheenColor = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .sheenColor) ?? .zero
@@ -725,10 +732,11 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         hairRoughness = try c.decodeIfPresent(Double.self, forKey: .hairRoughness) ?? 0
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
         realSize = try c.decodeIfPresent(RealSize.self, forKey: .realSize)
+        colorLink = try c.decodeIfPresent(ColorLink.self, forKey: .colorLink)
     }
 
     public var allTextureBindings: [TextureBinding] {
-        [baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture]
+        [baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight?.texture]
             .compactMap { $0 } + (shaderGraph?.program?.textures ?? []) + (shaderGraph?.nodes.compactMap(\.texture) ?? [])
     }
 
