@@ -217,7 +217,7 @@ final class AnimeLookTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
         let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 64
         func shown(_ v: Double) -> Int { Int((255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055)).rounded()) }
-        for color in [SIMD3(0.89, 0.53, 0.37), SIMD3(0.75, 0.42, 0.07), SIMD3(0.45, 0.03, 0.05), SIMD3(0.9, 0.9, 0.9)] {
+        for color in [SIMD3(0.89, 0.53, 0.37), SIMD3(0.75, 0.42, 0.07), SIMD3(0.45, 0.03, 0.05), SIMD3(0.9, 0.9, 0.9), SIMD3(0.97, 0.6, 0.42), SIMD3(1, 0.62, 0.45)] {
             for curve in ToneMapperMode.allCases {
                 for preset in [AnimeLook.Preset.flat, .skin] {
                     let card = drawn("Card", color, preset) { ($0.gradient, $0.paper, $0.rim, $0.bounce, $0.line) = (0, 0, 0, 0, 0) }

@@ -1127,7 +1127,10 @@ inline float3 beforeToneMap(float3 shown, uint toneMapperCode) {
         return max(agxMatInv * exp2(0.5f * (low + high) * (4.026069f + 12.47393f) - 12.47393f), 0.0f);
     }
     if (toneMapperCode == 2u) {
-        float top = max(y.r, max(y.g, y.b));
+        // Close to full brightness this curve always adds white. A strong color stays a little darker there and keeps its hue.
+        float top = max(y.r, max(y.g, y.b)), pale = min(y.r, min(y.g, y.b)) / max(top, 1e-4f);
+        float most = 1.0f - 0.0576f / (pale / (0.15f * max(1.0f - pale, 1e-3f)) + 0.24f);
+        if (top > most) { y *= most / top; top = most; }
         if (top >= 0.76f) {
             float was = 0.24f * 0.24f / (1.0f - top) - 0.24f + 0.76f, g = 1.0f - 1.0f / (0.15f * (was - top) + 1.0f);
             y = max((y - top * g) / (1.0f - g), 0.0f) * was / top;
