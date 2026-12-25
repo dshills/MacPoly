@@ -17,13 +17,8 @@ inline bool soundTriangle(const PGVec3d& a, const PGVec3d& b, const PGVec3d& c, 
 
 using FoldEdges = std::set<std::pair<uint32_t, uint32_t>>;
 
-// How a folded quad is cut. A stroke gets the smaller crease. A surface that moves is cut from its first corner in
-// every frame, because the smaller crease can change sides from one frame to the next and the surface would flicker.
-enum class FoldRule { smallerCrease, firstCorner };
-
 // The corner, 0 or 1, that the better cut across a folded quad starts from, or -1 when no cut is sound.
-inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double areaTol, FoldEdges& taken,
-                   FoldRule rule = FoldRule::smallerCrease) {
+inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double areaTol, FoldEdges& taken) {
     if (face.cornerCount != 4) return -1;
     const uint32_t* v = mesh.cornerVert.data() + face.cornerStart;
     int best = -1;
@@ -40,8 +35,8 @@ inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double ar
             edge |= (r.v0 == mesh.vertices[a].id ? r.v1 : r.v0) == mesh.vertices[c].id;
         }
         if (edge) continue;
-        // The other cut is only for a quad whose half would have no area at all, so that such a point costs no whole surface.
-        if (rule == FoldRule::firstCorner) { best = k; break; }
+        // The other cut is only for a quad whose half would have no area at all.
+        if (mesh.steadyCuts) { best = k; break; }
         // The cut that leaves the smaller crease.
         if (const double score = dot(first, second); score > bestScore) { bestScore = score; best = k; }
     }
@@ -59,8 +54,19 @@ inline bool soundFace(const std::vector<PGVec3d>& points, double tol, double are
     return true;
 }
 
+// Triangles of one face for drawing and measuring. A folded quad of a moving surface gets the same line in every frame.
+inline void cutFace(const PGMeshOpaque& mesh, const std::vector<PGVec3d>& points, const PGVec3d& normal, std::vector<std::array<uint32_t, 3>>& triangles) {
+    if (!(mesh.folded && mesh.steadyCuts && points.size() == 4 && (lengthSq(normal) < 0.5 || isPolygonSelfCrossing2D(points, normal, mesh.tolerance)))) {
+        triangulateFaceLocal(points, normal, triangles);
+        return;
+    }
+    const double areaTol = mesh.tolerance * mesh.tolerance;
+    if (soundTriangle(points[0], points[1], points[2], areaTol) && soundTriangle(points[0], points[2], points[3], areaTol)) triangles = {{0, 1, 2}, {0, 2, 3}};
+    else triangles = {{1, 2, 3}, {1, 3, 0}};
+}
+
 // The same surface with every folded quad split in two. Null when nothing is folded.
-std::unique_ptr<PGMeshOpaque> splitFolds(const PGMeshOpaque& mesh, FoldRule rule = FoldRule::smallerCrease);
+std::unique_ptr<PGMeshOpaque> splitFolds(const PGMeshOpaque& mesh);
 
 // pg_mesh_validate for a detail level. Marks a level that has folds.
 PGStatus validateLevel(PGMeshRef mesh, PGDiagnosticList* diagnostics);

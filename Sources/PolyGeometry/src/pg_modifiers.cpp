@@ -1487,7 +1487,7 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
 
 static PGStatus subdivideMesh(
     PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, uint64_t maxTriangles,
-    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics, bool sculptLevel
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics, bool sculptLevel, bool keepsFolds
 ) {
     PGTraceSpan operation("Subdivide");
     if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
@@ -1524,15 +1524,15 @@ static PGStatus subdivideMesh(
             if (!current->validated.load()) {
                 PGTraceSpan trace("Subdivide.validate.full");
                 // A pose can fold a few of the many small quads, as at a shoulder. That must not cost the whole surface.
+                current->steadyCuts = !sculptLevel;
                 const auto status = validateLevel(current.get(), outDiagnostics);
                 if (status != PG_OK) return status;
             }
         }
-        if (!sculptLevel && current->folded) {
+        if (current->folded && !keepsFolds) {
             PGTraceSpan trace("Subdivide.folds");
             // Corner 0 of every quad is a corner of the face it came from and corner 2 the middle of that face.
-            auto split = splitFolds(*current, FoldRule::firstCorner);
-            if (split) current = std::move(split);
+            if (auto split = splitFolds(*current)) current = std::move(split);
             const auto status = pg_mesh_validate(current.get(), outDiagnostics);
             if (status != PG_OK) return status;
         }
@@ -1551,11 +1551,18 @@ PGStatus pg_modifier_subdivide_with_corners(
     PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, uint64_t maxTriangles,
     PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 ) {
-    return subdivideMesh(mesh, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, outMesh, outDiagnostics, false);
+    return subdivideMesh(mesh, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, outMesh, outDiagnostics, false, false);
+}
+
+PGStatus pg_modifier_subdivide_keeping_folds(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, uint64_t maxTriangles,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    return subdivideMesh(mesh, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, outMesh, outDiagnostics, false, true);
 }
 
 PGStatus pg_multires_subdivide(PGMeshRef mesh, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
-    return subdivideMesh(mesh, 1, true, true, maxTriangles, outMesh, outDiagnostics, true);
+    return subdivideMesh(mesh, 1, true, true, maxTriangles, outMesh, outDiagnostics, true, true);
 }
 
 PGStatus pg_modifier_subdivide(

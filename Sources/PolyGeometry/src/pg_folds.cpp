@@ -3,7 +3,7 @@
 
 using namespace pg;
 
-std::unique_ptr<PGMeshOpaque> pg::splitFolds(const PGMeshOpaque& mesh, FoldRule rule) {
+std::unique_ptr<PGMeshOpaque> pg::splitFolds(const PGMeshOpaque& mesh) {
     AABB3d box;
     for (const auto& v : mesh.vertices) box.expand(v.position);
     const double tol = box.valid() ? std::max(1e-9, length(sub(box.max, box.min)) * 1e-10) : 1e-9, areaTol = tol * tol;
@@ -18,7 +18,7 @@ std::unique_ptr<PGMeshOpaque> pg::splitFolds(const PGMeshOpaque& mesh, FoldRule 
         points.clear();
         for (uint32_t k = 0; k < 4; ++k) points.push_back(mesh.vertices[mesh.cornerVert[face.cornerStart + k]].position);
         if (soundFace(points, tol, areaTol, triangles)) continue;
-        cuts[f] = static_cast<int8_t>(foldCut(mesh, face, areaTol, taken, rule));
+        cuts[f] = static_cast<int8_t>(foldCut(mesh, face, areaTol, taken));
         count += cuts[f] >= 0;
     }
     if (!count) return nullptr;

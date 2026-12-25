@@ -1793,16 +1793,20 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         Self.convertPreflight(pg_modifier_preflight_subdivide(rawRef, levels, maxTriangles))
     }
 
+    /// With `keepsFolds`, small faces that a pose folds over themselves stay whole, so every frame has the same faces.
+    /// Without it they come split in two, which everything that edits a mesh needs.
     public func applySubdivide(
         levels: UInt32,
         preserveBoundaries: Bool,
         pinBoundaryCorners: Bool = false,
-        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles),
+        keepsFolds: Bool = false
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
         defer { pg_diagnostic_list_free(&diagList) }
-        let st = pg_modifier_subdivide_with_corners(rawRef, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, &outMesh, &diagList)
+        let subdivide = keepsFolds ? pg_modifier_subdivide_keeping_folds : pg_modifier_subdivide_with_corners
+        let st = subdivide(rawRef, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, &outMesh, &diagList)
         let diags = extractDiagnostics(diagList)
         guard st == PG_OK, let ref = outMesh else {
             return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Subdivide modifier failed"))

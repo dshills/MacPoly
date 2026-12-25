@@ -1874,6 +1874,7 @@ static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t
         for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
         candidate->refreshBounds();
         candidate->folded = false;
+        candidate->steadyCuts = true;
         if (validDeformation(*candidate)) candidate->validated.store(true);
         else if (!keepFolds || validateLevel(candidate.get(), nullptr) != PG_OK) return PG_ERR_DEGENERATE_GEOMETRY;
         candidate->lineEnd = mesh->lineEnd;

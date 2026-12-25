@@ -417,10 +417,15 @@ public struct ModifierStackEvaluator: Sendable {
         let reused: (Int) -> Void
     }
 
-    /// Whether the first modifier that works is Subdivide on the whole mesh. It is the only one that takes folded faces.
+    /// Only Subdivide on the whole mesh takes folded faces. It gives the same faces in every frame.
+    private static func takesFolds(_ modifier: ModifierSpec) -> Bool {
+        if modifier.reach == nil, case .subdivide = modifier.kind { true } else { false }
+    }
+
+    /// Whether the first modifier that works is Subdivide on the whole mesh.
     static func startsWithSubdivide(_ modifiers: [ModifierSpec], quality: EvaluationQuality) -> Bool {
         for modifier in modifiers where modifier.enabled {
-            guard modifier.reach == nil, case .subdivide(let levels, let viewport, _, _) = modifier.kind else { return false }
+            guard takesFolds(modifier), case .subdivide(let levels, let viewport, _, _) = modifier.kind else { return false }
             // Without a level at this quality it passes the mesh on as it is.
             if quality.subdivisionLevel(levels, viewport: viewport) > 0 { return true }
         }
@@ -472,6 +477,7 @@ public struct ModifierStackEvaluator: Sendable {
             fields = (try? ReachFields(sceneContext?.reach, sources: sources(after: -1), on: baseMesh)) ?? fields
         }
         for modifier in enabled.dropFirst(enabledStageIdx) {
+            if currentMesh.hasFolds, !Self.takesFolds(modifier) { currentMesh = currentMesh.withoutFolds }
             func run(_ mesh: MeshHandle) -> StageOutcome {
                 evaluateSingleStage(
                     mesh: mesh,
@@ -539,14 +545,13 @@ public struct ModifierStackEvaluator: Sendable {
             enabledStageIdx += 1
         }
 
-        // Nothing after this takes folded faces. They are left only where Subdivide could not run, for example at the triangle limit.
-        let cage = (try? baseMesh.splittingFolds()) ?? baseMesh
-        if currentMesh.hasFolds { currentMesh = currentMesh === baseMesh ? cage : (try? currentMesh.splittingFolds()) ?? currentMesh }
+        // Where Subdivide could not run, for example at the triangle limit, the plain body has no reason to keep folded faces.
+        if !isValid || enabled.isEmpty { currentMesh = currentMesh.withoutFolds }
         let triangleCount = derivedTriangleCount(of: currentMesh)
 
         return EvaluatedStackResult(
             mesh: currentMesh,
-            baseCage: cage,
+            baseCage: baseMesh,
             isValid: isValid,
             firstFailingModifierID: firstFailingModifierID,
             failingEnabledStageIndex: failingEnabledStageIndex,
@@ -662,7 +667,7 @@ public struct ModifierStackEvaluator: Sendable {
         }
 
         // Always produce a unique MeshHandle with a new MeshID so linked siblings remain unaffected.
-        let uniqueMesh = result.mesh.clone(withNewID: MeshID())
+        let uniqueMesh = result.mesh.withoutFolds.clone(withNewID: MeshID())
         return ApplyThroughResult(
             mesh: uniqueMesh,
             remainingModifiers: suffix,
@@ -1049,7 +1054,7 @@ public struct ModifierStackEvaluator: Sendable {
             switch mesh.applySubdivide(
                 levels: UInt32(effectiveLevels),
                 preserveBoundaries: preserveBoundaries, pinBoundaryCorners: pin,
-                maxTriangles: maxTriangles
+                maxTriangles: maxTriangles, keepsFolds: true
             ) {
             case .success(let output):
                 return .success(mesh: output.mesh, diagnostics: output.diagnostics)

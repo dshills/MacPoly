@@ -32,8 +32,20 @@ final class SubdivideFoldTests: XCTestCase {
             evaluatedSkeleton: SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: [:], curves: h.doc.rigCurves), pose: pose, skeleton: rig, keepsFolds: keepsFolds).mesh
     }
 
-    private func smooth(_ mesh: MeshHandle, _ levels: UInt32) throws -> MeshHandle {
-        try mesh.applySubdivide(levels: levels, preserveBoundaries: true, pinBoundaryCorners: true).get().mesh
+    /// Split in two for tools that edit, or with the faces that every frame has.
+    private func smooth(_ mesh: MeshHandle, _ levels: UInt32, keepsFolds: Bool = false) throws -> MeshHandle {
+        try mesh.applySubdivide(levels: levels, preserveBoundaries: true, pinBoundaryCorners: true, keepsFolds: keepsFolds).get().mesh
+    }
+
+    /// Everything about the faces and nothing about places.
+    private struct FaceList: Equatable {
+        var points: [UInt64], faces: [[UInt64]], corners: [UInt64], edges: [[UInt64]]
+        init(_ m: MeshHandle) {
+            (points, faces, corners, edges) = withExtendedLifetime(m) {
+                (m.vertices.map(\.id), m.faces.map { [$0.id, UInt64($0.cornerStart), UInt64($0.cornerCount), UInt64($0.materialSlot), UInt64($0.flags)] },
+                 m.corners.flatMap { [$0.id, $0.vertexID, $0.edgeID] }, m.edges.map { [$0.id, $0.v0, $0.v1, UInt64($0.flags)] })
+            }
+        }
     }
 
     /// The new lines inside split faces, by their two ends.
@@ -60,6 +72,46 @@ final class SubdivideFoldTests: XCTestCase {
             print("FOLDS \(move): \(folded) of \(h.frames.count) frames have split faces")
             XCTAssertGreaterThan(folded, 0, "\(move) no longer folds a face, so this test shows nothing.")
         }
+    }
+
+    /// Exports with motion, motion blur, noise filtering between frames and mesh caches count on this.
+    func testEveryFrameHasTheFacesOfTheRestPose() throws {
+        let spec = ModifierSpec(name: "Subdivide", kind: .subdivide(levels: 2, viewportLevels: 1, preserveBoundaries: true, pinBoundaryCorners: true))
+        // Walks and stands with folds in frames next to frames without any, and runs with folds of the body itself.
+        for move in [HumanMove.idle, .walk, .run, .bowReady, .jump] {
+            let h = try hero(move, modifiers: [spec]), evaluator = SceneEvaluator()
+            for (quality, levels) in [(EvaluationQuality.full, UInt32(2)), (.viewport, 1)] {
+                let surface = try smooth(h.base, levels), rest = FaceList(surface), drawn = surface.faceCount * 6
+                var folded = 0
+                for frame in h.frames {
+                    let packet = evaluator.evaluate(snapshot: h.doc, clipID: h.clip.id, frame: frame, quality: quality)
+                    let shown = try XCTUnwrap(packet.instances.first { $0.objectID == h.id }.flatMap { packet.meshes[$0.contentKey] })
+                    folded += shown.meshHandle.hasFolds ? 1 : 0
+                    XCTAssertTrue(FaceList(shown.meshHandle) == rest, "\(move) \(quality) \(frame): other faces than at rest")
+                    XCTAssertEqual(shown.displayMesh.indexCount, drawn, "\(move) \(quality) \(frame): another number of triangles")
+                    XCTAssertEqual(shown.meshHandle.withoutFolds.validate().status, .ok)
+                }
+                print("FOLDS \(move) \(quality): \(folded) of \(h.frames.count) frames have folded faces")
+                if move == .bowReady, quality == .full { XCTAssertTrue(folded > 0 && folded < h.frames.count, "This needs frames with and without folds.") }
+            }
+        }
+    }
+
+    /// Triangles for drawing, and for tools that want triangles, run along the same line in every frame too.
+    func testTrianglesOfFoldedFacesNeverChangeSides() throws {
+        let h = try hero(.walk), rest = try smooth(h.base, 2), whole = withExtendedLifetime(rest) { Set(rest.edges.map(\.id)) }
+        let middle = withExtendedLifetime(rest) { Set(rest.faces.map { f in Set([rest.corners[Int(f.cornerStart)].vertexID, rest.corners[Int(f.cornerStart) + 2].vertexID]) }) }
+        var seen = 0
+        for frame in h.frames {
+            let mesh = try smooth(posed(h, frame), 2, keepsFolds: true)
+            guard mesh.hasFolds else { continue }
+            let marked = Set(cuts(mesh.withoutFolds, in: whole)), triangles = Set(cuts(try mesh.commitTriangulate().get().mesh, in: whole))
+            XCTAssertFalse(marked.isEmpty)
+            XCTAssertTrue(marked.isSubset(of: triangles), "Frame \(frame)")
+            XCTAssertTrue(marked.allSatisfy { middle.contains([$0.x, $0.y]) }, "Frame \(frame)")
+            seen += marked.count
+        }
+        XCTAssertGreaterThan(seen, 0)
     }
 
     /// The same face is cut along the same line in every frame, always between a corner of its larger face and the middle of that face.
@@ -93,6 +145,7 @@ final class SubdivideFoldTests: XCTestCase {
         for frame in folding.prefix(4) {
             let near = posed(h, frame), flat = h.base, half = zip(near.vertices, flat.vertices).map { (SIMD3<Double>(pgVec3d: $0.position) + SIMD3<Double>(pgVec3d: $1.position)) / 2 }
             let middle = try smooth(XCTUnwrap(flat.deformedKeepingFolds(to: half)), 2), a = try smooth(near, 2), b = try smooth(flat, 2)
+            XCTAssertEqual(near.faceCount, flat.faceCount)
             withExtendedLifetime((middle, a, b, near)) {
                 XCTAssertEqual(middle.vertexCount, a.vertexCount)
                 let off = zip(middle.vertices, zip(a.vertices, b.vertices)).map { m, ends in

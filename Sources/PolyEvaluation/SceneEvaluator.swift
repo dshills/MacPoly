@@ -1566,7 +1566,7 @@ public final class SceneEvaluator: Sendable {
             }
             return .success(try GeometryNodeScene.resolve(graph: graph, host: host, snapshot: snapshot, matrices: matrices, finished: { id in
                 guard let source = branch(id), source.result.isValid, let data = snapshot.objects[id]?.kind.meshData else { return nil }
-                return .init(mesh: source.result.mesh, instanceSets: source.result.instanceSets,
+                return .init(mesh: source.result.mesh.withoutFolds, instanceSets: source.result.instanceSets,
                              slots: source.result.materialSlots ?? data.materialSlots, key: source.key)
             }, remap: { mesh, slots in
                 let key = scope + "slots:" + mesh.contentHashHex + ":" + slots.keys.sorted().map { "\($0)=\(slots[$0]!)" }.joined(separator: ",")

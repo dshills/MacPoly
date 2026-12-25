@@ -1096,6 +1096,11 @@ PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t level
 PGStatus pg_modifier_subdivide_with_corners(
     PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners,
     uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+// The same, but small quads that fold over themselves stay quads instead of being split in two. The faces then depend
+// on the mesh alone and never on the pose. pg_mesh_split_folds gives the version for everything that edits it.
+PGStatus pg_modifier_subdivide_keeping_folds(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners,
+    uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
 PGStatus pg_modifier_subdivide(
     PGMeshRef mesh,
@@ -1208,7 +1213,7 @@ PGStatus pg_multires_capture(PGMeshRef rest, PGMeshRef deformed, PGMultiresPatch
                              size_t capacity, size_t* written);
 PGStatus pg_multires_restore(PGMeshRef rest, const PGMultiresPatch* patches, size_t count,
                              PGMeshRef* result, PGDiagnosticList* diagnostics);
-// One more level. It takes and gives levels with folded quads. The subdivide modifier takes them too, but gives them split in two.
+// One more level. It takes and gives levels with folded quads.
 PGStatus pg_multires_subdivide(PGMeshRef mesh, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 // Strokes can fold the quads of a level over themselves. Ordinary validation refuses that, so give everything
 // outside the sculpt the surface with those quads split in two. The points and all other faces stay.
