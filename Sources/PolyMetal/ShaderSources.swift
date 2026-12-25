@@ -123,6 +123,7 @@ struct AnimeLook {
     bool borders;
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
+    float glow;          // light beyond the painted color
     float innerTint;     // how far inner lines take the color of their surface
     float speckle, speckleSize, lamps, bounce, contact, contactSize;
     float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
@@ -136,6 +137,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.shine = (r[0].x >> 4u) & 0xFu;
     a.borders = (r[0].x & 0x100u) != 0u;
     a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
+    a.glow = float(r[0].x >> 24u) * (4.0f / 255.0f);
     a.material = r[0].y;
     a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
     a.accent = float3(as_type<float>(r[2].y), as_type<float>(r[3].x), as_type<float>(r[3].y));
@@ -243,7 +245,7 @@ template <typename Lights>
 inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
                            Lights lights, uint count, int key, uint linked, float cast, float painted) {
     base = animeSpeckle(a, base, grain, seen);
-    if (a.tones <= 1u) return base;
+    if (a.tones <= 1u) return base * (1.0f + a.glow);
     float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f);
     if (key >= 0) {
         float3 c = lights[key].colorAndIntensity.xyz;
@@ -304,7 +306,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
         c += (base * 0.8f + 0.06f) * mix(float3(1.0f), sun, 0.5f) * a.rim * animeStep(0.90f - 0.45f * a.rimWidth, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
     }
-    return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f);
+    return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
 }
 
 // MARK: Real size
@@ -1108,7 +1110,7 @@ inline float3 applySelectedToneMap(float3 linearColor, uint toneMapperCode) {
 inline float3 beforeToneMap(float3 shown, uint toneMapperCode) {
     // Brighter than white fades to white and keeps its hue on the way.
     float peak = max(shown.r, max(shown.g, shown.b));
-    if (peak > 1.0f) shown = mix(shown / peak, float3(1.0f), min(0.5f * (peak - 1.0f), 0.85f));
+    if (peak > 1.0f) shown = mix(shown / peak, float3(1.0f), min(0.22f * (peak - 1.0f), 0.85f));
     float3 y = clamp(shown, 0.0f, 0.995f);
     if (toneMapperCode == 1u) {
         const float3x3 agxMat = float3x3(
@@ -3599,7 +3601,7 @@ fragment float4 pbr_fragment_instanced(
             cast = closeShadowCast(from, geomN, L, frame, closeShadow, closeShadowTex, shadowSampler, known);
             if (!known) cast = sampleShadowPCF(from, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
         }
-        float3 color = animeSurface(look, baseColor.rgb, n, N, V, in.worldPos, in.localPos, length(fwidth(in.localPos)), length(fwidth(n)),
+        float3 color = animeSurface(look, baseColor.rgb, n, N, V, in.worldPos, in.localPos, sqrt(length(cross(dfdx(in.localPos), dfdy(in.localPos)))), length(fwidth(n)),
                                     lights, count, key, 0xffffffffu, cast,
                                     kPointColors && (mat.flags & (kMatFlagAlphaMask | kMatBlend)) == 0u ? in.pointColor.a : 1.0f);
         float3 glow = mat.emissiveFactor.rgb;

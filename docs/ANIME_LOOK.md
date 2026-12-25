@@ -8,6 +8,8 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 
 **A whole character in one step:** choose it and press *Draw Whole Character* in the same section, or call `material_anime` with `figures` in place of `materials`. Skin, eyes, hair, clothes, leather and metal each get the preset that fits, also on hair, clothes and gear that move with the bones. Colors stay, clear glass stays clear, and parts that are drawn already keep their settings unless you pass `again`. One undo takes it all back. A drawn head of hair on a realistic face looks like two pictures glued together, so draw the character as a whole.
 
+**A lantern that glows:** give its pane the preset `flat` and a `glow` of about 2, then switch on bloom with `configure_post_process` (`bloomEnabled`, `bloomIntensity` 2, `bloomSpread` 0.12). `bloomSpread` is how far the halo reaches as a share of the picture's height, so it looks the same at every size. In the app it is *Reach* under *Glow around bright areas*.
+
 | Preset | For |
 |---|---|
 | `cloth` | Three tones, shadows inside folds |
@@ -35,6 +37,7 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `foldShade` | Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. |
 | `foldSize` | How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. |
 | `folds` | How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. |
+| `glow` | Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. |
 | `gradient` | A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. |
 | `inkColor` | The color of the lines. Linear red, green and blue, 0 to 1. |
 | `innerLine` | Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. |

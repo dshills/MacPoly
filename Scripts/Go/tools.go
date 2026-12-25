@@ -714,6 +714,8 @@ type MaterialAnimeTool struct {
 	FoldSize *float64 `json:"foldSize,omitempty"`
 	// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
 	Folds *float64 `json:"folds,omitempty"`
+	// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+	Glow *float64 `json:"glow,omitempty"`
 	// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
 	Gradient *float64 `json:"gradient,omitempty"`
 	// The color of the lines. Linear red, green and blue, 0 to 1.
@@ -5541,6 +5543,8 @@ type ConfigurePostProcessTool struct {
 	BloomEnabled *bool `json:"bloomEnabled,omitempty"`
 	// Bloom blend strength [0..2].
 	BloomIntensity *float64 `json:"bloomIntensity,omitempty"`
+	// How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
+	BloomSpread *float64 `json:"bloomSpread,omitempty"`
 	// Linear HDR luminance threshold for bloom [0.1..10].
 	BloomThreshold *float64 `json:"bloomThreshold,omitempty"`
 	// Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
