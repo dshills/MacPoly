@@ -5734,13 +5734,13 @@ internal struct MCPToolRegistry: Sendable {
             parentID: nil,
             childOrder: snapshot.objectOrder.count,
             transform: lightTransform,
-            kind: .light(LightData(
+            kind: .light(snapshot.asNewLight(LightData(
                 kind: lightKind,
                 color: color,
                 intensity: intensity,
                 range: range,
                 castsShadows: castsShadows
-            ))
+            )))
         )
 
         _ = try await host.applyCommand(.addObject(object: lightObj), label: "Add Light")

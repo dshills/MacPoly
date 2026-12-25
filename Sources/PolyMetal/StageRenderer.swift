@@ -68,9 +68,9 @@ public struct StageFrame {
     let depthSampler: any MTLSamplerState
     var uniforms: StageUniforms
 
-    /// Darkens corners where shapes meet and lets bright reflections shine. A project's own effects win.
+    /// Darkens corners where shapes meet and lets bright reflections shine. Effects that somebody chose win.
     func effects(over own: PostProcessSettings) -> PostProcessSettings {
-        guard !own.ssaoEnabled, !own.bloomEnabled, own.vignetteIntensity <= 1e-4 else { return own }
+        guard own.hasNewSceneLight || (!own.ssaoEnabled && !own.bloomEnabled && own.vignetteIntensity <= 1e-4) else { return own }
         var effects = own
         effects.ssaoEnabled = true
         effects.ssaoSurroundingsOnly = false
@@ -79,6 +79,7 @@ public struct StageFrame {
         effects.bloomEnabled = true
         effects.bloomThreshold = 1.6
         effects.bloomIntensity = 0.12
+        effects.bloomSpread = 0
         return effects
     }
 

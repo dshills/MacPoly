@@ -360,6 +360,17 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         filmGrain = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .filmGrain) ?? 0.0))
     }
 
+    /// What every new project starts with: darker corners where shapes meet, and a gentle glow around what is brighter than white.
+    public static let newScene = PostProcessSettings(ssaoEnabled: true, bloomEnabled: true, bloomThreshold: 1.6, bloomIntensity: 0.12, bloomSpread: 0.03)
+
+    /// Whether corners, glow and edges are still those of a new project. Color and film looks do not count.
+    public var hasNewSceneLight: Bool {
+        let new = Self.newScene
+        return ssaoEnabled == new.ssaoEnabled && ssaoIntensity == new.ssaoIntensity && ssaoRadius == new.ssaoRadius && ssaoSurroundingsOnly == new.ssaoSurroundingsOnly
+            && bloomEnabled == new.bloomEnabled && bloomThreshold == new.bloomThreshold && bloomIntensity == new.bloomIntensity && bloomSpread == new.bloomSpread
+            && vignetteIntensity == new.vignetteIntensity
+    }
+
     public static let studioCinema = PostProcessSettings(
         ssaoEnabled: true,
         ssaoIntensity: 0.75,

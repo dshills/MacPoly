@@ -36,6 +36,7 @@ struct AddPanel: View {
         static func object(_ title: String, _ symbol: String, name: String, keywords: String = "",
                            transform: Transform, kind: ObjectKind) -> Entry {
             Entry(id: name, title: title, symbol: symbol, keywords: keywords) { editor in
+                let kind = kind.lightData.map { .light(editor.snapshot.asNewLight($0)) } ?? kind
                 _ = editor.commit(.addObject(object: SceneObject(
                     name: editor.uniqueObjectName(name), collectionID: editor.snapshot.rootCollectionID,
                     transform: transform, kind: kind)))
