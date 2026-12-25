@@ -3552,6 +3552,7 @@ typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or something it wears. */
     mp_flag bloomers; /* Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
     const char *color; /* The cloth, such as #f0e6d2. */
+    mp_number creases; /* Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0. */
     mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
     const char *edge; /* plain, a folded hem, or lace with holes. One of: plain, folded, lace. */
     mp_number evenness; /* 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
@@ -3593,6 +3594,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_text(&w, "character", settings.character);
     mp_set_flag(&w, "bloomers", settings.bloomers);
     mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "creases", settings.creases);
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "edge", settings.edge);
     mp_set_number(&w, "evenness", settings.evenness);

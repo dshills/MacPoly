@@ -4156,6 +4156,8 @@ type CharacterRuffleTool struct {
 	Bloomers *bool `json:"bloomers,omitempty"`
 	// The cloth, such as #f0e6d2.
 	Color *string `json:"color,omitempty"`
+	// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.
+	Creases *float64 `json:"creases,omitempty"`
 	// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
 	Depth *float64 `json:"depth,omitempty"`
 	// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
