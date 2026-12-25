@@ -100,17 +100,22 @@ final class SurfaceMapMetalTests: XCTestCase {
         }
         for processor in [false, true] {
             let name = processor ? "processor" : "graphics chip"
-            func compare(_ what: String, _ share: Double, strength: Double = 1, lamp: Double, sky: Double, glow: Double = 0, metal: Double = 0) throws {
-                let plain = try mean(false, lamp: lamp, sky: sky, glow: glow, metal: metal, processor: processor)
-                let shaded = try mean(true, strength: strength, lamp: lamp, sky: sky, glow: glow, metal: metal, processor: processor)
+            // `own` leaves out the surroundings, which keep a little light on the graphics chip even at zero.
+            func compare(_ what: String, _ share: Double, strength: Double = 1, lamp: Double, sky: Double, glow: Double = 0, metal: Double = 0, own: Bool = false) throws {
+                var plain = try mean(false, lamp: lamp, sky: sky, glow: glow, metal: metal, processor: processor)
+                var shaded = try mean(true, strength: strength, lamp: lamp, sky: sky, glow: glow, metal: metal, processor: processor)
+                if own {
+                    plain -= try mean(false, lamp: 0, sky: sky, metal: metal, processor: processor)
+                    shaded -= try mean(true, strength: strength, lamp: 0, sky: sky, metal: metal, processor: processor)
+                }
                 print("SHADE \(name), \(what): \(plain) \(shaded)")
                 for c in 0..<3 {
                     XCTAssertGreaterThan(plain[c], 0.001, "\(name), \(what)")
                     XCTAssertEqual(shaded[c] / plain[c], share, accuracy: 0.01, "\(name), \(what)")
                 }
             }
-            try compare("sun", 1, lamp: 2, sky: 0)
-            try compare("glow", 1, lamp: 0, sky: 0, glow: 0.4)
+            try compare("sun", 1, lamp: 2, sky: 0, own: true)
+            try compare("glow", 1, lamp: 0, sky: 0, glow: 0.4, own: true)
             try compare("sky", 0.2, lamp: 0, sky: 0.6)
             try compare("sky at half strength", 0.6, strength: 0.5, lamp: 0, sky: 0.6)
             try compare("sky on metal", 0.2, lamp: 0, sky: 0.6, metal: 1)
