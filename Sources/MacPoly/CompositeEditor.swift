@@ -519,7 +519,8 @@ struct CompositeResult: View {
                 GeometryReader { room in
                     let size = fitted(made.canvas, in: room.size)
                     Image(decorative: made.image, scale: 1).resizable().interpolation(.high)
-                        .background(CheckerPattern(square: 8))
+                        // A picture can end between two pixels, where a pattern of the same size would shine through.
+                        .background(CheckerPattern(square: 8).padding(1))
                         .frame(width: size.width, height: size.height)
                         .contentShape(Rectangle())
                         .onTapGesture { point in
