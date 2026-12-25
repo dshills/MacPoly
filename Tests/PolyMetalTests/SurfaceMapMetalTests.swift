@@ -138,6 +138,7 @@ final class SurfaceMapMetalTests: XCTestCase {
         XCTAssertFalse(isPlain { $0.sheenColor = [0, 0, 0.1] })
         XCTAssertFalse(isPlain { $0.subsurfaceFactor = 0.1 })
         XCTAssertFalse(isPlain { $0.surfacePattern = .marble })
+        XCTAssertFalse(isPlain { $0.bakedLight = BakedLight(texture: TextureBinding(imageID: ImageID()), strength: 1) })
         XCTAssertFalse(isPlain([0.1, 0, 0, 0]), "Stretched highlights")
         XCTAssertFalse(isPlain([0, 0, 0, 1]), "A real size")
     }
