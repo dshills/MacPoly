@@ -58,7 +58,7 @@ def build(s):
     mat("Brass", (.78, .50, .18), .24, 1.0)
     mat("Lamp Glow", (1, .85, .6), .6, emissive=[9, 5.2, 2.2])
     mat("Lamp Lining", (.95, .80, .55), .5, emissive=[2.0, 1.0, .34])
-    mat("Fairy Light", (1, .7, .3), .4, emissive=[3.6, 1.9, .60])
+    mat("Fairy Light", (1, .7, .3), .4, emissive=[2.3, 1.2, .38])
     mat("Fairy Wire", (.06, .045, .03), .5)
     mat("Blue Glaze", (.045, .10, .15), .22, clearcoat=.6, clearcoatRoughness=.08)
     mat("Oat Glaze", (.58, .46, .32), .4, clearcoat=.4, clearcoatRoughness=.15)
