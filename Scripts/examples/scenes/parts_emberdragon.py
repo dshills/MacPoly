@@ -1543,6 +1543,7 @@ def valley_color(a, r, sun, town_at):
     way = turn + spline([(-20.0,), (-15.0,), (-2.2,), (-1.0,), (-7.0,), (-3.0,), (-8.0,)], clamp((r - 200) / 700) * 6)[0] + .25 * sin(r * .045)
     off = abs((a - way + 180) % 360 - 180) * pi / 180 * r
     c = mix(c, (.050, .043, .038), smoothstep(5.2, 3.2, off) * .75 * smoothstep(120, 200, r) * (1 - .5 * wood))
+    c = mul(c, 2.0)      # the last light of the sky, so that fields and hedges can be seen
     # A far river, and the near one below the tower. Both hold the last light of the sky.
     b = (a - MIDDLE + 180) % 360 - 180
     bed = 655 + 48 * sin(b * .115 + .9) + 20 * sin(b * .29 + 2)
@@ -1550,8 +1551,8 @@ def valley_color(a, r, sun, town_at):
     water = max(water, smoothstep(15, 11, abs(z - (-170 - .22 * x + 38 * sin(x * .011 + .6)))))
     shine = exp(-(da / 34) ** 2)
     c = mix(c, mix((.016, .027, .034), (.170, .078, .036), shine * (.75 + .25 * noise(x * .06, z * .02, 0, 9))), water * .85)
-    glow = exp(-(hypot(x - far_ * cos(turn * pi / 180), z - far_ * sin(turn * pi / 180)) / 42) ** 2)
-    c = add(c, mul((.020, .0065, .0012), glow))
+    glow = exp(-(hypot(x - far_ * cos(turn * pi / 180), z - far_ * sin(turn * pi / 180)) / 58) ** 2)
+    c = add(c, mul((.040, .0140, .0026), glow))
     return mix(c, (.017, .027, .034), .72 * smoothstep(430, 900, r) * (1 - .55 * water))
 
 
