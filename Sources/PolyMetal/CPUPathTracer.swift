@@ -467,6 +467,8 @@ private struct CPUIntegrator: Sendable {
             return sum > cap ? rgb*(cap/sum) : rgb
         }
         var transmitted: (origin: RGB, receiver: UInt32)?
+        /// Whether the last step went into, through or out of a clear object.
+        var clearStep = false
         func scoreTransmitted(until surface: RGB?) {
             guard let segment = transmitted else { return }
             let distance = surface.map { simd_distance($0, segment.origin) } ?? Float.infinity
@@ -518,6 +520,7 @@ private struct CPUIntegrator: Sendable {
             o = event.place
             bounce += 1
             transmitted = nil
+            clearStep = false
             if calibrated { minAlpha = max(minAlpha, 0.4) }
             let peak = throughput.max()*rouletteEta
             if peak < 0.0001 { return false }
@@ -529,13 +532,13 @@ private struct CPUIntegrator: Sendable {
             }
             return true
         }
-        while bounce < settings.maxBounces || transmitted != nil {
+        while bounce < settings.maxBounces || transmitted != nil || clearStep {
             let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
                 ? Float(packet.activeCamera.near) : epsilon
             guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far)) else {
                 travel(until: 1e6)
                 scoreTransmitted(until: waiting?.place)
-                guard bounce < settings.maxBounces else { break }
+                guard bounce < settings.maxBounces || clearStep else { break }
                 if waiting != nil {
                     if scatter() { continue }
                     break
@@ -557,13 +560,13 @@ private struct CPUIntegrator: Sendable {
             travel(until: hit.distance)
             if waiting != nil && bounce > 0 {
                 scoreTransmitted(until: waiting?.place)
-                guard bounce < settings.maxBounces, scatter() else { break }
+                guard bounce < settings.maxBounces || clearStep, scatter() else { break }
                 continue
             }
             if !portals.isEmpty, let id = hit.materialID, let portal = portals[id] {
                 let p = o + d*hit.distance
                 scoreTransmitted(until: p)
-                guard bounce < settings.maxBounces else { break }
+                guard bounce < settings.maxBounces || clearStep else { break }
                 guard crossings < RayPortal.maximumCrossings else {
                     if bounce == 0 { result.alpha = 1 }
                     if waiting != nil && scatter() { continue }
@@ -592,7 +595,7 @@ private struct CPUIntegrator: Sendable {
                 continue
             }
             scoreTransmitted(until: p)
-            guard bounce < settings.maxBounces else { break }
+            guard bounce < settings.maxBounces || clearStep else { break }
             let color = RGB(base.x,base.y,base.z)
             // The triangle decides which side of the interface we hit.
             // A smoothed normal can point below the facet near silhouettes.
@@ -757,6 +760,7 @@ private struct CPUIntegrator: Sendable {
             // and diffuse intervals. The other dimension selects the branch
             // at a dielectric interface independently of the sampled normal.
             let decision = calibrated ? rng.pair() : .zero
+            clearStep = false
             if calibrated && decision.x < m.glass {
                 // The sampled lobe probability cancels its BSDF weight.
                 // A total internal reflection never crosses an interface.
@@ -787,6 +791,8 @@ private struct CPUIntegrator: Sendable {
                     let ll = smithLambda(simd_dot(n,d),alpha:a)
                     throughput *= (1+lv)/(1+lv+ll)
                 }
+                // Light inside a clear object goes on past the chosen number of bounces, as in the ray tracer (kPTMaxClearBounces).
+                clearStep = bounce + 1 < 16 && (inside || simd_dot(d,ng) < 0)
             } else if calibrated ? decision.x < m.glass + (1-m.glass)*pr : rng.unit() < pr {
                 if calibrated {
                     let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
@@ -957,7 +963,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v7" : "cpu-v7-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count

@@ -214,6 +214,7 @@ struct SurfacePanelView: View {
                 slider("Opacity", mat.baseColorFactor.w) { value in update(mat) { $0.baseColorFactor.w = value } }
             }
             Toggle("Show both sides", isOn: Binding(get: { mat.doubleSided }, set: { on in update(mat) { $0.doubleSided = on } }))
+                .help("For games: engines hide the backs of thin shapes such as leaves and cloth unless this is on. MacPoly always shows them.")
         }
 
         StudioSection("Ready-Made Looks", systemImage: "square.grid.2x2", open: true) {
