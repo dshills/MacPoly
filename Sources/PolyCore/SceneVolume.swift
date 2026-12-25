@@ -340,17 +340,6 @@ extension DocumentSnapshot {
     /// Baked smoke and fire in the whole project.
     public var volumeBytes: Int { volumeBakes.values.reduce(0) { $0 + $1.byteCount } }
 
-    /// What playback runs through without a clip: two seconds from frame 0, and every baked frame before and after them.
-    public var framesWithoutClip: Range<Int> {
-        volumeBakes.values.reduce(0..<48) { min($0.lowerBound, $1.startFrame)..<max($0.upperBound, $1.startFrame + $1.frameCount) }
-    }
-
-    /// The frame to show without a clip, after `count` frames of playback from `start`. It loops.
-    public func frameWithoutClip(_ count: Int, from start: Int) -> Int {
-        let frames = framesWithoutClip, place = (start + count - frames.lowerBound) % frames.count
-        return frames.lowerBound + (place < 0 ? place + frames.count : place)
-    }
-
     /// A missing emitter or obstacle is not an error here. `VolumeRun.problems` names it before a bake.
     public func validateVolumes() throws {
         for id in objects.keys.sorted() { try objects[id]?.volume?.validate(owner: id, in: self) }

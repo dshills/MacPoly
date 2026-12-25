@@ -51,8 +51,11 @@ enum AutomationVolumes {
                 return SIMD3(v[0], v[1], v[2])
             }
             let settings = try ScriptedVolumeSettings(a.settings, known: ScriptingAPI.volumeSettings, context: a.op)
-            let made = try SceneVolume(kind: kind).applying(settings).object(id: id, name: freeName(AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name)), at: place, in: scene)
-            return Outcome(output: ["id": id.uuidString, "name": made.name], command: .batch(commands: [.addObject(object: made, mesh: nil)], label: "Add \(kind.title)"))
+            let fit = try scene.timing(of: SceneVolume(kind: kind).applying(settings), keepsFrames: settings.has("startFrame") || settings.has("endFrame"))
+            let made = try fit.volume.object(id: id, name: freeName(AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name)), at: place, in: scene)
+            var output = ["id": id.uuidString, "name": made.name, "timeline": "\(fit.frames.lowerBound) to \(fit.frames.upperBound)"]
+            output["note"] = fit.message
+            return Outcome(output: output, command: .batch(commands: [.addObject(object: made, mesh: nil)] + fit.commands, label: "Add \(kind.title)"))
 
         case "volume.set":
             let (id, now) = try volume(), kind = try kind()

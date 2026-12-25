@@ -10125,7 +10125,7 @@
       "settings" : {
         "properties" : {
           "endFrame" : {
-            "description" : "End frame inclusive (default 47).",
+            "description" : "End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.",
             "type" : "integer"
           },
           "fps" : {

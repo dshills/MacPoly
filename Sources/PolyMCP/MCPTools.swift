@@ -614,7 +614,7 @@ internal struct MCPToolRegistry: Sendable {
                     "name": MCPSchemaBuilder.string("Clip name."),
                     "fps": MCPSchemaBuilder.integer("Frames per second (1-120, default 24)."),
                     "startFrame": MCPSchemaBuilder.integer("Start frame (default 0)."),
-                    "endFrame": MCPSchemaBuilder.integer("End frame inclusive (default 47)."),
+                    "endFrame": MCPSchemaBuilder.integer("End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer."),
                     "terminalKeyFrame": MCPSchemaBuilder.integer("Optional seamless loop terminal key frame (e.g. endFrame + 1).")
                 ],
                 required: ["name"]
@@ -6686,10 +6686,10 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - 36-38: Animation Handlers
 
     private func handleClipCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let name = freeName(try requireString("name", in: args), among: (await host.readSnapshot()).clips.values.lazy.map(\.name))
+        let snapshot = await host.readSnapshot(), name = freeName(try requireString("name", in: args), among: snapshot.clips.values.lazy.map(\.name))
         let fps = args["fps"]?.intValue ?? 24
-        let startFrame = args["startFrame"]?.intValue ?? 0
-        let endFrame = args["endFrame"]?.intValue ?? 47
+        let startFrame = args["startFrame"]?.intValue ?? snapshot.framesWithoutClip.lowerBound
+        let endFrame = args["endFrame"]?.intValue ?? snapshot.framesWithoutClip.upperBound - 1
         let terminalKeyFrame = args["terminalKeyFrame"]?.intValue
 
         let clip = AnimationClip(

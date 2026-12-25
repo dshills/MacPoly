@@ -16,6 +16,15 @@ A mesh whose edges all join up fills its inside. Any other mesh is a thin shell:
 
 A bake keeps a SHA-256 digest of its inputs. Objects count by their place in the two lists, their shape and their motion as seen from the box. IDs, names, the place of the box in the world and everything about its look are left out. So a duplicate, a library copy, a renamed emitter or a new color keeps the bake, and a moved emitter, another mesh or another gas setting makes it out of date. An old bake still plays until a new one replaces it.
 
+## Bakes and the timeline
+
+`SceneFrames.swift` in `Sources/PolyCore` holds the one rule for which frames a scene plays. Playback, the timeline, new clips, tools and scripts all use it.
+
+- Without a clip, a scene plays two seconds from frame 0, and all of its smoke and fire before and after them, baked or not.
+- A new volume makes an untouched clip as long as its bake, in the same undo step. Untouched means two seconds, without keys, strips or markers.
+- Any other clip stays as it is. The bake then begins and ends with it, and is never longer than usual. Someone who names frames in a tool or script gets those, and the answer says which part does not play.
+- A physics run writes a clip that covers the whole run, so it always fits.
+
 ## Solver
 
 `pg_gas.cpp` holds the grid and `VolumeSolver.swift` drives it on the CPU.
