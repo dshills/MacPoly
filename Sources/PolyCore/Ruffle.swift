@@ -759,6 +759,22 @@ extension Ruffle {
     }
 }
 
+extension FittingBody {
+    /// Points beside covered ones. A strong bend splits four-sided faces, and their weight keeps both halves of a face out of sight that is hidden as a whole.
+    /// No face that is in sight at rest is hidden through them, whole or split.
+    func edge(of covered: Set<UInt64>) -> Set<UInt64> {
+        var edge = Set<UInt64>(), shown = [[UInt64]]()
+        for face in faces {
+            let own = face.map { ids[$0] }, count = own.count { covered.contains($0) }
+            if count > 0, 2 * count >= own.count { edge.formUnion(own) } else if count > 0 { shown.append(own) }
+        }
+        edge.subtract(covered)
+        // One covered corner and two with this weight would be enough for a triangle.
+        for face in shown where face.count(where: edge.contains) > 1 { edge.subtract(face) }
+        return edge
+    }
+}
+
 public extension DocumentSnapshot {
     /// The ruffles that a figure wears, in the order they were put on.
     func ruffles(on id: ObjectID) -> [ObjectID] {
@@ -903,7 +919,7 @@ public extension DocumentSnapshot {
             // With two skirts only what both of them cover goes, so that either can be taken off.
             let shared = others.contains { $0 != old && objects[$0]?.kind.meshData?.hasBloomers == true }
             let covered = shared ? made.covered.intersection(data.coveredPoints(under: MeshObjectData.bloomersTitle)) : made.covered
-            commands += hiding(body.whole(covered), on: wearer, data, title: MeshObjectData.bloomersTitle)
+            commands += hiding(body.whole(covered), beside: body.whole(body.edge(of: covered)), on: wearer, data, title: MeshObjectData.bloomersTitle)
         }
         // A belt lies on top of a skirt, also when the skirt comes later. It is laid on the figure as it is now, with the bones of a skirt that swings.
         if ruffle.place == .waist { commands += try start.layingStraps(on: wearer, after: commands, onlyHips: true) }
