@@ -905,7 +905,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             let look = packet.environment.postProcess
             (glow.bloomEnabled, glow.bloomThreshold, glow.bloomIntensity, glow.bloomSpread) =
                 (look.bloomEnabled, look.bloomThreshold, look.bloomIntensity, look.bloomSpread)
-            if look.bloomEnabled, small != nil || ensurePostProcessTargets(width: drawableW, height: drawableH),
+            // Finished pictures darken their corners a little less than this step does.
+            glow.vignetteIntensity = look.vignetteIntensity * 0.42 / 0.45
+            if look.bloomEnabled || look.vignetteIntensity > 1e-4, small != nil || ensurePostProcessTargets(width: drawableW, height: drawableH),
                let pA = small?.postA ?? postHDRTextureA, let pB = small?.postB ?? postHDRTextureB,
                let bA = small?.bloomA ?? postBloomHalfA, let bB = small?.bloomB ?? postBloomHalfB {
                 resolvedLinearSource = encoder.encodeHDRPostProcess(
