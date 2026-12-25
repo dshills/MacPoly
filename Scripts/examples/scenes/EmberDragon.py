@@ -34,6 +34,7 @@ def make_hide(): return hide()
 def make_limbs(): return limbs()
 def make_limb_tiles(): return limb_pictures()
 def make_range(k): return paint_range(k)
+def make_valley(first, last): return valley_rows(first, last, SUN, (VIEW + 15, 420))
 def make_scutes(): return scutes()
 def make_belly(): return belly_plates(body_field())
 def make_spines(): return spines(body_field())
@@ -95,13 +96,15 @@ def slow():
     jobs += [(make_stones, (k,)) for k in range(ACROSS * DOWN)] + [(make_mortar, ())]
     chains = len(jobs)
     jobs += [(make_range, (k,)) for k in range(3)]
+    fields = len(jobs)
+    jobs += [(make_valley, (y, y + VALLEY_H // 4)) for y in range(0, VALLEY_H, VALLEY_H // 4)]
     keep = os.environ.get("EMBER_KEEP")
     text = inspect.getsource(parts)
     out, waiting = {}, []
     for i, (job, args) in enumerate(jobs):
         # The sky depends only on the end of the parts file, the dragon only on its start.
         at, blaze = text.index("SUN_WAY = 0.0"), text.index("# ---- Fire breath")
-        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else inspect.getsource(flame_strip) + inspect.getsource(fire_ramp) if job is make_flames else text[text.index("# ---- The broken tower"):blaze] if job is make_banner else "".join(map(inspect.getsource, (eroded, finer, paint_range))) + repr((CHAINS, TILE, RANGE_W, RANGE_GRID, RANGE_DEEP, RANGE_TOP)) if job is make_range else inspect.getsource(stone_paint) if job is make_stones else inspect.getsource(mortar_paint) if job is make_mortar else text[:text.index("# ---- The broken tower")]
+        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else inspect.getsource(flame_strip) + inspect.getsource(fire_ramp) if job is make_flames else text[text.index("# ---- The broken tower"):blaze] if job is make_banner else "".join(map(inspect.getsource, (eroded, finer, paint_range))) + repr((CHAINS, TILE, RANGE_W, RANGE_GRID, RANGE_DEEP, RANGE_TOP)) if job is make_range else inspect.getsource(valley_color) + inspect.getsource(valley_rows) + repr((VIEW, SUN, VALLEY_W, VALLEY_H, VALLEY_TOP)) if job is make_valley else inspect.getsource(stone_paint) if job is make_stones else inspect.getsource(mortar_paint) if job is make_mortar else text[:text.index("# ---- The broken tower")]
         key = hashlib.sha256((source + inspect.getsource(job) + repr(args)).encode()).hexdigest()[:20]
         path = Path(keep) / f"{job.__name__}-{key}.pickle" if keep else None
         if path and path.exists(): out[i] = pickle.loads(path.read_bytes())
@@ -111,10 +114,10 @@ def slow():
             for (i, job, args, path), done in [(w, pool.submit(w[1], *w[2])) for w in waiting]:
                 out[i] = done.result()
                 if path: path.parent.mkdir(exist_ok=True, parents=True); path.write_bytes(pickle.dumps(out[i]))
-    return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, blazes) for row in out[i]], [out[i] for i in range(blazes, chains)], [out[i] for i in range(chains, len(jobs))]
+    return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, blazes) for row in out[i]], [out[i] for i in range(blazes, chains)], [out[i] for i in range(chains, fields)], [row for i in range(fields, len(jobs)) for row in out[i]]
 
 
-JPEG = {"Evening Sky": 90, "Wing Glow": 88, "Wing Gloss": 80, "Mountain Chains": 71, "Limb Color": 86, "Limb Bumps": 84, "Scale Bumps": 90, "Banner": 88, "Scale Color": 90, "Wing Veins": 86, "Old Stone": 74, "Old Stone Relief": 62, "Old Stone Shine": 60, "Old Mortar": 72, "Old Mortar Relief": 72}      # pictures that are saved small
+JPEG = {"Evening Sky": 90, "Wing Glow": 88, "Wing Gloss": 80, "Mountain Chains": 69, "Valley Floor": 62, "Limb Color": 86, "Limb Bumps": 84, "Scale Bumps": 90, "Banner": 88, "Scale Color": 90, "Wing Veins": 86, "Old Stone": 74, "Old Stone Relief": 62, "Old Stone Shine": 60, "Old Mortar": 72, "Old Mortar Relief": 72}      # pictures that are saved small
 
 
 def start(s, temp, pictures):
@@ -169,7 +172,7 @@ def materials(s):
     m("Banner Cloth", (1, 1, 1), .82, doubleSided=True, emissive=[.34, .24, .20])
     m("Old Wood", (.075, .046, .028), .75)
     m("Black Iron", (.022, .021, .022), .45, .85)
-    m("Valley Fields", (1, 1, 1), .95, emissive=[.014, .023, .028])
+    m("Valley Fields", (1, 1, 1), 1, emissive=[VALLEY_TOP] * 3)
     m("River", (.05, .055, .06), .12, .0, emissive=[.17, .085, .045])
     m("Mountain Chains", (0, 0, 0), 1, emissive=[RANGE_TOP] * 3)
     m("Town Walls", (1, 1, 1), .9, emissive=[.050, .036, .030])
@@ -181,8 +184,10 @@ def materials(s):
     def texture(material, channel, picture, wrap="repeat"): return {"op": "material.texture", "materialID": material, "channel": channel, "imageID": picture, "settings": {"wrap": wrap}}
     s.tool("build_steps", label="Pictures", steps=[
         texture("Evening Sky", "emissive", "Evening Sky", "clampToEdge"), texture("Wing Skin", "baseColor", "Wing Veins", "clampToEdge"),
-        # The red part of the gloss picture keeps the room around the scene, which only the live view can see, from shining on the wings.
-        texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), texture("Wing Skin", "occlusion", "Wing Gloss", "clampToEdge"),
+        # Only the live view can see the room around the scene. The red part of the gloss picture keeps that room from shining on the wings.
+        # It must not be set as "occlusion" too: the realistic view darkens the color of the skin with that.
+        texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), 
+        texture("Valley Fields", "emissive", "Valley Floor", "clampToEdge"), texture("Valley Fields", "metallicRoughness", "Wing Gloss", "clampToEdge"),
         texture("Mountain Chains", "emissive", "Mountain Chains", "clampToEdge"), texture("Mountain Chains", "occlusion", "Wing Gloss", "clampToEdge"),
         texture("Limb Hide", "baseColor", "Limb Color"), texture("Limb Hide", "normal", "Limb Bumps"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
         texture("Wing Skin", "emissive", "Wing Glow", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
@@ -202,7 +207,7 @@ def dragon(s, made, pictures):
     s.tool("modifier_shape", object="Dragon", kind="relief", settings={"image": pictures["Scale Height"], "height": .040, "level": .4, "direction": "outward", "repeats": 1})
     put(s, "Dragon Limbs", relax(arms), "Limb Hide")
     smooth("Dragon Limbs", 2)
-    s.tool("modifier_shape", object="Dragon Limbs", kind="relief", settings={"image": pictures["Limb Height"], "height": .012, "level": .4, "direction": "outward", "repeats": 1})
+    s.tool("modifier_shape", object="Dragon Limbs", kind="relief", settings={"image": pictures["Limb Height"], "height": .018, "level": .4, "direction": "outward", "repeats": 1})
     put(s, "Raised Scales", plates, "Dragon Scales")
     put(s, "Belly Plates", belly, "Belly Plates"); smooth("Belly Plates", 2)
     put(s, "Spine Ridge", ridge, "Horn"); smooth("Spine Ridge", 2)
@@ -370,7 +375,7 @@ def flicker(s):
 
 def build(s):
     temp = Path(tempfile.mkdtemp(prefix="macpoly-ember-"))
-    made, sky, flames, stones, chains = slow()
+    made, sky, flames, stones, chains, fields = slow()
     height, color, bumps = made[4]
     faces, faces_relief, faces_shine = stone_rows(stones[:-1], ACROSS, 4.4)
     filling, filling_relief, _ = stone_rows(stones[-1:], 1, 3.0)
@@ -378,6 +383,7 @@ def build(s):
     pictures = start(s, temp, {"Old Stone": (wide, high, faces), "Old Stone Relief": (wide, high, faces_relief), "Old Stone Shine": (wide, high, faces_shine),
                                "Old Mortar": (256, 256, filling), "Old Mortar Relief": (256, 256, filling_relief),
                                "Evening Sky": (SKY_W, SKY_H, sky), "Mountain Chains": (RANGE_W, sum(CHAIN_ROWS), [row for rows, _ in chains for row in rows]),
+                               "Valley Floor": (VALLEY_W, VALLEY_H, fields),
                                "Limb Height": (240, 496, made[9][0]), "Limb Color": (240, 496, made[9][1]), "Limb Bumps": (240, 496, made[9][2]), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Wing Glow": (256, 256, made[6][2]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
                                "Scale Height": (384, 384, height), "Scale Color": (384, 384, color), "Scale Bumps": (384, 384, bumps)})
     materials(s)

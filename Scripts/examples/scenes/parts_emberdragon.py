@@ -415,8 +415,11 @@ def unfold(rows, around_):
 
 def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, belly=False, far=lambda s, r: r * 1.5 + .28, grow=1.02, tiles=None, dense=None, wider=0.0):
     """Skin over a field, as rings around a rail. Pictures repeat so that `columns` scales go once around.
-    The seam lies on the belly. Tips of scales point to the start of the rail when belly is True, else to its end."""
+    The seam lies on the belly. columns and wider may be functions of the place, then rows of scales spread apart evenly from the outer side.
+    Tips of scales point to the start of the rail when belly is True, else to its end."""
     last, tiles = rail.long if last is None else last, tiles or (TILE_COLUMNS, TILE_ROWS)
+    count = columns if callable(columns) else lambda s: columns
+    widen = wider if callable(wider) else lambda s: wider
     rows, v, before, reach = [], 0.0, None, []
     for i in range(stations + 1):
         s = lerp(first, last, i / stations)
@@ -441,17 +444,17 @@ def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, bell
             a = pi * (2 * k / around_ - 1)
             row.append((places[i][k], a))
         girth = sum(length(sub(p[0], q[0])) for p, q in zip(row, row[1:]))
-        if before: v += (s - before[0]) / ((girth + before[1]) / 2 / columns * ROWS) / tiles[1] * (dense(s) if dense else 1)
+        if before: v += (s - before[0]) / ((girth + before[1]) / 2 / count(s) * ROWS) / tiles[1] * (dense(s) if dense else 1)
         before = (s, girth)
-        rows.append([(p, a, v) for p, a in row])
+        rows.append([(p, a, v, count(s), widen(s)) for p, a in row])
     ids = []
     for row in rows:
         line = []
-        for p, a, v in row:
+        for p, a, v, across, outside in row:
             low = smoothstep(.55, .86, abs(a) / pi) if belly else 0
             patch = clamp(.5 + .75 * fbm(p[0] * .8, p[1] * .8, p[2] * .8, 3, 8))
             color = mix(mix(EMERALD, SHEEN, patch * .8), BRONZE, low * .8)
-            line.append(m.point(p, color, ((a / tau + .5 - wider * sin(a) / tau) * columns / tiles[0], (-v if belly else v))))
+            line.append(m.point(p, color, ((a / tau + (0 if callable(columns) else .5) - outside * sin(a) / tau) * across / tiles[0], (-v if belly else v))))
         ids.append(line)
     for a, b in zip(ids, ids[1:]):
         for k in range(around_): m.face((a[k], a[k + 1], b[k + 1], b[k]), 0, True)
@@ -480,18 +483,22 @@ def limbs():
     def limb(g, rail, stations, around_, columns, joints, **more):
         n = len(m.faces)
         places = [rail.s[min(range(len(rail.at)), key=lambda i: length(sub(rail.at[i], q)))] for q in joints]
-        sweep(m, g, rail, stations, around_, columns, tiles=(LIMB_COLUMNS, LIMB_ROWS), dense=lambda s: 1 + .55 * max(exp(-((s - q) / .20) ** 2) for q in places), wider=.28, **more)
+        # columns: at the root, at the first joint, at the last. The root matches the scales of the flank.
+        a, b = places[0], places[-1] if len(places) > 1 else rail.long
+        near_root = lambda s: smoothstep(a * .22, a * 1.02, s)
+        across = lambda s: lerp(lerp(columns[0], columns[1], near_root(s)), columns[2], smoothstep(a, b, s))
+        sweep(m, g, rail, stations, around_, across, tiles=(LIMB_COLUMNS, LIMB_ROWS), dense=lambda s: 1 + .55 * max(exp(-((s - q) / .20) ** 2) for q in places), wider=lambda s: .28 * near_root(s), **more)
         votes = sum(1 if dot(m.normal(q), sub(m.points[q[0]], rail.frame(rail.long * (.35 + .6 * i / (len(m.faces) - n)))[0])) > 0 else -1 for i, q in enumerate(m.faces[n:]) if i > (len(m.faces) - n) // 3)
         if votes < 0: m.faces[n:] = [q[::-1] for q in m.faces[n:]]
     for near in (0, 1):
         g, rail = leg_field(0, near)
-        limb(Grown(g, f, .30, .05), rail, 18, 12, 18, FORE[near][1:3])
+        limb(Grown(g, f, .30, .05), rail, 18, 12, (30, 17, 12), FORE[near][1:3])
         g, rail = thigh(near)
-        limb(Grown(g, f, .30, .05), rail, 15, 14, 24, HIND[near][1:2])
+        limb(Grown(g, f, .30, .05), rail, 15, 14, (36, 20, 18), HIND[near][1:2])
         g, rail = shank(near)
-        limb(Grown(g, thigh(near)[0], .13), rail, 14, 10, 12, HIND[near][1:3])
+        limb(Grown(g, thigh(near)[0], .13), rail, 14, 10, (16, 15, 12), HIND[near][1:3])
     for side in (1, -1):
-        limb(Grown(wing_field(side), f, .60, .05), wing_rail(side), 26, 14, 18, WINGS[side][1:3], far=lambda s, r: r * 1.7 + .36)
+        limb(Grown(wing_field(side), f, .60, .05), wing_rail(side), 26, 14, (36, 17, 12), WINGS[side][1:3], far=lambda s, r: r * 1.7 + .36)
     return m
 
 
@@ -590,10 +597,10 @@ def limb_pictures(wide=240, tall=496):
         for i in range(wide):
             h, q = sample[j][i]
             a += bytes((int(255 * h + .5),) * 3)
-            tone_ = lerp(.10, 1.0, smoothstep(.25, .88, h)) * lerp(.62, 1.0, q)
+            tone_ = lerp(.05, 1.0, smoothstep(.25, .86, h)) * lerp(.62, 1.0, q)
             b += bytes((code(tone_ * lerp(.9, 1.15, q)), code(tone_), code(tone_ * .92)))
-            dx = (sample[j][(i + 1) % wide][0] - sample[j][i - 1][0]) * 2.0
-            dy = (sample[(j + 1) % tall][i][0] - sample[j - 1][i][0]) * 2.0
+            dx = (sample[j][(i + 1) % wide][0] - sample[j][i - 1][0]) * 2.9
+            dy = (sample[(j + 1) % tall][i][0] - sample[j - 1][i][0]) * 2.9
             n = unit((-dx, -dy, 1))  # green points down the picture
             c += bytes(int(round(127.5 + 127.5 * v)) for v in n)
         height.append(bytes(a)); color.append(bytes(b)); bumps.append(bytes(c))
@@ -1499,12 +1506,62 @@ def valley():
             c = mix(green, (.010, .022, .018), wood)
             y += wood * 3.2 * (1 + noise(x * .35, z * .35, 0, 4)) * smoothstep(30, 70, r)
             far = 1 - exp(-r / 520)
-            row.append(m.point((x, y, z), mul(c, 1 - far * .6), (0, 0)))
+            row.append(m.point((x, y, z), mul(c, .30 * (1 - far * .6)), (i / na, j / nr)))
         rows.append(row)
     ids = rows
     for a, b in zip(ids, ids[1:]):
         for i in range(na): m.face((a[i], a[i + 1], b[i + 1], b[i]), 0, True)
     return m
+
+
+VALLEY_W, VALLEY_H, VALLEY_TOP = 2048, 512, .25      # the painted valley: around, outward, and the brightness of a white point
+
+
+def valley_color(a, r, sun, town_at):
+    """The dusky floor of the valley at an angle in degrees and a distance: fields, hedges, woods, a road and a river. town_at is (degrees, distance)."""
+    x, z = r * cos(a * pi / 180), r * sin(a * pi / 180)
+    da = (a - sun + 180) % 360 - 180
+    c = (.013, .021, .021)
+    wood = smoothstep(.06, .18, fbm(x * .016, z * .016, 0, 4, 21))
+    if r > 60:
+        # Fields lie in crooked rows. Every row has its own width.
+        px, pz = x + 14 * noise(x * .008, z * .008, 0, 31), z + 14 * noise(x * .008, z * .008, 0, 32)
+        p, q = px * .94 + pz * .34, -px * .34 + pz * .94
+        row = floor(q / 74); fq = q / 74 - row
+        luck = random.Random(row * 7 + 1); wide, slide = luck.uniform(46, 96), luck.uniform(0, 90)
+        col = floor((p + slide) / wide); fp = (p + slide) / wide - col
+        own = random.Random(row * 131 + col * 17); kind = own.random()
+        c = (.012, .022, .018) if kind < .34 else (.021, .025, .015) if kind < .56 else (.030, .025, .016) if kind < .74 else (.017, .016, .016) if kind < .88 else (.010, .017, .018)
+        c = mul(c, own.uniform(.8, 1.2) * (1 + .10 * noise(x * .05, z * .05, 0, 6)))
+        if kind > .5: c = mul(c, 1 + .12 * sin((p if own.random() < .5 else q) * 1.1))
+        edge = min(min(fq, 1 - fq) * 74, min(fp, 1 - fp) * wide)
+        bush = 2.6 + 1.6 * noise(x * .13, z * .13, 0, 41)
+        c = mix(c, (.0045, .0085, .0085), smoothstep(bush + 1.6, bush, edge) * (.9 if own.random() < .8 else .3))
+    c = mix(c, mul((.0055, .0105, .0105), 1 + .35 * noise(x * .12, z * .12, 0, 5)), wood)
+    # The road comes from the near end of the valley, passes the village and goes on to the hills.
+    turn, far_ = town_at
+    way = turn + spline([(-20.0,), (-15.0,), (-2.2,), (-1.0,), (-7.0,), (-3.0,), (-8.0,)], clamp((r - 200) / 700) * 6)[0] + .25 * sin(r * .045)
+    off = abs((a - way + 180) % 360 - 180) * pi / 180 * r
+    c = mix(c, (.050, .043, .038), smoothstep(5.2, 3.2, off) * .75 * smoothstep(120, 200, r) * (1 - .5 * wood))
+    # A far river, and the near one below the tower. Both hold the last light of the sky.
+    b = (a - MIDDLE + 180) % 360 - 180
+    bed = 655 + 48 * sin(b * .115 + .9) + 20 * sin(b * .29 + 2)
+    water = smoothstep(11, 8.5, abs(r - bed) - 3 * noise(b * .5, 0, 0, 8)) * smoothstep(75, 45, abs(b))
+    water = max(water, smoothstep(15, 11, abs(z - (-170 - .22 * x + 38 * sin(x * .011 + .6)))))
+    shine = exp(-(da / 34) ** 2)
+    c = mix(c, mix((.016, .027, .034), (.170, .078, .036), shine * (.75 + .25 * noise(x * .06, z * .02, 0, 9))), water * .85)
+    glow = exp(-(hypot(x - far_ * cos(turn * pi / 180), z - far_ * sin(turn * pi / 180)) / 42) ** 2)
+    c = add(c, mul((.020, .0065, .0012), glow))
+    return mix(c, (.017, .027, .034), .72 * smoothstep(430, 900, r) * (1 - .55 * water))
+
+
+def valley_rows(first, last, sun, town_at):
+    tone_ = lambda v: int(clamp(srgb((clamp(v / VALLEY_TOP),))[0]) * 255 + .5)
+    out = []
+    for y in range(first, last):
+        r = 5 + 895 * ((y + .5) / VALLEY_H) ** 2.1
+        out.append(bytes(tone_(v) for x in range(VALLEY_W) for v in valley_color(MIDDLE + spread(2 * (x + .5) / VALLEY_W - 1), r, sun, town_at)))
+    return out
 
 
 # Three chains of mountains, painted. Each: radius, height of the highest peak, floor, first and last degree of its picture, seed,
@@ -1696,8 +1753,8 @@ def range_card(k, skyline):
     skyline[0] = skyline[-1] = (skyline[0] + skyline[-2]) / 2
     keep = {i * n // 24 for i in range(25)}
     def split(a, b):
-        # Keeps every corner that stands off a straight line by more than half a dot.
-        at, off = None, .75 / scale_
+        # Keeps every corner that stands off a straight line by about a dot.
+        at, off = None, (.9, .9, 1.5)[k] / scale_
         for i in range(a + 1, b):
             d = abs(skyline[i] - lerp(skyline[a], skyline[b], (i - a) / (b - a)))
             if d > off: at, off = i, d
