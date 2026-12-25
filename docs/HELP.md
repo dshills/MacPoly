@@ -169,7 +169,7 @@ A palette holds a few named colors that materials, painted shapes and characters
 - Click a color to paint with it, or on **Materials** to put it on the selected shapes. Double-click a color to change it everywhere.
 - **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
 - Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
-- Color settings of buildings and other geometry nodes can follow the palette too. Select the object and choose a color with the small palette button beside its color, such as **Walls**. Choose a color by hand or **Stop Following** to let go. **Collect from Project** ties the buildings you already have, and new buildings take colors named Walls, Ground Floor, and Frames and Trim.
+- Color settings of buildings and other geometry nodes can follow the palette too. Select the object and choose a color with the small palette button beside its color, such as **Walls**. Choose a color by hand or **Stop Following** to let go. **Collect from Project** ties the buildings you already have, and new buildings take colors named Walls, Ground Floor, Frames and Trim, Roof, Door, Glass, and Lit Windows.
 - New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette. Hairstyles follow the color Hair, and choosing another hair color lets go of it. Brows follow the hair, unless the palette has a color named Brows.
 - A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
@@ -334,7 +334,7 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 | --- | --- |
 | `E` | Extrude a face region, or extend a selected open boundary in Edge mode |
 | `I` | **Inset** the selected faces. Faces in one plane share a border, or turn on **Each Face** to give every face its own |
-| `⌘B` | **Bevel** selected manifold edges (width + 1–8 segments) |
+| `⌘B` | **Bevel** the selected edges (width and 1–32 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
 | `M` | **Merge** vertices (to Active or Center) |
 | `Delete` / `⌫` | Delete selected domain elements (or dissolve edges via menu) |
