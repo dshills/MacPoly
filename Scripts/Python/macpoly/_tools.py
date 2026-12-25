@@ -1991,6 +1991,72 @@ class Tools:
         """
         return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight, "width": width})
 
+    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
+        """Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+
+        action: What to do
+        bounces: Path tracer maximum bounces for render (1-16, default 6).
+        camera: For source: camera object name or UUID.
+        colors: For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render.
+        denoise: Remove path tracer noise for render (default true).
+        distance: For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
+        draft: For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
+        engine: For render: raster is Quick, pathtracer is Realistic. Default pathtracer.
+        frame: For render, pick and look. Default 0.
+        from_: Node whose result goes in, for connect. For insert: connect only this node to the new one.
+        height: For render. Default follows the width.
+        input: Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
+        layer: For source: view layer name or UUID.
+        look: Ready look
+        materials: Materials of a materialMask.
+        name: Name of a new node, a new name for set, or the name of a source.
+        names: Several nodes for remove, duplicate and mute, instead of node.
+        node: Node name or UUID.
+        nodes: For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
+        objects: Objects of an objectMask, or what the look objectInColor keeps.
+        on: For activate and mute. Default true.
+        operation: Operation type from the operations action, such as glare or colorBalance.
+        path: PNG file to write, for render.
+        picture: For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
+        region: Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+        samples: For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
+        scene: For source: scene name or UUID.
+        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+        transparent: For render: see-through background. Default false.
+        width: For render. Default is the render width of the project.
+        x: Place of the card. For pick: place in the picture, 0 at the left to 1.
+        y: Place of the card. For pick: place in the picture, 0 at the top to 1.
+        """
+        return self._run('composite_graph', {"action": action, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "frame": frame, "from": from_, "height": height, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "region": region, "samples": samples, "scene": scene, "settings": settings, "shutter": shutter, "transparent": transparent, "width": width, "x": x, "y": y})
+
+    def deliver_shots(self, *, action: Literal["create", "run"], aperture_f_stop: float | None = None, bounces: int | None = None, compositing: bool | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, filename: str | None = None, focus_distance: float | None = None, fps: int | None = None, fps_denominator: int | None = None, height: int | None = None, output_directory: str | None = None, path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, resume: bool | None = None, samples: int | None = None, shots: Sequence[Mapping[str, Any]] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, version: str | None = None, width: int | None = None) -> Any:
+        """Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+
+        action: What to do
+        aperture_f_stop: Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+        bounces: Path tracer maximum bounces (1-16, default 6).
+        compositing: false leaves the compositing graph out. true also applies it to EXR files.
+        denoise: Remove path tracer noise (default true).
+        engine: Render engine (default raster).
+        filename: File names with {shot} and {frame}. Default {shot}-{frame}.
+        focus_distance: Focus distance in meters. Defaults to the camera's own, then the project's.
+        fps: Frames per second, or its numerator. Default 24.
+        fps_denominator: Such as 1001. Default 1.
+        height: Default is the render height of the project.
+        output_directory: For create: the folder in which the new folder is made.
+        path: For run: path to the job.json file.
+        quality: Path tracer quality. spp, bounces and denoise still win.
+        resume: For run: continue earlier work. Default false.
+        samples: Raster samples: 1 or 4.
+        shots: For create.
+        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+        spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+        transparent: Transparent background. Default is the setting of the project.
+        version: Name of the output folder. Default Review-01.
+        width: Default is the render width of the project.
+        """
+        return self._run('deliver_shots', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "compositing": compositing, "denoise": denoise, "engine": engine, "filename": filename, "focusDistance": focus_distance, "fps": fps, "fpsDenominator": fps_denominator, "height": height, "outputDirectory": output_directory, "path": path, "quality": quality, "resume": resume, "samples": samples, "shots": shots, "shutter": shutter, "spp": spp, "transparent": transparent, "version": version, "width": width})
+
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
 
@@ -2444,7 +2510,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
@@ -2461,15 +2527,17 @@ class Tools:
         include_base64_image: Return the picture itself (default true).
         output_path: Optional file path to save the rendered PNG.
         quality: Path tracer quality for this picture. spp, bounces and denoise still win.
+        region: Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
         samples: Raster samples: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
+        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
         size: Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background (default false).
         view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
         width: Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "region": region, "samples": samples, "shadingMode": shading_mode, "shutter": shutter, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
@@ -2533,7 +2601,7 @@ class Tools:
         return self._run('export_obj', {"outputPath": output_path, "allowLoss": allow_loss, "object": object, "overwrite": overwrite})
 
     def export_usdz(self, *, output_path: str, allow_loss: Sequence[str] | None = None, include_animation: bool | None = None, overwrite: bool | None = None) -> Any:
-        """Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+        """Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
 
         output_path: Destination .usdz file path.
         allow_loss: Approved loss codes if any (e.g. optics, animation, or all).
@@ -5719,69 +5787,3 @@ class Tools:
 
         """
         return self._run('scene_blender_parity_report', {})
-
-    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
-        """Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
-
-        action: What to do
-        bounces: Path tracer maximum bounces for render (1-16, default 6).
-        camera: For source: camera object name or UUID.
-        colors: For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render.
-        denoise: Remove path tracer noise for render (default true).
-        distance: For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
-        draft: For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
-        engine: For render: raster is Quick, pathtracer is Realistic. Default pathtracer.
-        frame: For render, pick and look. Default 0.
-        from_: Node whose result goes in, for connect. For insert: connect only this node to the new one.
-        height: For render. Default follows the width.
-        input: Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
-        layer: For source: view layer name or UUID.
-        look: Ready look
-        materials: Materials of a materialMask.
-        name: Name of a new node, a new name for set, or the name of a source.
-        names: Several nodes for remove, duplicate and mute, instead of node.
-        node: Node name or UUID.
-        nodes: For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
-        objects: Objects of an objectMask, or what the look objectInColor keeps.
-        on: For activate and mute. Default true.
-        operation: Operation type from the operations action, such as glare or colorBalance.
-        path: PNG file to write, for render.
-        picture: For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
-        region: Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
-        samples: For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
-        scene: For source: scene name or UUID.
-        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
-        transparent: For render: see-through background. Default false.
-        width: For render. Default is the render width of the project.
-        x: Place of the card. For pick: place in the picture, 0 at the left to 1.
-        y: Place of the card. For pick: place in the picture, 0 at the top to 1.
-        """
-        return self._run('composite_graph', {"action": action, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "frame": frame, "from": from_, "height": height, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "region": region, "samples": samples, "scene": scene, "settings": settings, "shutter": shutter, "transparent": transparent, "width": width, "x": x, "y": y})
-
-    def deliver_shots(self, *, action: Literal["create", "run"], aperture_f_stop: float | None = None, bounces: int | None = None, compositing: bool | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, filename: str | None = None, focus_distance: float | None = None, fps: int | None = None, fps_denominator: int | None = None, height: int | None = None, output_directory: str | None = None, path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, resume: bool | None = None, samples: int | None = None, shots: Sequence[Mapping[str, Any]] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, version: str | None = None, width: int | None = None) -> Any:
-        """Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
-
-        action: What to do
-        aperture_f_stop: Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
-        bounces: Path tracer maximum bounces (1-16, default 6).
-        compositing: false leaves the compositing graph out. true also applies it to EXR files.
-        denoise: Remove path tracer noise (default true).
-        engine: Render engine (default raster).
-        filename: File names with {shot} and {frame}. Default {shot}-{frame}.
-        focus_distance: Focus distance in meters. Defaults to the camera's own, then the project's.
-        fps: Frames per second, or its numerator. Default 24.
-        fps_denominator: Such as 1001. Default 1.
-        height: Default is the render height of the project.
-        output_directory: For create: the folder in which the new folder is made.
-        path: For run: path to the job.json file.
-        quality: Path tracer quality. spp, bounces and denoise still win.
-        resume: For run: continue earlier work. Default false.
-        samples: Raster samples: 1 or 4.
-        shots: For create.
-        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
-        spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
-        transparent: Transparent background. Default is the setting of the project.
-        version: Name of the output folder. Default Review-01.
-        width: Default is the render width of the project.
-        """
-        return self._run('deliver_shots', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "compositing": compositing, "denoise": denoise, "engine": engine, "filename": filename, "focusDistance": focus_distance, "fps": fps, "fpsDenominator": fps_denominator, "height": height, "outputDirectory": output_directory, "path": path, "quality": quality, "resume": resume, "samples": samples, "shots": shots, "shutter": shutter, "spp": spp, "transparent": transparent, "version": version, "width": width})
