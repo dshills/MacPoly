@@ -257,8 +257,10 @@ struct HairLayerGrowth {
         // Every lock shows another part of the picture, and a narrow one as many lines as fit it.
         mesh.strip = ((strip + 0.03 + next(0...1) * (0.94 - part)) / count, part / count)
         if !isFree { (mesh.span.start, mesh.span.end) = (from * share, share) }
+        // What leaves a lock on its way has no root of its own to darken.
+        let root = isFree || isUnder ? 0 : layer.depth * next(0.05...0.16)
         mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 && wide > 0.03 ? 0.7 : 1), taper: layer.taper, steps: min(40, max(7, Int(long * 7 + curve.turning * (wide < 0.03 ? 4 : 3.2)))) , slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair,
-                 glow: isFree || isUnder || wide < layer.width * 0.6 ? nil : glow(curve, layer), twist: hand * layer.twist, dark: isFree || isUnder ? 0 : layer.depth * next(0.05...0.16), isFine: wide < layer.width * 0.6 || wide < 0.03)
+                 glow: isFree || isUnder || wide < layer.width * 0.6 ? nil : glow(curve, layer), twist: hand * layer.twist, dark: from > 0 ? 0 : root, isFine: wide < layer.width * 0.6 || wide < 0.03)
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
