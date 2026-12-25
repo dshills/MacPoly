@@ -765,6 +765,8 @@ extension InterfacePicture {
             model.keep(5, of: "Tail")
             try await wait("the bones") { !model.isBusy }
             try expect(model.result?.after == before - 7 && model.gone.count == 7, "five bones of the tail")
+            // Edits of one event would be undone together.
+            try await nextEvent()
             try expect(model.apply() && state.committedSnapshot.skeletons[rig.id]?.joints.count == before - 7, "fewer bones")
             try await nextEvent()
             state.performUndo()

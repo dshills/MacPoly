@@ -70,6 +70,7 @@ public struct BoneReducer {
     /// Moments that differ most, for choosing weights.
     let fitting: [[M]]
     let height: Double, cancelled: @Sendable () -> Bool
+    private let memory = Memory()
 
     static let mostMoments = 6000, mostFitting = 48
 
@@ -300,10 +301,15 @@ public struct BoneReducer {
         let middle = points.reduce(V.zero, +) / Double(points.count)
         // Moving alike counts most. Among bones that all do, the closer one is the better guess for moves that come later.
         let ranked = near.map { other -> (bone: Int, score: Double) in
-            var sum = 0.0
-            for m in fitting { for p in points { sum += simd_distance_squared(m[other].transformPoint(p), m[bone].transformPoint(p)) } }
-            let far = simd_distance(segment(other, to: middle), middle) * 0.04
-            return (other, sum / Double(fitting.count * points.count) + far * far + ease * (above.contains(other) ? 0.5 : 1))
+            let pair = bone * parents.count + other
+            var score = 0.0
+            if let known = memory.unlike[pair] { score = known } else {
+                for m in fitting { for p in points { score += simd_distance_squared(m[other].transformPoint(p), m[bone].transformPoint(p)) } }
+                let far = simd_distance(segment(other, to: middle), middle) * 0.04
+                score = score / Double(fitting.count * points.count) + far * far
+                memory.unlike[pair] = score
+            }
+            return (other, score + ease * (above.contains(other) ? 0.5 : 1))
         }.sorted { ($0.score, $0.bone) < ($1.score, $1.bone) }
         let best = Array(ranked.prefix(5)), total = best.reduce(0) { $0 + 1 / ($1.score * $1.score) }
         let wish = best.map { 1 / ($0.score * $0.score) / total }
@@ -321,6 +327,9 @@ public struct BoneReducer {
     }
 
     // MARK: - Choosing
+
+    /// How differently two bones move does not depend on which others are gone, so it is worked out once.
+    private final class Memory { var unlike = [Int: Double]() }
 
     private struct State {
         var gone = Set<Int>(), heirs = [Int: Heirs]()
@@ -351,12 +360,16 @@ public struct BoneReducer {
         return next
     }
 
-    private func cost(of bone: Int, in state: State, samples: [Int: [Sample]], locked: Set<Int>) throws -> Double {
+    /// How far off the surface gets at the worst point. It stops at `enough`: from there on the bone is too dear anyway, and what it found is the least that it costs.
+    private func cost(of bone: Int, in state: State, samples: [Int: [Sample]], locked: Set<Int>, enough: Double = .infinity) throws -> Double {
         let next = try removing([bone], from: state, samples: samples, locked: locked)
         var touched = samples[bone] ?? []
         for (other, heirs) in state.heirs where heirs.contains(where: { $0.bone == bone && $0.share > 0.01 }) { touched += samples[other] ?? [] }
         var worst = 0.0
-        for sample in touched { if let one = refit(skins[sample.skin], sample.point, heirs: next.heirs, locked: locked) { worst = max(worst, one.error) } }
+        for sample in touched {
+            if let one = refit(skins[sample.skin], sample.point, heirs: next.heirs, locked: locked) { worst = max(worst, one.error) }
+            if worst > enough { break }
+        }
         return worst
     }
 
@@ -374,7 +387,7 @@ public struct BoneReducer {
                 let back = try removing(here.gone.subtracting([bone]), from: State(), samples: samples, locked: locked)
                 for other in pool.subtracting(back.gone).subtracting([bone]).sorted(by: { (prices[$0] ?? 0, $0) < (prices[$1] ?? 0, $1) }) where open(other, back.gone) && !seen.contains(back.gone.union([other])) {
                     guard (prices[other] ?? 0) * 0.5 < next?.price ?? .infinity else { break }
-                    let price = try cost(of: other, in: back, samples: samples, locked: locked)
+                    let price = try cost(of: other, in: back, samples: samples, locked: locked, enough: next?.price ?? .infinity)
                     if price < next?.price ?? .infinity { next = (try removing([other], from: back, samples: samples, locked: locked), price) }
                 }
             }
@@ -429,8 +442,11 @@ public struct BoneReducer {
                 prices.remove(at: i)
                 round += 1
             } else {
-                prices[i].price = max(prices[i].price, try cost(of: prices[i].bone, in: state, samples: samples, locked: locked))
-                prices[i].round = round
+                let rival = prices.indices.lazy.filter { $0 != i }.map { prices[$0].price }.min() ?? .infinity
+                let price = try cost(of: prices[i].bone, in: state, samples: samples, locked: locked, enough: rival)
+                prices[i].price = max(prices[i].price, price)
+                // A price that was cut short is a lower bound and gets another look when its turn comes.
+                if price <= rival { prices[i].round = round }
                 last[prices[i].bone] = prices[i].price
             }
         }
