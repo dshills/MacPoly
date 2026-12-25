@@ -85,6 +85,16 @@ public enum ConstrainedMotion {
     /// that a graph copied from another object, or nodes that work on the posed shape of their own object.
     static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>, sampledJoints: Bool = false,
                                   basePose: Bool = false) -> [DiagnosticItem] {
+        obstacles(snapshot, ids: ids, sampledJoints: sampledJoints, basePose: basePose).map { id, reason in
+            DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
+                message: "Cannot export \(reason) on '\(snapshot.objects[id]?.name ?? "")' as animated TRS.",
+                targetEntity: id.uuidString, suggestedAction: "Export a single evaluated pose.")
+        }
+    }
+
+    /// The objects whose motion a file cannot hold, each with what stands in the way.
+    static func obstacles(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>, sampledJoints: Bool = false,
+                          basePose: Bool = false) -> [(id: ObjectID, reason: String)] {
         let animated = Set(snapshot.clips.values.flatMap { clip in
             clip.actionTargets(in: snapshot).filter(\.isTransformChannel).map(\.objectID)
         })
@@ -125,9 +135,7 @@ public enum ConstrainedMotion {
             } else if basePose, sources.nodesMissPose(id, mesh) {
                 reason = "geometry nodes that change the posed shape"
             } else { return nil }
-            return DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
-                message: "Cannot export \(reason) on '\(obj.name)' as animated TRS.",
-                targetEntity: id.uuidString, suggestedAction: "Export a single evaluated pose.")
+            return (id, reason)
         }
     }
 

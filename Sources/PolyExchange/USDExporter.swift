@@ -54,6 +54,7 @@ public enum USDExporter {
         let shapes: [ObjectID: MeshMotionExport.Samples]
         let materials: [MaterialID: MaterialResource]
         let particles: [ParticleExport.Track]
+        let characters: USDCharacters
     }
 
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
@@ -74,13 +75,44 @@ public enum USDExporter {
         }
         let frame = options.currentPoseFrame ?? (options.includeAnimation ? nil : clip?.startFrame ?? 0)
         let activeClip = frame == nil ? clip : nil
-        let payloadIDs = options.selectedObjectIDs ?? Set(snapshot.objectOrder.filter {
+        var payloadIDs = options.selectedObjectIDs ?? Set(snapshot.objectOrder.filter {
             snapshot.effectiveRenderVisible(objectID: $0)
         })
+        let evaluator = options.evaluator ?? SceneEvaluator()
+        var characters = USDCharacters()
         if frame == nil {
-            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs))
+            // Solved cloth and soft bodies go out as moving points, with their bones already in them.
+            let figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id))
+            var missing = Dictionary(uniqueKeysWithValues: (ConstrainedMotion.obstacles(snapshot, ids: payloadIDs.subtracting(figures))
+                + ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true)).map { ($0.id, $0.reason) })
+            let blocked = ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures))
+                + ConstrainedMotion.unsupportedMotion(snapshot, ids: figures, sampledJoints: true, basePose: true)
+            for (id, reason) in missing { missing[id] = "\(reason) cannot be written as motion. Apply that first, or export a single pose." }
+            do {
+                characters = try USDCharacters(snapshot, ids: figures.subtracting(missing.keys), clip: activeClip, evaluator: evaluator)
+            } catch is CancellationError { return (ExchangeConversionReport(errors: errors), nil) } catch {
+                errors.append(DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "Unable to write the motion of the characters. \(error.localizedDescription)"))
+            }
+            errors += characters.errors
+            losses += characters.losses
+            notes += characters.notes
+            missing.merge(characters.refused) { first, _ in first }
+            // One object that cannot be written does not hold back the others.
+            let drawn = payloadIDs.filter { snapshot.objects[$0]?.kind.meshData != nil }
+            if !missing.isEmpty, drawn.isSubset(of: missing.keys) {
+                errors += blocked + characters.refused.sorted { $0.key < $1.key }.map { id, reason in
+                    DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "‘\(snapshot.objects[id]?.name ?? "")’ cannot be written, because \(reason)", targetEntity: id.uuidString)
+                }
+            } else {
+                payloadIDs.subtract(missing.keys)
+                for (id, reason) in missing.sorted(by: { $0.key < $1.key }) {
+                    guard let name = snapshot.objects[id]?.name else { continue }
+                    losses.append(.init(code: .hierarchy, message: "‘\(name)’ is left out: \(reason)", affectedEntities: [name]))
+                }
+            }
         }
         let frozenSkins = payloadIDs.compactMap { id -> String? in
+            guard characters.figures[id] == nil else { return nil }
             guard let obj = snapshot.objects[id], let mesh = obj.kind.meshData,
                   mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty else { return nil }
             return obj.name
@@ -139,7 +171,6 @@ public enum USDExporter {
                 message: "Unable to bake USD motion. \(error.localizedDescription)"))
             return (ExchangeConversionReport(errors: errors), nil)
         }
-        let evaluator = options.evaluator ?? SceneEvaluator()
         let solved = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
         var packet: RenderPacket
         var shapes = [ObjectID: MeshMotionExport.Samples]()
@@ -214,7 +245,8 @@ public enum USDExporter {
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
-            case .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight: return true
+            case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): return characters.rigs[rig] == nil
+            case .shapeKeyWeight(let id, _): return characters.figures[id] == nil
             default: return false
             }
         }) {
@@ -311,7 +343,7 @@ public enum USDExporter {
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
-                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials, particles: particles))
+                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials, particles: particles, characters: characters))
     }
 
     public static func exportUSDA(
@@ -355,7 +387,7 @@ public enum USDExporter {
         lines.append("    defaultPrim = \"Scene\"")
         lines.append("    metersPerUnit = 1")
         lines.append("    upAxis = \"Y\"")
-        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty || !plan.particles.isEmpty {
+        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty || !plan.particles.isEmpty || !plan.characters.figures.isEmpty {
             let lastFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
             let rate = clip.action?.frameRate.map { String($0.value) } ?? String(clip.fps)
             lines.append("    framesPerSecond = \(rate)")
@@ -483,7 +515,51 @@ public enum USDExporter {
 
         var reserved: Set<String> = ["Materials"]
         let instancerNames = plan.particles.map { uniqueUSDIdentifier($0.name + "_Particles", used: &reserved, fallback: "Particles") }
-        func emitSubtree(parentID: ObjectID?, indent: String, into outLines: inout [String]) {
+        let groups = plan.characters.groups(top: childrenByParent[nil] ?? []) { id in
+            snapshot.objects[id]?.parentID.flatMap { includedObjectIDs.contains($0) ? $0 : nil }
+        }
+        let grouped = Dictionary(uniqueKeysWithValues: groups.enumerated().flatMap { index, group in group.members.map { ($0, index) } })
+        var rigPaths: [SkeletonID: String] = [:]
+        func emitGroup(_ group: USDCharacters.Group, name: String, indent: String, into outLines: inout [String]) {
+            let path = "/Scene/" + name, inner = indent + "    "
+            outLines.append("\(indent)def SkelRoot \"\(name)\"")
+            outLines.append("\(indent){")
+            var usedNames = Set<String>()
+            for rig in group.rigs {
+                let prim = uniqueUSDIdentifier("Skeleton", used: &usedNames, fallback: "Skeleton")
+                rigPaths[rig] = "\(path)/\(prim)"
+                plan.characters.write(rig, prim: prim, path: "\(path)/\(prim)", indent: inner, into: &outLines)
+            }
+            for id in group.members { emitObject(id, used: &usedNames, path: path, indent: inner, into: &outLines) }
+            outLines.append("\(indent)}")
+        }
+        func emitObject(_ oid: ObjectID, used usedNames: inout Set<String>, path: String, indent: String, into outLines: inout [String]) {
+            guard var obj = snapshot.objects[oid] else { return }
+            if !plan.payloadIDs.contains(oid) { obj.kind = .empty }
+            let primName = uniqueUSDIdentifier(obj.name, used: &usedNames, fallback: "Object"), own = "\(path)/\(primName)"
+            let figure = plan.characters.figures[oid]
+            emitObjectPrim(
+                obj: obj,
+                primName: primName,
+                indent: indent,
+                snapshot: snapshot,
+                restPacket: restPacket,
+                instance: figure == nil ? instanceByID[oid] : nil,
+                materialPrimNames: materialPrimNames,
+                pose: plan.pose,
+                clip: plan.clip,
+                samples: plan.motion[oid] ?? [],
+                shape: plan.shapes[oid],
+                emitChildren: { childIndent, childOut in
+                    if let figure, let skeleton = rigPaths[figure.rig] {
+                        plan.characters.write(oid, path: "\(own)/Mesh", skeleton: skeleton, materials: materialPrimNames, indent: childIndent, into: &childOut)
+                    }
+                    emitSubtree(parentID: oid, path: own, indent: childIndent, into: &childOut)
+                },
+                into: &outLines
+            )
+        }
+        func emitSubtree(parentID: ObjectID?, path: String, indent: String, into outLines: inout [String]) {
             let children = childrenByParent[parentID] ?? []
             var usedNames: Set<String> = parentID == nil ? Set(["Materials"] + instancerNames) : ["Mesh", "Camera", "Light"]
             if let parentID, let batches = groups[parentID] {
@@ -499,30 +575,17 @@ public enum USDExporter {
                 }
             }
             for oid in children {
-                guard var obj = snapshot.objects[oid] else { continue }
-                if !plan.payloadIDs.contains(oid) { obj.kind = .empty }
-                let primName = uniqueUSDIdentifier(obj.name, used: &usedNames, fallback: "Object")
-                emitObjectPrim(
-                    obj: obj,
-                    primName: primName,
-                    indent: indent,
-                    snapshot: snapshot,
-                    restPacket: restPacket,
-                    instance: instanceByID[oid],
-                    materialPrimNames: materialPrimNames,
-                    pose: plan.pose,
-                    clip: plan.clip,
-                    samples: plan.motion[oid] ?? [],
-                    shape: plan.shapes[oid],
-                    emitChildren: { childIndent, childOut in
-                        emitSubtree(parentID: oid, indent: childIndent, into: &childOut)
-                    },
-                    into: &outLines
-                )
+                guard parentID == nil, let index = grouped[oid] else {
+                    emitObject(oid, used: &usedNames, path: path, indent: indent, into: &outLines)
+                    continue
+                }
+                // The first member of a group brings the others along.
+                guard groups[index].members.first == oid else { continue }
+                emitGroup(groups[index], name: uniqueUSDIdentifier(groups[index].name, used: &usedNames, fallback: "Armature"), indent: indent, into: &outLines)
             }
         }
 
-        emitSubtree(parentID: nil, indent: "    ", into: &lines)
+        emitSubtree(parentID: nil, path: "/Scene", indent: "    ", into: &lines)
         // Beside the objects, because particles move in the world.
         for (index, track) in plan.particles.enumerated() {
             ParticleExport.write(track, prim: instancerNames[index], prototypes: instancers[index], indent: "    ", into: &lines)
@@ -968,7 +1031,7 @@ public enum USDExporter {
 
     // MARK: - Formatting Helpers
 
-    private static func uniqueUSDIdentifier(_ raw: String, used: inout Set<String>, fallback: String) -> String {
+    static func uniqueUSDIdentifier(_ raw: String, used: inout Set<String>, fallback: String) -> String {
         var cleaned = ""
         for ch in raw {
             if ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_") {
@@ -990,7 +1053,7 @@ public enum USDExporter {
         return candidate
     }
 
-    private static func fmt(_ v: Double) -> String {
+    static func fmt(_ v: Double) -> String {
         if !v.isFinite || abs(v) < 1e-12 { return "0" }
         var text = USDText()
         text.general(v, precision: 15)
