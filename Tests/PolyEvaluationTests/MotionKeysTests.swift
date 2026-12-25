@@ -274,7 +274,8 @@ final class MotionKeysTests: XCTestCase {
                                 kind: try XCTUnwrap(h.doc.objects[h.sword]?.kind))
         let goal = SceneObject(name: "Foot Goal", collectionID: h.doc.rootCollectionID, kind: .empty, constraints: [Self.rule(.surface(.init(gap: 0.1), on: block.id))])
         for object in [block, goal] { h.doc.objects[object.id] = object; h.doc.objectOrder.append(object.id); h.doc.collections[h.doc.rootCollectionID]?.objectIDs.append(object.id) }
-        h.doc.skeletons[h.rig.id]?.ikConstraints = [IKConstraint(name: "Leg", endEffectorJointID: h.hand, chainLength: 2, targetObjectID: goal.id)]
+        let rig = h.rig.id, ankle = h.hand
+        h.doc.skeletons[rig]?.ikConstraints = [IKConstraint(name: "Leg", endEffectorJointID: ankle, chainLength: 2, targetObjectID: goal.id)]
         h.doc.clips[s.clip.id] = s.clip
         h.doc.renderSettings.activeClipID = s.clip.id
         s.doc = h.doc
