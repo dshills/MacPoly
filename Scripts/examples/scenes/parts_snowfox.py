@@ -261,7 +261,8 @@ def tile(m, p, hair, normal, size, white, black, slot, rng):
 
 
 def grow(m, points, faces, field, look, count, rng, slots=(0, 1)):
-    """Spread tiles over a surface. look(p, n) gives None or (hair direction, size, white, black, density, kind)."""
+    """Spread tiles over a surface. look(p, n) gives None or (hair direction, size, white, black, density, kind), and
+    on thin shells also how far above the skin the tufts begin, so that no root comes out on the other side."""
     total, table = 0.0, []
     for f in faces:
         for i in range(1, len(f) - 1):
@@ -302,7 +303,8 @@ def grow(m, points, faces, field, look, count, rng, slots=(0, 1)):
             if taken >= count or any((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 < gap * gap for q in near):
                 rest.append(item); continue
             cells.setdefault(key, []).append(p); taken += 1
-            hair, size, white, black, _, kind = info
+            hair, size, white, black, _, kind = info[:6]
+            if len(info) > 6: p = add(p, mul(n, info[6]))
             tile(m, p, unit(hair), n, size, clamp(white), clamp(black), slots[kind], rng)
         pool = rest
         if taken >= count: break
@@ -664,15 +666,93 @@ def far_snow(W, sun, seed=11):
     return light
 
 
+VIEW = -.125                                             # the camera looks this way, .135 to each side
+BOUNCE = (1.54985, 1.19292, 1.00998), (0.97608, 0.79699, 0.70756)     # the sky picture's light: mean of the lower half, and on what faces the camera
+
+
+def around(a, b): return abs((a - b + pi) % tau - pi)
+def outside(a): return smoothstep(.155, .26, around(a, VIEW))      # 0 in the camera's picture, 1 where only turned views look
+
+
+def evening(W, sun, seed=5):
+    """The same evening beside the camera's picture: warm trunks and spots of golden light between the trees, fewer and
+    fainter away from the sun. For every column a glow, the trunks (share, color) and the spots (elevation, reach, light)."""
+    rng = random.Random(seed)
+    angle = [atan2(cos(p), -sin(p)) for p in (((x + .5) / W - .5) * tau for x in range(W))]
+    def column(a): return (atan2(-cos(a), sin(a)) / tau + .5) * W
+    def near(a): return .05 + .95 * exp(-max(0, around(a, sun) - .25) / .75)
+    glow = [outside(a) * near(a) * smoothstep(-.35, .45, fbm(cos(a) / .11, sin(a) / .11, 4, 2, seed)) for a in angle]
+    trunks, spots = [[] for _ in angle], [[] for _ in angle]
+    for i in range(100):
+        a, half = (i + rng.random()) / 100 * tau - pi, rng.uniform(.005, .017)
+        share, color = rng.uniform(.25, .72) * near(a) * outside(a), mix((.44, .21, .10), (.27, .18, .14), rng.random())
+        x0, w, lean, foot = column(a), half * W / tau, rng.uniform(-1.1, 1.1) * .06 / half * .17, rng.uniform(-.016, .003)
+        for x in range(int(x0 - w * 3.6), int(x0 + w * 3.6) + 1): trunks[x % W].append((share, (x + .5 - x0) / w, lean, foot, color))
+    for _ in range(330):                                 # the light comes through in gaps, a few spots at each
+        a, e = rng.uniform(-pi, pi), rng.uniform(.012, .105)
+        if rng.random() > near(a): continue
+        for _ in range(rng.choice((1, 2, 3, 4))):
+            b, up, r = a + rng.gauss(0, .020), max(.008, e + rng.gauss(0, .014)), rng.uniform(.0050, .0125)
+            light = mul(mix((1.5, .80, .36), (1.4, 1.10, .75), rng.random() ** 1.5), rng.uniform(.07, .24) * (.45 + .55 * near(a)) * outside(b))
+            x0, w = column(b), r * W / tau
+            for x in range(int(x0 - w * 1.2), int(x0 + w * 1.2) + 1): spots[x % W].append((up, r, ((x + .5 - x0) / w) ** 2, light))
+    def light(x, e, c):
+        up = smoothstep(-.020, .004, e) * smoothstep(.150, .085, e)
+        if up <= 0: return c
+        c = add(c, mul((.085, .038, .010), glow[x] * up))
+        for share, q, lean, foot, color in trunks[x]:
+            c = mix(c, color, share * up * smoothstep(foot - .008, foot + .010, e) * exp(-abs((q - lean * e / .1) * (1 + 3.5 * max(0, e))) ** 3))
+        for at, r, q, color in spots[x]:
+            d = sqrt(q + ((e - at) / r) ** 2)
+            if d < 1.15: c = add(c, mul(color, smoothstep(1.15, .82, d) * (.72 + .28 * min(1, d) ** 3)))
+        return c
+    return light
+
+
+def balance(rows):
+    """Keep the light that the picture throws at the fox as it is: what was painted elsewhere is taken from the deep
+    snow, which the real snow hides. Two bands of it, because there are two values to keep."""
+    H, W = len(rows), len(rows[0])
+    bands = lambda e: (smoothstep(-.22, -.40, e) * smoothstep(-1.0, -.8, e), smoothstep(-.8, -1.0, e))
+    share = [outside(atan2(cos(p), -sin(p))) for p in (((x // 16 * 16 + 8) / W - .5) * tau for x in range(W))]      # only where something was painted
+    have, gain, sizes = [[0.0] * 3, [0.0] * 3], [[0.0] * 2, [0.0] * 2], [0.0, 0.0]
+    faces = [max(0, sin(((x + .5) / W - .5) * tau)) for x in range(W)]
+    for y, row in enumerate(rows):
+        e = pi / 2 - (y + .5) / H * pi
+        for x in range(0, W, 4):
+            for i, k in enumerate((cos(e) * (e < 0), cos(e) ** 2 * faces[x])):
+                if not k: continue
+                sizes[i] += k
+                for c in range(3): have[i][c] += row[x][c] * k
+                for j, b in enumerate(bands(e)): gain[i][j] += b * k * share[x]
+    (a, b), (c, d) = ([v / sizes[i] for v in gain[i]] for i in (0, 1))
+    miss = [[BOUNCE[i][k] - have[i][k] / sizes[i] for k in range(3)] for i in (0, 1)]
+    more = [((miss[0][k] * d - miss[1][k] * b) / (a * d - b * c), (miss[1][k] * a - miss[0][k] * c) / (a * d - b * c)) for k in range(3)]
+    for y, row in enumerate(rows):
+        p, q = bands(pi / 2 - (y + .5) / H * pi)
+        if p or q: rows[y] = [tuple(v + (p * m[0] + q * m[1]) * t for v, m in zip(c, more)) for c, t in zip(row, share)]
+    return rows
+
+
 def panorama(eye, forest, trees, bark, W=3584):
     """The whole view around `eye`, as rows of light from the zenith down. Trees: (mesh, position, turn, scale)."""
     H, high, wide = W // 2, len(forest), len(forest[0])
     centre, radius, tall = (.3, 1.0), 14, .30            # the forest is painted for a round wall of this size
     turns = [wall_angle((x + .5) / wide) for x in range(wide)]
     levels = [wall_height(1 - (y + .5) / high) for y in range(high)]
-    # To the sides the painting is stretched, so its rows are softened there. In front it stays as it is.
-    side = [smoothstep(.40, .85, abs(a)) for a in turns]
-    soft = [[tuple(sum(forest[clamp(y + d, 0, high - 1)][x][k] for d in range(-20, 21, 4)) / 11 for k in range(3)) if side[x] else (0, 0, 0) for x in range(wide)] for y in range(high)]
+    # To the sides the painting is stretched, and the uneven edges of its pines (one wave in 20 rows) would become level
+    # stripes. Three even blurs over 21 rows take them out. In front the painting stays as it is.
+    side = [smoothstep(.24, .50, abs(a + .17)) for a in turns]
+    soft = forest
+    for _ in range(3):
+        sums = [[sum(soft[clamp(d, 0, high - 1)][x][k] for d in range(-10, 11)) for k in range(3)] for x in range(wide)]
+        done = []
+        for y in range(high):
+            done.append([tuple(v / 21 for v in q) for q in sums])
+            new, old = soft[min(high - 1, y + 11)], soft[max(0, y - 10)]
+            for q, n, o in zip(sums, new, old):
+                for k in range(3): q[k] += n[k] - o[k]
+        soft = done
     forest = [[mix(forest[y][x], soft[y][x], side[x]) if side[x] else forest[y][x] for x in range(wide)] for y in range(high)]
     def place(values, v, up):
         """Where v lies between sorted values, as a fraction of an index."""
@@ -693,7 +773,13 @@ def panorama(eye, forest, trees, bark, W=3584):
         far = -b + sqrt(b * b - ox * ox - oz * oz + radius * radius)
         columns.append((dx, dz, far, place(turns, atan2(ox + far * dx, -(oz + far * dz)), True)))
     lamps = [(unit((.12, .94, .32)), (1.7, 1.67, 1.6)), (unit((.72, .62, .50)), (1.3, 1.15, .95)), (unit((-.72, .62, -.44)), (.70, .85, 1.05))]
-    rows, drifts = [], far_snow(W, -.27)
+    rows, drifts, warm = [], far_snow(W, -.27), evening(W, -.27)
+    rng, seen_at = random.Random(8), [atan2(c[0], -c[1]) for c in columns]
+    beside = [outside(a) for a in seen_at]
+    # Beside the camera's picture the sunlight lies on the far snow in patches, and turns to the color of the real snow
+    # where that ends, so that its edge does not show.
+    wave = [.0065 * fbm(cos(a) / .13, sin(a) / .13, 2, 3, 31) for a in seen_at]
+    patch = [smoothstep(-.25, .35, fbm(cos(a) / .17, sin(a) / .17, 6, 3, 32)) for a in seen_at]
     for y in range(H):
         e = pi / 2 - (y + .5) / H * pi
         step = 1 if -.07 < e < .16 else 16
@@ -712,10 +798,49 @@ def panorama(eye, forest, trees, bark, W=3584):
                 top = mix((.095, .10, .11), (.06, .065, .075), smoothstep(.2, .8, d[1]))
                 for way, light in lamps: top = add(top, mul(light, max(0, dot(way, d)) ** 12))
                 c = mix(c, top, above)
+            if step == 1 and beside[x]: c = warm(x, e, c)
             if step == 1 and e < .03 and below < 1: c = drifts(x, e, c)
-            if below > 0: c = mix(c, mix(SHADE, SUNLIT, lit), below)
+            if below > 0:
+                ground, at = mix(SHADE, SUNLIT, lit), min(W - 1, x + step // 2)
+                if beside[at] and e > -.24:
+                    low = e + wave[at] * smoothstep(-.069, -.052, e)
+                    near = mix((1.02, 1.0, 1.08), (1.42, 1.16, 1.04), patch[at] * smoothstep(-.0695, -.055, e))
+                    near = mix(near, SUNLIT, smoothstep(-.10, -.22, e))
+                    ground = mix(ground, mix(mix(SHADE, (.60, .64, .76), smoothstep(-.040, -.050, low)), near, smoothstep(-.043, -.067, low)), beside[at])
+                c = mix(c, ground, below)
+            if step == 1 and beside[x]: c = mul(c, 1 + .010 * beside[x] * (rng.random() - .5))      # a little noise against steps in the 8 bits
             row += [c] * step
         rows.append(row[:W])
+    def heap(a, at, base, half):
+        """Height of the snow heaped around a trunk beside the camera's picture."""
+        d = (a - at) / half
+        return base + .0068 * exp(-(d / 2.3) ** 2) + .0022 * exp(-((d - .75) / .55) ** 2) + .0012 * exp(-((d + .9) / .45) ** 2) + .0014 * exp(-((d - 2.6) / .9) ** 2)
+    feet = []
+    for m, at, turn, k in trees:
+        a, far = atan2(at[0] - eye[0], eye[2] - at[2]), hypot(at[0] - eye[0], at[2] - eye[2])
+        if outside(a) < 1: continue
+        base = atan2(at[1] - eye[1], far)
+        half = max(hypot(p[0], p[2]) for p in m.points if p[1] < .3) * k / far
+        feet.append((a, base, half))
+        to_sun = 1 if ((-.27 - a + pi) % tau - pi) > 0 else -1
+        x0 = int((atan2(-cos(a), sin(a)) / tau + .5) * W)
+        for y in range(H):
+            e = pi / 2 - (y + .5) / H * pi
+            if not -.07 < e < -.02: continue
+            for x in range(x0 - 60, x0 + 61):
+                d = (x + .5 - ((atan2(-cos(a), sin(a)) / tau + .5) * W)) / W * tau
+                c, top = rows[y][x % W], heap(a + d, a, base, half)
+                deep = top - e
+                cover = smoothstep(-.0010, .0014, deep) * exp(-(d / (half * 3.6)) ** 4) * smoothstep(.0170, .0040, deep)
+                if cover > 0:                           # the heap: warm on the sun's side, blue on the other
+                    lit = smoothstep(-1.4, 2.4, d / half * to_sun) * smoothstep(.0110, .0010, deep)
+                    c = mix(c, mix((.56, .61, .75), (.98, .84, .76), lit), cover * .9)
+                    c = mul(c, 1 - .34 * exp(-(d / (half * 1.05)) ** 4) * exp(-max(0, deep) / .0016))
+                # The trunk's own shadow, dark at the foot and wider and paler away from the sun.
+                away = clamp((base + .0050 - e) / .021, 0, 1)
+                q = (d + to_sun * (away * .062 + half * .5)) / (half * (1.0 + 1.6 * away))
+                shade = .80 * exp(-q * q) * smoothstep(-.0010, .0016, deep) * (1 - away) ** .9
+                rows[y][x % W] = mix(c, (c[0] * .42, c[1] * .50, c[2] * .66), shade)
     fine = 3                                            # the birches are drawn three times finer
     ink = {}
     for m, at, turn, k in trees:
@@ -725,6 +850,7 @@ def panorama(eye, forest, trees, bark, W=3584):
             n = cross(sub(points[f[1]], points[f[0]]), sub(points[f[2]], points[f[0]]))
             for i in f: normals[i] = add(normals[i], n)
         base = atan2(at[1] - eye[1], hypot(at[0] - eye[0], at[2] - eye[2]))
+        stands = next((f for f in feet if around(f[0], atan2(at[0] - eye[0], eye[2] - at[2])) < 1e-6), None)
         seen = [((atan2(p[2], p[0]) / tau + .5) * W * fine, (.5 - atan2(p[1], hypot(p[0], p[2])) / pi) * H * fine, length(p)) for p in points]
         for f, uv in zip(m.faces, m.uv):
             for q in ((0, 1, 2), (0, 2, 3)):
@@ -749,13 +875,17 @@ def panorama(eye, forest, trees, bark, W=3584):
                         light = add(mul((.66, .68, .72), .35 + .65 * max(0, side)), mul((1, .6, .32), glow))
                         foot = smoothstep(base + .0005, base + .0035, pi / 2 - Y / (H * fine) * pi + .0012 * side)     # it sinks into a small heap of snow
                         color = tuple(p_ * q_ for p_, q_ in zip(bark(U, V), light))
+                        if stands:                      # beside the camera's picture the heap can be seen, and the trunk darkens toward it
+                            up = pi / 2 - Y / (H * fine) * pi - heap(atan2(way[0], -way[2]), stands[0], base, stands[2])
+                            if up > -.0008: ink[x, y] = (z, mul(color, .55 + .45 * smoothstep(0, .012, up)))
+                            continue
                         if foot > 0: ink[x, y] = (z, mix(mul(SHADE, 1.10), color, foot))
     drawn = {}
     for (x, y), (_, c) in ink.items(): drawn.setdefault((x // fine % W, y // fine), []).append(c)
     for (x, y), found in drawn.items():
         share = len(found) / fine ** 2
         rows[y][x] = mix(rows[y][x], mul(tuple(sum(c[k] for c in found) for k in range(3)), 1 / len(found)), min(1, share))
-    return rows
+    return balance(rows)
 
 
 def sky_file(path, rows):
