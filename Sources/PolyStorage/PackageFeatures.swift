@@ -59,6 +59,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
+    case tintDepth = "tint-depth.v1"
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
     case particles = "particles.v1"
@@ -82,7 +83,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -121,6 +122,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .outfits: return "Keep clothes adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
+        case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
         case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
@@ -372,6 +374,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
+        if snapshot.materials.values.contains(where: { $0.tintDepth != 0 }) { features.append(.tintDepth) }
         if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         // Groups of the library can need a newer version even when no object uses them.

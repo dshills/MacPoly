@@ -1375,6 +1375,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(mat.volumeDensity)
                 feedDouble(mat.hairRoughness)
             }
+            if mat.tintDepth != 0 {
+                feedTag("tint depth")
+                feedDouble(mat.tintDepth)
+            }
             if let link = mat.colorLink {
                 feedTag("color link \(link.material.uuidString)")
                 feedDouble(link.shade)
