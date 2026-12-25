@@ -3,6 +3,60 @@
   "tools" : [
     {
       "changes" : true,
+      "name" : "rig_reduce_bones",
+      "settings" : {
+        "properties" : {
+          "limits" : {
+            "description" : "MacPoly picks the bones that show the least until each group is small enough.",
+            "items" : {
+              "properties" : {
+                "atMost" : {
+                  "description" : "How many of them may stay, from 0.",
+                  "type" : "integer"
+                },
+                "bones" : {
+                  "description" : "A chain or group of bones.",
+                  "items" : {
+                    "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "bones",
+                "atMost"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "preview" : {
+            "description" : "Only say what would happen. Default false.",
+            "type" : "boolean"
+          },
+          "remove" : {
+            "description" : "Exactly these bones go.",
+            "items" : {
+              "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "skeleton" : {
+            "description" : "Armature name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones."
+    },
+    {
+      "changes" : true,
       "name" : "cad_link_load",
       "settings" : {
         "properties" : {
@@ -4513,60 +4567,6 @@
         "type" : "object"
       },
       "summary" : "Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points."
-    },
-    {
-      "changes" : true,
-      "name" : "rig_reduce_bones",
-      "settings" : {
-        "properties" : {
-          "limits" : {
-            "description" : "MacPoly picks the bones that show the least until each group is small enough.",
-            "items" : {
-              "properties" : {
-                "atMost" : {
-                  "description" : "How many of them may stay, from 0.",
-                  "type" : "integer"
-                },
-                "bones" : {
-                  "description" : "A chain or group of bones.",
-                  "items" : {
-                    "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
-                    "type" : "string"
-                  },
-                  "type" : "array"
-                }
-              },
-              "required" : [
-                "bones",
-                "atMost"
-              ],
-              "type" : "object"
-            },
-            "type" : "array"
-          },
-          "preview" : {
-            "description" : "Only say what would happen. Default false.",
-            "type" : "boolean"
-          },
-          "remove" : {
-            "description" : "Exactly these bones go.",
-            "items" : {
-              "description" : "Name, UUID, or a pattern such as \"Skirt *\".",
-              "type" : "string"
-            },
-            "type" : "array"
-          },
-          "skeleton" : {
-            "description" : "Armature name or UUID.",
-            "type" : "string"
-          }
-        },
-        "required" : [
-          "skeleton"
-        ],
-        "type" : "object"
-      },
-      "summary" : "Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones."
     },
     {
       "changes" : true,
