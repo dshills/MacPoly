@@ -135,7 +135,7 @@ extension InterfacePicture {
                 InterfaceSnapshots.isReady = { [weak controller] in
                     let shown = controller?.window?.contentView.map(canvases) ?? []
                     return !shown.isEmpty && shown.allSatisfy { canvas in
-                        canvas.renderer.isSettled || canvas.renderer.currentPacket.map { !canvas.renderer.showsStage(for: $0) } == true
+                        canvas.renderer.isSettled || canvas.renderer.currentPacket.map { !canvas.renderer.refines($0) } == true
                     }
                 }
             }
