@@ -48,7 +48,8 @@ final class CanvasClickTests: XCTestCase {
     func testAnObjectInFrontOfTheOutlineTakesTheClick() throws {
         for perspective in [true, false] {
             var scene = DocumentSnapshot.makeEmpty()
-            let eye = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 0, 10]),
+            // From the side and above, so that no edge covers another.
+            let eye = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: CameraMath.cameraWorldTransform(eye: [4, 3, 9], target: .zero),
                                   kind: .camera(perspective ? CameraData() : CameraData(projection: .orthographic(width: 6))))
             scene = try DocumentReducer.apply(command: .addObject(object: eye), to: scene, selection: SelectionState()).get().snapshot
             scene.renderSettings.activeCameraID = eye.id
@@ -71,6 +72,19 @@ final class CanvasClickTests: XCTestCase {
             XCTAssertNil(box.click(at: try XCTUnwrap(view.point([0.2, 0.3, 0])), view) { asked = true; return nil })
             XCTAssertFalse(asked, "Far from the outline nobody looks for objects.")
         }
+    }
+
+    /// Seen flat and straight on, the front edges cover the back ones. A wall inside the box is in front of the back edge, but behind the front one.
+    func testTheNearestOfTwoEdgesCounts() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let eye = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 0, 10]), kind: .camera(CameraData(projection: .orthographic(width: 6))))
+        scene = try DocumentReducer.apply(command: .addObject(object: eye), to: scene, selection: SelectionState()).get().snapshot
+        scene.renderSettings.activeCameraID = eye.id
+        let camera = SceneEvaluator().evaluate(snapshot: scene, clipID: nil, frame: 0).activeCamera
+        let view = VolumeView(viewProjection: camera.viewProjMatrix, size: [800, 600]), box = VolumeBox(world: matrix_identity_double4x4, size: [2, 2, 2])
+        let point = try XCTUnwrap(view.point([1, 0.3, -1]))
+        XCTAssertNotNil(box.click(at: point, view) { [1, 0.3, 0] }, "The front edge is nearer than the wall.")
+        XCTAssertNil(box.click(at: point, view) { [1, 0.3, 1.1] }, "The wall is nearer than both.")
     }
 
     /// The Select tool once had a click of its own that knew only the model, so joints and smoke could not be selected with it.
