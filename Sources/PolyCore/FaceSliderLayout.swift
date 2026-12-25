@@ -17,7 +17,7 @@ public struct FaceSliderLayout {
 
     public static let gap = 6.0
     /// The bars above and below take room in height, and the tall panels at the sides take room in width.
-    private let above: [Box], below: [Box], left: Double, right: [Box], canvas: SIMD2<Double>
+    private let above: [Box], below: [Box], left: Double, leftPanels: [Box], right: [Box], canvas: SIMD2<Double>
 
     public init(canvas: SIMD2<Double>, panels: [Box]) {
         self.canvas = canvas
@@ -25,7 +25,8 @@ public struct FaceSliderLayout {
         above = flat.filter { $0.center.y < canvas.y / 2 }
         below = flat.filter { $0.center.y >= canvas.y / 2 }
         right = tall.filter { $0.center.x >= canvas.x / 2 }
-        left = (tall.filter { $0.center.x < canvas.x / 2 }.map(\.high.x).max() ?? 0) + Self.gap
+        leftPanels = tall.filter { $0.center.x < canvas.x / 2 }
+        left = (leftPanels.map(\.high.x).max() ?? 0) + Self.gap
     }
 
     /// Where the sliders go. While they are arranged by hand they only step aside together, so that each stays under the pointer.
@@ -46,6 +47,74 @@ public struct FaceSliderLayout {
             shift += over
         }
         return placed.map(\.center)
+    }
+
+    /// What the sliders should leave in sight. `face` counts most, and `parts` are the boxes around all parts of the figure.
+    public struct Figure: Sendable, Equatable {
+        public var face: Box, parts: [Box]
+        public init(face: Box, parts: [Box]) { self.face = face; self.parts = parts }
+
+        public func moved(by way: SIMD2<Double>) -> Figure {
+            func moved(_ box: Box) -> Box { Box(center: box.center + way, size: box.size) }
+            return Figure(face: moved(face), parts: parts.map(moved))
+        }
+    }
+
+    /// Beside a figure that is far away the sliders would lie on it. Then they stand together at the nearest place where they hide the least,
+    /// in one column or in two.
+    public func places(_ sliders: [Box], beside figure: Figure) -> [SIMD2<Double>] {
+        let usual = places(sliders)
+        guard !sliders.isEmpty, sliders.count <= 12 else { return usual }
+        let crowded = sliders.indices.contains { i in sliders.indices.contains { $0 > i && sliders[i].meets(sliders[$0]) } }
+        let now = zip(sliders, usual).map { Box(center: $1, size: $0.size) }
+        guard crowded || hidden(now, [figure.face]) > hidden(sliders, [figure.face]) + 1 else { return usual }
+
+        let order = sliders.indices.sorted { (sliders[$0].center.y, $0) < (sliders[$1].center.y, $1) }, wish = sliders.reduce(SIMD2.zero) { $0 + $1.center } / Double(sliders.count)
+        let things = figure.parts + [figure.face], panels = above + below + right + leftPanels
+        func cost(_ boxes: [Box], _ way: Double) -> Double { 2 * way + hidden(boxes, figure.parts) + 4 * hidden(boxes, [figure.face]) }
+        var best = usual, least = cost(now, simd_distance(now.reduce(SIMD2.zero) { $0 + $1.center } / Double(now.count), wish))
+        for count in 1...min(2, sliders.count) {
+            let long = (order.count + count - 1) / count, columns = stride(from: 0, to: order.count, by: long).map { Array(order[$0..<min($0 + long, order.count)]) }
+            let widths = columns.map { $0.map { sliders[$0].size.x }.max()! }, wide = widths.reduce(-Self.gap) { $0 + $1 + Self.gap }
+            let high = columns.map { $0.reduce(-Self.gap) { $0 + sliders[$1].size.y + Self.gap } }.max()!, size = SIMD2(wide, high), start = wish - size / 2
+            // The corners that touch something are enough: every best place lies against the figure, a panel, an edge, or where the sliders want to be.
+            var xs = [start.x, Self.gap, canvas.x - Self.gap - wide], ys = [start.y, Self.gap, canvas.y - Self.gap - high]
+            for box in things + panels {
+                xs += [box.high.x + Self.gap, box.low.x - Self.gap - wide]
+                ys += [box.high.y + Self.gap, box.low.y - Self.gap - high]
+            }
+            xs = Set(xs).filter { $0 >= 0 && $0 + wide <= canvas.x }.sorted()
+            ys = Set(ys).filter { $0 >= 0 && $0 + high <= canvas.y }.sorted()
+            for x in xs {
+                for y in ys {
+                    let way = simd_distance(SIMD2(x, y), start)
+                    guard 2 * way < least else { continue }
+                    var boxes = sliders, left = x
+                    for (column, width) in zip(columns, widths) {
+                        var top = y
+                        for i in column {
+                            boxes[i].center = [left + width / 2, top + sliders[i].size.y / 2]
+                            top += sliders[i].size.y + Self.gap
+                        }
+                        left += width + Self.gap
+                    }
+                    guard !boxes.contains(where: { box in panels.contains(where: box.meets) }) else { continue }
+                    let price = cost(boxes, way)
+                    if price < least { least = price; best = boxes.map(\.center) }
+                }
+            }
+        }
+        return best
+    }
+
+    /// How much of the figure lies under the sliders, in square points.
+    private func hidden(_ sliders: [Box], _ parts: [Box]) -> Double {
+        sliders.reduce(0) { sum, slider in
+            parts.reduce(sum) { sum, part in
+                let size = simd_min(slider.high, part.high) - simd_max(slider.low, part.low)
+                return size.x > 0 && size.y > 0 ? sum + size.x * size.y : sum
+            }
+        }
     }
 
     private func spread(_ boxes: [Box]) -> [Box] {

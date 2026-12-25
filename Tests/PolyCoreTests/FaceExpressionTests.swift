@@ -62,6 +62,29 @@ final class FaceExpressionTests: XCTestCase {
         }
     }
 
+    /// Brows that dip toward the nose look angry, and a new figure should look friendly.
+    func testTheFaceIsFriendlyAtRestAndSmilesWithTheEyes() throws {
+        for build in CharacterBody.Build.allCases {
+            for detail in [CharacterBody.Detail.lowPoly, .medium] {
+                let body = CharacterBody(build, detail: detail), made = try body.make(name: "Test"), u = body.height * body.head, chin = body.height * (1 - body.head), note = "\(build) \(detail)"
+                let rest = places(made, [:]), brow = points(made, .brows).filter { rest[$0]!.x > 0 }.map { rest[$0]! }
+                func level(_ part: [SIMD3<Double>]) -> Double { (part.map(\.y).max()! + part.map(\.y).min()!) / 2 }
+                let near = brow.map(\.x).min()!, far = brow.map(\.x).max()!, inner = brow.filter { $0.x < near + u * 0.03 }, outer = brow.filter { $0.x > far - u * 0.03 }
+                XCTAssertGreaterThan(level(inner), level(outer) - u * 0.004, note)
+                // Raised brows stay clear of the hair.
+                let up = places(made, [.browInnerUp: 1, .browOuterUpLeft: 1, .browOuterUpRight: 1]), top = points(made, .brows).map { up[$0]!.y }.max()!
+                if detail == .lowPoly { XCTAssertLessThan(top, chin + u * (0.55 - 0.018), note); continue }
+                let lips = points(made, .lips), corner = rest[lips.max { rest[$0]!.x < rest[$1]!.x }!]!, middle = lips.map { rest[$0]! }.filter { abs($0.x) < u * 0.02 }
+                XCTAssertGreaterThan(corner.y, level(middle) + u * 0.002, note)
+                // The lower lid and the cheek take part in a smile.
+                let smile = made.expressions.first { $0.expression == .mouthSmileLeft }!.deltas
+                func lift(_ x: Double, _ y: Double) -> Double { smile.filter { let p = rest[$0.key]!; return p.z > 0 && simd_distance(SIMD2(p.x, p.y), SIMD2(x * u, chin + y * u)) < u * 0.03 }.map(\.value.y).max() ?? 0 }
+                XCTAssertGreaterThan(lift(0.142, 0.470), u * 0.004, note)
+                XCTAssertGreaterThan(lift(0.160, 0.360), u * 0.010, note)
+            }
+        }
+    }
+
     /// Lids that meet hide the ball: seen from the front, nothing of the eye is nearer than the skin.
     func testClosedLidsHideTheEye() throws {
         for detail in [CharacterBody.Detail.medium, .high] {
