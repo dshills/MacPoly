@@ -64,6 +64,159 @@ def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), til
     return name
 
 
+def save_png(path, rows, wide, color):
+    """Write rows (each with a leading zero byte) as a PNG. Every row takes the filter that packs it best; the pixels stay exactly the same."""
+    step = 3 if color == 2 else 1
+    last, out = bytes(len(rows[0]) - 1), []
+    for row in rows:
+        now = bytes(row[1:])
+        left = bytes(step) + now[:-step]
+        corner = bytes(step) + last[:-step]
+        def paeth(a, b, c):
+            p = a + b - c
+            x, y, z = abs(p - a), abs(p - b), abs(p - c)
+            return a if x <= y and x <= z else b if y <= z else c
+        tries = [now, bytes((v - a) & 255 for v, a in zip(now, left)), bytes((v - b) & 255 for v, b in zip(now, last)),
+                 bytes((v - (a + b) // 2) & 255 for v, a, b in zip(now, left, last)), bytes((v - paeth(a, b, c)) & 255 for v, a, b, c in zip(now, left, last, corner))]
+        k = min(range(5), key=lambda k: sum(min(v, 256 - v) for v in tries[k]))
+        out.append(bytes([k]) + tries[k])
+        last = now
+    part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", wide, len(rows), 8, color, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"".join(out), 9)) + part(b"IEND", b""))
+
+
+# ---- The misty distance ----------------------------------------------------
+# The picture is painted as the explorer's camera sees it: across by compass angle, up by slope. Most of it serves the part in view.
+VIEW = ((-96, 0.0), (-46, .10), (6, .90), (101, 1.0))
+SLOPE0, SLOPE1 = -.11, .37
+VEILS = ((.56, 1.3, .16), (.68, 2.2, .26), (.80, 3.6, .34), (.92, 5.5, .46))  # how far toward the wall, how high, how thick
+MIST_LIGHT = 1.25
+
+
+def across(turn):
+    for (a, u), (b, v) in zip(VIEW, VIEW[1:]):
+        if turn <= b: break
+    return clamp(lerp(u, v, (turn - a) / (b - a)))
+
+
+def turn_at(u):
+    for (a, x), (b, y) in zip(VIEW, VIEW[1:]):
+        if u <= y: break
+    return lerp(a, b, (u - x) / (y - x))
+
+
+def mist_color(turn, up, glow):
+    """Air alone: gold behind the arch, then moss gold, then cool green to the sides."""
+    dx, dy = turn - glow[0], up - glow[1]
+    core, wide = exp(-(dx / 5.5) ** 2 - (dy / 6.5) ** 2), exp(-(dx / 15) ** 2 - (dy / 17) ** 2)
+    c = mix((.100, .215, .200), (.40, .43, .20), wide)
+    c = mix(c, (1.12, .74, .27), core)
+    return mul(c, 1 - .28 * smoothstep(9, 21, up)), core, wide
+
+
+def forest_far(glow, wide=720, high=208):
+    """Four layers of trunks, crowns and hills, each paler and softer than the one before it."""
+    rng = random.Random(27)
+    layers = []
+    #   spacing, trunk width, strength, softness, hill, crown from, leaf size (all in degrees of view)
+    for spacing, width, strong, soft, hill, crown, leafy in ((2.3, .42, .24, .22, 1.7, 9.0, .62), (4.4, .78, .40, .15, 1.3, 10.5, .40), (8.5, 1.35, .60, .10, .9, 12.0, .27), (15, 2.3, .78, .08, .4, 13.5, .20)):
+        trunks, at = [], -100.0
+        while at < 104:
+            at += spacing * rng.uniform(.45, 1.6)
+            if width > 1 and abs(at - glow[0]) < 2.6: continue  # the opening stays light
+            trunks.append((at, width * rng.uniform(.55, 1.35), rng.uniform(-.09, .09), rng.uniform(0, 99), rng.uniform(5, 13), rng.choice((-1, 1)) * rng.uniform(.28, .62)))
+        layers.append((trunks, width, strong, soft, hill, crown, leafy))
+    turns = [turn_at((i + .5) / wide) for i in range(wide)]
+    # Which trunks can touch a column at all.
+    near = [[[q for q in trunks if abs(q[0] - a) < 2.5 * width + 13 * .62 + 2.2] for a in turns] for trunks, width, *_ in layers]
+    hills = [[hill + .9 * noise(a * .16, 3.3 * k, 0, 5) + .35 * noise(a * .7, 7.1 * k, 0, 6) for a in turns] for k, (_, _, _, _, hill, _, _) in enumerate(layers)]
+    rows = []
+    for j in range(high):
+        up = atan2(lerp(SLOPE1, SLOPE0, (j + .5) / high), 1) * 180 / pi
+        bends = [[(at + lean * up + .30 * width * noise(up * .33, seed), w * (.5 - .010 * max(0, up)) + .55 * w * exp(-max(0, up - 1.0) * .9), at + lean * fork + .30 * width * noise(fork * .33, seed) + way * (up - fork), fork, w)
+                  for at, w, lean, seed, fork, way in trunks] for trunks, width, *_ in layers]
+        index = [{q[0]: b for q, b in zip(trunks, bend)} for (trunks, *_), bend in zip(layers, bends)]
+        pale = [mul(mist_color(a, max(up, 1.5), glow)[0], 1.10) for a in turns]
+        row = bytearray([0])
+        for i, a in enumerate(turns):
+            air, core, wide_ = mist_color(a, up, glow)
+            c = air
+            shade = mix(mix((.032, .100, .092), (.080, .105, .032), wide_), (.150, .125, .034), core)
+            for k, (_, width, strong, soft, hill, crown, leafy) in enumerate(layers):
+                rise = up - hills[k][i]
+                q = 0.0 if rise > 1.4 else 1.0 if rise < -1.4 else smoothstep(.75, -.75, rise + .7 * noise(a / leafy * .30, 5 * k, up / leafy * .2, 9))
+                if q < 1:
+                    for trunk in near[k][i]:
+                        x, w, x2, fork, full = index[k][trunk[0]]
+                        d = abs(a - x) - w
+                        if d < soft: q = max(q, smoothstep(soft, -soft, d))
+                        if up > fork:
+                            d = abs(a - x2) - full * .22 * (1 - .05 * (up - fork))
+                            if d < soft: q = max(q, smoothstep(soft, -soft, d))
+                    lift = up - crown - 2.6 * noise(a * .13, 11 * k, 0, 12) - 3.0 * core * (k > 0)
+                    if lift > -3.6 and q < .92:
+                        leaf = fbm(a / leafy * .22, up / leafy * .30, 3 * k, 3, 14) + .30 * noise(a / leafy, up / leafy * 1.2, 5 * k, 15)
+                        q = max(q, .92 * smoothstep(-.04, .16, leaf + .085 * lift))
+                c = mix(c, shade, min(.9, q * strong * (1 + .25 * core)))
+                low = (.66 + .07 * k) * exp(-max(0, rise) / (1.5 + .45 * k))  # mist that lies between this layer and the next
+                if low > .01: c = mix(c, pale[i], low)
+            row += bytes(int(255 * clamp(v / MIST_LIGHT) ** (1 / 2.2) + .5) for v in c)
+        rows.append(bytes(row))
+    return rows
+
+
+def misty_distance(s, name, eye, ground, glow=(-10.7, 6.0)):
+    """The far wall of forest, and four low veils of mist before it in which the real ground and trunks fade out."""
+    wide = 720
+    path = s._temp / f"{name}.png"
+    save_png(path, forest_far(glow, wide), wide, 2)
+    s.tool("image_add", path=str(path), name=f"{name} Picture")
+    def reach(turn):
+        """Where the look from the eye meets the oval wall."""
+        dx, dz = sin(turn * pi / 180), -cos(turn * pi / 180)
+        px, pz = (eye[0] + 4) / 18, eye[2] / 23.5
+        a, b, c = (dx / 18) ** 2 + (dz / 23.5) ** 2, px * dx / 18 + pz * dz / 23.5, px * px + pz * pz - 1
+        return (-b + sqrt(b * b - a * c)) / a, dx, dz
+    m = Tint()
+    m.flow = []
+    turns = [-96, -86, -76, -66, -56] + [-46 + 2.6 * i for i in range(20)] + [6, 16, 28, 41, 55, 70, 85, 101]
+    def place(turn, slope): return clamp(across(turn), .001, .999), clamp((SLOPE1 - slope) / (SLOPE1 - SLOPE0), .004, .996)
+    ends = []
+    for turn in turns:
+        far, dx, dz = reach(turn)
+        ends.append([(m.point((eye[0] + dx * far, y, eye[2] + dz * far)), place(turn, (y - eye[1]) / far)) for y in (-2.0, 9.6)])
+    for a, b in zip(ends, ends[1:]):
+        f = (a[0], b[0], b[1], a[1])
+        m.face([v[0] for v in f], 0, True); m.flow.append([v[1] for v in f])
+    s.material(name, (0, 0, 0), 1.0, emissive=[MIST_LIGHT] * 3, doubleSided=True)
+    put(s, name, m, name)
+
+    bank = "Low Mist"
+    m = Tint()
+    m.flow = []
+    for far, high, thick in VEILS:
+        grid = []
+        for lift, part in ((-.06, .45), (.22 * high, 1), (.60 * high, .42), (high, 0)):
+            row = []
+            for i in range(25):
+                a = lerp(-100, 100, i / 24) * pi / 180
+                x, z = -4 + 18 * far * sin(a), -23.5 * far * cos(a)
+                m.now = (0, 0, 0, thick * part)
+                turn = atan2(x - eye[0], eye[2] - z) * 180 / pi
+                row.append((m.point((x, ground(x, z) + lift, z)), place(clamp(turn, -95, 100), .012)))
+            grid.append(row)
+        for a, b in zip(grid, grid[1:]):
+            for i in range(24):
+                f = (a[i], a[i + 1], b[i + 1], b[i])
+                m.face([v[0] for v in f], 0, True); m.flow.append([v[1] for v in f])
+    ident = str(uuid.uuid5(uuid.NAMESPACE_URL, s.name + bank))
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": bank, "commands": [
+        {"op": "material.add", "materialID": ident, "name": bank, "settings": {"baseColor": [1, 1, 1, 1], "roughness": 1, "emissive": [MIST_LIGHT] * 3, "alphaMode": "blend", "doubleSided": True}}]}))
+    for each in (name, bank):
+        s.tool("build_steps", label=f"Picture of {each}", steps=[{"op": "material.texture", "materialID": each, "channel": "emissive", "imageID": f"{name} Picture"}])
+    put(s, bank, m, bank)
+
+
 def relief(s, name, kind, size=256, depth=1.0, low=.6):
     """Two small pictures that repeat without a seam: a gray one that varies the color, and the bumps that go with it."""
     def cell(x, y, w, h, seed): return _hash(x % w, y % h, 0, seed)
@@ -101,12 +254,9 @@ def relief(s, name, kind, size=256, depth=1.0, low=.6):
             n = unit((-dx, -dy, 1))  # green points down the picture
             b += bytes(int(round(127.5 + 127.5 * k)) for k in n)
         gray.append(bytes(a)); bumps.append(bytes(b))
-    def png(path, rows, color):
-        part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
-        path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, color, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"".join(rows), 9)) + part(b"IEND", b""))
     for suffix, rows, color in (("Shade", gray, 0), ("Bumps", bumps, 2)):
         path = s._temp / f"{name} {suffix}.png"
-        png(path, rows, color)
+        save_png(path, rows, size, color)
         s.tool("image_add", path=str(path), name=f"{name} {suffix}")
 
 

@@ -151,14 +151,7 @@ def build(s):
     for i, (x, y, z, w, l) in enumerate(((-1.6, 1.8, -2.6, 1.5, 7), (-.5, 2.1, -5.0, 2.0, 9), (1.0, 2.0, -5.6, 1.2, 8))):
         put(s, f"Sunbeam {i + 1}", shaft(SUN, l, w, .12, i), "Sunbeam", (x, y, z))
     eye = (.95, .50, 3.75)
-    # The far wall of mist. Its glow sits where the view through the arch meets it.
-    way = unit(sub((path_x(-15.2), 2.6, -15.2), eye))
-    k = 20.0
-    while True:
-        x, y, z = add(eye, mul(way, k))
-        if ((x + 4) / 18) ** 2 + (z / 23.5) ** 2 >= 1: break
-        k += .1
-    distance(s, "Misty Distance", ((atan2((x + 4) / 18, -z / 23.5) * 180 / pi + 105) / 210, y))
+    misty_distance(s, "Misty Distance", eye, ground)  # painted for this eye point
     dust = [(rng.uniform(-2.3, 1.6), rng.uniform(.15, 2.1), rng.uniform(-4.5, 1.3), rng.uniform(.0018, .0042)) for _ in range(75)]
     put(s, "Floating Motes", motes([d for d in dust if hypot(d[0], d[2]) > .35]), "Light Mote")
 
@@ -171,7 +164,6 @@ def build(s):
     s.tool("add_area_light", name="Soft Sky Fill", position=[1.6, 2.4, 3.4], target=[0, .6, 0], width=3, height=2, intensity=1.0, color=[.84, .94, 1.0], castsShadows=False)
     s.tool("add_area_light", name="Forest Bounce", position=[-3.6, 2.6, 2.6], target=[-2.4, 1.2, -3.0], width=4, height=3, intensity=2.6, color=[.52, .86, .78], castsShadows=False)
     s.tool("add_area_light", name="Warm Rim", position=[-.9, 2.1, -1.7], target=[0, .85, 0], width=1.2, height=.8, intensity=9, color=[1, .66, .30], castsShadows=False)
-    s.tool("configure_atmosphere", fogDensity=.036, fogColor=[.42, .48, .30], fogHeightFalloff=.10, fogBaseHeight=.3, fogStartDistance=5.0, fogMaxOpacity=.42)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, vignetteIntensity=.34, bloomIntensity=.28, bloomThreshold=1.2, ssaoIntensity=1.0, ssaoRadius=.35)
     s.tool("object_add_camera", name="Explorer Camera", position=[.95, .50, 3.75], target=[-.38, .72, 0], focalLengthMM=46, setActive=True)
     s.tool("camera_edit", action="set", camera="Explorer Camera", blur=True, fStop=1.6, focusObject="Explorer Head")
