@@ -135,7 +135,7 @@ final class PoseShapingTests: XCTestCase {
             XCTAssertEqual(after.clips[stage.clip.id]?.tracks.map { $0.keyframes.map(\.tick) }, start)
         }
         XCTAssertThrowsError(try stage.carry(.nextKey, frame: 36)) { XCTAssertTrue($0.localizedDescription.contains("no later key")) }
-        XCTAssertThrowsError(try stage.carry(.through(tick: stage.tick(20)), frame: 12))
+        XCTAssertThrowsError(try stage.carry(.through(tick: stage.tick(20)), frame: 12)) { XCTAssertTrue($0.localizedDescription.contains("up to that frame")) }
     }
 
     func testCarryingALongAnimationStaysQuick() throws {

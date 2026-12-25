@@ -55,8 +55,8 @@ final class RigTool {
     static let clipboard = Clipboard()
     var canPaste: Bool { Self.clipboard.copy != nil }
 
-    static let commands: Set<String> = ["rig.pose", "rig.paintWeights", "rig.human", "rig.copyPose", "rig.pastePose",
-                                        "rig.pasteMirroredPose", "rig.resetPose", "animate.motionTrails"].union(shapingCommands)
+    static let commands = shapingCommands.union(["rig.pose", "rig.paintWeights", "rig.human", "rig.copyPose", "rig.pastePose",
+                                        "rig.pasteMirroredPose", "rig.resetPose", "animate.motionTrails"])
 
     func run(_ command: String, editor: DocumentEditorState) {
         switch command {

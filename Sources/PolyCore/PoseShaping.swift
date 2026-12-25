@@ -76,6 +76,7 @@ public extension DocumentSnapshot {
         let tracks = keyed(clipID, targets), later = Set(tracks.flatMap { $0.keyframes.map(\.tick) }.filter { $0 > tick })
         guard !tracks.isEmpty else { throw PolyCoreError.invalidOperation(nothingKeyed(clipID, targets)) }
         guard let next = later.min() else { throw PolyCoreError.invalidOperation("There is no later key of these bones to carry the pose to.") }
+        if case .through(let end) = reach, end < next { throw PolyCoreError.invalidOperation("These bones have no later key up to that frame. Choose a later frame.") }
         var commands = [DocumentCommand](), ticks = Set<Int64>()
         for track in tracks {
             guard let value = current[track.target] else { continue }
