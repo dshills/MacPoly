@@ -312,20 +312,20 @@ struct HairLayerGrowth {
             var line: [SIMD3<Double>] = [], outs = line, sizes: [SIMD2<Double>] = [], fronts: [Double] = [], links = fronts
             // Most rings lie at the edges of the braid, where a strand turns.
             let first = 2 * .pi * Double(k) / 3, whole = 2 * .pi * around
-            func shift(_ q: Double) -> Double { 0.36 * sin(2 * q) }
+            func shift(_ q: Double) -> Double { 0.3 * sin(2 * q) }
             for i in 0...steps {
                 let even = Double(i) / Double(steps), t = min(1, max(0, even + (shift(first + even * whole) - shift(first) * (1 - even) - shift(first + whole) * even) / whole))
                 let q = first + t * whole, (at, side, out) = frame(t), s = size(t)
-                // In front and behind a strand comes from the edge to the middle. It begins round, is widest near the edge and runs to a point under the others, like a long leaf.
-                let front = -sin(2 * q), along = (q / (.pi / 2)).truncatingRemainder(dividingBy: 1), plump = 0.35 + 0.7 * pow(sin(.pi * pow(along, 0.33)), 0.7)
-                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.7 * s * front))
+                // In front and behind a strand comes from the edge to the middle. It comes around the edge as a round tube and runs to a point in the middle, where it dives under the others. `away` goes from 0 at the edge to 1 in the middle.
+                let front = -sin(2 * q), away = abs((q / (.pi / 2)).truncatingRemainder(dividingBy: 2) - 1), plump = away < 0.3 ? 0.85 + 0.15 * sin(.pi / 2 * away / 0.3) : 0.2 + 0.8 * pow(cos(.pi / 2 * (away - 0.3) / 0.7), 0.9)
+                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.4 * s * front))
                 // It leans outward, in front as behind.
                 outs.append(out + side * (0.55 * sin(q) * (front < 0 ? max(-1, 1 + 4 * front) : 1)))
-                sizes.append([wide * 0.56 * s * plump, layer.thickness * 0.85 * s * plump])
+                sizes.append([wide * 0.62 * s * plump, layer.thickness * 0.85 * s * plump])
                 fronts.append(front)
-                links.append(q / (.pi / 2))
+                links.append(away)
             }
-            // Each link shows its lines once, from its beginning at the edge to its point in the middle.
+            // Each link shows its lines once, from the edge to its point in the middle.
             let count = Double(HairLinePicture.columns)
             mesh.strip = (Double(HairLinePicture.strips + k) / count, 1 / count)
             strand(line, outs: outs, sizes: sizes, fronts: fronts, links: links, layer)
@@ -376,7 +376,7 @@ struct HairLayerGrowth {
             let way = simd_normalize(line[min(i + 1, last)] - line[max(i - 1, 0)]), out = simd_normalize(outs[i] - way * simd_dot(outs[i], way)), side = simd_cross(way, out)
             let glow = 0.6 + 15 * layer.shine * open(fronts[i], 0.72)
             // Both edges are narrow and dark, which draws a line between the strands.
-            let angles = layer.shine > 0 ? [-105, -56, -8 - glow, -8 + glow, 56, 105, 152, 208] : isRound ? [-105, -66, -23, 23, 66, 105, 152, 208] : [-105, -52, 0, 52, 105, 152, 208]
+            let angles = layer.shine > 0 ? [-105, -56, -8 - glow, -8 + glow, 56, 105, 152, 208] : isRound ? [-105, -72, -40, -13, 13, 40, 72, 105, 152, 208] : [-105, -52, 0, 52, 105, 152, 208]
             // Light also follows how the strand swells and narrows on its way, which rounds every link.
             let (a, b) = (max(i - 1, 0), min(i + 1, last)), run = max(simd_distance(line[a], line[b]), 1e-9), swell = simd_clamp((sizes[b] - sizes[a]) / run, SIMD2(repeating: -1.2), SIMD2(repeating: 1.2))
             let row = angles.map { angle -> (Int, SIMD3<Double>, SIMD2<Float>) in
