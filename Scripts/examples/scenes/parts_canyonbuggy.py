@@ -1196,9 +1196,9 @@ def ground(x, z):
     """Height of the canyon floor. The wheels stand at zero in the two ruts, which are fainter ahead of the buggy."""
     side = abs(x - track(z))
     rut = smoothstep(.40, .24, abs(side - .86)) * (1 - .6 * smoothstep(1.25, 2.4, z))
-    near = smoothstep(1.3, 3.2, side)
+    near = smoothstep(1.2, 4.2, side)
     swell = .34 * fbm(x * .16 + 3, z * .16, octaves=3) + .10 * fbm(x * .55, z * .55 + 7, octaves=3)
-    crest = .060 * smoothstep(1.02, 1.36, side) * smoothstep(2.0, 1.4, side)                      # Sand pushed out of the ruts.
+    crest = .022 * smoothstep(1.00, 1.45, side) * smoothstep(2.4, 1.5, side)                      # Sand pushed out of the ruts.
     drift = max(h * smoothstep(3.9, .5, away(line, x, z)) for line, h in ((WALL_RIGHT, 1.15), (WALL_LEFT, .75)))                       # Sand that slid down from the rocks.
     return (1 - rut) * (.045 + near * (.16 + swell) + crest + .012 * noise(x * 2.4, z * 2.4)) + drift * (1 + .3 * noise(x * .7, z * .7))
 
@@ -1262,9 +1262,10 @@ def track_mesh():
             lean = .5 * step * (1 - abs(abs(s) - .86) / .20) if inside else 0          # The blocks press an arrow into the sand.
             q = z - lean * fresh
             x = track(q) + s
-            print_ = fresh * inside * (.014 if k % 2 else -.024)
+            deep = fresh * inside * lerp(.35, 1, smoothstep(-1.2, -2.2, z))                       # Fainter under the car, where they would cut its shadow into teeth.
+            print_ = deep * (.012 if k % 2 else -.020)
             y = ground(x, q) + print_ if abs(s) < 2.4 else floor_at(x, q) - .05
-            row.append(m.point((x, y, q), mul(sand(x, q), 1 + fresh * inside * (.16 if k % 2 else -.34))))
+            row.append(m.point((x, y, q), mul(sand(x, q), 1 + deep * (.14 if k % 2 else -.30))))
         rows.append(row)
     for a, b in zip(rows, rows[1:]):
         for i in range(len(across) - 1): m.face((a[i], a[i + 1], b[i + 1], b[i]))
@@ -1284,7 +1285,7 @@ def ripples(spots_):
                 uu = u - long / 2 + .20 * noise(w * 1.1, u * .5, seed) + .05 * sin(w * 3 + seed)
                 x, z = cx + uu * c - w * s_, cz + uu * s_ + w * c
                 rim = smoothstep(1, .55, hypot(2 * uu / long, 2 * w / wide))
-                row.append(m.point((x, max(floor_at(x, z), ground(x, z) if rim > .3 else -9) - .03 + rim * (.045 + .042 * crest), z), mul(sand(x, z), 1 + rim * (.13 * crest - .11 * (k % 3 == 2)))))
+                row.append(m.point((x, lerp(floor_at(x, z), max(floor_at(x, z), ground(x, z)), smoothstep(.1, .5, rim)) - .035 + min(1, 1.6 * rim) * .050 + rim * .042 * crest, z), mul(sand(x, z), 1 + rim * (.13 * crest - .11 * (k % 3 == 2)))))
             rows.append(row)
         for a, b in zip(rows, rows[1:]):
             for i in range(7): m.face((a[i], a[i + 1], b[i + 1], b[i]))
@@ -1624,11 +1625,11 @@ def canyon(s, clip="Dune Bounce", at=0):
     for i, (turn, far, w, h, k) in enumerate(((-9.5, 20.3, 2.9, 2.7, .50), (-1.5, 21.5, 1.6, 2.0, .60), (5.0, 20.8, 2.7, 2.3, .55), (-16, 21.5, 2.4, 1.8, .62))):
         show(s, f"Stage Mesa {i + 1}", Tinted().join(mesa(w, h, i + 2, (haze, k)), seen(turn, far, -.25)), "Stage Far Rock")
     rng, stones = random.Random(4), Tinted()
-    fallen = [(-27, 11.6, .55), (-25, 11.1, .30), (-29.5, 10.9, .22), (-23.5, 12.3, .42), (20, 12.6, .75), (22.5, 11.7, .42), (18.4, 12.9, .30), (24.5, 11.6, .26), (-13, 14.5, .5), (-11.6, 14.1, .25),
+    fallen = [(-27, 11.6, .46), (-25, 11.1, .30), (-29.5, 10.9, .22), (-23.5, 12.3, .42), (20, 12.6, .75), (22.5, 11.7, .42), (18.4, 12.9, .30), (24.5, 11.6, .26), (-13, 14.5, .5), (-11.6, 14.1, .25),
               (31, 10.4, .62), (34, 9.8, .33), (36.5, 10.3, .45), (47, 9.2, .55), (50, 8.9, .28), (-44, 11.8, .8), (-47.5, 11.4, .5), (-41, 11.5, .38), (-50.5, 11.9, .62), (-38, 11.8, .3), (-60, 10.0, .45), (-33, 6.4, .16)]
     for i, (turn, far, r) in enumerate(fallen):
         p = seen(turn, far)
-        stones.join(block(r, i + 1), (p[0], ground(p[0], p[2]) - r * .06, p[2]), (rng.uniform(-14, 14), 70 * i, rng.uniform(-14, 14)))
+        stones.join(block(r, i + 1 if i else 9), (p[0], ground(p[0], p[2]) - r * .06, p[2]), (rng.uniform(-14, 14), 70 * i, rng.uniform(-14, 14)))
     for i in range(110):                             # Small stones: most of them near the fallen blocks, a few on the open sand.
         if i % 3: turn, far, _ = rng.choice(fallen); p = seen(turn + rng.gauss(0, 2.6), far - abs(rng.gauss(0, 1.1))); x, z = p[0], p[2]
         else: x, z = rng.uniform(-9, 6), rng.uniform(-10, 5.5)
@@ -1666,6 +1667,7 @@ def pebble(r, seed):
 def light(s):
     s.tool("environment_set", hdriRotationDegrees=0, ambientIntensity=1, exposureStops=0, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(SUN, 30)), target=[0, 0, 0], color=[1, .60, .25], intensity=30, castsShadows=True)
+    s.tool("light_edit", action="set", light="Low Sun", sunAngle=4)                               # A little haze, for soft edges of the shadows.
     s.tool("object_add_light", name="Sky Fill", kind="directional", position=[14, 6, 13], target=[0, 0, 0], color=[.74, .77, 1], intensity=3.4, castsShadows=False)
     s.tool("object_add_light", name="Warm Rim", kind="point", position=[-2.6, 1.9, -2.6], color=[1, .58, .24], intensity=26, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="goldenHour", filmGrain=.0, bloomIntensity=.11, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.35)
