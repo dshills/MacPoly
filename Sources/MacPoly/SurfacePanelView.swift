@@ -104,9 +104,8 @@ struct SurfacePanelView: View {
                         Divider()
                     }
                     Button("Delete Unused Materials and Images") { _ = editorState.commit(.removeUnusedResources) }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").accessibilityLabel("Material Actions") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Material Actions")
             }
             if materials.isEmpty {
                 StudioHint("There are no materials yet. Choose New to make one.")
@@ -221,7 +220,7 @@ struct SurfacePanelView: View {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
 
-        AnimeLookSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
+        AnimeLookSection(material: mat, drawFigure: editorState.selection.selectedObjectIDs.isEmpty ? nil : editorState.drawChosenFigure) { _ = editorState.commit(.updateMaterial(material: $0)) }
 
         RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
 

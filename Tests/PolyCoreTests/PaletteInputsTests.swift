@@ -102,7 +102,7 @@ final class PaletteInputsTests: XCTestCase {
         let before = try ids.map { try color("wallColor", of: $0, scene) }
         let after = try run(scene.collectingPalette().command, scene), palette = try XCTUnwrap(after.palette)
         XCTAssertEqual(try ids.map { try color("wallColor", of: $0, after) }, before)
-        XCTAssertEqual(palette.colors.map(\.name).sorted(), ["Frames and Trim", "Ground Floor", "Walls", "Walls 2"])
+        XCTAssertEqual(palette.colors.map(\.name).sorted(), ["Door", "Frames and Trim", "Glass", "Ground Floor", "Lit Windows", "Roof", "Walls", "Walls 2"])
         XCTAssertEqual(slots(ids[0], after), slots(ids[2], after))
         XCTAssertNotEqual(slots(ids[0], after)["wallColor"], slots(ids[1], after)["wallColor"])
 
@@ -111,6 +111,22 @@ final class PaletteInputsTests: XCTestCase {
         XCTAssertEqual(slots(next.id, built)["wallColor"], palette.swatch(named: "Walls")?.slot)
         let own = try after.addingBuilding(values: ["wallColor": .color([0, 0, 1, 1])])
         XCTAssertNil(slots(own.id, try run(own.command, after))["wallColor"])
+    }
+
+    /// Buildings made before roofs, doors and glass had settings keep their look and their settings beside a new one.
+    func testAnEarlierBuildingStaysAsItWas() throws {
+        let news: Set = ["roofColor", "doorColor", "glassColor", "litColor", "glass", "lit"]
+        var scene = DocumentSnapshot.makeEmpty()
+        let old = try scene.addingBuilding(named: "Old")
+        scene = try run(old.command, scene)
+        var graph = try XCTUnwrap(scene.objects[old.id]?.kind.meshData?.geometryGraph)
+        graph.inputs.removeAll { news.contains($0.id) }
+        graph.groups[0].inputs.removeAll { news.contains($0.id) }
+        scene = try run(.setGeometryGraph(objectID: old.id, graph: graph), scene)
+        let next = try scene.addingBuilding(named: "New", at: [20, 0, 0], values: ["roofColor": .color([1, 0, 0, 1])]), after = try run(next.command, scene)
+        XCTAssertEqual(after.objects[old.id], scene.objects[old.id])
+        XCTAssertEqual(try color("roofColor", of: next.id, after), [1, 0, 0])
+        XCTAssertEqual(after.objects[next.id]?.kind.meshData?.geometryGraph?.groups.first?.inputs.filter { news.contains($0.id) }.count, 3)
     }
 
     func testANewColorNeverTakesOverWhatFollowedARemovedOne() throws {

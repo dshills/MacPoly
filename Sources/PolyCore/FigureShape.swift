@@ -90,7 +90,7 @@ public extension DocumentSnapshot {
     /// Gives a face a look. The other sliders go back to their middle. `amount` is 0 to 1.
     func faceLookCommand(_ look: FaceLook, amount: Double = 1, on id: ObjectID) throws -> DocumentCommand {
         guard (0...1).contains(amount) else { throw PolyCoreError.invalidOperation("The amount of a look goes from 0 to 1.") }
-        guard var controls = objects[id]?.kind.meshData?.faceControls, !controls.isEmpty else { throw PolyCoreError.invalidOperation("This character has no face sliders.") }
+        guard var controls = objects[id]?.kind.meshData?.faceControls, !controls.isEmpty else { throw PolyCoreError.invalidOperation("This character has no face sliders. Add it with expressions set to true.") }
         for i in controls.indices { controls[i].value = .zero }
         if look != .calm {
             guard let i = controls.firstIndex(where: { $0.name == look.title }) else { throw PolyCoreError.invalidOperation("This face has no slider named “\(look.title)”.") }

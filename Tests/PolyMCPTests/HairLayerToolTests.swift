@@ -33,6 +33,48 @@ final class HairLayerToolTests: XCTestCase {
         XCTAssertEqual(back, names.count, "One undo step")
     }
 
+    func testHairSwingsInTheClipsAndOneUndoTakesAllOfItBack() async throws {
+        try await call("character_add", #"{"name":"Alice","moves":["run"]}"#)
+        let before = await host.readSnapshot()
+        func swings(_ scene: DocumentSnapshot, _ clip: String) -> Int { scene.clips.values.first { $0.name == clip }?.tracks.count(where: \.isSwing) ?? 0 }
+        try await call("character_hair", #"{"character":"Alice","style":"twin_braids"}"#)
+        let haired = await host.readSnapshot()
+        XCTAssertGreaterThan(swings(haired, "Alice Run"), 5)
+        try await call("character_moves", #"{"skeleton":"Alice Rig","moves":["walk"]}"#)
+        let moving = await host.readSnapshot()
+        XCTAssertEqual(swings(moving, "Alice Walk"), swings(haired, "Alice Run"))
+        XCTAssertEqual(moving.clips.values.first { $0.name == "Alice Run" }, haired.clips.values.first { $0.name == "Alice Run" })
+        _ = try await host.undo()
+        let one = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(one, haired.semanticHash())
+        _ = try await host.undo()
+        let two = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(two, before.semanticHash())
+    }
+
+    func testLinesOverAPictureBecomeGuidesOnTheHead() async throws {
+        try await call("character_add", #"{"name":"Alice","moves":["idle"]}"#)
+        try await call("character_hair", #"{"character":"Alice","style":"layered"}"#)
+        // The head is 200 pixels high in the middle of the picture and looks at the viewer. The first point lies on its forehead.
+        let layers = #""layers":[{"name":"Traced","width":0.05,"traced":[[[400,240],[400,270],[430,300,0.2]],[[500,300,0,0.1],[510,400,0,0.1]]]}]"#
+        let front = try await call("character_hair", #"{"character":"Alice","picture":{"center":[400,300],"size":200},\#(layers)}"#)
+        func guides(_ reply: JSONValue) throws -> [[[Double]]] { try XCTUnwrap(reply["layers"]?.arrayValue?.last?["guides"]?.arrayValue).map { try XCTUnwrap($0.arrayValue).map { try XCTUnwrap($0.arrayValue).compactMap(\.doubleValue) } } }
+        let laid = try guides(front)
+        XCTAssertEqual(laid[0][0][0], 0, accuracy: 0.002)
+        XCTAssertEqual(laid[0][0][1], 0.3, accuracy: 0.002)
+        XCTAssertGreaterThan(laid[0][0][2], 0.2, "In front of the face, not behind it")
+        XCTAssertEqual(laid[1][1], [0.55, -0.5, 0.1])
+        // A head that looks to the right of the picture shows its right side, so the same line lies further to that side of it.
+        let side = try guides(try await call("character_hair", #"{"character":"Alice","picture":{"center":[400,300],"size":200,"turn":60},\#(layers)}"#))
+        XCTAssertLessThan(side[0][0][0], -0.15)
+        let before = await host.readSnapshot().semanticHash()
+        try await call("character_hair", #"{"character":"Alice",\#(layers)}"#, fails: true)
+        try await call("character_hair", #"{"character":"Alice","picture":{"center":[400,300]},\#(layers)}"#, fails: true)
+        try await call("character_hair", #"{"character":"Alice","picture":{"center":[400,300],"size":200},"layers":[{"name":"Traced","traced":[[[1]]]}]}"#, fails: true)
+        let after = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(after, before)
+    }
+
     func testRefusalsChangeNothing() async throws {
         try await call("character_add", #"{"name":"Alice","moves":["idle"]}"#)
         try await call("character_hair", #"{"character":"Alice","layers":[{"name":"Fringe","width":0.03}]}"#, fails: true)

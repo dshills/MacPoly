@@ -22,7 +22,7 @@ final class HairLayerTests: XCTestCase {
                 let mesh = try XCTUnwrap(scene.meshes[data.meshID])
                 XCTAssertTrue(mesh.validate().isValid, "\(cut)")
                 XCTAssertGreaterThan(made.triangles, 2_000, "\(cut)")
-                XCTAssertLessThan(made.triangles, 40_000, "\(cut)")
+                XCTAssertLessThan(made.triangles, 20_000, "\(cut)")
                 XCTAssertEqual(scene.objects[made.objectID]?.hair?.drawn, cut)
                 // Every face has a material.
                 for slot in Set(mesh.faces.map(\.materialSlot)) { XCTAssertNotNil(data.materialSlots.indices.contains(Int(slot)) ? data.materialSlots[Int(slot)] : nil, "\(cut) slot \(slot)") }
@@ -31,14 +31,69 @@ final class HairLayerTests: XCTestCase {
         }
     }
 
+    func testFineLinesOnABraidAddNoTrianglesAndMoveOnlyThePicture() throws {
+        let (scene, id) = try hero(), head = try scene.hairHead(of: id)
+        var braid = HairLayer("Braid", kind: .braid, guides: [[[0.3, -0.1, -0.2], [0.35, -0.6, 0.1], [0.35, -1.3, 0.5]]])
+        func grown(_ lines: Int) -> HairLayerMesh { braid.lines = lines; var growth = HairLayerGrowth(head); growth.grow(braid, number: 0); return growth.mesh }
+        let plain = grown(1), fine = grown(3)
+        XCTAssertEqual(plain.points, fine.points)
+        XCTAssertEqual(plain.faces.count, fine.faces.count)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(braid)).lines, 3)
+        braid.lines = 9
+        XCTAssertNotNil(braid.problem)
+    }
+
+    func testAGuideBendsUnderThePointerAndItsNeighborsFollow() throws {
+        let (scene, id) = try hero(), head = try scene.hairHead(of: id)
+        var side = HairLayer("Side", guides: [[[0.45, 0.4, 0.1], [0.55, 0.1, 0.1], [0.58, -0.2, 0.1], [0.58, -0.5, 0.1], [0.58, -0.8, 0.1]]])
+        side.isMirrored = true
+        let other = HairLayer("Other", guides: [[[0, 0.5, 0], [0, 0.6, 0.4], [0, 0.2, 0.7]]])
+        func look(_ x: Double, _ y: Double) throws -> HairGuideDrag.Ray { try XCTUnwrap(.init(origin: [x, y, 5], direction: [0, 0, -1])) }
+        func handle(_ x: Double, _ y: Double) throws -> HairGuideDrag.Handle? { try HairGuideDrag.handle(under: look(x, y), beside: look(x + 0.05, y), in: [other, side], chosen: side.id) }
+        // The mirrored side has points of its own, and empty space has none.
+        XCTAssertEqual(try handle(0.59, -0.21), .init(layer: side.id, guide: 0, point: 2))
+        XCTAssertEqual(try handle(-0.59, -0.21), .init(layer: side.id, guide: 0, point: 2, isFlipped: true))
+        XCTAssertEqual(try handle(0.01, 0.2)?.layer, other.id)
+        XCTAssertNil(try handle(1.2, 0))
+        for (x, sign) in [(0.59, 1.0), (-0.59, -1.0)] {
+            let held = try XCTUnwrap(HairGuideDrag(XCTUnwrap(handle(x, -0.21)), in: [other, side], on: head, ray: look(x, -0.21)))
+            let bent = try XCTUnwrap(held.bent(to: look(x + 0.3 * sign, -0.31))).guides[0], old = side.guides[0]
+            // It goes outward on both sides by as much as the pointer, and does not jump to it.
+            XCTAssertEqual(bent[2], old[2] + [0.3, -0.1, 0], accuracy: 1e-6)
+            XCTAssertEqual(bent[3], old[3] + [0.15, -0.05, 0], accuracy: 1e-6)
+            XCTAssertEqual(bent[0], old[0], accuracy: 1e-9)
+        }
+        // Pushed into the head, the lock lies on the skin.
+        let inward = try XCTUnwrap(XCTUnwrap(HairGuideDrag(.init(layer: side.id, guide: 0, point: 1), in: [side], on: head, ray: look(0.55, 0.1))).bent(to: look(0.1, 0.1))).guides[0][1]
+        XCTAssertGreaterThan(simd_length(inward), head.radius(simd_normalize(inward)) + 0.019)
+    }
+
+    func testRemovingTheLastLockOfALayerTakesTheLayerAlong() throws {
+        let (scene, id) = try hero()
+        var style = try scene.drawnStyle(.layered, on: id)
+        let first = try XCTUnwrap(style.layers?.first), count = try XCTUnwrap(style.layers?.count)
+        for left in stride(from: first.guides.count - 1, through: 0, by: -1) {
+            style = try style.removing(.init(layer: first.id, guide: 0, point: 0))
+            XCTAssertEqual(style.layers?.first { $0.id == first.id }?.guides.count, left == 0 ? nil : left)
+        }
+        XCTAssertEqual(style.layers?.count, count - 1)
+        style.layers = [HairLayer("One", guides: [first.guides[0]])]
+        XCTAssertThrowsError(try style.removing(.init(layer: XCTUnwrap(style.layers?.first).id, guide: 0, point: 0)))
+    }
+
     func testTonesFollowTheHairAndBlackHairShinesClearly() throws {
-        let (start, id) = try hero(), made = try start.drawnHairCommand(.twinBraids, on: id)
+        let (start, id) = try hero()
+        // The ready styles leave the band of light to the look, so this hair asks for a painted one.
+        var painted = try start.drawnStyle(.twinBraids, on: id)
+        painted.layers = painted.layers?.map { var layer = $0; layer.shine = 0.9; return layer }
+        let made = try start.hairCommand(painted, on: id)
         var scene = try run(made.command, start)
+        XCTAssertEqual(try material("Hero Drawn Hair", scene).anime?.shine, AnimeLook.Shine.none)
         for color in [SIMD3(0.012, 0.010, 0.010), [0.13, 0.055, 0.03], [0.42, 0.11, 0.025], [0.90, 0.60, 0.22]] as [SIMD3<Double>] {
             var style = try XCTUnwrap(scene.objects[made.objectID]?.hair)
             style.color = color
             scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
-            let hair = try material("Hero Hair", scene).baseColorFactor, shine = try material("Hero Hair Shine", scene).baseColorFactor, shade = try material("Hero Hair Shade", scene).baseColorFactor
+            let hair = try material("Hero Drawn Hair", scene).baseColorFactor, shine = try material("Hero Hair Shine", scene).baseColorFactor, shade = try material("Hero Hair Shade", scene).baseColorFactor
             for i in 0..<3 {
                 XCTAssertGreaterThan(shine[i], hair[i])
                 XCTAssertLessThan(shade[i], hair[i])
@@ -54,6 +109,52 @@ final class HairLayerTests: XCTestCase {
         style.color = [0.2, 0.1, 0.05]
         scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
         XCTAssertEqual(try material("Hero Hair Shine", scene).baseColorFactor, [0, 0, 1, 1])
+    }
+
+    func testDrawnHairStartsWithInkLinesPenLinesAndARibbonOfAnyColor() throws {
+        let (start, id) = try hero()
+        var style = try start.drawnStyle(.twinBraids, on: id)
+        style.ribbonColor = [0.02, 0.05, 0.40]
+        let made = try start.hairCommand(style, on: id)
+        var scene = try run(made.command, start)
+        let hair = try material("Hero Drawn Hair", scene), tie = try material("Hero Hair Tie", scene)
+        XCTAssertNotNil(hair.anime)
+        XCTAssertNotEqual(hair.anime?.shine, AnimeLook.Shine.none)
+        XCTAssertNotNil(tie.anime)
+        XCTAssertEqual(SIMD3(tie.baseColorFactor.x, tie.baseColorFactor.y, tie.baseColorFactor.z), [0.02, 0.05, 0.40])
+        let picture = try XCTUnwrap(hair.baseColorTexture.flatMap { scene.images[$0.imageID] })
+        XCTAssertEqual(picture.sha256, HairLinePicture.image?.sha256)
+        XCTAssertEqual(try material("Hero Hair Shade", scene).baseColorTexture?.imageID, picture.id, "The undersides show the lines as well")
+        // A look that someone chose stays when the hair changes, and the picture is kept once.
+        var own = hair
+        own.anime = nil
+        scene = try run(.updateMaterial(material: own), scene)
+        style.color = [0.05, 0.03, 0.02]
+        scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
+        XCTAssertNil(try material("Hero Drawn Hair", scene).anime)
+        XCTAssertEqual(scene.images.values.filter { $0.sha256 == picture.sha256 }.count, 1)
+    }
+
+    func testLengthShortensAndLengthensTheGuides() throws {
+        var layer = HairLayer("Lock", guides: [[[0, 0.4, 0.3], [0, 0, 0.45], [0, -0.6, 0.4]]])
+        let whole = HairCurve(layer.guides[0]).length
+        XCTAssertEqual(layer.laid, layer.guides)
+        layer.length = 0.5
+        XCTAssertEqual(HairCurve(layer.laid[0]).length, whole * 0.5, accuracy: whole * 0.03)
+        layer.length = 1.5
+        XCTAssertEqual(HairCurve(layer.laid[0]).length, whole * 1.5, accuracy: whole * 0.05)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(layer)), layer)
+        layer.length = 1
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(layer), as: UTF8.self).contains("length"))
+    }
+
+    func testRingsLieCloserWhereALockCurves() {
+        let curve = HairCurve([[0, 0, 0], [0, -1, 0], [0, -2, 0], [0.3, -2.3, 0], [0, -2.5, 0]]), rings = curve.rings(20)
+        XCTAssertEqual(rings.count, 20)
+        XCTAssertEqual(rings[0], 0)
+        XCTAssertTrue(zip(rings, rings.dropFirst()).allSatisfy(<))
+        XCTAssertLessThan(rings[19], 1)
+        XCTAssertGreaterThan(rings.filter { $0 > 0.7 }.count, 8, "The hook gets more rings than its share of the way")
     }
 
     func testLayersChangeByNameAndNothingIsGuessed() throws {
@@ -110,7 +211,8 @@ final class HairLayerTests: XCTestCase {
         }
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
-        XCTAssertEqual(stored.subtracting(other), Set(HairLayerSetting.all.map(\.key)))
+        // The share that is shown of a guide is called length outside.
+        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "lineBands": "lines"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {
@@ -121,6 +223,35 @@ final class HairLayerTests: XCTestCase {
         let after = try run(scene.hairCommand(plain, on: id, replacing: made.objectID).command, scene)
         XCTAssertEqual(after.objects.values.filter { $0.hair != nil }.count, 1)
         XCTAssertEqual(after.objects[made.objectID]?.hair, plain)
+    }
+
+    func testADrawnStrokeGrowsFromTheHeadUnderThePointer() throws {
+        let (start, id) = try hero(CharacterBody(.realistic, detail: .medium)), rig = try XCTUnwrap(start.objects[id]?.kind.meshData?.skinBinding.flatMap { start.skeletons[$0.skeletonID] })
+        let made = try start.drawnHairCommand(.layered, on: id), scene = try run(made.command, start)
+        // The head stands where it does at rest, and then turned and moved.
+        let rest = rig.restWorldMatrices()
+        var turned = simd_double4x4(simd_quatd(angle: 0.8, axis: [0, 1, 0]))
+        turned.columns.3 = [2, 0.5, -1, 1]
+        let still = try scene.hairCanvas(of: id) { rest[$0] }, moved = try scene.hairCanvas(of: id) { rest[$0].map { turned * $0 } }
+        XCTAssertLessThan(simd_distance(moved.world.transformPoint([0.1, 0.2, 0.3]), turned.transformPoint(still.world.transformPoint([0.1, 0.2, 0.3]))), 1e-9)
+        var stroke = HairStroke(on: still.head)
+        XCTAssertFalse(stroke.add(origin: [0.9, 0.9, 3], direction: [0, 0, -1]), "A stroke begins on the head")
+        // Straight down past the side of the face, seen from the front.
+        for i in 0...40 { stroke.add(origin: [0.36, 0.3 - Double(i) * 0.03, 3], direction: [0, 0, -1]) }
+        let guide = try XCTUnwrap(stroke.guide), root = simd_normalize(guide[0])
+        XCTAssertEqual(simd_length(guide[0]), still.head.radius(root) + 0.03, accuracy: 1e-9)
+        XCTAssertGreaterThan(guide[1].z, 0, "In front, not on the far side")
+        XCTAssertEqual(try XCTUnwrap(guide.last), [0.36, -0.9, guide.last!.z], accuracy: 0.03)
+        XCTAssertLessThan(zip(guide, guide.dropFirst()).map { simd_distance($0, $1) }.max()!, 0.45)
+        var dot = HairStroke(on: still.head)
+        dot.add(origin: [0, 0.2, 3], direction: [0, 0, -1])
+        XCTAssertNil(dot.guide, "A click draws nothing")
+        // All drawn locks share a layer.
+        let style = try XCTUnwrap(scene.objects[made.objectID]?.hair), count = try XCTUnwrap(style.layers?.count), two = try style.drawing(guide).drawing(guide)
+        XCTAssertEqual(two.layers?.count, count + 1)
+        XCTAssertEqual(two.layers?.last?.guides.count, 2)
+        XCTAssertNoThrow(try run(scene.hairCommand(two, on: id, replacing: made.objectID).command, scene))
+        XCTAssertThrowsError(try HairStyle(.short).drawing(guide))
     }
 
     func testBonesComeAndGoWithTheHair() throws {
@@ -154,7 +285,8 @@ final class HairLayerTests: XCTestCase {
         edited.poseOverrides[braid.id] = braid.restLocalTransform
         scene = try run(.updateSkeleton(skeleton: edited), scene)
         var bodySkin = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
-        let vertex = try XCTUnwrap(bodySkin.vertexWeights.keys.min())
+        // On the crown, because everything that follows a bone below the head counts as head.
+        let figure = try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), vertex = try XCTUnwrap(figure.vertices.max { $0.position.y < $1.position.y }).id
         bodySkin.vertexWeights[vertex] = VertexSkinInfluence(jointIndices: [UInt16(edited.joints.count - 1), 0, 0, 0], weights: [1, 0, 0, 0])
         scene = try run(.bindMeshToSkeleton(objectID: id, binding: bodySkin), scene)
         let clip = try XCTUnwrap(scene.clips.values.first)
@@ -171,12 +303,31 @@ final class HairLayerTests: XCTestCase {
         XCTAssertFalse(bob.clips.values.contains { $0.tracks.contains { $0.target == .jointRotation(rigID, braid.id) } })
         XCTAssertLessThan(simd_distance(try XCTUnwrap(left.restWorldMatrices()[charm.id]).columns.3, charmAt.columns.3), 1e-6)
         XCTAssertEqual(bob.objects[id]?.kind.meshData?.skinBinding?.vertexWeights[vertex]?.jointIndices.x, UInt16(left.joints.count - 1))
+        // Removing the hair takes its bones along, and leaves the bone that someone added.
+        let bald = try run(scene.hairRemovalCommand(hair), scene)
+        XCTAssertNil(bald.objects[hair])
+        XCTAssertEqual(bald.skeletons[rigID]?.joints.map(\.id), body.joints.map(\.id) + [charm.id])
+        XCTAssertFalse(bald.clips.values.contains { $0.tracks.contains { $0.target == .jointRotation(rigID, braid.id) } })
         // Without swing there are no bones either.
         let still = try run(scene.hairCommand(again.swinging(0, nil), on: id, replacing: hair).command, scene)
         XCTAssertEqual(still.skeletons[rigID]?.joints.count, body.joints.count + 1)
         // A second piece of drawn hair leaves the bones of the first alone.
         let second = try start.drawnHairCommand(.twinBraids, on: id), one = try run(second.command, start), two = try run(one.drawnHairCommand(.flowing, on: id).command, one)
         XCTAssertEqual(two.skeletons[rigID], one.skeletons[rigID])
+    }
+
+    func testAnyChangeByHandTakesTheMarkOffASwingTrack() throws {
+        let target = TrackTarget.jointRotation(SkeletonID(), JointID()), turns = [0.0, 20, 0].map { Quatd(axis: [0, 0, 1], angleDegrees: $0) }
+        let plain = AnimationTrack(target: target, keyframes: turns.enumerated().map { Keyframe(tick: Int64($0) * 1000, value: .quat($1)) }), swing = plain.markedAsSwing()
+        XCTAssertFalse(plain.isSwing)
+        XCTAssertTrue(swing.isSwing)
+        XCTAssertEqual(Set(swing.keyframes.map(\.id)).count, 3)
+        var moved = swing, turned = swing, shorter = swing, longer = swing
+        moved.keyframes[1].tick += 40
+        turned.keyframes[1].value = .quat(Quatd(axis: [0, 0, 1], angleDegrees: 21))
+        shorter.keyframes.remove(at: 1)
+        longer.keyframes.append(Keyframe(tick: 4000, value: .quat(.identity)))
+        for track in [moved, turned, shorter, longer] { XCTAssertFalse(track.isSwing) }
     }
 
     func testBonesOfEveryStyle() throws {
@@ -208,4 +359,8 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(changed.scene.objects.values.compactMap(\.hair).first?.layers?.first { $0.name == name }?.plaits, 9)
         for wrong in [#","length":2"#, #","layers":[{"name":"\#(name)","sparkle":1}]"#, #","style":"mullet""#, #","finish":"cards""#] { XCTAssertThrowsError(try call(wrong, made.scene), wrong) }
     }
+}
+
+private func XCTAssertEqual(_ a: SIMD3<Double>, _ b: SIMD3<Double>, accuracy: Double, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertLessThan(simd_distance(a, b), accuracy, file: file, line: line)
 }

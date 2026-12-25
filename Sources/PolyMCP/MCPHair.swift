@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 
 extension MCPToolRegistry {
     static let hairSchemas: [MCPToolSchema] = {
@@ -17,8 +18,15 @@ extension MCPToolRegistry {
                 "density": S.number("0.3 to 4, where 1 is usual. More locks need more triangles."), "seed": S.integer("Another number lays the locks a little differently."),
                 "color": S.string("Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character."),
                 "layers": hairLayers,
+                "picture": S.object(properties: [
+                    "center": .object(["type": .string("array"), "description": .string("[x, y]: the middle of the head in the picture, in pixels from its upper left corner."), "items": .object(["type": .string("number")]), "minItems": .int(2), "maxItems": .int(2)]),
+                    "size": S.number("The height of the head from chin to crown, without its hair, in pixels."),
+                    "turn": S.number("Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0."),
+                    "nod": S.number("Degrees that it looks down. Default 0."), "lean": S.number("Degrees that it tips toward the right of the picture. Default 0.")
+                ], required: ["center", "size"]),
                 "swing": S.number("For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7."),
-                "stiffness": S.number("For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.")
+                "stiffness": S.number("For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35."),
+                "ribbonColor": S.string("For drawn styles: the color of the ribbons, such as #8c0f1e.")
             ], required: ["character"]))]
     }()
 
@@ -34,6 +42,7 @@ extension MCPToolRegistry {
             "rename": S.string("Its new name."), "like": S.string("For a new layer: the layer it starts as."), "remove": S.boolean("Takes the layer away."),
             "kind": S.string("locks are solid pointed locks. braid is a plaited braid along each guide.", enumValues: HairLayer.Kind.allCases.map(\.rawValue)),
             "guides": list("Curves that the locks follow. Replaces all guides of the layer.", of: list("The points of one guide, from root to tip.", of: point)),
+            "traced": list("Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.", of: list("The points of one line.", of: list("[x, y] in pixels. A third number is the height over the skin, where 1 is the height of the head and 0.1 is usual. A fourth replaces it with the depth toward the viewer from the middle of the head, for hair that hangs free.", of: .object(["type": .string("number")]), ["minItems": .int(2), "maxItems": .int(4)]))),
             "mirrored": S.boolean("Also grows on the other side of the head."), "ribbon": S.boolean("Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow."),
             "seed": S.integer("Another number lays the locks a little differently.")
         ]
@@ -84,10 +93,15 @@ extension MCPToolRegistry {
         do {
             if let drawn { style = try scene.drawnStyle(drawn, on: wearer, from: style) }
             if style.layers != nil, ["length", "volume", "part", "curl", "mess", "density"].contains(where: { args[$0] != nil }) || drawn != nil && args["finish"].map({ $0.stringValue?.lowercased() != "locks" }) == true { throw PolyCoreError.invalidOperation(HairStyle.layersDecide) }
-            if let edits = args["layers"] { style = try style.applying(JSONDecoder().decode([HairLayerEdit].self, from: JSONEncoder().encode(edits))) }
+            if let edits = args["layers"] { 
+                let picture = try args["picture"].map { try JSONDecoder().decode(HairTrace.self, from: JSONEncoder().encode($0)) }
+                style = try style.applying(HairLayerEdit.laid(JSONDecoder().decode([HairLayerEdit].self, from: JSONEncoder().encode(edits)), from: picture) { try scene.hairHead(of: wearer) })
+            }
             style = try style.swinging(args["swing"]?.doubleValue, args["stiffness"]?.doubleValue)
+            if let color = args["ribbonColor"]?.stringValue { style = try style.tied(with: Self.color(color, "ribbon")) }
             let made = try scene.hairCommand(style, on: wearer, replacing: old)
-            let done = try await applyRigging(made.command, from: scene, label: old == nil ? "Add Hair" : "Edit Hair")
+            let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: made.command, of: $0.skeletonID, in: scene) } ?? made.command
+            let done = try await applyRigging(command, from: scene, label: old == nil ? "Add Hair" : "Edit Hair")
             var reply: [String: JSONValue] = ["object": .string(done.objects[made.objectID]?.name ?? ""), "objectID": .string(made.objectID.uuidString), "triangles": .int(Int64(made.triangles))]
             if let layers = try listed(style) {
                 let swing = style.swing ?? HairSwing()
@@ -97,6 +111,6 @@ extension MCPToolRegistry {
             return .json(.object(reply))
         } catch let error as PolyCoreError { throw MCPToolError(code: "HAIR_REFUSED", message: error.localizedDescription + " Nothing was changed.") }
         catch let error as AutomationError { throw refused(error.localizedDescription) }
-        catch is DecodingError { throw refused("layers is a list of changes, each with the name of a layer.") }
+        catch is DecodingError { throw refused("layers is a list of changes, each with the name of a layer, and picture says where the head stands in it.") }
     }
 }

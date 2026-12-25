@@ -46,9 +46,9 @@ struct PaletteSection: View {
             Button("Next Look") { PaletteActions.nextLook(editor) }.disabled((palette?.looks.count ?? 0) < 2)
             Divider()
             Button("Remove Palette", role: .destructive) { PaletteActions.run(editor) { try $0.paletteCommand(nil, label: "Remove Palette") } }
-        } label: { Image(systemName: "ellipsis").frame(width: 24, height: 24) }
+        } label: { Image(systemName: "ellipsis").accessibilityLabel("More for the palette").frame(width: 24, height: 24) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More for the palette").accessibilityLabel("More for the palette")
+            .help("More for the palette")
             .accessibilityIdentifier("macpoly.palette.more")
     }
 

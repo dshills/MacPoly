@@ -7,6 +7,81 @@ package macpoly
 // Objects are named by their ID or their name.
 type Tools struct{ scene *Scene }
 
+// CharacterFaceTool holds the settings of Tools.CharacterFace.
+type CharacterFaceTool struct {
+	// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+	Character string `json:"character"`
+	// How strong the look is, 0 to 1. Default 1.
+	Amount *float64 `json:"amount,omitempty"`
+	// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+	Blush *float64 `json:"blush,omitempty"`
+	// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+	BrowArch *float64 `json:"browArch,omitempty"`
+	// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+	BrowHeight *float64 `json:"browHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+	BrowThickness *float64 `json:"browThickness,omitempty"`
+	// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+	BrowTilt *float64 `json:"browTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+	Cheeks *float64 `json:"cheeks,omitempty"`
+	// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+	Chin *float64 `json:"chin,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+	EyeHeight *float64 `json:"eyeHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+	EyeLevel *float64 `json:"eyeLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+	EyeSpacing *float64 `json:"eyeSpacing,omitempty"`
+	// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+	EyeTilt *float64 `json:"eyeTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+	EyeWidth *float64 `json:"eyeWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+	FaceLength *float64 `json:"faceLength,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+	FaceWidth *float64 `json:"faceWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+	Highlight *float64 `json:"highlight,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger iris.
+	Iris *float64 `json:"iris,omitempty"`
+	// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+	Jaw *float64 `json:"jaw,omitempty"`
+	// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+	LashTips *float64 `json:"lashTips,omitempty"`
+	// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+	Lashes *float64 `json:"lashes,omitempty"`
+	// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+	LipColor *float64 `json:"lipColor,omitempty"`
+	// -1 to 1, 0 is the plain style. A thin line, or full lips.
+	Lips *float64 `json:"lips,omitempty"`
+	// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+	Look *string `json:"look,omitempty"`
+	// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+	LowerLashes *float64 `json:"lowerLashes,omitempty"`
+	// -1 to 1, 0 is the plain style. The mouth lower or higher.
+	MouthLevel *float64 `json:"mouthLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+	MouthWidth *float64 `json:"mouthWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. The nose lower or higher.
+	NoseLevel *float64 `json:"noseLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+	NoseShade *float64 `json:"noseShade,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger nose.
+	NoseSize *float64 `json:"noseSize,omitempty"`
+	// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+	Preset *string `json:"preset,omitempty"`
+	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+	Reset *bool `json:"reset,omitempty"`
+	// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+	UpperLid *float64 `json:"upperLid,omitempty"`
+}
+
+// CharacterFace: Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+func (t Tools) CharacterFace(settings CharacterFaceTool) (*ToolReply, error) {
+	return t.scene.Tool("character_face", settings)
+}
+
 // GeoNodesCreateForestTool holds the settings of Tools.GeoNodesCreateForest.
 type GeoNodesCreateForestTool struct {
 	// Host mesh object name or UUID.
@@ -286,16 +361,22 @@ type BuildingAddTool struct {
 	Balconies *float64 `json:"balconies,omitempty"`
 	// Depth in meters. By default 8.
 	Depth *float64 `json:"depth,omitempty"`
+	// Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
+	DoorColor *[4]float64 `json:"doorColor,omitempty"`
 	// Number of floors. By default 5.
 	Floors *int `json:"floors,omitempty"`
 	// Windows in a row on the front and back. By default 5.
 	Front *int `json:"front,omitempty"`
+	// Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
+	GlassColor *[4]float64 `json:"glassColor,omitempty"`
 	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
 	GroundColor *[4]float64 `json:"groundColor,omitempty"`
 	// Height of one floor in meters. By default 3.2.
 	Height *float64 `json:"height,omitempty"`
 	// Share of the windows that are lit, 0 to 1. By default 0.35.
 	Lights *float64 `json:"lights,omitempty"`
+	// Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
+	LitColor *[4]float64 `json:"litColor,omitempty"`
 	// Name of the new object. By default Building.
 	Name *string `json:"name,omitempty"`
 	// Panes of glass side by side in a window. By default 2.
@@ -304,6 +385,8 @@ type BuildingAddTool struct {
 	PanesDown *int `json:"panesDown,omitempty"`
 	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
 	Position *Vector `json:"position,omitempty"`
+	// Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
+	RoofColor *[4]float64 `json:"roofColor,omitempty"`
 	// Another number puts balconies and lights elsewhere. By default 4.
 	Seed *int `json:"seed,omitempty"`
 	// Windows in a row on each side. By default 3.
@@ -605,35 +688,53 @@ func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, erro
 type MaterialAnimeTool struct {
 	// Operation One of: set, remove, inspect.
 	Action string `json:"action"`
-	// The materials to change or look at.
-	Materials []string `json:"materials"`
 	// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
 	AccentColor []float64 `json:"accentColor,omitempty"`
 	// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
 	AccentEdge *float64 `json:"accentEdge,omitempty"`
+	// With figures and set: start afresh on parts that are drawn already.
+	Again *bool `json:"again,omitempty"`
 	// Draw a line where this material meets another one on the same object. Both materials have to allow it.
 	Borders *bool `json:"borders,omitempty"`
+	// Warm light from the ground on the shadow side. From 0.0 to 1.0.
+	Bounce *float64 `json:"bounce,omitempty"`
 	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
 	Calm *float64 `json:"calm,omitempty"`
+	// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
+	Contact *float64 `json:"contact,omitempty"`
+	// How far the soft shade reaches, in meters. From 0.001 to 10.0.
+	ContactSize *float64 `json:"contactSize,omitempty"`
 	// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
 	Fade *float64 `json:"fade,omitempty"`
+	// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+	Figures []string `json:"figures,omitempty"`
 	// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
 	FoldShade *float64 `json:"foldShade,omitempty"`
 	// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
 	FoldSize *float64 `json:"foldSize,omitempty"`
 	// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
 	Folds *float64 `json:"folds,omitempty"`
+	// How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+	Frame *float64 `json:"frame,omitempty"`
+	// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+	Glow *float64 `json:"glow,omitempty"`
 	// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
 	Gradient *float64 `json:"gradient,omitempty"`
 	// The color of the lines. Linear red, green and blue, 0 to 1.
 	InkColor []float64 `json:"inkColor,omitempty"`
 	// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
 	InnerLine *float64 `json:"innerLine,omitempty"`
+	// 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
+	InnerTint *float64 `json:"innerTint,omitempty"`
+	// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+	LampLight *float64 `json:"lampLight,omitempty"`
 	// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
 	Line *float64 `json:"line,omitempty"`
+	// The materials to change or look at.
+	Materials []string `json:"materials,omitempty"`
 	// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
 	Paper *float64 `json:"paper,omitempty"`
-	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. One of: cloth, skin, face, hair, leather, metal, scenery, flat.
+	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
 	Preset *string `json:"preset,omitempty"`
 	// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
 	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
@@ -641,10 +742,14 @@ type MaterialAnimeTool struct {
 	Rim *float64 `json:"rim,omitempty"`
 	// How far the rim light reaches in. From 0.0 to 1.0.
 	RimWidth *float64 `json:"rimWidth,omitempty"`
+	// Draw an inner line along every edge that is marked as a seam.
+	SeamLines *bool `json:"seamLines,omitempty"`
 	// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
 	ShadowColor []float64 `json:"shadowColor,omitempty"`
 	// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
 	ShadowEdge *float64 `json:"shadowEdge,omitempty"`
+	// Draw an inner line along every edge that is marked as sharp.
+	SharpLines *bool `json:"sharpLines,omitempty"`
 	// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
 	Shine *string `json:"shine,omitempty"`
 	// How large the spot or how wide the band is. From 0.0 to 1.0.
@@ -653,11 +758,19 @@ type MaterialAnimeTool struct {
 	ShineStrength *float64 `json:"shineStrength,omitempty"`
 	// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
 	Softness *float64 `json:"softness,omitempty"`
+	// Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+	Speckle *float64 `json:"speckle,omitempty"`
+	// How large one fleck is, in meters. From 0.0001 to 10.0.
+	SpeckleSize *float64 `json:"speckleSize,omitempty"`
 	// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
 	Tones *int `json:"tones,omitempty"`
+	// Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+	Wear *float64 `json:"wear,omitempty"`
+	// How wide the worn edge is, in meters. From 0.0001 to 10.0.
+	WearSize *float64 `json:"wearSize,omitempty"`
 }
 
-// MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
+// MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
 func (t Tools) MaterialAnime(settings MaterialAnimeTool) (*ToolReply, error) {
 	return t.scene.Tool("material_anime", settings)
 }
@@ -1696,6 +1809,8 @@ type CharacterAddColors struct {
 	Lips *string `json:"lips,omitempty"`
 	// Color of the mouth, such as #c98a5e.
 	Mouth *string `json:"mouth,omitempty"`
+	// Color of the nails, such as #c98a5e. Not for lowPoly.
+	Nails *string `json:"nails,omitempty"`
 	// Color of the pupils, such as #c98a5e. Not for lowPoly.
 	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
@@ -1704,6 +1819,22 @@ type CharacterAddColors struct {
 	Skin *string `json:"skin,omitempty"`
 	// Color of the top, such as #c98a5e.
 	Top *string `json:"top,omitempty"`
+}
+
+// CharacterAddHands is one part of CharacterAddHands.
+type CharacterAddHands struct {
+	// 0.7 to 1.4. Default 1.
+	FingerLength *float64 `json:"fingerLength,omitempty"`
+	// 0.7 to 1.4. Lower is more slender. Default 1.
+	FingerThickness *float64 `json:"fingerThickness,omitempty"`
+	// full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full. One of: full, simple.
+	Kind *string `json:"kind,omitempty"`
+	// How clearly knuckles and sinews show, 0 to 2. Default 1.
+	Knuckles *float64 `json:"knuckles,omitempty"`
+	// 0 without nails, 1 short, up to 3 long.
+	NailLength *float64 `json:"nailLength,omitempty"`
+	// The whole hand, 0.6 to 1.6. Default 1.
+	Size *float64 `json:"size,omitempty"`
 }
 
 // CharacterAddTool holds the settings of Tools.CharacterAdd.
@@ -1722,7 +1853,8 @@ type CharacterAddTool struct {
 	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
 	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
-	Fps *int `json:"fps,omitempty"`
+	Fps   *int               `json:"fps,omitempty"`
+	Hands *CharacterAddHands `json:"hands,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
 	Head *float64 `json:"head,omitempty"`
 	// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -1825,8 +1957,12 @@ type CharacterHairLayers struct {
 	Guides [][]Vector `json:"guides,omitempty"`
 	// locks are solid pointed locks. braid is a plaited braid along each guide. One of: locks, braid.
 	Kind *string `json:"kind,omitempty"`
+	// How long the hair is, as a share of its guides. 1 ends where they end. 0.2 to 3.
+	Length *float64 `json:"length,omitempty"`
 	// For a new layer: the layer it starts as.
 	Like *string `json:"like,omitempty"`
+	// How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.
+	Lines *int `json:"lines,omitempty"`
 	// How many locks follow each guide. 1 to 24.
 	Locks *int `json:"locks,omitempty"`
 	// How far the locks differ in length and place. 0 to 1.
@@ -1855,12 +1991,28 @@ type CharacterHairLayers struct {
 	Taper *float64 `json:"taper,omitempty"`
 	// How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.
 	Thickness *float64 `json:"thickness,omitempty"`
+	// Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.
+	Traced [][][]float64 `json:"traced,omitempty"`
 	// How long the loose end of a braid is. 1 is the height of the head. 0 to 2.
 	Tuft *float64 `json:"tuft,omitempty"`
-	// How often a lock turns around itself, to one side or the other. -3 to 3.
+	// How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.
 	Twist *float64 `json:"twist,omitempty"`
 	// Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.
 	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterHairPicture is one part of CharacterHairPicture.
+type CharacterHairPicture struct {
+	// [x, y]: the middle of the head in the picture, in pixels from its upper left corner.
+	Center [2]float64 `json:"center"`
+	// The height of the head from chin to crown, without its hair, in pixels.
+	Size float64 `json:"size"`
+	// Degrees that it tips toward the right of the picture. Default 0.
+	Lean *float64 `json:"lean,omitempty"`
+	// Degrees that it looks down. Default 0.
+	Nod *float64 `json:"nod,omitempty"`
+	// Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0.
+	Turn *float64 `json:"turn,omitempty"`
 }
 
 // CharacterHairTool holds the settings of Tools.CharacterHair.
@@ -1882,7 +2034,10 @@ type CharacterHairTool struct {
 	// 0 tidy to 1 wild.
 	Mess *float64 `json:"mess,omitempty"`
 	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
-	Part *float64 `json:"part,omitempty"`
+	Part    *float64              `json:"part,omitempty"`
+	Picture *CharacterHairPicture `json:"picture,omitempty"`
+	// For drawn styles: the color of the ribbons, such as #8c0f1e.
+	RibbonColor *string `json:"ribbonColor,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
 	// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
@@ -1906,17 +2061,17 @@ type CharacterDressTool struct {
 	Character string `json:"character"`
 	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
 	Color *string `json:"color,omitempty"`
-	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
 	Length *float64 `json:"length,omitempty"`
 	// 0 close to the body to 1 wide.
 	Looseness *float64 `json:"looseness,omitempty"`
-	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
 	Outfit *string `json:"outfit,omitempty"`
 	// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
 	Pieces []string `json:"pieces,omitempty"`
 	// True takes off everything that is not named here. Default false.
 	Replace *bool `json:"replace,omitempty"`
-	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
 	Sleeves *float64 `json:"sleeves,omitempty"`
 	// Pieces to take off.
 	TakeOff []string `json:"takeOff,omitempty"`
@@ -1929,6 +2084,39 @@ type CharacterDressTool struct {
 // CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
 	return t.scene.Tool("character_dress", settings)
+}
+
+// CharacterHandsTool holds the settings of Tools.CharacterHands.
+type CharacterHandsTool struct {
+	// Name or UUID of the character or its armature.
+	Character string `json:"character"`
+	// How far to go toward it, 0 to 1. Default 0.5.
+	Amount *float64 `json:"amount,omitempty"`
+	// Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+	Clip *string `json:"clip,omitempty"`
+	// On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+	Curl *float64 `json:"curl,omitempty"`
+	// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+	Frame *int `json:"frame,omitempty"`
+	// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+	Grip *string `json:"grip,omitempty"`
+	// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+	Pose *string `json:"pose,omitempty"`
+	// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
+	Side *string `json:"side,omitempty"`
+	// -1 presses the fingers together, 1 fans them out. Default 0.
+	Spread *float64 `json:"spread,omitempty"`
+	// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+	Thumb *float64 `json:"thumb,omitempty"`
+	// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+	Toward *string `json:"toward,omitempty"`
+	// With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+	Wrist *bool `json:"wrist,omitempty"`
+}
+
+// CharacterHands: Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+func (t Tools) CharacterHands(settings CharacterHandsTool) (*ToolReply, error) {
+	return t.scene.Tool("character_hands", settings)
 }
 
 // CharacterRuffleTool holds the settings of Tools.CharacterRuffle.
@@ -1998,65 +2186,87 @@ func (t Tools) CharacterRuffle(settings CharacterRuffleTool) (*ToolReply, error)
 	return t.scene.Tool("character_ruffle", settings)
 }
 
-// CharacterFaceTool holds the settings of Tools.CharacterFace.
-type CharacterFaceTool struct {
-	// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
-	Character string `json:"character"`
-	// How strong the look is, 0 to 1. Default 1.
-	Amount *float64 `json:"amount,omitempty"`
-	// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
-	BrowHeight *float64 `json:"browHeight,omitempty"`
-	// -1 to 1, 0 is the plain style. Thinner or stronger brows.
-	BrowThickness *float64 `json:"browThickness,omitempty"`
-	// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
-	BrowTilt *float64 `json:"browTilt,omitempty"`
-	// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
-	Cheeks *float64 `json:"cheeks,omitempty"`
-	// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
-	Chin *float64 `json:"chin,omitempty"`
-	// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
-	EyeHeight *float64 `json:"eyeHeight,omitempty"`
-	// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
-	EyeLevel *float64 `json:"eyeLevel,omitempty"`
-	// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
-	EyeSpacing *float64 `json:"eyeSpacing,omitempty"`
-	// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
-	EyeTilt *float64 `json:"eyeTilt,omitempty"`
-	// -1 to 1, 0 is the plain style. Narrower or wider eyes.
-	EyeWidth *float64 `json:"eyeWidth,omitempty"`
-	// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
-	FaceLength *float64 `json:"faceLength,omitempty"`
-	// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
-	FaceWidth *float64 `json:"faceWidth,omitempty"`
-	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
-	Highlight *float64 `json:"highlight,omitempty"`
-	// -1 to 1, 0 is the plain style. A smaller or larger iris.
-	Iris *float64 `json:"iris,omitempty"`
-	// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
-	Jaw *float64 `json:"jaw,omitempty"`
-	// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
-	Lashes *float64 `json:"lashes,omitempty"`
-	// -1 to 1, 0 is the plain style. A thin line, or full lips.
-	Lips *float64 `json:"lips,omitempty"`
-	// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
-	Look *string `json:"look,omitempty"`
-	// -1 to 1, 0 is the plain style. The mouth lower or higher.
-	MouthLevel *float64 `json:"mouthLevel,omitempty"`
-	// -1 to 1, 0 is the plain style. A smaller or wider mouth.
-	MouthWidth *float64 `json:"mouthWidth,omitempty"`
-	// -1 to 1, 0 is the plain style. The nose lower or higher.
-	NoseLevel *float64 `json:"noseLevel,omitempty"`
-	// -1 to 1, 0 is the plain style. A smaller or larger nose.
-	NoseSize *float64 `json:"noseSize,omitempty"`
-	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
-	Reset *bool `json:"reset,omitempty"`
-	// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
-	UpperLid *float64 `json:"upperLid,omitempty"`
+// CharacterStrapFittings is one part of CharacterStrapFittings.
+type CharacterStrapFittings struct {
+	// buckle, loop and rivet lie on the strap. The others hang from it, each on a bone of its own. One of: buckle, loop, rivet, ring, pouch, vial, key, watch, tail.
+	Kind string `json:"kind"`
+	// How many. Default 1.
+	Count *int `json:"count,omitempty"`
+	// Its place along the strap: 0 at the buckle end, 1 at the other end. Default 0.
+	Place *float64 `json:"place,omitempty"`
+	// 0.2 to 5, where 1 suits the width of the strap.
+	Size *float64 `json:"size,omitempty"`
+	// From one to the next, as a share of the strap. Default 0.05.
+	Spacing *float64 `json:"spacing,omitempty"`
 }
 
-// CharacterFace: Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
-func (t Tools) CharacterFace(settings CharacterFaceTool) (*ToolReply, error) {
-	return t.scene.Tool("character_face", settings)
+// CharacterStrapTool holds the settings of Tools.CharacterStrap.
+type CharacterStrapTool struct {
+	// Name or UUID of the character, its armature or something it wears. Dress it first.
+	Character string `json:"character"`
+	// For a lacing: ends in a bow.
+	Bow *bool `json:"bow,omitempty"`
+	// For points: true goes back to the first point.
+	Closed *bool `json:"closed,omitempty"`
+	// 0.5 is light for games, 1 is usual, 2 is for close-ups.
+	Detail *float64 `json:"detail,omitempty"`
+	// For a corset: how far its lower edge comes to a point in front, in meters.
+	Dip *float64 `json:"dip,omitempty"`
+	// 0 square to 1 round.
+	Edge *float64 `json:"edge,omitempty"`
+	// For a lacing: 2 to 40 pairs.
+	Eyelets *int `json:"eyelets,omitempty"`
+	// Everything on the strap. This list takes the place of the old one.
+	Fittings []CharacterStrapFittings `json:"fittings,omitempty"`
+	// Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole.
+	Form *string `json:"form,omitempty"`
+	// How far up the part: 0 at its lower end to 1 at its upper end.
+	Height *float64 `json:"height,omitempty"`
+	// 0 to 24.
+	Holes *int `json:"holes,omitempty"`
+	// Degrees that it leans to the front, -60 to 60.
+	Lean *float64 `json:"lean,omitempty"`
+	// Such as #6b4a2f.
+	Leather *string `json:"leather,omitempty"`
+	// The color of buckles and hooks.
+	Metal *string `json:"metal,omitempty"`
+	// Name of a new strap.
+	Name *string `json:"name,omitempty"`
+	// How far the end goes on beyond the buckle, in meters.
+	Overlap *float64 `json:"overlap,omitempty"`
+	// For a corset: 4 to 32.
+	Panels *int `json:"panels,omitempty"`
+	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+	Part *string `json:"part,omitempty"`
+	// Instead of a part: places on the surface that it runs along, in the space of the character.
+	Points [][]float64 `json:"points,omitempty"`
+	// True takes off the named strap, or all of them when none is named.
+	Remove *bool `json:"remove,omitempty"`
+	// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+	Set *string `json:"set,omitempty"`
+	// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+	Span *float64 `json:"span,omitempty"`
+	// A line of stitches along both edges.
+	Stitched *bool `json:"stitched,omitempty"`
+	// Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+	Strap *string `json:"strap,omitempty"`
+	// Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+	Sweep *float64 `json:"sweep,omitempty"`
+	// Meters. For a lacing, of the cord.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// The color of stitches and cords.
+	Thread *string `json:"thread,omitempty"`
+	// Degrees that it leans to the side, -60 to 60.
+	Tilt *float64 `json:"tilt,omitempty"`
+	// Where it closes: degrees from the front of the body toward its left. 0 is the front.
+	Turn *float64 `json:"turn,omitempty"`
+	// Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterStrap: Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+func (t Tools) CharacterStrap(settings CharacterStrapTool) (*ToolReply, error) {
+	return t.scene.Tool("character_strap", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
@@ -2926,6 +3136,8 @@ type MeshPaintColorsTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
 	Hardness *float64 `json:"hardness,omitempty"`
+	// 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
+	LineWeight *float64 `json:"lineWeight,omitempty"`
 	// For stroke: paint the other side too, across the object's X axis (default false).
 	Mirror *bool `json:"mirror,omitempty"`
 	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
@@ -3064,7 +3276,7 @@ type ObjectAttachToBoneTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// Name or ID of the object to attach. Required except for list.
 	Object *string `json:"object,omitempty"`
-	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand.
 	Place *string `json:"place,omitempty"`
 }
 
@@ -5426,11 +5638,13 @@ type ConfigurePostProcessTool struct {
 	BloomEnabled *bool `json:"bloomEnabled,omitempty"`
 	// Bloom blend strength [0..2].
 	BloomIntensity *float64 `json:"bloomIntensity,omitempty"`
+	// How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
+	BloomSpread *float64 `json:"bloomSpread,omitempty"`
 	// Linear HDR luminance threshold for bloom [0.1..10].
 	BloomThreshold *float64 `json:"bloomThreshold,omitempty"`
 	// Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
 	ChromaticAberration *float64 `json:"chromaticAberration,omitempty"`
-	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
+	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook.
 	ColorLook *string `json:"colorLook,omitempty"`
 	// Optional camera exposure compensation in EV stops [-6..6].
 	ExposureStops *float64 `json:"exposureStops,omitempty"`

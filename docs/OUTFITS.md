@@ -18,8 +18,8 @@ Click a piece that is worn to change it.
 | Setting | What it does |
 | --- | --- |
 | Looseness | From close to the body to wide |
-| Length | The hem of a shirt or jacket, or the legs of trousers. For boots it is the height, for a hat the brim. |
-| Sleeves | For a shirt or jacket, from short to the wrist |
+| Length | The hem of a shirt or jacket, or the legs of trousers. For boots it is the height, for a hat the brim, and for gloves how far they reach up the arm. |
+| Sleeves | For a shirt or jacket, from short to the wrist. For gloves it is **Fingers**: free from the first joint on, up to covered tips |
 | Colors | One for the cloth and one for the collar, waistband, sole or band |
 
 The clothes follow a slider while you drag it. If fitting a detailed character takes too long for that, they follow when you let go.

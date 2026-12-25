@@ -8,6 +8,8 @@ public struct HumanBones: Sendable {
         public var toes, shoulder: JointID?
         /// Finger bones, and how much of a full bend each takes when the hand closes.
         public var fingers: [(JointID, Double)] = []
+        /// Where every finger has bones of its own.
+        public var fullHand: HandBones?
     }
 
     public let skeleton: SkeletonResource
@@ -46,6 +48,7 @@ public struct HumanBones: Sendable {
             for _ in 0..<6 { for bone in rig.joints { if let parent = bone.parentJointID, under.contains(parent) { under.insert(bone.id) } } }
             under.remove(both[i].hand)
             both[i].fingers = rig.joints.filter { under.contains($0.id) }.map { ($0.id, $0.name.lowercased().contains("thumb") ? 0.45 : 1) }
+            both[i].fullHand = HandBones(rig, hand: both[i].hand, isLeft: i == 0)
         }
         left = both[0]
         right = both[1]
@@ -116,7 +119,7 @@ public struct BodyMeasure: Sendable, Equatable {
         let feet = Set([l.foot, l.toes].compactMap { $0.flatMap { index[$0] } }), hands = index[l.hand]
         let trunk = Set([body.hips, body.spine, body.chest, l.thigh, body.right.thigh].compactMap { $0.flatMap { index[$0] } })
         for object in scene?.objects.values.sorted(by: { $0.id < $1.id }) ?? [] {
-            guard object.hair == nil, object.garment == nil, object.ruffle == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene?.meshes[data.meshID] else { continue }
+            guard object.hair == nil, object.garment == nil, object.strap == nil, object.ruffle == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene?.meshes[data.meshID] else { continue }
             let world = scene?.matrix(of: object.id, asSeenBy: rig) ?? matrix_identity_double4x4
             for vertex in mesh.vertices {
                 guard let pull = skin.vertexWeights[vertex.id] else { continue }

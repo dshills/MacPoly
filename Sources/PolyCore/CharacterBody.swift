@@ -23,6 +23,9 @@ public struct CharacterBody: Sendable, Equatable {
     public var colors: [Part: SIMD3<Double>]
     /// Brows without a color of their own are a shade of the hair and follow it.
     let browsFollowHair: Bool
+    /// A full hand has bones, knuckles and a nail for every finger. Without it all fingers share their bones. A low-poly body always has the simple hand.
+    public var hand: HandModel.Look?
+    public var hasFullHands: Bool { detail != .lowPoly && hand != nil }
 
     public enum Part: String, Sendable, CaseIterable, Codable {
         case skin, hair, top, bottom, shoes, eyes
@@ -35,6 +38,8 @@ public struct CharacterBody: Sendable, Equatable {
         /// Only the face of an anime figure has these. Lines are the folds of the lids.
         case irisRims, glints, lashes, lines
         static let natural: [Part] = [.skin, .hair, .top, .bottom, .shoes, .eyes, .lips, .belt, .eyeWhites, .pupils, .brows, .mouth]
+        /// Only a full hand has these.
+        case nails
         public static let lowPoly: [Part] = [.skin, .hair, .top, .bottom, .shoes, .eyes, .lips, .brows, .mouth]
     }
 
@@ -43,7 +48,7 @@ public struct CharacterBody: Sendable, Equatable {
         .eyeWhites: [0.76, 0.75, 0.72], .pupils: [0.006, 0.006, 0.007], .mouth: [0.045, 0.010, 0.010]
     ]
 
-    public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, detail: Detail = .lowPoly, face: FaceShape = .init(), colors: [Part: SIMD3<Double>] = [:]) {
+    public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, detail: Detail = .lowPoly, face: FaceShape = .init(), hand: HandModel.Look? = .ordinary, colors: [Part: SIMD3<Double>] = [:]) {
         var usual: (Double, Double, Double, Double)
         switch build {
         case .hero: usual = (1.5, 0.215, 0.455, 1)
@@ -60,22 +65,27 @@ public struct CharacterBody: Sendable, Equatable {
         self.width = width ?? usual.3
         self.detail = detail
         self.face = face
+        self.hand = hand
         var all = Self.ordinaryColors
         if detail != .lowPoly { all[.eyes] = [0.10, 0.045, 0.02] }
         let isAnime = face.style == .anime && detail != .lowPoly
-        if isAnime { all.merge([.skin: [0.93, 0.70, 0.57], .eyes: [0.10, 0.27, 0.68], .eyeWhites: [0.90, 0.88, 0.88], .pupils: [0.012, 0.022, 0.09], .hair: [0.74, 0.41, 0.11], .mouth: [0.20, 0.035, 0.035]]) { $1 } }
+        if isAnime { all.merge([.skin: [0.89, 0.53, 0.37], .eyes: [0.46, 0.74, 0.95], .eyeWhites: [0.90, 0.88, 0.88], .pupils: [0.012, 0.022, 0.09], .hair: [0.86, 0.57, 0.20], .mouth: [0.20, 0.035, 0.035]]) { $1 } }
         all.merge(colors) { $1 }
         // Lips, brows and belt go with the skin, the hair and the shoes, unless they have a color of their own.
-        all[.lips] = colors[.lips] ?? all[.skin]! * (isAnime ? [0.52, 0.22, 0.22] : [0.82, 0.60, 0.68])
-        all[.irisRims] = colors[.irisRims] ?? all[.eyes]! * 0.22
-        all[.lines] = colors[.lines] ?? all[.skin]! * [0.50, 0.26, 0.26]
-        all[.lashes] = colors[.lashes] ?? [0.030, 0.014, 0.016]
+        all[.lips] = colors[.lips] ?? all[.skin]! * (isAnime ? [0.94, 0.70, 0.68] : [0.82, 0.60, 0.68])
+        all[.irisRims] = colors[.irisRims] ?? all[.eyes]! * [0.02, 0.02, 0.09]
+        all[.lines] = colors[.lines] ?? all[.skin]! * [0.92, 0.76, 0.70]
+        all[.lashes] = colors[.lashes] ?? [0.022, 0.009, 0.008]
         all[.glints] = colors[.glints] ?? .one
-        all[.brows] = colors[.brows] ?? all[.hair]! * ColorLink.brows
+        all[.brows] = colors[.brows] ?? all[.hair]! * (isAnime ? Self.drawnBrows : ColorLink.brows)
         browsFollowHair = colors[.brows] == nil
+        all[.nails] = colors[.nails] ?? simd_min(all[.skin]! * [1.05, 0.86, 0.92], .one)
         all[.belt] = colors[.belt] ?? all[.shoes]! * 0.55
         self.colors = all
     }
+
+    /// Drawn brows are much darker than the hair, so that they still carry the look under a fringe.
+    static let drawnBrows = 0.115
 
     static func ordinaryColor(_ part: Part, _ detail: Detail) -> SIMD3<Double> { CharacterBody(detail: detail).colors[part] ?? .one }
 
@@ -88,6 +98,7 @@ public struct CharacterBody: Sendable, Equatable {
         guard (0.6...1.8).contains(width) else { return "The width goes from 0.6 to 1.8." }
         if face.style == .anime, detail == .lowPoly { return "An anime face needs the detail medium, high or highest." }
         if let problem = face.problem { return problem }
+        if let problem = hand?.problem { return problem }
         guard colors.values.allSatisfy({ $0.isFinite && $0.min() >= 0 && $0.max() <= 1 }) else { return "Color values go from 0 to 1." }
         return nil
     }

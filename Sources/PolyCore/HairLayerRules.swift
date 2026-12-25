@@ -36,11 +36,12 @@ public struct HairLayerSetting: Sendable, Identifiable {
     /// Every one of them. A new number of a layer needs a row here, and shows up in the app, the tools and the limits.
     public static let all: [HairLayerSetting] = [
         .init("locks", "Locks", count: 1...24, \.locks, for: [.locks], "How many locks follow each guide."),
+        .init("length", "Length", 0.2...3, \.length, "How long the hair is, as a share of its guides. 1 ends where they end."),
         .init("width", "Width", 0.004...0.3, \.width, "Half the width of a lock or of a whole braid. 1 is the height of the head."),
         .init("thickness", "Thickness", 0.004...0.2, \.thickness, "How thick a lock or a braid is. 1 is the height of the head."),
         .init("taper", "Taper", 0...1, \.taper, "0 stays wide and closes in a short point, 1 narrows all the way."),
         .init("bend", "Bend", 0...1, \.bend, for: [.locks], "How far a lock swings to one side and back on its way."),
-        .init("twist", "Twist", -3...3, \.twist, for: [.locks], "How often a lock turns around itself, to one side or the other."),
+        .init("twist", "Twist", -3...3, \.twist, "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn."),
         .init("curl", "Curl", 0...1, \.curl, for: [.locks], "0 is straight, 1 winds in ringlets."),
         .init("split", "Split Tips", count: 1...6, \.split, for: [.locks], "Into how many points the tip of a lock divides."),
         .init("strays", "Loose Strands", count: 0...12, \.strays, "Fine strands that leave each guide and go their own way."),
@@ -50,6 +51,7 @@ public struct HairLayerSetting: Sendable, Identifiable {
         .init("depth", "Depth", 0...1, \.depth, "How much of the hair takes the darker tone: roots, undersides and locks below others."),
         .init("shine", "Shine", 0...1, \.shine, "How tall the band of light across the locks is. 0 leaves it out."),
         .init("plaits", "Plaits", 1...30, \.plaits, for: [.braid], "How often the strands of a braid cross."),
+        .init("lines", "Fine Lines", count: 1...4, \.lines, for: [.braid], "How densely fine drawn lines run along each strand of a braid. They add no triangles."),
         .init("tuft", "Loose End", 0...2, \.tuft, for: [.braid], "How long the loose end of a braid is. 1 is the height of the head.")
     ]
 }

@@ -680,6 +680,7 @@ public enum PackageCodec {
         if let look = material.anime {
             var fields: [String: CanonicalJSONValue] = ["tones": .int64(Int64(look.tones)), "shine": .string(look.shine.rawValue), "borders": .bool(look.borders)]
             for setting in AnimeLook.settings { fields[setting.key] = .double(look[keyPath: setting.path]) }
+            for mark in AnimeLook.switches where mark.key != "borders" && look[keyPath: mark.path] { fields[mark.key] = .bool(true) }
             for tint in AnimeLook.tints { fields[tint.key] = .array((0..<3).map { .double(look[keyPath: tint.path][$0]) }) }
             obj["anime"] = .object(fields)
         }
@@ -1077,14 +1078,19 @@ public enum PackageCodec {
         }
         if let raw = dict["anime"], !raw.isNull {
             var look = AnimeLook()
-            guard let fields = raw.objectValue, fields.count == 3 + AnimeLook.settings.count + AnimeLook.tints.count,
+            // Left out while they are off, so projects without them stay as they were.
+            let marks = AnimeLook.switches.filter { $0.key != "borders" && raw.objectValue?[$0.key] != nil }
+            let missing = AnimeLook.later.filter { raw.objectValue?[$0.key] == nil }
+            guard let fields = raw.objectValue, fields.count == 3 - missing.count + AnimeLook.settings.count + AnimeLook.tints.count + marks.count,
+                  marks.allSatisfy({ fields[$0.key]?.boolValue == true }),
                   let tones = fields["tones"]?.int64Value, let shine = fields["shine"]?.stringValue.flatMap(AnimeLook.Shine.init(rawValue:)),
                   let borders = fields["borders"]?.boolValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime'.")
             }
             (look.tones, look.shine, look.borders) = (Int(tones), shine, borders)
+            for mark in marks { look[keyPath: mark.path] = true }
             for setting in AnimeLook.settings {
-                guard let value = fields[setting.key]?.doubleValue else {
+                guard let value = missing[setting.key] ?? fields[setting.key]?.doubleValue else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime.\(setting.key)'.")
                 }
                 look[keyPath: setting.path] = value
@@ -1486,7 +1492,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "ruffle", "figure"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "strap", "figure", "ruffle"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1595,6 +1601,7 @@ public enum PackageCodec {
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
             if let figure = o.figure { oObj["figure"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits) }
             if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
+            if let strap = o.strap { oObj["strap"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(strap), memberName: member, limits: limits) }
             if let ruffle = o.ruffle { oObj["ruffle"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(ruffle), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
@@ -1703,6 +1710,9 @@ public enum PackageCodec {
                 "fxaaEnabled": .bool(pp.fxaaEnabled),
                 "vignetteIntensity": .double(pp.vignetteIntensity)
             ]
+            if pp.bloomSpread > 1e-5 {
+                ppDict["bloomSpread"] = .double(pp.bloomSpread)
+            }
             if pp.toneMapper != .aces {
                 ppDict["toneMapper"] = .string(pp.toneMapper.rawValue)
             }
@@ -2328,6 +2338,17 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed clothing settings on \(oName).")
                 }
             }
+            let figure = try oObj["figure"].map { value in
+                do {
+                    let figure = try JSONDecoder().decode(FigureShape.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard figure.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Face settings out of range.") }
+                    return figure
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed face settings on \(oName).")
+                }
+            }
             let ruffle = try oObj["ruffle"].map { value in
                 do {
                     let ruffle = try JSONDecoder().decode(Ruffle.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
@@ -2339,15 +2360,16 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed ruffle settings on \(oName).")
                 }
             }
-            let figure = try oObj["figure"].map { value in
+
+            let strap = try oObj["strap"].map { value in
                 do {
-                    let figure = try JSONDecoder().decode(FigureShape.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
-                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits)
+                    let strap = try JSONDecoder().decode(Strap.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(strap), memberName: member, limits: limits)
                     if !value.hasOnlyKeys(of: known) { lossless = false }
-                    guard figure.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Face settings out of range.") }
-                    return figure
+                    guard strap.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Strap settings out of range.") }
+                    return strap
                 } catch {
-                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed face settings on \(oName).")
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed strap settings on \(oName).")
                 }
             }
 
@@ -2371,8 +2393,9 @@ public enum PackageCodec {
                 forceField: force,
                 hair: hair,
                 garment: garment,
-                ruffle: ruffle,
-                figure: figure
+                strap: strap,
+                figure: figure,
+                ruffle: ruffle
             )
             objectOrder.append(oid)
 
@@ -2442,6 +2465,7 @@ public enum PackageCodec {
                 bloomEnabled: ppObj["bloomEnabled"]?.boolValue ?? false,
                 bloomThreshold: ppObj["bloomThreshold"]?.doubleValue ?? 1.0,
                 bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,
+                bloomSpread: ppObj["bloomSpread"]?.doubleValue ?? 0.0,
                 fxaaEnabled: ppObj["fxaaEnabled"]?.boolValue ?? false,
                 vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0,
                 toneMapper: tm,

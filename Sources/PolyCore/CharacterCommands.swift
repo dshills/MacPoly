@@ -48,7 +48,7 @@ public extension DocumentSnapshot {
         for part in made.slots {
             let color = body.colors[part] ?? .one
             var material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
-            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: ColorLink.brows) }
+            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: body.face.style == .anime ? CharacterBody.drawnBrows : ColorLink.brows) }
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
             if color != CharacterBody.ordinaryColor(part, body.detail), material.colorLink == nil { ownColors.insert(material.id) }
@@ -169,6 +169,7 @@ public extension CharacterBody.Part {
         switch self {
         case .eyes: 0.35
         case .eyeWhites, .pupils: 0.2
+        case .nails: 0.35
         case .lips: 0.6
         default: 0.85
         }

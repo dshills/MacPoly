@@ -9,7 +9,7 @@ public extension DocumentSnapshot {
     }
 
     func wearer(following rig: SkeletonID) -> ObjectID? {
-        objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.garment == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+        objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.garment == nil && objects[$0]?.strap == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
             .map { id in (id, Set((objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values).map { $0.flatMap { w in (0..<4).filter { w.weights[$0] > 0 }.map { w.jointIndices[$0] } } } ?? []).count) }
             .max { $0.1 < $1.1 }?.0
     }
@@ -27,7 +27,7 @@ public extension DocumentSnapshot {
             throw PolyCoreError.invalidOperation("“\(object.name)” follows no armature. Hair needs a character with a Head bone.")
         }
         let bones = try HumanBones(rig), world = matrix(of: id, asSeenBy: rig)
-        // Everything that hangs from the head bone counts as head, such as a jaw.
+        // Everything that hangs from the head bone counts as head, such as a jaw, but not hair or what hangs on it.
         var all = Set([bones.head])
         for _ in 0..<8 { for bone in rig.joints where !HairSwing.isHairBone(bone.name) { if let parent = bone.parentJointID, all.contains(parent) { all.insert(bone.id) } } }
         let head = Set(rig.joints.indices.filter { all.contains(rig.joints[$0].id) })
@@ -59,7 +59,7 @@ public extension DocumentSnapshot {
     /// Lays hair that reaches the shoulders out again, after what its wearer has on has changed. Hair that was shaped by hand stays as it is.
     func layingHair(_ id: ObjectID, from before: HairHead, to after: HairHead) throws -> [DocumentCommand] {
         guard let object = objects[id], let style = object.hair, let data = object.kind.meshData, let old = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else { return [] }
-        guard style.reachesShoulders, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
+        guard style.reachesShoulders, style.layers == nil, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
         let made = try style.make(on: after, meshID: data.meshID)
         guard made.mesh.contentHashHex != old.contentHashHex || made.groom != nil else { return [] }
         // Clothes move no bones, so locks go on following the ones they have.
@@ -97,44 +97,71 @@ public extension DocumentSnapshot {
         let painted = paintedHair(of: wearer)
         func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
         let isCard = style.finish == .cards, current = own(0)
-        let sharesPainted = !isCard && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
+        // Cards show strands, and drawn hair shows the lines of a pen.
+        let picture = isCard ? HairPicture.image : style.layers != nil ? HairLinePicture.image : nil
+        if picture == nil, isCard || style.layers != nil { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
+        func shows(_ material: MaterialResource) -> Bool { material.baseColorTexture.flatMap { images[$0.imageID]?.sha256 } == picture?.sha256 }
+        let sharesPainted = picture == nil && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
+        // Drawn hair starts with clean tones and ink lines.
+        let isDrawn = style.layers != nil, turnsDrawn = isDrawn && before?.hair?.layers == nil
+        func look(_ preset: AnimeLook.Preset, isPattern: Bool = false) -> AnimeLook? {
+            guard isDrawn else { return nil }
+            var look = AnimeLook(preset)
+            // One light is enough: painted on the locks, or from the look.
+            if preset == .hair, made.hasShine || isPattern { look.shine = .none }
+            // Many locks lie close together, so their ink is finer, and the lines of the pen stand in for folds.
+            if preset == .hair { (look.line, look.innerLine, look.folds) = (0.8, 0.6, 0) }
+            // The band of light and the dark lines in a braid are painted on the locks and have no outline.
+            if isPattern { look.borders = false }
+            return look
+        }
         // A scalp that follows the palette by itself keeps doing so, unless a new color was chosen or the hair has its material.
         let tints = isChosen || sharesPainted || painted.flatMap { palette?.slot(of: $0.id) } == nil
-        if var painted, tints && painted.baseColorFactor != tint || painted.ior == 1.5 {
+        let inksPainted = turnsDrawn && painted != nil && painted?.anime == nil
+        if var painted, tints && painted.baseColorFactor != tint || painted.ior == 1.5 || inksPainted {
             if tints { painted.baseColorFactor = tint }
             painted.ior = Self.hairShine
+            if inksPainted { painted.anime = look(.hair) }
             commands.append(.updateMaterial(material: painted))
         }
-        var hair: MaterialID?
+        var hair: MaterialID?, lines: TextureBinding?
         if sharesPainted { hair = painted?.id }
-        else if var current, current.id != painted?.id, (current.baseColorTexture != nil) == isCard {
-            if current.baseColorFactor != tint {
+        else if var current, current.id != painted?.id, shows(current) {
+            let inks = turnsDrawn && current.anime == nil
+            if current.baseColorFactor != tint || inks {
                 current.baseColorFactor = tint
+                if inks { current.anime = look(.hair) }
                 commands.append(.updateMaterial(material: current))
             }
-            hair = current.id
+            (hair, lines) = (current.id, current.baseColorTexture)
         } else {
-            var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85, ior: Self.hairShine)
-            if isCard {
-                guard let picture = HairPicture.image else { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
+            var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : isDrawn ? "Drawn Hair" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85, ior: Self.hairShine)
+            material.anime = look(.hair)
+            if let picture {
                 let known = images.values.filter { $0.sha256 == picture.sha256 }.min { $0.id.uuidString < $1.id.uuidString }
                 let image = known ?? ImageResource(name: picture.name, sha256: picture.sha256, format: picture.format, width: picture.width, height: picture.height, encodedBytes: picture.encodedBytes)
                 if known == nil { commands.append(.addImage(image: image)) }
                 material.baseColorTexture = TextureBinding(imageID: image.id)
-                material.alphaMode = .mask(cutoff: 0.4)
-                material.doubleSided = true
+                if isCard { (material.alphaMode, material.doubleSided) = (.mask(cutoff: 0.4), true) }
             }
             commands.append(.createMaterial(material: material))
-            hair = material.id
+            (hair, lines) = (material.id, material.baseColorTexture)
         }
         slots = [hair] + slots.dropFirst()
         if made.hasBand, own(1) == nil {
-            let band = MaterialResource(name: "\(figure.name) Hair Tie", baseColorFactor: [0.45, 0.04, 0.05, 1], metallicFactor: 0, roughnessFactor: 0.7)
+            let red = isDrawn ? SIMD3(0.27, 0.008, 0.020) : SIMD3(0.45, 0.04, 0.05)
+            var band = MaterialResource(name: "\(figure.name) Hair Tie", baseColorFactor: SIMD4(style.ribbonColor ?? red, 1), metallicFactor: 0, roughnessFactor: 0.7)
+            band.anime = look(.cloth)
             commands.append(.createMaterial(material: band))
             slots = [hair, band.id] + slots.dropFirst(2)
+        } else if made.hasBand, var band = own(1) {
+            let was = band
+            if let color = style.ribbonColor, color != before?.hair?.ribbonColor { band.baseColorFactor = SIMD4(color, 1) }
+            if turnsDrawn, band.anime == nil { band.anime = look(.cloth) }
+            if band != was { commands.append(.updateMaterial(material: band)) }
         }
         /// Shades of the hair have materials of their own that follow it. One that was given a color of its own keeps it.
-        func tone(_ slot: Int, _ name: String, _ shade: Double, roughness: Double = 0.85, ior: Double) {
+        func tone(_ slot: Int, _ name: String, _ shade: Double, roughness: Double = 0.85, ior: Double, texture: TextureBinding? = nil) {
             let color = SIMD4(ColorLink.shaded(style.color, shade), 1), link = hair.map { ColorLink($0, shade: shade) }
             if var own = own(slot) {
                 guard own.colorLink != nil, own.colorLink != link else { return }
@@ -143,6 +170,8 @@ public extension DocumentSnapshot {
             } else {
                 var new = MaterialResource(name: "\(figure.name) \(name)", baseColorFactor: color, metallicFactor: 0, roughnessFactor: roughness, ior: ior)
                 new.colorLink = link
+                new.baseColorTexture = texture
+                new.anime = look(.hair, isPattern: true)
                 commands.append(.createMaterial(material: new))
                 slots += Array(repeating: nil, count: max(0, slot + 1 - slots.count))
                 slots[slot] = new.id
@@ -151,7 +180,7 @@ public extension DocumentSnapshot {
         // Roots are matt, or lamps glint through the hair as white flecks. They hardly bend light, so they mirror almost nothing.
         if made.hasRoots { tone(2, "Hair Roots", ColorLink.roots, ior: 1.05) }
         if made.hasShine { tone(3, "Hair Shine", ColorLink.hairShine, ior: Self.hairShine) }
-        if made.hasShade { tone(4, "Hair Shade", ColorLink.hairShade, ior: Self.hairShine) }
+        if made.hasShade { tone(4, "Hair Shade", ColorLink.hairShade, ior: Self.hairShine, texture: isDrawn ? lines : nil) }
         let weights = MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)
         if let before, let meshID = before.kind.meshData?.meshID {
             if grooms[id] != nil { commands.append(.setGroom(objectID: id, groom: nil)) }
@@ -191,7 +220,7 @@ public extension DocumentSnapshot {
         for (i, vertex) in made.mesh.vertices.enumerated() {
             if made.places.indices.contains(i), let at = made.places[i], layers.indices.contains(at.layer),
                let chain = chains.first(where: { $0.layer == layers[at.layer].id && $0.guide == at.guide && $0.isFlipped == at.isFlipped }) {
-                pulls[vertex.id] = chain.influence(at: at.share, indices: numbers, head: head)
+                pulls[vertex.id] = chain.influence(at: at.share, end: at.end, indices: numbers, head: head)
                 continue
             }
             let low = max(0, min(1, (-0.55 - back.transformPoint(SIMD3(pgVec3d: vertex.position)).y) / 0.7)), share = Float(low * low * (3 - 2 * low)) * 0.85

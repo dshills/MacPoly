@@ -214,18 +214,24 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { garmentApart = Apart(newValue) }
     }
     private var garmentApart: Apart<Garment>
-    /// The settings that gathered this cloth, so that it can be made again. Nil on everything else.
-    public var ruffle: Ruffle? {
-        get { ruffleApart.value }
-        set { ruffleApart = Apart(newValue) }
+    /// The settings that made this strap or lacing, so that it can be laid again. Nil on everything else.
+    public var strap: Strap? {
+        get { strapApart.value }
+        set { strapApart = Apart(newValue) }
     }
-    private var ruffleApart: Apart<Ruffle>
+    private var strapApart: Apart<Strap>
     /// The settings that made this figure, so that its face can be shaped. Nil on everything else.
     public var figure: FigureShape? {
         get { figureApart.value }
         set { figureApart = Apart(newValue) }
     }
     private var figureApart: Apart<FigureShape>
+    /// The settings that gathered this cloth, so that it can be made again. Nil on everything else.
+    public var ruffle: Ruffle? {
+        get { ruffleApart.value }
+        set { ruffleApart = Apart(newValue) }
+    }
+    private var ruffleApart: Apart<Ruffle>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -247,8 +253,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceField: ForceField? = nil,
         hair: HairStyle? = nil,
         garment: Garment? = nil,
-        ruffle: Ruffle? = nil,
-        figure: FigureShape? = nil
+        strap: Strap? = nil,
+        figure: FigureShape? = nil,
+        ruffle: Ruffle? = nil
     ) {
         self.id = id
         self.name = name
@@ -269,14 +276,15 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.forceApart = Apart(forceField)
         self.hairApart = Apart(hair)
         self.garmentApart = Apart(garment)
-        self.ruffleApart = Apart(ruffle)
+        self.strapApart = Apart(strap)
         self.figureApart = Apart(figure)
+        self.ruffleApart = Apart(ruffle)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment, ruffle, figure
+        case particles, forceField, hair, garment, strap, figure, ruffle
     }
 
     public init(from decoder: any Decoder) throws {
@@ -300,8 +308,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceApart = Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField))
         hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
         garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
-        ruffleApart = Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle))
+        strapApart = Apart(try c.decodeIfPresent(Strap.self, forKey: .strap))
         figureApart = Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure))
+        ruffleApart = Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -325,8 +334,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(forceField, forKey: .forceField)
         try c.encodeIfPresent(hair, forKey: .hair)
         try c.encodeIfPresent(garment, forKey: .garment)
-        try c.encodeIfPresent(ruffle, forKey: .ruffle)
+        try c.encodeIfPresent(strap, forKey: .strap)
         try c.encodeIfPresent(figure, forKey: .figure)
+        try c.encodeIfPresent(ruffle, forKey: .ruffle)
     }
 }
 
@@ -1166,17 +1176,22 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 if let data = try? LibraryCoding.data(hair) { feedJSON(data) }
             }
 
-            if let ruffle = o.ruffle {
-                feedTag("ruffle")
-                if let data = try? LibraryCoding.data(ruffle) { feedJSON(data) }
-            }
             if let figure = o.figure {
                 feedTag("figure")
                 if let data = try? LibraryCoding.data(figure) { feedJSON(data) }
             }
+            if let ruffle = o.ruffle {
+                feedTag("ruffle")
+                if let data = try? LibraryCoding.data(ruffle) { feedJSON(data) }
+            }
             if let garment = o.garment {
                 feedTag("garment")
                 if let data = try? LibraryCoding.data(garment) { feedJSON(data) }
+            }
+
+            if let strap = o.strap {
+                feedTag("strap")
+                if let data = try? LibraryCoding.data(strap) { feedJSON(data) }
             }
 
             switch o.kind {
@@ -1411,7 +1426,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(link.shade)
             }
             if let look = mat.anime {
-                feedTag("anime \(look.tones) \(look.shine.rawValue) \(look.borders)")
+                feedTag("anime \(look.tones) \(look.shine.rawValue) \(look.borders)" + (look.seamLines ? " seams" : "") + (look.sharpLines ? " sharp" : ""))
                 for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
                 for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
             }
@@ -1516,6 +1531,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("postProcess")
             feedBool(pp.ssaoEnabled); feedDouble(pp.ssaoIntensity); feedDouble(pp.ssaoRadius)
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
+            if pp.bloomSpread > 0 { feedTag("bloomSpread"); feedDouble(pp.bloomSpread) }
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
 

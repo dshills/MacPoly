@@ -14,6 +14,14 @@ struct FaceSection: View {
             StudioSection("Face", systemImage: "face.smiling", open: true, identifier: "macpoly.inspector.face") {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) { ForEach(FaceLook.allCases) { look($0) } }
+                    HStack(spacing: 6) {
+                        Text("Start from").font(.system(size: 12)).foregroundStyle(.secondary)
+                        ForEach(FaceShape.Preset.allCases) { preset in
+                            Button(preset.title) { shaping.change(object.id, in: editor) { $0 = preset.face } }
+                                .controlSize(.small).help(preset.help + ". This moves all sliders below. Undo brings your settings back.").accessibilityIdentifier("macpoly.face.preset.\(preset.rawValue)")
+                        }
+                        Spacer(minLength: 0)
+                    }
                     Picker("Part of the face", selection: $group) { ForEach(FaceShape.groups, id: \.title) { Text($0.title).tag($0.title) } }
                         .pickerStyle(.segmented).labelsHidden().controlSize(.small).accessibilityIdentifier("macpoly.face.part")
                     ForEach(FaceShape.groups.first { $0.title == group }?.settings ?? []) { setting in
@@ -25,7 +33,7 @@ struct FaceSection: View {
                         .help(setting.help).accessibilityIdentifier("macpoly.face.\(setting.rawValue)")
                     }
                     HStack {
-                        StudioHint("Turn the eyes or open the mouth with the sliders beside the face.")
+                        StudioHint("Smirk and Fierce move the sliders of the same name beside the face. The others turn the eyes and open the mouth.")
                         Spacer(minLength: 4)
                         Button("Reset \(group)") { shaping.change(object.id, in: editor) { face in for s in FaceShape.groups.first(where: { $0.title == group })?.settings ?? [] { face[s] = 0 } } }
                             .controlSize(.small).disabled((FaceShape.groups.first { $0.title == group }?.settings ?? []).allSatisfy { face[$0] == 0 })

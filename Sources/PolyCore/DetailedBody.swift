@@ -19,8 +19,14 @@ extension CharacterBody {
         var plain = self
         plain.detail = .lowPoly; plain.face = .init()
         var rig = try plain.make(name: name).skeleton
-        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width), face: .init(face)), levels = detail.levels
-        for side in ["L", "R"] { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
+        let full = hasFullHands ? hand.map { HandModel($0) } : nil
+        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime), face: .init(face), hand: full), levels = detail.levels
+        for side in ["L", "R"] {
+            if let full {
+                try rig.addForearmTwist(side: side)
+                try rig.addHand(side: side, full, wrist: [shape.s.wx, shape.s.sy, 0], unit: shape.s.palm)
+            } else { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
+        }
         rig.recomputeInverseBindMatrices()
 
         var figure = try DetailedBody.Figure(DetailedBody.cage(shape), bones: Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.name, $0) }))
@@ -32,6 +38,7 @@ extension CharacterBody {
         try figure.settle(on: shape)
         figure.closeLips(shape)
         try figure.shapeLids(shape)
+        if let full { figure.formHands(full, shape.s) }
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
         let skin = figure.points.count
         var brows = [Range<Int>](), drawn = [(Range<Int>, FaceExpressions.Region)]()
@@ -47,35 +54,76 @@ extension CharacterBody {
             figure.add(DetailedBody.brow(shape, sign, levels), bone: skull)
             brows.append(first..<figure.points.count)
         }
-        if shape.face.isAnime { figure.add(DetailedBody.noseLine(shape, levels), bone: skull) }
+        if shape.face.isAnime {
+            // Nose and lips move with the skin that they are drawn on.
+            let marks = DetailedBody.faceMarks(shape, levels)
+            drawn.append((figure.points.count..<(figure.points.count + marks.points.count), .skin))
+            figure.add(marks, bone: skull)
+        }
+        var nails = 0..<0
+        if let full, full.look.nails > 0 {
+            let first = figure.points.count
+            for side in ["L", "R"] { for finger in HandModel.Finger.allCases {
+                let last = finger == .thumb ? "Thumb 3" : "\(finger.bone) 3"
+                guard let bone = rig.joints.firstIndex(where: { $0.name == last + "." + side }) else { continue }
+                let nail = full.nail(finger, levels), sign = side == "L" ? 1.0 : -1
+                figure.add(.init(points: nail.points.map { [sign * (shape.s.wx + shape.s.palm * $0.x), shape.s.sy + shape.s.palm * $0.y, shape.s.palm * $0.z] }, faces: nail.faces, parts: nail.faces.map { _ in .nails }), bone: bone)
+            } }
+            nails = first..<figure.points.count
+        }
         let u = shape.s.hh, form = FaceExpressions(u: u, chin: shape.s.chin, front: { x, y in
             DetailedBody.hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u * 0.6).z / u
         }, isLowPoly: false, face: shape.face)
         let lowest = shape.s.chin - u * 0.12
         func region(_ i: Int) -> FaceExpressions.Region? {
-            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : brows.contains { $0.contains(i) } ? .brow : drawn.first { $0.0.contains(i) }?.1 ?? .eye
+            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : nails.contains(i) ? nil : brows.contains { $0.contains(i) } ? .brow : drawn.first { $0.0.contains(i) }?.1 ?? .eye
         }
 
         // The changes go by the places that the cage gave the points, so the friendly look comes last.
         let expressions = (shape.face.isAnime ? FaceExpression.allCases : FaceExpression.basic).map { ($0, form.shifts($0, figure.points, region)) }
         figure.points = form.resting(figure.points, region)
+        // Paint goes by the places before the face gets its length.
+        let measured = figure.points
+        if shape.face.isAnime {
+            for i in figure.points.indices where figure.points[i].y > lowest - u * 0.16 && abs(figure.points[i].x) < u * 0.45 {
+                let p = figure.points[i], q = shape.face.lengthened(SIMD3(p.x, p.y - shape.s.chin, p.z) / u) * u
+                figure.points[i] = [q.x, q.y + shape.s.chin, q.z]
+            }
+        }
 
-        let slots = shape.face.isAnime ? Part.allCases : Part.natural, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
+        let slots = (shape.face.isAnime ? Part.allCases : Part.natural + [.nails]).filter { $0 != .nails || !nails.isEmpty }, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
         var mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
                                                faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
             .smoothlyShaded()
         if shape.face.isAnime {
-            // A soft blush under the eyes. It is painted on the points, so anybody can paint over it.
-            let f = shape.face, skinSlot = place[.skin]!, middle = SIMD2(f.eye.x + 0.018, (f.eye.y - f.eye.low + f.noseY) / 2 + 0.012)
-            let tones = figure.points.enumerated().map { i, p -> SIMD4<Float> in
+            // Blush, soft shadows and the tones of the drawn parts. All of it is painted on the points, so anybody can paint over it.
+            let f = shape.face, lipSlot = place[.lips]!, line = shape.s.chin + f.mouth.y * u, middle = SIMD2(f.eye.x + 0.020, f.eye.y - f.eye.low - 0.048)
+            let tones = measured.enumerated().map { i, p -> SIMD4<Float> in
+                if let tone = figure.tones[i] { return SIMD4(Float(tone.x), Float(tone.y), Float(tone.z), 1) }
                 guard i < skin, p.z > u * 0.1 else { return .one }
-                let d = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u) - middle, amount = exp(-(d.x * d.x / 0.0036 + d.y * d.y / 0.0011))
-                return amount < 0.02 ? .one : SIMD4(1, Float(1 - 0.26 * amount), Float(1 - 0.24 * amount), 1)
+                let q = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u)
+                func spot(_ x: Double, _ y: Double, _ wide: Double, _ high: Double) -> Double { exp(-pow((q.x - x) / wide, 2) - pow((q.y - y) / high, 2)) }
+                let blush = spot(middle.x, middle.y, 0.100, 0.052)
+                // Beside the bridge of the nose, between lid and brow, and under the lower lip.
+                let shade = min(1, 0.40 * spot(0.040, f.eye.y + 0.020, 0.024, 0.050) + 0.45 * spot(f.eye.x + 0.012, f.eye.y + f.eye.high + 0.034, 0.090, 0.020) + 0.55 * f.lipColor * spot(0, f.mouth.y - f.lipLow - 0.022, 0.034, 0.009))
+                guard blush + shade > 0.02 else { return .one }
+                return SIMD4(Float(1 - 0.08 * shade), Float((1 - 0.36 * f.blush * blush) * (1 - 0.30 * shade)), Float((1 - 0.35 * f.blush * blush) * (1 - 0.36 * shade)), 1)
             }
             let tone = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), tones))
             var corners = [SIMD4<Float>](repeating: .one, count: mesh.corners.count)
-            for face in mesh.faces where face.materialSlot == skinSlot { for c in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) { corners[c] = tone[mesh.corners[c].vertexID] ?? .one } }
-            mesh = try mesh.addingColorLayer(name: "Blush", colors: corners)
+            let paint = Float(f.lipColor)
+            let heights = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), measured.map(\.y)))
+            for face in mesh.faces {
+                let own = Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)
+                if face.materialSlot == lipSlot {
+                    // The upper lip turns away from the light.
+                    for c in own {
+                        let up = Float(DetailedBody.ease(-0.003, 0.001, ((heights[mesh.corners[c].vertexID] ?? line) - line) / u))
+                        corners[c] = SIMD4((1 - 0.22 * paint) * (1 - 0.34 * paint * up), (1 - 0.60 * paint) * (1 - 0.55 * paint * up), (1 - 0.50 * paint) * (1 - 0.48 * paint * up), 1)
+                    }
+                } else { for c in own { corners[c] = tone[mesh.corners[c].vertexID] ?? .one } }
+            }
+            mesh = try mesh.addingColorLayer(name: "Face Paint", colors: corners)
             if let layer = mesh.colorLayers.first, !layer.render { mesh = try mesh.settingRenderColorLayer(layer.id) }
         }
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: figure.points.count)
@@ -105,13 +153,15 @@ extension DetailedBody {
         }
     }
 
-    struct Piece { var points = [V](), faces = [[Int]](), parts = [Part]() }
+    /// `tones` are painted on points of a drawn piece and multiply its color.
+    struct Piece { var points = [V](), faces = [[Int]](), parts = [Part](), tones = [Int: V]() }
 
     /// The surface while it becomes finer. Each point carries its bones, how firmly it keeps its place, and how much hair covers it.
     struct Figure {
         var points: [V], pulls: [Pull], hold: [Double], cover: [Double], faces: [[Int]], parts: [Part]
         /// The share of the lids in a point, the direction from the middle of the eye, and the ring.
         var lids: [SIMD4<Double>]
+        var tones = [Int: V]()
 
         init(_ cage: Cage, bones: [String: Int]) throws {
             points = cage.p
@@ -264,6 +314,31 @@ extension DetailedBody {
             if shape.face.isAnime { try unfold(beside, keeping: Set(points.indices.filter { lids[$0].x > 0.999 && lids[$0].w >= 1 })) }
         }
 
+        /// The knuckles, sinews and pads of a full hand.
+        mutating func formHands(_ hand: HandModel, _ s: Size) {
+            var normals = [V](repeating: .zero, count: points.count)
+            for face in faces where abs(points[face[0]].x) > s.wx {
+                let n = simd_cross(points[face[2]] - points[face[0]], points[face[3]] - points[face[1]])
+                for i in face { normals[i] += n }
+            }
+            let smooth = points
+            var push = [Int: V]()
+            for i in points.indices where abs(points[i].x) > s.wx && points[i].y > s.sy - s.palm * 3 && normals[i] != .zero {
+                let sign = points[i].x < 0 ? -1.0 : 1, mirror = V(sign, 1, 1), own = (points[i] * mirror - V(s.wx, s.sy, 0)) / s.palm
+                // Nothing moves at the wrist itself.
+                let share = ease(0.05, 0.35, own.x / hand.look.size)
+                push[i] = (hand.formed(own, normal: simd_normalize(normals[i]) * mirror) - own) * share * s.palm * mirror
+            }
+            for (i, way) in push { points[i] += way }
+            // In a tight corner a form can fold a face over. It gets flatter there until the face is clean.
+            let own = faces.filter { $0.contains { push[$0] != nil } }
+            for _ in 0..<12 {
+                let bad = Set(own.filter { isFolded($0.map { points[$0] }) }.joined())
+                if bad.isEmpty { break }
+                for i in bad { if let way = push[i] { push[i] = way * 0.5; points[i] = smooth[i] + way * 0.5 } }
+            }
+        }
+
         private func isFolded(_ p: [V]) -> Bool {
             let n = simd_cross(p[2] - p[0], p[3] - p[1]), l = simd_length_squared(n)
             if (0..<4).contains(where: { k in simd_dot(simd_cross(p[(k + 1) % 4] - p[k], p[(k + 3) % 4] - p[k]), n) < 0.03 * l }) { return true }
@@ -277,6 +352,7 @@ extension DetailedBody {
         /// A closed part of its own that follows one bone.
         mutating func add(_ piece: Piece, bone: Int) {
             let first = points.count
+            for (i, tone) in piece.tones { tones[first + i] = tone }
             points += piece.points
             pulls += piece.points.map { _ in Pull(bones: [bone], shares: [1]) }
             hold += piece.points.map { _ in 1 }
@@ -307,19 +383,21 @@ extension DetailedBody {
 
     /// A slim band that lies on the face. It begins no lower than it ends, because brows that dip toward the nose look angry.
     static func brow(_ shape: Shape, _ sign: Double, _ levels: Int) -> Piece {
-        let u = shape.s.hh, steps = [3, 5, 9, 14][levels]
+        let u = shape.s.hh, steps = shape.face.isAnime ? [4, 8, 16, 24][levels] : [3, 5, 9, 14][levels]
         let profile = [(-1.0, -0.006), (-0.5, 0.008), (0.5, 0.008), (1.0, -0.006), (0.5, -0.016), (-0.5, -0.016)]
         var piece = Piece()
         let form = shape.face.brow, isAnime = shape.face.isAnime
         for i in 0...steps {
             let t = Double(i) / Double(steps), x = form.inner.x + (form.outer.x - form.inner.x) * t
-            let y = isAnime ? mixd(form.inner.y, form.outer.y, t) + form.peak * sin(.pi * pow(t, 1.35)) : 0.604 + 0.017 * sin(t * 2.7) - 0.010 * t * t, half = form.thick * (1 - 0.75 * t * t) * ease(-0.07, 0.18, t)
+            let y = isAnime ? mixd(form.inner.y, form.outer.y, t) + form.peak * sin(.pi * pow(t, 1.35)) : 0.604 + 0.017 * sin(t * 2.7) - 0.010 * t * t, half = form.thick * (isAnime ? max(0.05, pow(1 - t, 0.55)) * ease(-0.05, 0.26, t) : (1 - 0.75 * t * t) * ease(-0.07, 0.18, t))
             let c = hit(shape.head, [sign * u * x * 0.6, shape.s.chin + u * y, 0], simd_normalize([sign * x * 0.55, 0, 0.33]), u), out = shape.out(c)
             for (up, off) in profile { piece.points.append(c + V(0, up * half * u, 0) + out * (off * u)) }
         }
         for i in 0..<steps { for k in 0..<6 { let a = i * 6 + k, b = i * 6 + (k + 1) % 6; piece.faces.append([a, a + 6, b + 6, b]) } }
         for end in [0, steps * 6] { piece.faces.append([end, end + 1, end + 2, end + 3]); piece.faces.append([end, end + 3, end + 4, end + 5]) }
         piece.parts = piece.faces.map { _ in .brows }
+        // Drawn brows are a cooler brown than hair of the same kind.
+        if isAnime { for i in piece.points.indices { piece.tones[i] = [1, 0.66, 1] } }
         return piece
     }
 }

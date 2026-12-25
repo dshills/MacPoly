@@ -201,6 +201,8 @@ internal struct PTFrameUniforms: Sendable {
     var passInfo: SIMD4<UInt32> = .zero
     var cameraWorld: SIMD4<Float> = .zero
     var nextViewProjMatrix: simd_float4x4 = matrix_identity_float4x4
+    /// Exposure and film curve, or -1 where a view of its own replaces the curve. Drawn surfaces behind glass and in mirrors undo it.
+    var film = SIMD4<Float>(1, -1, 0, 0)
 }
 
 internal struct PTDenoiseUniforms: Sendable {
@@ -1856,7 +1858,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             tileInfo: SIMD4(0, 0, UInt32(width), UInt32(height)),
             passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
-            nextViewProjMatrix: nextInvViewProjFloat.inverse
+            nextViewProjMatrix: nextInvViewProjFloat.inverse,
+            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, 0, 0)
         )
     }
 
@@ -2035,7 +2038,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         flags |= ((caByte & 0xFF) << 16)
         flags |= ((vigByte & 0xFF) << 24)
 
-        let packedWidth = (UInt32(outputSRGB.width) & 0xFFFF) | ((grainByte & 0xFF) << 24)
+        let packedWidth = (UInt32(outputSRGB.width) & 0xFFFF) | ((colorLook.shaderCode & 8) << 13) | ((grainByte & 0xFF) << 24)
         var uniforms = PTResolveUniforms(
             width: packedWidth,
             height: UInt32(outputSRGB.height),

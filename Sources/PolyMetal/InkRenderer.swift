@@ -7,6 +7,8 @@ import simd
 final class InkPipelines: @unchecked Sendable {
     struct Made {
         let guide: any MTLRenderPipelineState
+        /// The same for the lines along marked edges.
+        let marks: any MTLRenderPipelineState
         let edges: any MTLComputePipelineState
         let lines: any MTLComputePipelineState
         /// Contact shading that leaves drawn surfaces alone.
@@ -30,13 +32,19 @@ final class InkPipelines: @unchecked Sendable {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "MacPoly.Ink.Guide"
         descriptor.vertexFunction = try function("ink_guide_vertex")
-        descriptor.fragmentFunction = try function("ink_guide_fragment")
+        descriptor.fragmentFunction = try library.makeFunction(name: "ink_guide_fragment", constantValues: MTLFunctionConstantValues())
         descriptor.colorAttachments[0].pixelFormat = .rgba32Uint
         descriptor.depthAttachmentPixelFormat = .depth32Float
+        let guide = try library.device.makeRenderPipelineState(descriptor: descriptor)
+        let marked = MTLFunctionConstantValues()
+        var mark = true
+        marked.setConstantValue(&mark, type: .bool, index: 7)
+        descriptor.label = "MacPoly.Ink.Marks"
+        descriptor.fragmentFunction = try library.makeFunction(name: "ink_guide_fragment", constantValues: marked)
         let drawn = MTLFunctionConstantValues()
         var yes = true
         drawn.setConstantValue(&yes, type: .bool, index: 6)
-        let ready = Made(guide: try library.device.makeRenderPipelineState(descriptor: descriptor),
+        let ready = Made(guide: guide, marks: try library.device.makeRenderPipelineState(descriptor: descriptor),
                          edges: try library.device.makeComputePipelineState(function: function("ink_edges_kernel")),
                          lines: try library.device.makeComputePipelineState(function: function("ink_lines_kernel")),
                          shading: try library.device.makeComputePipelineState(function: library.makeFunction(name: "post_ssao_kernel", constantValues: drawn)))
@@ -51,9 +59,13 @@ struct InkUniforms {
     var more: SIMD4<Float>
     var size: SIMD4<UInt32>
     var paper: SIMD4<Float>
+    var up: SIMD4<Float>
+    var fog: SIMD4<Float>
+    var fogHeight: SIMD4<Float>
+    var film: SIMD4<Float>
 
     /// A line of weight 1 is this wide in a picture 1,080 pixels high.
-    static let width: Float = 2.4
+    static let width: Float = 1.9
     /// How many pixels around it a line can cover at most.
     static let reach = 24
 }
@@ -120,6 +132,7 @@ final class InkRenderer {
         let depth = try texture(depth, device, .depth32Float, part.width * scale, part.height * scale, .renderTarget, "Depth")
         (self.guide, self.depth) = (guide, depth)
         isDrawn = encoder.encodeInkGuide(commandBuffer: commandBuffer, packet: packet, pipeline: try encoder.pipelines.ink.pipelines().guide,
+                                         marks: try encoder.pipelines.ink.pipelines().marks,
                                          guide: guide, depth: depth, crop: part.crop, forRender: forRender, viewportTable: table)
         return isDrawn ? guide : nil
     }
@@ -141,9 +154,14 @@ final class InkRenderer {
         // Small pictures get slightly stronger lines, so that a thumbnail still shows them.
         let unit = max(InkUniforms.width / 2 * Float(part.fullHeight) / 1080, 0.55)
         let reach = min(Int((unit * heaviest * 1.18).rounded(.up)) + 1, InkUniforms.reach) * scale
+        let air = SceneRenderEncoder.air(packet), view = packet.activeCamera.cameraRelativeViewMatrix
         var uniforms = InkUniforms(view: SIMD4(p.0.x, p.1.y, p.2.x, p.2.y), more: SIMD4(p.3.x, p.3.y, abs(p.2.w) > 0.5 ? 1 : 0, unit * Float(scale)),
                                    size: SIMD4(UInt32(guide.width), UInt32(guide.height), UInt32(scale), UInt32(reach)),
-                                   paper: SIMD4(Float(part.left), Float(part.top), 560 / Float(part.fullHeight), 0))
+                                   paper: SIMD4(Float(part.left), Float(part.top), 560 / Float(part.fullHeight), 0),
+                                   up: SIMD4(view.columns.1.x, view.columns.1.y, view.columns.1.z, 0), fog: air.color, fogHeight: air.height,
+                                   // A view of its own replaces the film curve, so nothing has to be undone there.
+                                   film: SIMD4(Float(exp2(packet.environment.exposureStops)),
+                                               packet.filmColor == nil ? Float(packet.environment.postProcess.toneMapper.shaderCode) : -1, 0, 0))
         compute.label = "MacPoly.Ink"
         compute.setBytes(&uniforms, length: MemoryLayout<InkUniforms>.stride, index: 0)
         compute.setBuffer(tiles, offset: 0, index: 1)

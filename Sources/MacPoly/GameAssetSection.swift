@@ -86,9 +86,8 @@ struct GameAssetSection: View {
                                     .help("Create the generated mesh beside this object and use it as the level")
                             }
                             Button("Remove", role: .destructive) { edit { $0.levels.remove(at: index) } }
-                        } label: { Image(systemName: "ellipsis.circle") }
+                        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("LOD\(index + 1) actions") }
                         .menuStyle(.borderlessButton).fixedSize()
-                        .accessibilityLabel("LOD\(index + 1) actions")
                     }
                     PercentField(title: "Below", value: level.screenCoverage) { value in edit { $0.levels[index].screenCoverage = value } }
                         .help("Shown when the object is smaller than this share of the screen height")

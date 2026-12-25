@@ -11,6 +11,8 @@ public struct HairLayerEdit: Decodable, Sendable {
     public var remove = false
     public var kind: HairLayer.Kind?
     public var guides: [[SIMD3<Double>]]?
+    /// Guides as lines over a picture, in pixels. `HairTrace` lays them on the head.
+    public var traced: [[[Double]]]?
     public var isMirrored: Bool?, hasRibbon: Bool?
     public var seed: Int?
     /// Values of `HairLayerSetting` by key.
@@ -26,7 +28,7 @@ public struct HairLayerEdit: Decodable, Sendable {
         init?(intValue: Int) { nil }
     }
 
-    static let keys = ["name", "rename", "like", "remove", "kind", "guides", "mirrored", "ribbon", "seed"] + HairLayerSetting.all.map(\.key)
+    static let keys = ["name", "rename", "like", "remove", "kind", "guides", "traced", "mirrored", "ribbon", "seed"] + HairLayerSetting.all.map(\.key)
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -50,6 +52,7 @@ public struct HairLayerEdit: Decodable, Sendable {
                 return SIMD3(point[0], point[1], point[2])
             } }
         }
+        traced = try value([[[Double]]].self, "traced")
         for setting in HairLayerSetting.all { if let number = try value(Double.self, setting.key) { numbers[setting.key] = number } }
     }
 }
@@ -120,7 +123,7 @@ public extension DocumentSnapshot {
     /// Drawn hair to start from, with guides laid around this figure's head. Color and seed of the hair it had stay.
     func drawnStyle(_ cut: LayeredCut, on wearer: ObjectID, from old: HairStyle? = nil) throws -> HairStyle {
         var style = HairStyle(.long, color: old?.color ?? hairColor(of: wearer) ?? HairStyle().color, seed: old?.seed ?? 1)
-        style.swing = old?.swing ?? HairSwing()
+        (style.swing, style.ribbonColor) = (old?.swing ?? HairSwing(), old?.ribbonColor)
         (style.drawn, style.layers) = (cut, cut.layers(on: try hairHead(of: wearer)))
         return style
     }

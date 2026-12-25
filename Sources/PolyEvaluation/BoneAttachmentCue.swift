@@ -13,7 +13,7 @@ public extension BoneAttachmentMotion {
             guard let rig = request.skeletonID, let joint = request.jointID else { throw PolyCoreError.invalidOperation("Choose a bone.") }
             return try BoneAttachmentMotion.link(rig, joint, in: scene)
         }
-        let place: Place = request.movesOntoBone ? .bone : .keep, change: BoneAttachmentChange
+        let place: Place = request.movesIntoHand ? .hand : request.movesOntoBone ? .bone : .keep, change: BoneAttachmentChange
         switch request.action {
         case .attach: change = try attach(request.objectIDs, to: link(), place: place, in: scene, at: moment)
         case .detach: change = try detach(request.objectIDs, in: scene, at: moment)
@@ -41,7 +41,7 @@ public extension BoneAttachmentMotion {
         for index in change.placements.indices {
             let id = change.placements[index].objectID, world = try shown.world(id)
             guard let object = scene.objects[id] else { continue }
-            let goal = place == .bone ? try placeOnBone(link, shown, size: world) : world
+            let goal = try self.goal(place, link, shown, id, world, &change.notes)
             goals[id] = goal
             let constraint = try hold(link, frame: frame, goal: goal, own: bare.world(id), base: bare.base(of: object), influence: 0, in: scene)
             change.placements[index].constraints.append(constraint)

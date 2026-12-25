@@ -589,7 +589,7 @@ export interface ObjectAttachToBoneFields {
   ids: readonly string[];
   skeletonID: string;
   boneID: string;
-  place?: "keep" | "bone";
+  place?: "keep" | "bone" | "hand";
   clipID?: string;
   frame?: number;
 }
@@ -604,7 +604,7 @@ export interface ObjectPickUpFields {
   ids: readonly string[];
   skeletonID: string;
   boneID: string;
-  place?: "keep" | "bone";
+  place?: "keep" | "bone" | "hand";
   clipID?: string;
   frame?: number;
 }
@@ -765,6 +765,13 @@ export interface CharacterAddFields {
   pupils?: Color;
   brows?: Color;
   mouth?: Color;
+  nails?: Color;
+  hands?: "full" | "simple";
+  handSize?: number;
+  fingerLength?: number;
+  fingerThickness?: number;
+  knuckles?: number;
+  nailLength?: number;
   expressions?: boolean;
   blinks?: boolean;
   translation?: Vector;
@@ -801,8 +808,10 @@ export interface CharacterHairFields {
   seed?: number;
   color?: Color;
   layers?: Json[];
+  picture?: object;
   swing?: number;
   stiffness?: number;
+  ribbonColor?: Color;
 }
 
 /** What character.hair returns. */
@@ -817,6 +826,7 @@ export interface CharacterHairResult {
 /** The fields of character.face. */
 export interface CharacterFaceFields {
   id: string;
+  preset?: "classic" | "fighter" | "gentle";
   settings?: object;
   look?: "calm" | "smirk" | "fierce";
   amount?: number;
@@ -856,6 +866,29 @@ export interface CharacterRuffleResult {
   triangles: number;
 }
 
+/** The fields of character.hands. */
+export interface CharacterHandsFields {
+  skeletonID: string;
+  side?: "left" | "right" | "both";
+  pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  amount?: number;
+  curl?: number;
+  spread?: number;
+  thumb?: number;
+  gripID?: string;
+  wrist?: boolean;
+  clipID?: string;
+  frame?: number;
+}
+
+/** What character.hands returns. */
+export interface CharacterHandsResult {
+  touching: Json[];
+  clips: string[];
+  notes: string[];
+}
+
 /** The fields of character.dress. */
 export interface CharacterDressFields {
   skeletonID: string;
@@ -874,6 +907,21 @@ export interface CharacterDressFields {
 /** What character.dress returns. */
 export interface CharacterDressResult {
   pieces: Json[];
+  triangles: number;
+}
+
+/** The fields of character.strap. */
+export interface CharacterStrapFields {
+  skeletonID: string;
+  id?: string;
+  strapSet?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  strap?: object;
+  remove?: boolean;
+}
+
+/** What character.strap returns. */
+export interface CharacterStrapResult {
+  straps: Json[];
   triangles: number;
 }
 
@@ -2090,7 +2138,7 @@ export class Commands extends Session {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
   }
 
-  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand. */
   async objectAttachToBone(fields: ObjectAttachToBoneFields): Promise<ObjectAttachToBoneResult> {
     return (await this.command("object.attachToBone", fields)) as unknown as ObjectAttachToBoneResult;
   }
@@ -2170,17 +2218,17 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, locks, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. locks: How many locks follow each guide. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself, to one side or the other. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. tuft: How long the loose end of a braid is. 1 is the height of the head. */
+  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. tuft: How long the loose end of a braid is. 1 is the height of the head. */
   async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
   }
 
-  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1. */
+  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
   async characterFace(fields: CharacterFaceFields): Promise<CharacterFaceResult> {
     return (await this.command("character.face", fields)) as unknown as CharacterFaceResult;
   }
@@ -2195,9 +2243,19 @@ export class Commands extends Session {
     return (await this.command("character.ruffle", fields)) as unknown as CharacterRuffleResult;
   }
 
-  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+  /** Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers. */
+  async characterHands(fields: CharacterHandsFields): Promise<CharacterHandsResult> {
+    return (await this.command("character.hands", fields)) as unknown as CharacterHandsResult;
+  }
+
+  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
   async characterDress(fields: CharacterDressFields): Promise<CharacterDressResult> {
     return (await this.command("character.dress", fields)) as unknown as CharacterDressResult;
+  }
+
+  /** Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks. */
+  async characterStrap(fields: CharacterStrapFields): Promise<CharacterStrapResult> {
+    return (await this.command("character.strap", fields)) as unknown as CharacterStrapResult;
   }
 
   /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
