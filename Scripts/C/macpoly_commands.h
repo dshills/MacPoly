@@ -1807,8 +1807,20 @@ mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_tex
 
 typedef struct {
     mp_texts ids;
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_point_light_fields;
+typedef struct {
+    mp_texts ids;
+    long points;
+    mp_texts notes;
+} mp_textures_bake_point_light_result;
+/* Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+mp_textures_bake_point_light_result mp_cmd_textures_bake_point_light(mp_scene *scene, mp_textures_bake_point_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
 } mp_textures_remove_light_fields;
-/* Takes baked light and its UV map away again. */
+/* Takes baked light away again, from images with their UV map and from points. */
 void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
 
 typedef struct {

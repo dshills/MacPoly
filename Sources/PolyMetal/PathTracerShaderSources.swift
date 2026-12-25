@@ -405,7 +405,7 @@ struct PTFrameUniforms {
     float4 camUpAndFocusDistance;  // xyz = camUp,    w = focusDistance (meters)
     float4 camForwardAndOrthoFlag; // xyz = camForward, w = isOrthographic (0/1)
     float4 backgroundAndAlpha;     // rgb = linear bg color, w = transparentBackground (0/1)
-    float4 hdriParams;             // x = rotationRadians, y = hdriVisibleInBackground (0/1), z = ambientIntensity, w = exposureLinear
+    float4 hdriParams;             // x = rotationRadians, y = hdriVisibleInBackground (0, or 1 + number of its stars), z = ambientIntensity, w = exposureLinear
     float4 shutterParams;          // x = motionBlurShutter [0..1], yzw = reserved
     float4 fogColorAndDensity;     // rgb = linear atmospheric fog color, w = extinction density (m^-1)
     float4 fogHeightParams;        // x = heightFalloff, y = camera-relative baseHeight, z = startDist, w = maxOpacity
@@ -627,6 +627,77 @@ inline float3 sample_hdri_equirect(
     float v = acos(clamp(r.y, -1.0f, 1.0f)) * kPTInvPi;
     float3 col = hdriTex.sample(hdriSampler, float2(u, v), level(0.0f)).rgb;
     return all(isfinite(col)) ? max(col, float3(0.0f)) : float3(0.0f);
+}
+
+// ---- Night stars ----
+// Computed for each pixel instead of painted into the sky's picture, so that they stay small and sharp at any size. The live view
+// and final pictures hold the same lines, and a test compares them. A star depends only on its direction, so it is the same in
+// every tile of a large picture.
+inline uint3 starDice(uint3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+
+// `sky` is the number NightStars gives a sky, `pixel` the angle one pixel covers, and `turn` the turn of the sky.
+inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
+    if (sky == 0u) return float3(0.0f);
+    float c = cos(turn), s = sin(turn);
+    float3 way = normalize(float3(toward.x * c - toward.z * s, toward.y, toward.x * s + toward.z * c));
+    // How many cells have a star, and how bright the sky lets them be.
+    float amount = 0.42f, clear = smoothstep(0.01f, 0.16f, way.y);
+    if (sky == 2u) {
+        float band = abs(way.y * 0.82f - way.x * 0.42f + way.z * 0.38f);
+        amount = 0.34f + 0.5f * exp(-band * band * 7.5f);
+        clear = 1.0f;
+    } else if (sky == 3u) {
+        amount = 0.2f;
+        clear = 0.5f * smoothstep(0.42f, 0.72f, way.y);
+    } else if (sky == 4u) {
+        amount = 0.3f;
+        clear = 0.8f * smoothstep(0.22f, 0.52f, way.y);
+    } else if (sky == 5u) {
+        // Not in front of the giant moon.
+        clear = smoothstep(0.02f, 0.3f, way.y) * (1.0f - smoothstep(0.985f, 0.988f, dot(way, float3(-0.24f, 0.34f, -0.91f) / 1.0007f)));
+    }
+    if (clear <= 0.0f) return float3(0.0f);
+    float3 size = abs(way);
+    uint axis = size.x > size.y ? (size.x > size.z ? 0u : 2u) : (size.y > size.z ? 1u : 2u);
+    float3 turned = axis == 0u ? way.yzx : axis == 1u ? way.zxy : way;
+    const float cells = 72.0f, eighth = 0.785398163f;
+    // Equal angles, so that stars crowd nowhere.
+    float2 at = (atan2(turned.xy, float2(abs(turned.z))) / eighth * 0.5f + 0.5f) * cells;
+    float2 cell = clamp(floor(at), 0.0f, cells - 1.0f);
+    uint3 dice = starDice(uint3(uint2(cell), axis * 2u + (turned.z < 0.0f ? 1u : 0u)));
+    if (float(dice.x >> 8u) / 16777216.0f >= amount) return float3(0.0f);
+    float3 r = float3(dice.y & 0xffffu, dice.y >> 16u, dice.z & 0xffffu) / 65536.0f;
+    float warmth = float(dice.z >> 16u) / 65536.0f;
+    float3 star = normalize(float3(tan(((cell + 0.2f + 0.6f * r.xy) / cells * 2.0f - 1.0f) * eighth), 1.0f));
+    float away = length(float3(turned.xy, abs(turned.z)) - star);
+    // Most are faint and a few are bright, as in a real sky.
+    float faint = (1.0f - r.z) * (1.0f - r.z), bright = pow(1.0f - r.z, 9.0f);
+    float radius = max(pixel * 0.62f, 0.00028f) * (1.0f + 0.55f * bright);
+    float light = exp(-away * away / (radius * radius)) * (0.07f + 0.35f * faint + 5.0f * bright)
+        + 0.125f * bright * bright * exp(-away / (radius * 3.0f));
+    float3 color = warmth < 0.5f ? mix(float3(0.62f, 0.76f, 1.0f), float3(1.0f), warmth * 2.0f)
+                                 : mix(float3(1.0f), float3(1.0f, 0.78f, 0.52f), warmth * 2.0f - 1.0f);
+    // The glow ends before the cell does, also in very small pictures.
+    return color * (light * clear * (1.0f - smoothstep(0.0030f, 0.0043f, away)));
+}
+// ---- End of night stars ----
+
+inline float3 ptNightStars(float3 way, constant PTFrameUniforms& params) {
+    float3 up = float3(params.viewProjMatrix[0][1], params.viewProjMatrix[1][1], params.viewProjMatrix[2][1]);
+    float pixel = params.shutterParams.y > 0.5f ? kPTPi / float(params.tileInfo.w) : 2.0f / (float(params.tileInfo.w) * max(length(up), 1e-6f));
+    return nightStars(way, params.hdriParams.x, pixel, uint(max(params.hdriParams.y - 0.5f, 0.0f)));
+}
+
+// Stars show in clear glass and in mirrors, along the way a perfect surface would send the ray. Rough surfaces scatter it, and then
+// it sees only the sky's picture, so that no bright specks appear. Zero stands for a scattered ray.
+inline float3 ptStarWay(float3 before, float roughness, float3 way) {
+    return roughness < 0.04f && any(before != float3(0.0f)) ? way : float3(0.0f);
 }
 
 // ============================================================================
@@ -3701,6 +3772,9 @@ kernel void pathtrace_rows_kernel(
     float survival = 1.0f;
     float minAlpha = 0.0f;
     uint transmissionMask = 0u;
+    float3 starWay = rayDir;
+    // How far the light found next has been spread by a surface: 0 = mirrored or refracted, 1 = by a matte or fully rough one.
+    float matte = 0.0f;
     // Whether the last step went into, through or out of a clear object.
     bool clearStep = false;
     // Whether chance decided if the camera sees a faded surface or what lies behind it.
@@ -3838,7 +3912,7 @@ kernel void pathtrace_rows_kernel(
             ++crossings;
             float3 entry = rayOrigin + rayDir * hit.distance;
             rayOrigin = entry * mat.pbrParams.xyz + mat.emissiveAndCutoff.xyz;
-            if (any(mat.sheenParams.xyz != float3(0))) rayDir = mat.sheenParams.xyz;
+            if (any(mat.sheenParams.xyz != float3(0))) starWay = rayDir = mat.sheenParams.xyz;
             throughput *= mat.subsurfaceColorAndFactor.xyz;
             continue;
         }
@@ -3899,6 +3973,7 @@ kernel void pathtrace_rows_kernel(
             float2 turn = float2(smokeRandom(smokeState), smokeRandom(smokeState)); \
             rayDir = smokeTurn(smokeWay, smokes.volumes[smokeIndex].hot.w, turn); \
             rayOrigin = smokePlace; \
+            starWay = float3(0.0f); \
             smokeIndex = -1; \
             clearStep = false; \
             ++bounce; \
@@ -3914,7 +3989,7 @@ kernel void pathtrace_rows_kernel(
                     primaryAlbedo = float3(0.0f);
                 } else {
                     float3 sky = hdriVisible
-                        ? sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot)
+                        ? sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) + ptNightStars(rayDir, params)
                         : params.backgroundAndAlpha.rgb;
                     if (params.fogColorAndDensity.w > 1e-6f) {
                         float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
@@ -3927,8 +4002,12 @@ kernel void pathtrace_rows_kernel(
                 primaryNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
                 primaryDepth = 0.0f;
             } else {
+                // On matte surfaces the sky is as strong as the scene says, as in the live view. Mirrors and glass show the sky that is seen.
                 float envScale = units ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
-                float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) * envScale;
+                if (calibrated) envScale = mix(envScale, ambientIntensity, matte);
+                float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
+                if (any(starWay != float3(0.0f))) envCol += min(ptNightStars(starWay, params), 1.0f);
+                envCol *= envScale;
                 if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
                     float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
                     envCol = mix(envCol, params.fogColorAndDensity.rgb, skyFog);
@@ -3963,7 +4042,14 @@ kernel void pathtrace_rows_kernel(
         float3 p0w = (inst.modelMatrix * float4(v0.positionAndU.xyz, 1.0f)).xyz;
         float3 p1w = (inst.modelMatrix * float4(v1.positionAndU.xyz, 1.0f)).xyz;
         float3 p2w = (inst.modelMatrix * float4(v2.positionAndU.xyz, 1.0f)).xyz;
-        float3 geomN = ptSafeNormalize(cross(p1w - p0w, p2w - p0w), float3(0.0f, 1.0f, 0.0f));
+        // A triangle cross product is measured in square meters. The unit-vector
+        // cutoff in ptSafeNormalize would turn every triangle below 0.5 mm²
+        // upward. Subtract locally to retain precision, then normalize at unit scale.
+        float3 edgeA = (inst.modelMatrix * float4(v1.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 edgeB = (inst.modelMatrix * float4(v2.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 face = cross(edgeA, edgeB);
+        float major = max(max(abs(face.x), abs(face.y)), abs(face.z));
+        float3 geomN = ptSafeNormalize(face / max(major, 1e-30f), float3(0.0f, 1.0f, 0.0f));
         if ((inst.flags & kPTInstFlagNegativeScale) != 0u) {
             geomN = -geomN;
         }
@@ -4572,6 +4658,8 @@ kernel void pathtrace_rows_kernel(
         if (uLobe < pCoat) {
             if (bounce == 0u) layers.lobe = 1u;
             // 1. Clearcoat GGX VNDF reflection lobe
+            starWay = ptStarWay(starWay, clearcoatRoughness, reflect(-V, N));
+            matte = max(matte, smoothstep(0.3f, 0.7f, clearcoatRoughness));
             float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
             float3 Hlocal = sampleGGXVNDF(Ve, alphaCC, u1, u2);
             float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
@@ -4664,6 +4752,7 @@ kernel void pathtrace_rows_kernel(
                         throughput *= tint * (calibrated ? baseAtten : baseAtten / max(transmission, 1e-4f));
                     }
                 }
+                starWay = ptStarWay(starWay, roughness, nextDir);
                 if (calibrated && roughness >= 0.04f)
                     throughput *= ptGGXG2OverG1(NdotV, abs(dot(N, nextDir)), alphaG);
                 // A mirror image on the outside is an ordinary bounce.
@@ -4688,6 +4777,8 @@ kernel void pathtrace_rows_kernel(
                 if (uOpaque < pSpec) {
                     if (bounce == 0u) layers.lobe = 1u;
                     // GGX VNDF microfacet specular reflection
+                    starWay = ptStarWay(starWay, roughness, reflect(-V, N));
+                    matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
                     float alpha = max(roughness * roughness, 0.0025f);
                     float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
                     float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
@@ -4703,6 +4794,8 @@ kernel void pathtrace_rows_kernel(
                     throughput *= (energy.rgb * Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
                     if (fibrous) throughput *= fibers.y;
                 } else {
+                    starWay = float3(0.0f);
+                    matte = 1.0f;
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
                     float pSSS = sssFactor * 0.46f;

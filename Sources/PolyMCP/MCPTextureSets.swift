@@ -40,11 +40,12 @@ extension MCPToolRegistry {
                     "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names."),
                     "trim": trim, "cut": cut
                 ], required: [])),
-            MCPToolSchema(name: "light_bake", description: "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.",
+            MCPToolSchema(name: "light_bake", description: "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.",
                 inputSchema: S.object(properties: [
                     "objects": S.array(items: names, description: "1 to \(TextureSetSettings.maximumObjects) mesh objects that share the image. Everything else in the scene still casts shadows on them."),
                     "again": S.boolean("Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false)."),
                     "remove": S.boolean("Take baked light away from the objects instead (default false)."),
+                    "into": S.string("Where the light goes (default image). Points take only samples and bounces.", enumValues: ["image", "points"]),
                     "name": S.string("Name of the image and the UV map (default Light)."),
                     "size": S.integer("Width of the image, \(LightBakeSettings.sizes.lowerBound) to \(LightBakeSettings.sizes.upperBound) (default 512). Light is soft, so small images are enough."),
                     "samples": S.integer("Rays for each image point, \(LightBakeSettings.sampleCounts.lowerBound) to \(LightBakeSettings.sampleCounts.upperBound) (default 64). More give less noise and take longer."),
@@ -142,8 +143,11 @@ extension MCPToolRegistry {
         }
         if try read("again", args, "true or false", { $0.boolValue }) == true {
             guard Set(args.keys).isSubset(of: ["objects", "again"]) else { throw problem("again uses the earlier settings. Leave the others out.") }
-            guard case .light(let all, let earlier) = try earlierBake(of: ids, light: true, in: snapshot) else { throw problem("These objects have no baked light to renew.") }
-            return try await traceLight(all, settings: earlier, in: snapshot)
+            switch try earlierBake(of: ids, light: true, in: snapshot) {
+            case .light(let all, let earlier): return try await traceLight(all, settings: earlier, in: snapshot)
+            case .points(let all, let earlier): return try await tracePoints(all, settings: earlier, in: snapshot)
+            case .detail: throw problem("These objects have no baked light to renew.")
+            }
         }
         var settings = LightBakeSettings()
         settings.name = try read("name", args, "some text") { $0.stringValue } ?? settings.name
@@ -152,7 +156,23 @@ extension MCPToolRegistry {
         settings.bounces = try read("bounces", args, "a whole number") { $0.intValue } ?? settings.bounces
         settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
         settings.smooths = try read("smooth", args, "true or false") { $0.boolValue } ?? settings.smooths
-        return try await traceLight(ids, settings: settings, in: snapshot)
+        switch try read("into", args, "image or points", { $0.stringValue }) {
+        case nil, "image": return try await traceLight(ids, settings: settings, in: snapshot)
+        case "points":
+            guard Set(args.keys).isDisjoint(with: ["name", "size", "padding", "smooth"]) else { throw problem("Light in points takes only samples and bounces.") }
+            return try await tracePoints(ids, settings: settings, in: snapshot)
+        default: throw problem("Light goes into image or points.")
+        }
+    }
+
+    private func tracePoints(_ ids: [ObjectID], settings: LightBakeSettings, in snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
+        let result = try LightBaker.bakePoints(ids, settings: settings, in: snapshot, evaluator: renderEngine.evaluator)
+        try await unchanged(since: snapshot)
+        let output = try await host.applyCommand(result.command, label: result.command.undoLabel).snapshot
+        return .json(.object([
+            "objects": .array(result.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }),
+            "points": .int(Int64(result.points)), "notes": .array(result.notes.map { .string($0) })
+        ]))
     }
 
     /// The one bake that these objects show.

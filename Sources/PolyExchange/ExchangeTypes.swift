@@ -142,6 +142,8 @@ public struct GLBExportOptions: Sendable {
     public var gameAssets: GameAssetConvention?
     /// Put plain colors into one small picture, so that they share one material.
     public var joinsColors = false
+    /// Give objects with light in their points a material that lamps in the engine do not change.
+    public var unlit = false
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,

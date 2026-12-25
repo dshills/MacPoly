@@ -50,4 +50,26 @@ final class BakedLightStorageTests: XCTestCase {
         scene.materials[material.id]?.bakedLight?.strength = .infinity
         XCTAssertThrowsError(try PackageFeature.requirements(for: scene, limits: .default))
     }
+
+    func testLightInPointsComesBack() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var scene = DocumentSnapshot.makeEmpty(name: "Points")
+        let cube = MeshHandle.cube(), light = (0..<cube.cornerCount).map { SIMD3<Float>(Float($0) / 7, 0.3, 1.5) }
+        let mark = PointLightMark(samples: 64, bounces: 3, lamps: "1f", shape: "8-6-24-abc", place: "9d"), mesh = try cube.settingPointLight(light, mark: mark)
+        let object = SceneObject(name: "Crate", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        scene.meshes[mesh.meshID] = cube
+        scene.objects[object.id] = object
+        scene.objectOrder = [object.id]
+        scene.collections[scene.rootCollectionID]?.objectIDs = [object.id]
+        XCTAssertFalse(try PackageFeature.requirements(for: scene, limits: .default).features.contains("point-light.v1"))
+        let before = scene.semanticHash()
+        scene.meshes[mesh.meshID] = mesh
+        XCTAssertNotEqual(scene.semanticHash(), before)
+        XCTAssertTrue(try PackageWriter().write(snapshot: scene, to: url).manifest.requiredFeatures.contains("point-light.v1"))
+        let read = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(read.meshes[mesh.meshID]?.pointLight, light)
+        XCTAssertEqual(read.meshes[mesh.meshID]?.pointLightMarks, [mark])
+        XCTAssertEqual(read.semanticHash(), scene.semanticHash())
+    }
 }

@@ -479,7 +479,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let hdriRotationRadians = Float(env.hdriRotationDegrees * .pi / 180.0)
         let hdriBackgroundBlur = Float(min(max(env.hdriBackgroundBlur, 0.0), 1.0))
-        let hdriVisibleInBackground: Float = (!effectiveTransparent && env.hdriVisibleInBackground && diagnosticMode == .none) ? 1.0 : 0.0
+        let hdriVisibleInBackground = NightStars.visible(!effectiveTransparent && env.hdriVisibleInBackground && diagnosticMode == .none, env, images: packet.images)
 
         let atmo = env.atmosphere
         let fogDensity: Float = (diagnosticMode == .none && shadingCode >= 2) ? Float(max(0.0, atmo.fogDensity)) : 0.0
@@ -881,7 +881,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         var binder = bindScene()
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
-        let painted = maps.pointColors.isEmpty ? nil
+        let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
+        let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
             : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
