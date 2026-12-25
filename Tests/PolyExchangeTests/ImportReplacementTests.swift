@@ -166,9 +166,38 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertThrowsError(try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Empty"), replacing: [.init()]))
     }
 
-    func testCharactersAreAddedNotReplaced() throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/Parity/usd/motion.usda")
-        let walk = try read(file), scene = try SceneImportPlan.add([walk], to: .makeEmpty(name: "Stage")).snapshot
-        XCTAssertNil(try walk.replacement(in: scene))
+    /// A file with a character among other things. FigureReplacementTests looks at what happens to its bones, moves and faces.
+    func testCharactersAreOfferedToo() throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/Parity/usd/motion.usda")
+        let text = try String(contentsOf: fixture, encoding: .utf8), file = folder.appendingPathComponent("Motion.usda")
+        func read(_ changes: [(String, String)]) throws -> ExchangeImportResult {
+            var new = text
+            for (old, now) in changes {
+                XCTAssertTrue(new.contains(old), old)
+                new = new.replacingOccurrences(of: old, with: now)
+            }
+            try new.write(to: file, atomically: true, encoding: .utf8)
+            return try self.read(file)
+        }
+        let scene = try SceneImportPlan.add([read([])], to: .makeEmpty(name: "Stage")).snapshot, skin = try object("Skin", scene)
+        let same = try XCTUnwrap(read([]).replacement(in: scene))
+        XCTAssertTrue(same.isSameFile)
+        XCTAssertFalse(same.changesAnything)
+
+        let wider = try XCTUnwrap(read([("points = [(4, 0, 0), (2.828427, 2.828427, 0)", "points = [(6, 0, 0), (2.828427, 2.828427, 0)")]).replacement(in: scene))
+        XCTAssertTrue(wider.replaced.contains(skin.id))
+        let hero = try XCTUnwrap(wider.figures.first { $0.hasNewBody })
+        XCTAssertEqual(hero.bones, 4)
+        XCTAssertEqual(hero.matched, 4)
+        let next = try run(wider.command(), scene)
+        XCTAssertEqual(try object("Skin", next).id, skin.id)
+        XCTAssertEqual(Set(next.skeletons.keys), Set(scene.skeletons.keys))
+        XCTAssertNotEqual(next.meshes[try XCTUnwrap(next.objects[skin.id]?.kind.meshData).meshID]?.contentHashHex, scene.meshes[try XCTUnwrap(skin.kind.meshData).meshID]?.contentHashHex)
+
+        // Bones with other names in the same places are the same character. FigureReplacementTests has one whose bones do not match, which is refused.
+        let renamed = try XCTUnwrap(read([("\"Hip", "\"Pelvis"), ("/Spine", "/Back"), ("/Head", "/Skull"), ("/Arm", "/Wing")]).replacement(in: scene))
+        XCTAssertTrue(renamed.left.isEmpty)
+        XCTAssertFalse(renamed.figures.isEmpty)
+        XCTAssertTrue(renamed.figures.allSatisfy { $0.matched == $0.bones && !$0.hasNewBody })
     }
 }
