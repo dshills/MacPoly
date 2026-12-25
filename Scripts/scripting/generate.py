@@ -97,7 +97,7 @@ def python():
         passed = ", ".join(p if p in parts else "None" for p in ("faces", "edges", "vertices"))
         target = "None" if operation["on"] == "all" else "target"
         out += [f"    def {snake(operation['name'])}(self{signature}) -> dict:", f'        """{operation["summary"]}"""',
-                f"        return self.edit({operation['name']!r}, {py_values(operation['settings'])}, {passed}, {target}{'' if operation["on"] == "all" else ", part"})", ""]
+                f"        return self.edit({operation['name']!r}, {py_values(operation['settings'])}, {passed}, {target}{'' if operation['on'] == 'all' else ', part'})", ""]
     out += ["", "class ModifierKinds:", '    """Adds modifiers. Settings that are left out use the values MacPoly starts with."""', "",
             "    def add(self, kind: str, settings: Mapping[str, Any], name: str | None) -> Any:", "        raise NotImplementedError", ""]
     for kind in API["modifiers"]:
@@ -366,6 +366,10 @@ def c_take(field):
         return f"    result.{name} = mp_take_texts(scene, {value});"
     if kind in ("record", "records"):
         return f"    result.{name} = {value};"
+    if kind in C_PLAIN and not field["required"]:
+        # What the reply may leave out says whether it came.
+        read = f"{value}->flag" if kind == "flag" else f"({C_PLAIN[kind].strip()})mp_value({value})"
+        return f"    if ({value}) {{ result.{name}.value = {read}; result.{name}.set = true; }}"
     if kind == "flag":
         return f"    result.{name} = {value} && {value}->flag;"
     if kind in ("number", "integer"):

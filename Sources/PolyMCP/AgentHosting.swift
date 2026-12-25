@@ -70,7 +70,7 @@ extension MCPToolRegistry {
     static let sessionSchemas: [MCPToolSchema] = [
         MCPToolSchema(
             name: "session_status",
-            description: "Say which project you are working in, whether you may build now, and what the person changed since you last looked.",
+            description: "Tells your project, whether you may build now, and what the person changed since you last looked.",
             inputSchema: MCPSchemaBuilder.object(properties: [:])
         ),
         MCPToolSchema(
@@ -80,7 +80,7 @@ extension MCPToolRegistry {
         ),
         MCPToolSchema(
             name: "session_wait",
-            description: "Wait until the person lets you build again. Use it after PERSON_IN_CONTROL. Answers with what they changed. If mayBuild is still false, call it again.",
+            description: "After PERSON_IN_CONTROL, wait until you may build again. Answers with what the person changed. If mayBuild is still false, call it again.",
             inputSchema: MCPSchemaBuilder.object(properties: ["seconds": MCPSchemaBuilder.number("Longest wait (1-50, default 45).")])
         )
     ]

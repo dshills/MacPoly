@@ -108,7 +108,8 @@ final class MeshPointToolTests: XCTestCase {
         func points(_ settings: [String: JSONValue]) async throws -> Int {
             let file = folder.appending(path: "part.obj")
             _ = try await answer(tools, "export_obj", settings.merging(["outputPath": .string(file.path), "allowLoss": .array([.string("all")])]) { a, _ in a })
-            return try String(contentsOf: file, encoding: .utf8).split(separator: "\n").count { $0.hasPrefix("v ") }
+            // Different places, because the file may write a point once for every corner.
+            return Set(try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { $0.hasPrefix("v ") }).count
         }
         let both = try await points(["object": .string("Arm")]), arm = try await points(["object": .string("Arm"), "children": .bool(false)]), glove = try await points(["object": .string("Glove")])
         XCTAssertEqual([both, arm, glove], [16, 8, 8])

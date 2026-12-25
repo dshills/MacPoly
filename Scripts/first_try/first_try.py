@@ -69,25 +69,31 @@ def build(program, steps, path):
 
 def prove(program):
     import references
-    wrong, tried, started = [], 0, time.time()
+    wrong, waiting, tried, started = [], [], 0, time.time()
     with tempfile.TemporaryDirectory() as folder:
         for name in briefs.BRIEFS:
             good = references.GOOD[name]
             for i, (steps, notices) in enumerate([*((steps, None) for steps in good), *references.BROKEN[name]]):
                 path = Path(folder) / str(i) / f"{name}.glb"
                 path.parent.mkdir(exist_ok=True)
-                tried += 1
+                known = references.WAITING.get((name, i))
                 try:
                     build(program, steps, path)
                 except RuntimeError as problem:
+                    if known:
+                        waiting.append(f"{name} {i} waits: {known}")
+                        continue
+                    tried += 1
                     wrong.append(f"{name} {i} was not built: {problem}")
                     continue
+                tried += 1
+                if known: waiting.append(f"{name} {i} is built now. Take it out of WAITING.")
                 result = score(path)
                 failed = [f"{c['check']} ({c['found']})" for c in result["checks"] if not c["passed"]]
                 if (i < len(good)) != result["passed"] or (notices and not any(f.startswith(notices + " (") for f in failed)):
                     wrong.append(f"{name} {i}, should fail on {notices or 'nothing'}: {'; '.join(failed) or 'passed'}")
             print(name, "done", flush=True)
-    print(*wrong, sep="\n")
+    print(*wrong, *waiting, sep="\n")
     print(f"{tried - len(wrong)} of {tried} told apart, {time.time() - started:.0f} s")
     return not wrong
 

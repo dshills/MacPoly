@@ -129,7 +129,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
         _ = label
         try ServedCall.current?.mayApply()
         let scene = history.committedSnapshot
-        switch history.commit(command: BoneAttachmentMotion.releasing(command, in: scene, at: .first(of: scene)), policy: .warn) {
+        switch history.commit(command: HairMotion.settling(BoneAttachmentMotion.releasing(command, in: scene, at: .first(of: scene)), in: scene), policy: .warn) {
         case .committed(_, _, let outcome):
             if let action = LastAction(command) { last = (action, history.newestStep) }
             return (outcome.snapshot, outcome.selection, outcome.diagnostics)

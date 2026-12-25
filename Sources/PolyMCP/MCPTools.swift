@@ -103,7 +103,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + meshPointSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + meshPointSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -450,7 +450,7 @@ internal struct MCPToolRegistry: Sendable {
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: how close points join, in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: cut off the negative side first (default true)."),
                     "count": MCPSchemaBuilder.integer("Array: copies in all (default 3). curveArray: with count spacing (default 8)."),
-                    "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.", enumValues: ["count", "distance", "fit"]),
+                    "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.", enumValues: ["count", "distance", "fit"]),
                     "distance": MCPSchemaBuilder.number("curveArray: meters between copies with distance spacing (default 1)."),
                     "gap": MCPSchemaBuilder.number("curveArray: meters between fitted copies (default 0). Negative overlaps them."),
                     "curveOffset": MCPSchemaBuilder.number("curve and curveArray: meters along the curve before the start (default 0)."),
@@ -542,7 +542,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
-                "tintDepth": MCPSchemaBuilder.number("How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0)."),
+                "tintDepth": MCPSchemaBuilder.number("How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("Thin-film thickness in nanometers [100..1200] (default 420.0)."),
@@ -571,7 +571,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "environment_set",
-            description: "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.",
+            description: "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
@@ -580,7 +580,7 @@ internal struct MCPToolRegistry: Sendable {
                 "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI dome azimuth rotation in degrees."),
                 "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI skybox blur factor in [0, 1]."),
                 "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background."),
-                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.")
+                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.")
             ])
         ),
 
@@ -645,10 +645,10 @@ internal struct MCPToolRegistry: Sendable {
         // 39-43: Visual Feedback, Rendering & Exchange
         MCPToolSchema(
             name: "render_frame",
-            description: "Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.",
+            description: "Render a picture of the scene for you to look at, quickly (raster) or realistically (pathtracer).",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath."),
-                "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath."),
+                "height": MCPSchemaBuilder.integer("Render height in pixels, with the same limits (default 512)."),
                 "size": MCPSchemaBuilder.string("Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.", enumValues: PictureSize.allCases.map(\.rawValue)),
                 "estimateOnly": MCPSchemaBuilder.boolean("Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false)."),
                 "samples": MCPSchemaBuilder.integer("Raster samples: 1 or 4 (default 1)."),
@@ -656,7 +656,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
                 "camera": MCPSchemaBuilder.string("Camera name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
-                "engine": MCPSchemaBuilder.string("Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).", enumValues: ["raster", "pathtracer"]),
+                "engine": MCPSchemaBuilder.string("Default raster.", enumValues: ["raster", "pathtracer"]),
                 "quality": MCPSchemaBuilder.string("Path tracer quality for this picture. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
                 "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer bounces (1-16, default 6)."),
@@ -665,7 +665,7 @@ internal struct MCPToolRegistry: Sendable {
                 "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's, then the project's."),
                 "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent background (default false)."),
-                "viewLight": MCPSchemaBuilder.string("Light a scene that has no lights or sky of its own with one of the app's looks.", enumValues: ViewLight.names),
+                "viewLight": MCPSchemaBuilder.string("Light for a scene without lights or a sky of its own.", enumValues: ViewLight.names),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
             ])
@@ -1476,7 +1476,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "camera_frame_subject",
-            description: "Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.",
+            description: "Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "camera": MCPSchemaBuilder.string("Camera to change, by name or UUID. Without it a new one is made."),
@@ -1485,7 +1485,7 @@ internal struct MCPToolRegistry: Sendable {
                     "azimuthDegrees": MCPSchemaBuilder.number("Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32)."),
                     "elevationDegrees": MCPSchemaBuilder.number("Angle above the ground in degrees (-60 to 85, default 24)."),
                     "focalLengthMM": MCPSchemaBuilder.number("Focal length in mm (default 50)."),
-                    "distanceScale": MCPSchemaBuilder.number("Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says."),
+                    "distanceScale": MCPSchemaBuilder.number("Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says."),
                     "setActive": MCPSchemaBuilder.boolean("Render through it (default true).")
                 ]
             )
@@ -4675,7 +4675,10 @@ internal struct MCPToolRegistry: Sendable {
                 return try await handleRigging(name, arguments)
             case "rig_get_weights", "rig_set_weights": return try await handleExactWeights(name, arguments)
             case "character_hair": return try await handleHair(arguments)
+            case "character_hands": return try await handleHands(arguments)
             case "character_dress": return try await handleDress(arguments)
+            case "character_strap": return try await handleStrap(arguments)
+            case "character_ruffle": return try await handleRuffle(arguments)
             case "character_face": return try await handleFace(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)

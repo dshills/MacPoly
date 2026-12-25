@@ -3,7 +3,7 @@ import PolyCore
 
 /// Mesh tools take a part in words, such as "top rim", instead of IDs that an agent would have to look up first.
 extension MCPToolRegistry {
-    static func partSetting(_ examples: String) -> JSONValue { MCPSchemaBuilder.string("Which part, in words, such as \(examples). mesh_select_faces explains the words.") }
+    static func partSetting(_ examples: String) -> JSONValue { MCPSchemaBuilder.string("The part in words, such as \(examples). See mesh_select_faces.") }
 
     static let selectFacesSchema = MCPToolSchema(
         name: "mesh_select_faces",

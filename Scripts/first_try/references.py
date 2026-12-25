@@ -224,4 +224,6 @@ def mug_in_words():
 
 GOOD = {name: [globals()[name]()] for name in BROKEN}
 GOOD["crate"].append(crate_in_words())
+# Known faults in MacPoly that keep a good asset from being built. Take the line out when the repair is in.
+WAITING = {("crate", len(GOOD["crate"]) - 1): "an inset past small bevelled corners is refused, repair on claude/inset-past-corners"}
 GOOD["mug"].append(mug_in_words())

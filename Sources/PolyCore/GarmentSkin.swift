@@ -4,6 +4,12 @@ import simd
 extension DocumentSnapshot {
     /// Skin and hair that a piece of clothing left out come back when it is gone, whoever took it away. What other pieces still cover stays out of sight.
     mutating func bringBackSkin(since before: DocumentSnapshot) {
+        // The same goes for the bloomers of a skirt, also when only they are taken off.
+        func bloomers(_ scene: DocumentSnapshot, _ id: ObjectID) -> Bool { scene.objects[id]?.ruffle != nil && scene.objects[id]?.kind.meshData?.hasBloomers == true }
+        for rig in Set(before.objects.keys.filter { bloomers(before, $0) && !bloomers(self, $0) }.compactMap { before.objects[$0]?.kind.meshData?.skinBinding?.skeletonID }) {
+            guard let wearer = before.wearer(following: rig), objects[wearer] != nil, !ruffles(on: wearer).contains(where: { bloomers(self, $0) }) else { continue }
+            showSkin(of: wearer, except: [:], under: MeshObjectData.bloomersTitle)
+        }
         guard before.objects.count > 0, before.objects.contains(where: { $1.garment != nil && objects[$0]?.garment == nil }) else { return }
         let lost = before.objects.values.filter { $0.garment != nil && objects[$0.id]?.garment == nil }
         for rigID in Set(lost.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) {
@@ -34,8 +40,8 @@ extension DocumentSnapshot {
     }
 
     /// Leaves out only these points from now on, and nothing when there are none.
-    private mutating func showSkin(of id: ObjectID, except points: [UInt64: Float]) {
-        guard var data = objects[id]?.kind.meshData, let modifier = data.coveredBy, case .group(let group)? = modifier.reach?.source, points != data.covered else { return }
+    private mutating func showSkin(of id: ObjectID, except points: [UInt64: Float], under title: String = MeshObjectData.coveredTitle) {
+        guard var data = objects[id]?.kind.meshData, let modifier = data.coveredBy(title), case .group(let group)? = modifier.reach?.source, points != data.covered(under: title) else { return }
         if points.isEmpty {
             data.modifiers.removeAll { $0.id == modifier.id }
             data.vertexGroups.removeAll { $0.id == group }
