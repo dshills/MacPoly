@@ -25,6 +25,9 @@ final class ShapeKeyTool {
     @ObservationIgnored private var slideFailed = false
     @ObservationIgnored private var signatures: [ShapeKeyID: (revision: UInt64, text: String)] = [:]
     @ObservationIgnored private var bones: [UUID: (revision: UInt64, joint: JointID?)] = [:]
+    @ObservationIgnored private var partBoxes: (mesh: MeshHandle, rig: SkeletonID?, boxes: [JointID?: BoundingBox3d])?
+    /// The outline from before playback. The sliders would hop about if they made room for every swing of an arm.
+    @ObservationIgnored private var stillFigure: (object: ObjectID, figure: FaceSliderLayout.Figure)?
 
     // MARK: - Shaping a key
 
@@ -254,6 +257,51 @@ final class ShapeKeyTool {
         let rest = world.transformPoint(shown.control.position)
         guard let carrier = carrier(shown, editor: editor) else { return rest }
         return carrier.transformPoint(rest)
+    }
+
+    /// Where the figure of these sliders is on the canvas: a box for every bone, and the one that carries the sliders is the face.
+    func figure(_ shown: [Shown], matrix: simd_double4x4, size: SIMD2<Double>, editor: DocumentEditorState) -> FaceSliderLayout.Figure? {
+        guard let first = shown.first, shown.allSatisfy({ $0.object.id == first.object.id }), let data = first.object.kind.meshData, let mesh = editor.snapshot.meshes[data.meshID] else { return nil }
+        let skeleton = data.skinBinding.flatMap { binding in editor.currentPacket?.skeletons.first { $0.id == binding.skeletonID } }
+        let world = editor.currentPacket?.worldMatrices[first.object.id] ?? editor.snapshot.worldMatrix(objectID: first.object.id)
+        _ = carrier(first, editor: editor)
+        let bone = skeleton == nil ? nil : bones[first.id]?.joint
+        func onCanvas(_ box: BoundingBox3d, _ joint: JointID?) -> FaceSliderLayout.Box? {
+            let place = (joint.flatMap { skeleton?.carrier(of: $0) } ?? matrix_identity_double4x4) * world
+            var low = SIMD2(repeating: Double.infinity), high = -low
+            for i in 0..<8 {
+                let corner = SIMD3(i & 1 == 0 ? box.min.x : box.max.x, i & 2 == 0 ? box.min.y : box.max.y, i & 4 == 0 ? box.min.z : box.max.z)
+                guard let point = CameraMath.project(worldPoint: place.transformPoint(corner), viewProjection: matrix, viewportSize: size), point.z >= 0, point.z <= 1 else { return nil }
+                low = simd_min(low, [point.x, point.y])
+                high = simd_max(high, [point.x, point.y])
+            }
+            return .init(center: (low + high) / 2, size: high - low)
+        }
+        let boxes = partBoxes(mesh, skeleton == nil ? nil : data.skinBinding, editor)
+        guard let face = (boxes[bone] ?? boxes[nil]).flatMap({ onCanvas($0, bone) }) else { return nil }
+        if editor.isPlaying, let still = stillFigure, still.object == first.object.id { return still.figure.moved(by: face.center - still.figure.face.center) }
+        let figure = FaceSliderLayout.Figure(face: face, parts: boxes.compactMap { onCanvas($1, $0) }.filter { max($0.size.x, $0.size.y) > 6 })
+        stillFigure = (first.object.id, figure)
+        return figure
+    }
+
+    /// The space that the points of each bone take in the mesh at rest.
+    private func partBoxes(_ mesh: MeshHandle, _ binding: MeshSkinBinding?, _ editor: DocumentEditorState) -> [JointID?: BoundingBox3d] {
+        if let known = partBoxes, known.mesh === mesh, known.rig == binding?.skeletonID { return known.boxes }
+        let joints = binding.flatMap { editor.snapshot.skeletons[$0.skeletonID]?.joints } ?? []
+        var ends = [JointID?: (low: SIMD3<Double>, high: SIMD3<Double>)]()
+        for vertex in mesh.vertices {
+            let p = SIMD3(vertex.position.x, vertex.position.y, vertex.position.z)
+            var joint: JointID?
+            if let skin = binding?.vertexWeights[vertex.id], let most = (0..<4).max(by: { skin.weights[$0] < skin.weights[$1] }), joints.indices.contains(Int(skin.jointIndices[most])) {
+                joint = joints[Int(skin.jointIndices[most])].id
+            }
+            let old = ends[joint] ?? (p, p)
+            ends[joint] = (simd_min(old.low, p), simd_max(old.high, p))
+        }
+        let boxes = ends.mapValues { BoundingBox3d(min: $0.low, max: $0.high) }
+        partBoxes = (mesh, binding?.skeletonID, boxes)
+        return boxes
     }
 
     /// Puts a slider at a place in the scene.

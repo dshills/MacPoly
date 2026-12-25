@@ -25,7 +25,28 @@ struct FaceExpressions {
         for (i, p) in points.enumerated() {
             guard let region = region(i) else { continue }
             let q = V(p.x / u, (p.y - chin) / u, p.z / u), d = isLowPoly ? simple(expression, q, region) : fine(expression, q, region)
-            if simd_length(d) > 3e-4 { result[i] = d * u }
+            // What the face already shows at rest is not left to do.
+            if simd_length(d) > 3e-4 { result[i] = d * u * (1 - atRest(expression)) }
+        }
+        return result
+    }
+
+    /// A detailed face starts out friendly: with a hint of a smile and with lids that are not wide open.
+    private func atRest(_ expression: FaceExpression) -> Double {
+        switch expression {
+        case _ where isLowPoly: 0
+        case .mouthSmileLeft, .mouthSmileRight: 0.22
+        case .eyeBlinkLeft, .eyeBlinkRight: 0.10
+        default: 0
+        }
+    }
+
+    /// The points of the face at rest. The changes of `shifts` belong to the points from before and lead on from here.
+    func resting(_ points: [V], _ region: (Int) -> Region?) -> [V] {
+        var result = points
+        for expression in FaceExpression.allCases where atRest(expression) > 0 {
+            let share = atRest(expression)
+            for (i, d) in shifts(expression, points, region) { result[i] += d * share / (1 - share) }
         }
         return result
     }
@@ -67,9 +88,11 @@ struct FaceExpressions {
         }
     }
 
+    private static func ball(_ side: Double) -> V { V(side * 0.142, 0.5, 0.262) }
+
     /// The upper lid slides over the ball and meets the lower one.
     private func lid(_ q: V, _ side: Double) -> V {
-        let ball = V(side * 0.142, 0.5, 0.262), d = q - ball, wide = 0.0545, across = d.x / wide
+        let d = q - Self.ball(side), wide = 0.0545, across = d.x / wide
         guard abs(across) < 1.6, abs(d.y) < 0.12, d.z > 0 else { return .zero }
         let open = max(0, 1 - across * across).squareRoot(), top = 0.0275 * open + 0.002, bottom = -0.0235 * open - 0.002, meet = -0.013 * open
         // The upper lid laps over the lower one a little, so that no line of the eye is left between their points.
@@ -99,19 +122,30 @@ struct FaceExpressions {
         return V(-q.x * 0.06, y * cos(turn) - z * sin(turn) - y, z * cos(turn) + y * sin(turn) - z) * share
     }
 
-    /// The corner of the mouth goes up and out, and the cheek makes room.
+    /// The corner of the mouth goes up and out, the cheek rises, and the lower lid follows it. Without the eyes a smile looks cold.
     private func smile(_ q: V, _ side: Double) -> V {
         guard q.z > 0.08 else { return .zero }
         let x = q.x * side, own = ease(-0.035, 0.035, x)
-        let lips = bump(x - 0.092, q.y - 0.222, 0.050, 0.060), cheek = bump(x - 0.160, q.y - 0.345, 0.060, 0.055)
-        return (V(side * 0.026, 0.036, -0.012) * lips + V(side * 0.006, 0.016, 0.010) * cheek) * own
+        let lips = bump(x - 0.092, q.y - 0.222, 0.050, 0.060), cheek = bump(x - 0.160, q.y - 0.352, 0.068, 0.058)
+        return (V(side * 0.028, 0.038, -0.012) * lips + V(side * 0.008, 0.024, 0.017) * cheek) * own + lowerLid(q, side)
+    }
+
+    /// Slides the lower lid up along the ball, most in the middle.
+    private func lowerLid(_ q: V, _ side: Double) -> V {
+        let d = q - Self.ball(side)
+        guard d.y < 0, d.y > -0.09, abs(d.x) < 0.09, d.z > 0 else { return .zero }
+        let lift = 0.0095 * bump(d.x + side * 0.004, 0, 0.040, 1) * ease(0, -0.016, d.y) * (1 - ease(-0.034, -0.08, d.y))
+        let y = d.y + lift, around = d.y * d.y + d.z * d.z
+        return V(0, lift, max(0, around - y * y).squareRoot() - d.z)
     }
 
     // MARK: Faces with few triangles
 
     /// Halfway between the lips of the low-poly mouth, and how far it reaches to each side.
     static let simpleMouth = SIMD2(0.170, 0.078)
-    static let simpleEye = SIMD2(0.160, 0.400)
+    static let simpleEye = SIMD2(0.160, 0.385)
+    /// How high the brows sit. Raised all the way they still stay clear of the hair, which begins at 0.55.
+    static let simpleBrow = (inner: 0.490, outer: 0.483)
 
     private func simple(_ expression: FaceExpression, _ q: V, _ region: Region) -> V {
         switch (expression, region) {
@@ -126,7 +160,7 @@ struct FaceExpressions {
         case (.mouthSmileLeft, .mouth), (.mouthSmileRight, .mouth):
             let side = expression.side!, x = q.x * side / Self.simpleMouth.y, own = ease(-0.3, 0.3, x)
             return along(q, SIMD2(side * 0.022 * max(0, x), 0.040 * x * x - 0.010 * (1 - x * x)) * own)
-        case (_, .brow): return brow(expression, q, inner: 0.09, outer: 0.21, lift: expression == .browDownLeft || expression == .browDownRight ? 0.046 : 0.030)
+        case (_, .brow): return brow(expression, q, inner: 0.09, outer: 0.21, lift: expression == .browDownLeft || expression == .browDownRight ? 0.052 : 0.026)
         default: return .zero
         }
     }

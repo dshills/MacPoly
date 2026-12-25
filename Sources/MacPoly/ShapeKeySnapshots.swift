@@ -212,8 +212,14 @@ extension InterfacePicture {
 
     /// The switch for automatic blinking, and the hero with closed eyes in the middle of a blink.
     private static func blinking(_ controller: StudioWindowController) async throws {
-        try await hero(controller, .high, close: true, moves: [.idle])
         let state = controller.macPolyDocument.editorState
+        // A hero without any move blinks as well while the scene plays.
+        try await hero(controller, .lowPoly, close: true)
+        let still = state.activeObject?.id, frames = state.committedSnapshot.framesWithoutClip
+        try expect(state.activeClip == nil && frames.contains { frame in
+            AnimationEvaluator.evaluateWithDiagnostics(snapshot: state.committedSnapshot, clipID: nil, frame: frame).pose.blinkAmount(of: still ?? ObjectID(), in: state.committedSnapshot) == 1
+        }, "a hero without moves blinks")
+        try await hero(controller, .high, close: true, moves: [.idle])
         state.setWorkspace(.animate)
         guard let id = state.activeObject?.id, let clip = state.activeClip else { throw CheckFailure(description: "No hero or clip") }
         func closed(_ frame: Int) -> Double {
