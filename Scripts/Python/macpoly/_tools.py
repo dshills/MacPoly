@@ -1010,7 +1010,7 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, over_eyes: float | None = None, part: float | None = None, picture: Mapping[str, Any] | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
         """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 
         character: Name or UUID of the character, its armature or its hair.
@@ -1018,14 +1018,19 @@ class Tools:
         curl: 0 straight to 1 curly.
         density: 0.3 to 4, where 1 is usual. More locks need more triangles.
         finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
+        layers: Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
         length: 0.3 to 3, where 1 is usual for the style.
         mess: 0 tidy to 1 wild.
+        over_eyes: For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
         part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+        ribbon_color: For drawn styles: the color of the ribbons, such as #8c0f1e.
         seed: Another number lays the locks a little differently.
-        style: The cut. Default short. Another style brings its own curl, mess and part.
+        stiffness: For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+        style: The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.
+        swing: For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
         volume: 0.3 to 2.5, where 1 is usual for the style.
         """
-        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "layers": layers, "length": length, "mess": mess, "overEyes": over_eyes, "part": part, "picture": picture, "ribbonColor": ribbon_color, "seed": seed, "stiffness": stiffness, "style": style, "swing": swing, "volume": volume})
 
     def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
         """Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.

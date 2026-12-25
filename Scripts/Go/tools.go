@@ -1956,6 +1956,82 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
 }
 
+// CharacterHairLayers is one part of CharacterHairLayers.
+type CharacterHairLayers struct {
+	// The layer to change, such as Fringe. A name that no layer has makes a new one.
+	Name string `json:"name"`
+	// How far a lock swings to one side and back on its way. 0 to 1.
+	Bend *float64 `json:"bend,omitempty"`
+	// How far the locks of a guide come together at the tip. 0 to 1.
+	Bunch *float64 `json:"bunch,omitempty"`
+	// 0 is straight, 1 winds in ringlets. 0 to 1.
+	Curl *float64 `json:"curl,omitempty"`
+	// How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.
+	Depth *float64 `json:"depth,omitempty"`
+	// Curves that the locks follow. Replaces all guides of the layer.
+	Guides [][]Vector `json:"guides,omitempty"`
+	// locks are solid pointed locks. braid is a plaited braid along each guide. One of: locks, braid.
+	Kind *string `json:"kind,omitempty"`
+	// How long the hair is, as a share of its guides. 1 ends where they end. 0.2 to 3.
+	Length *float64 `json:"length,omitempty"`
+	// For a new layer: the layer it starts as.
+	Like *string `json:"like,omitempty"`
+	// How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.
+	Lines *int `json:"lines,omitempty"`
+	// How many locks follow each guide. 1 to 24.
+	Locks *int `json:"locks,omitempty"`
+	// How far the locks differ in length and place. 0 to 1.
+	Mess *float64 `json:"mess,omitempty"`
+	// Also grows on the other side of the head.
+	Mirrored *bool `json:"mirrored,omitempty"`
+	// How often the strands of a braid cross. 1 to 30.
+	Plaits *float64 `json:"plaits,omitempty"`
+	// Takes the layer away.
+	Remove *bool `json:"remove,omitempty"`
+	// Its new name.
+	Rename *string `json:"rename,omitempty"`
+	// Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.
+	Ribbon *bool `json:"ribbon,omitempty"`
+	// How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.
+	Roundness *float64 `json:"roundness,omitempty"`
+	// Another number lays the locks a little differently.
+	Seed *int `json:"seed,omitempty"`
+	// How tall the band of light across the locks is. 0 leaves it out. 0 to 1.
+	Shine *float64 `json:"shine,omitempty"`
+	// Into how many points the tip of a lock divides. 1 to 6.
+	Split *int `json:"split,omitempty"`
+	// How far the locks of a guide lie apart at the root. 0 to 0.4.
+	Spread *float64 `json:"spread,omitempty"`
+	// Fine strands that leave each guide and go their own way. 0 to 12.
+	Strays *int `json:"strays,omitempty"`
+	// 0 stays wide and closes in a short point, 1 narrows all the way. 0 to 1.
+	Taper *float64 `json:"taper,omitempty"`
+	// How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.
+	Traced [][][]float64 `json:"traced,omitempty"`
+	// How long the loose end of a braid is. 1 is the height of the head. 0 to 2.
+	Tuft *float64 `json:"tuft,omitempty"`
+	// How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.
+	Twist *float64 `json:"twist,omitempty"`
+	// Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterHairPicture is one part of CharacterHairPicture.
+type CharacterHairPicture struct {
+	// [x, y]: the middle of the head in the picture, in pixels from its upper left corner.
+	Center [2]float64 `json:"center"`
+	// The height of the head from chin to crown, without its hair, in pixels.
+	Size float64 `json:"size"`
+	// Degrees that it tips toward the right of the picture. Default 0.
+	Lean *float64 `json:"lean,omitempty"`
+	// Degrees that it looks down. Default 0.
+	Nod *float64 `json:"nod,omitempty"`
+	// Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0.
+	Turn *float64 `json:"turn,omitempty"`
+}
+
 // CharacterHairTool holds the settings of Tools.CharacterHair.
 type CharacterHairTool struct {
 	// Name or UUID of the character, its armature or its hair.
@@ -1968,16 +2044,27 @@ type CharacterHairTool struct {
 	Density *float64 `json:"density,omitempty"`
 	// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
 	Finish *string `json:"finish,omitempty"`
+	// Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
+	Layers []CharacterHairLayers `json:"layers,omitempty"`
 	// 0.3 to 3, where 1 is usual for the style.
 	Length *float64 `json:"length,omitempty"`
 	// 0 tidy to 1 wild.
 	Mess *float64 `json:"mess,omitempty"`
+	// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+	OverEyes *float64 `json:"overEyes,omitempty"`
 	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
-	Part *float64 `json:"part,omitempty"`
+	Part    *float64              `json:"part,omitempty"`
+	Picture *CharacterHairPicture `json:"picture,omitempty"`
+	// For drawn styles: the color of the ribbons, such as #8c0f1e.
+	RibbonColor *string `json:"ribbonColor,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
-	// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+	// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+	Stiffness *float64 `json:"stiffness,omitempty"`
+	// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail.
 	Style *string `json:"style,omitempty"`
+	// For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
+	Swing *float64 `json:"swing,omitempty"`
 	// 0.3 to 2.5, where 1 is usual for the style.
 	Volume *float64 `json:"volume,omitempty"`
 }

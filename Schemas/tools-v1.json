@@ -4920,6 +4920,164 @@
             ],
             "type" : "string"
           },
+          "layers" : {
+            "description" : "Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.",
+            "items" : {
+              "properties" : {
+                "bend" : {
+                  "description" : "How far a lock swings to one side and back on its way. 0 to 1.",
+                  "type" : "number"
+                },
+                "bunch" : {
+                  "description" : "How far the locks of a guide come together at the tip. 0 to 1.",
+                  "type" : "number"
+                },
+                "curl" : {
+                  "description" : "0 is straight, 1 winds in ringlets. 0 to 1.",
+                  "type" : "number"
+                },
+                "depth" : {
+                  "description" : "How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.",
+                  "type" : "number"
+                },
+                "guides" : {
+                  "description" : "Curves that the locks follow. Replaces all guides of the layer.",
+                  "items" : {
+                    "description" : "The points of one guide, from root to tip.",
+                    "items" : {
+                      "description" : "[x, y, z]: x to the left of the head, y up from its middle, z to the face. 1 is the height of the head.",
+                      "items" : {
+                        "type" : "number"
+                      },
+                      "maxItems" : 3,
+                      "minItems" : 3,
+                      "type" : "array"
+                    },
+                    "type" : "array"
+                  },
+                  "type" : "array"
+                },
+                "kind" : {
+                  "description" : "locks are solid pointed locks. braid is a plaited braid along each guide.",
+                  "enum" : [
+                    "locks",
+                    "braid"
+                  ],
+                  "type" : "string"
+                },
+                "length" : {
+                  "description" : "How long the hair is, as a share of its guides. 1 ends where they end. 0.2 to 3.",
+                  "type" : "number"
+                },
+                "like" : {
+                  "description" : "For a new layer: the layer it starts as.",
+                  "type" : "string"
+                },
+                "lines" : {
+                  "description" : "How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.",
+                  "type" : "integer"
+                },
+                "locks" : {
+                  "description" : "How many locks follow each guide. 1 to 24.",
+                  "type" : "integer"
+                },
+                "mess" : {
+                  "description" : "How far the locks differ in length and place. 0 to 1.",
+                  "type" : "number"
+                },
+                "mirrored" : {
+                  "description" : "Also grows on the other side of the head.",
+                  "type" : "boolean"
+                },
+                "name" : {
+                  "description" : "The layer to change, such as Fringe. A name that no layer has makes a new one.",
+                  "type" : "string"
+                },
+                "plaits" : {
+                  "description" : "How often the strands of a braid cross. 1 to 30.",
+                  "type" : "number"
+                },
+                "remove" : {
+                  "description" : "Takes the layer away.",
+                  "type" : "boolean"
+                },
+                "rename" : {
+                  "description" : "Its new name.",
+                  "type" : "string"
+                },
+                "ribbon" : {
+                  "description" : "Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.",
+                  "type" : "boolean"
+                },
+                "roundness" : {
+                  "description" : "How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.",
+                  "type" : "number"
+                },
+                "seed" : {
+                  "description" : "Another number lays the locks a little differently.",
+                  "type" : "integer"
+                },
+                "shine" : {
+                  "description" : "How tall the band of light across the locks is. 0 leaves it out. 0 to 1.",
+                  "type" : "number"
+                },
+                "split" : {
+                  "description" : "Into how many points the tip of a lock divides. 1 to 6.",
+                  "type" : "integer"
+                },
+                "spread" : {
+                  "description" : "How far the locks of a guide lie apart at the root. 0 to 0.4.",
+                  "type" : "number"
+                },
+                "strays" : {
+                  "description" : "Fine strands that leave each guide and go their own way. 0 to 12.",
+                  "type" : "integer"
+                },
+                "taper" : {
+                  "description" : "0 stays wide and closes in a short point, 1 narrows all the way. 0 to 1.",
+                  "type" : "number"
+                },
+                "thickness" : {
+                  "description" : "How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.",
+                  "type" : "number"
+                },
+                "traced" : {
+                  "description" : "Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.",
+                  "items" : {
+                    "description" : "The points of one line.",
+                    "items" : {
+                      "description" : "[x, y] in pixels. A third number is the height over the skin, where 1 is the height of the head and 0.1 is usual. A fourth replaces it with the depth toward the viewer from the middle of the head, for hair that hangs free.",
+                      "items" : {
+                        "type" : "number"
+                      },
+                      "maxItems" : 4,
+                      "minItems" : 2,
+                      "type" : "array"
+                    },
+                    "type" : "array"
+                  },
+                  "type" : "array"
+                },
+                "tuft" : {
+                  "description" : "How long the loose end of a braid is. 1 is the height of the head. 0 to 2.",
+                  "type" : "number"
+                },
+                "twist" : {
+                  "description" : "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.",
+                  "type" : "number"
+                },
+                "width" : {
+                  "description" : "Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.",
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "name"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
           "length" : {
             "description" : "0.3 to 3, where 1 is usual for the style.",
             "type" : "number"
@@ -4928,16 +5086,62 @@
             "description" : "0 tidy to 1 wild.",
             "type" : "number"
           },
+          "overEyes" : {
+            "description" : "For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.",
+            "type" : "number"
+          },
           "part" : {
             "description" : "Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.",
             "type" : "number"
+          },
+          "picture" : {
+            "properties" : {
+              "center" : {
+                "description" : "[x, y]: the middle of the head in the picture, in pixels from its upper left corner.",
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 2,
+                "minItems" : 2,
+                "type" : "array"
+              },
+              "lean" : {
+                "description" : "Degrees that it tips toward the right of the picture. Default 0.",
+                "type" : "number"
+              },
+              "nod" : {
+                "description" : "Degrees that it looks down. Default 0.",
+                "type" : "number"
+              },
+              "size" : {
+                "description" : "The height of the head from chin to crown, without its hair, in pixels.",
+                "type" : "number"
+              },
+              "turn" : {
+                "description" : "Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0.",
+                "type" : "number"
+              }
+            },
+            "required" : [
+              "center",
+              "size"
+            ],
+            "type" : "object"
+          },
+          "ribbonColor" : {
+            "description" : "For drawn styles: the color of the ribbons, such as #8c0f1e.",
+            "type" : "string"
           },
           "seed" : {
             "description" : "Another number lays the locks a little differently.",
             "type" : "integer"
           },
+          "stiffness" : {
+            "description" : "For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.",
+            "type" : "number"
+          },
           "style" : {
-            "description" : "The cut. Default short. Another style brings its own curl, mess and part.",
+            "description" : "The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.",
             "enum" : [
               "short",
               "swept",
@@ -4947,9 +5151,17 @@
               "long",
               "ponytail",
               "bun",
-              "braid"
+              "braid",
+              "twin_braids",
+              "flowing",
+              "layered",
+              "high_ponytail"
             ],
             "type" : "string"
+          },
+          "swing" : {
+            "description" : "For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.",
+            "type" : "number"
           },
           "volume" : {
             "description" : "0.3 to 2.5, where 1 is usual for the style.",

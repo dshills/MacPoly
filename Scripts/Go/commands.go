@@ -1222,27 +1222,37 @@ func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, err
 
 // CharacterHairFields are the fields of character.hair.
 type CharacterHairFields struct {
-	ID         string   `json:"id"`
-	SkeletonID string   `json:"skeletonID"`
-	Style      *string  `json:"style,omitempty"`
-	Finish     *string  `json:"finish,omitempty"` // locks, cards, strands
-	Length     *float64 `json:"length,omitempty"`
-	Volume     *float64 `json:"volume,omitempty"`
-	Parting    *float64 `json:"parting,omitempty"`
-	Curl       *float64 `json:"curl,omitempty"`
-	Mess       *float64 `json:"mess,omitempty"`
-	Density    *float64 `json:"density,omitempty"`
-	Seed       *int     `json:"seed,omitempty"`
-	Color      *Color   `json:"color,omitempty"`
+	ID          string           `json:"id"`
+	SkeletonID  string           `json:"skeletonID"`
+	Style       *string          `json:"style,omitempty"`
+	Finish      *string          `json:"finish,omitempty"` // locks, cards, strands
+	Length      *float64         `json:"length,omitempty"`
+	Volume      *float64         `json:"volume,omitempty"`
+	Parting     *float64         `json:"parting,omitempty"`
+	Curl        *float64         `json:"curl,omitempty"`
+	Mess        *float64         `json:"mess,omitempty"`
+	Density     *float64         `json:"density,omitempty"`
+	Seed        *int             `json:"seed,omitempty"`
+	Color       *Color           `json:"color,omitempty"`
+	Layers      []map[string]any `json:"layers,omitempty"`
+	Picture     any              `json:"picture,omitempty"`
+	Swing       *float64         `json:"swing,omitempty"`
+	Stiffness   *float64         `json:"stiffness,omitempty"`
+	OverEyes    *float64         `json:"overEyes,omitempty"`
+	RibbonColor *Color           `json:"ribbonColor,omitempty"`
 }
 
 // CharacterHairResult is what character.hair returns.
 type CharacterHairResult struct {
-	ID        string `json:"id"`
-	Triangles int    `json:"triangles"`
+	ID        string           `json:"id"`
+	Triangles int              `json:"triangles"`
+	Layers    []map[string]any `json:"layers,omitempty"`
+	Swing     *float64         `json:"swing,omitempty"`
+	Stiffness *float64         `json:"stiffness,omitempty"`
+	OverEyes  *float64         `json:"overEyes,omitempty"`
 }
 
-// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head.
 func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
 	var result CharacterHairResult
 	err := s.Command("character.hair", fields, &result)

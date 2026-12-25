@@ -1723,11 +1723,17 @@ typedef struct {
     mp_number curl; /* 0 straight to 1 curly. */
     mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
     const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
+    const char *layers; /* JSON. Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
     mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
     mp_number mess; /* 0 tidy to 1 wild. */
+    mp_number over_eyes; /* For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
     mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+    const char *picture; /* JSON. */
+    const char *ribbon_color; /* For drawn styles: the color of the ribbons, such as #8c0f1e. */
     mp_integer seed; /* Another number lays the locks a little differently. */
-    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid. */
+    mp_number stiffness; /* For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
+    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail. */
+    mp_number swing; /* For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
     mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
 } mp_tool_character_hair_settings;
 /* Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
@@ -1738,11 +1744,17 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_number(&w, "curl", settings.curl);
     mp_set_number(&w, "density", settings.density);
     mp_set_text(&w, "finish", settings.finish);
+    mp_set_json(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "mess", settings.mess);
+    mp_set_number(&w, "overEyes", settings.over_eyes);
     mp_set_number(&w, "part", settings.part);
+    mp_set_json(&w, "picture", settings.picture);
+    mp_set_text(&w, "ribbonColor", settings.ribbon_color);
     mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "stiffness", settings.stiffness);
     mp_set_text(&w, "style", settings.style);
+    mp_set_number(&w, "swing", settings.swing);
     mp_set_number(&w, "volume", settings.volume);
     return mp_tool(scene, "character_hair", mp_end(&w));
 }
