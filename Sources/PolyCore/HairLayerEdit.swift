@@ -120,7 +120,7 @@ public extension DocumentSnapshot {
     /// Drawn hair to start from, with guides laid around this figure's head. Color and seed of the hair it had stay.
     func drawnStyle(_ cut: LayeredCut, on wearer: ObjectID, from old: HairStyle? = nil) throws -> HairStyle {
         var style = HairStyle(.long, color: old?.color ?? hairColor(of: wearer) ?? HairStyle().color, seed: old?.seed ?? 1)
-        style.swing = old?.swing ?? HairSwing()
+        (style.swing, style.ribbonColor) = (old?.swing ?? HairSwing(), old?.ribbonColor)
         (style.drawn, style.layers) = (cut, cut.layers(on: try hairHead(of: wearer)))
         return style
     }

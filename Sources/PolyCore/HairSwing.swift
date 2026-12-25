@@ -21,6 +21,9 @@ public struct HairSwing: Sendable, Hashable, Codable {
 
     // MARK: Bones
 
+    /// Whether a bone has the name of one that hair made.
+    public static func isHairBone(_ name: String) -> Bool { name.hasPrefix("Hair ") }
+
     /// The bones along one braid or lock.
     public struct Chain: Sendable, Hashable {
         /// From the root to the tip, each the child of the one before. The first hangs on the head.
@@ -83,7 +86,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
         var out: [Chain] = [], names = Set<String>()
         for layer in layers {
             for flip in layer.isMirrored ? [1.0, -1] : [1] {
-                for (number, guide) in layer.guides.enumerated() where guide.count > 1 {
+                for (number, guide) in layer.laid.enumerated() where guide.count > 1 {
                     let curve = HairCurve(guide.map { SIMD3($0.x * flip, $0.y, $0.z) }), isBraid = layer.kind == .braid
                     guard curve.length > 1e-6 else { continue }
                     // Hair that lies on the head does not swing. It starts where the rest of it stays below the ears.

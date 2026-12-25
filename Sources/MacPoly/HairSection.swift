@@ -52,9 +52,19 @@ struct HairSection: View {
             let swing = style.swing ?? HairSwing()
             slider("Swing", swing.swing, 0...1) { $0.swing = HairSwing(swing: $1, stiffness: swing.stiffness) }.help("How far braids and long locks swing behind the head")
             slider("Stiffness", swing.stiffness, 0...1) { $0.swing = HairSwing(swing: swing.swing, stiffness: $1) }.help("From loose and slow to springy and quick")
+            if layers.contains(where: \.hasRibbon) { ribbon(style, pair) }
             HairLayerList(layers: layers, dragging: { editor.sharing.drag($0, in: editor) }) { edit in change { edit(&$0.layers) } }
         } else { plainSettings(style) }
         colorsAndCount(style, pair)
+    }
+
+    private func ribbon(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) -> some View {
+        let slots = pair.hair.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.materialSlots } ?? []
+        let shown = slots.count > 1 ? slots[1].flatMap { editor.snapshot.materials[$0]?.baseColorFactor } : nil
+        return ColorPicker("Ribbon", selection: Binding(get: { Color(.sRGBLinear, red: shown?.x ?? 0.27, green: shown?.y ?? 0.008, blue: shown?.z ?? 0.02) }, set: { picked in
+            let now = picked.resolve(in: EnvironmentValues())
+            change { $0.ribbonColor = [min(1, max(0, Double(now.linearRed))), min(1, max(0, Double(now.linearGreen))), min(1, max(0, Double(now.linearBlue)))] }
+        }), supportsOpacity: false).help("The color of the ribbons").accessibilityIdentifier("macpoly.hair.ribbon")
     }
 
     @ViewBuilder private func plainSettings(_ style: HairStyle) -> some View {

@@ -44,6 +44,8 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 
 **Swing** and **Stiffness** are for all layers together. Braids and long locks have bones of their own under the head bone, and these settings decide how the bones trail behind the motion of the head. With Swing at 0 the hair has no bones and follows the head and chest. When a figure wears two pieces of drawn hair, only the first has bones.
 
+Drawn hair starts with clean tones and ink lines, as in a hand-drawn film. Change or switch that off under **Anime Look** in the Surface panel. **Ribbon** picks the color of all ribbons, and scripts and agents set it with `ribbonColor`.
+
 The band of light and the darker tone are materials of their own, **Hair Shine** and **Hair Shade**. They follow the hair color, also through the palette, until you give them another color. They are part of the shape and not a picture, so they stay sharp from close by and go into game files.
 
 Agents and scripts choose `twin_braids`, `flowing`, `layered` or `high_ponytail` as the style. The reply lists the layers. `layers` then changes them by name, for example `[{"name": "Fringe", "locks": 4, "width": 0.05}]`. A new name makes a layer, from `guides` or from the layer named in `like`. `character_hair` with only `character` lists the layers and changes nothing.

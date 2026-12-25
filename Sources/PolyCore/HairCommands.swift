@@ -71,23 +71,38 @@ public extension DocumentSnapshot {
         func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
         let isCard = style.finish == .cards, current = own(0)
         let sharesPainted = !isCard && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
+        // Drawn hair starts with clean tones and ink lines. Its locks carry their own light, so the look adds none.
+        let isDrawn = style.layers != nil, turnsDrawn = isDrawn && before?.hair?.layers == nil
+        func look(_ preset: AnimeLook.Preset, isPattern: Bool = false) -> AnimeLook? {
+            guard isDrawn else { return nil }
+            var look = AnimeLook(preset)
+            if preset == .hair { look.shine = .none }
+            // The band of light and the dark lines in a braid are painted on the locks and have no outline.
+            if isPattern { look.borders = false }
+            return look
+        }
         // A scalp that follows the palette by itself keeps doing so, unless a new color was chosen or the hair has its material.
         let tints = isChosen || sharesPainted || painted.flatMap { palette?.slot(of: $0.id) } == nil
-        if var painted, tints && painted.baseColorFactor != tint || painted.ior == 1.5 {
+        let inksPainted = turnsDrawn && sharesPainted && painted?.anime == nil
+        if var painted, tints && painted.baseColorFactor != tint || painted.ior == 1.5 || inksPainted {
             if tints { painted.baseColorFactor = tint }
             painted.ior = Self.hairShine
+            if inksPainted { painted.anime = look(.hair) }
             commands.append(.updateMaterial(material: painted))
         }
         var hair: MaterialID?
         if sharesPainted { hair = painted?.id }
         else if var current, current.id != painted?.id, (current.baseColorTexture != nil) == isCard {
-            if current.baseColorFactor != tint {
+            let inks = turnsDrawn && current.anime == nil
+            if current.baseColorFactor != tint || inks {
                 current.baseColorFactor = tint
+                if inks { current.anime = look(.hair) }
                 commands.append(.updateMaterial(material: current))
             }
             hair = current.id
         } else {
             var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85, ior: Self.hairShine)
+            material.anime = look(.hair)
             if isCard {
                 guard let picture = HairPicture.image else { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
                 let known = images.values.filter { $0.sha256 == picture.sha256 }.min { $0.id.uuidString < $1.id.uuidString }
@@ -102,9 +117,16 @@ public extension DocumentSnapshot {
         }
         slots = [hair] + slots.dropFirst()
         if made.hasBand, own(1) == nil {
-            let band = MaterialResource(name: "\(figure.name) Hair Tie", baseColorFactor: [0.45, 0.04, 0.05, 1], metallicFactor: 0, roughnessFactor: 0.7)
+            let red = isDrawn ? SIMD3(0.27, 0.008, 0.020) : SIMD3(0.45, 0.04, 0.05)
+            var band = MaterialResource(name: "\(figure.name) Hair Tie", baseColorFactor: SIMD4(style.ribbonColor ?? red, 1), metallicFactor: 0, roughnessFactor: 0.7)
+            band.anime = look(.cloth)
             commands.append(.createMaterial(material: band))
             slots = [hair, band.id] + slots.dropFirst(2)
+        } else if made.hasBand, var band = own(1) {
+            let was = band
+            if let color = style.ribbonColor, color != before?.hair?.ribbonColor { band.baseColorFactor = SIMD4(color, 1) }
+            if turnsDrawn, band.anime == nil { band.anime = look(.cloth) }
+            if band != was { commands.append(.updateMaterial(material: band)) }
         }
         /// Shades of the hair have materials of their own that follow it. One that was given a color of its own keeps it.
         func tone(_ slot: Int, _ name: String, _ shade: Double, roughness: Double = 0.85, ior: Double) {
@@ -116,6 +138,7 @@ public extension DocumentSnapshot {
             } else {
                 var new = MaterialResource(name: "\(figure.name) \(name)", baseColorFactor: color, metallicFactor: 0, roughnessFactor: roughness, ior: ior)
                 new.colorLink = link
+                new.anime = look(.hair, isPattern: true)
                 commands.append(.createMaterial(material: new))
                 slots += Array(repeating: nil, count: max(0, slot + 1 - slots.count))
                 slots[slot] = new.id

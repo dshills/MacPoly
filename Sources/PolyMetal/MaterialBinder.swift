@@ -28,7 +28,7 @@ final class SurfaceBinding: @unchecked Sendable {
         if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
         uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
         isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
-            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil
+            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil && layout.pointColor.z == 0
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
     }
 

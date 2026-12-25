@@ -40,6 +40,8 @@ public struct HairStyle: Sendable, Hashable, Codable {
     public var drawn: LayeredCut?
     /// How braids and long locks of drawn hair swing behind the head. Without it they swing as usual.
     public var swing: HairSwing?
+    /// Linear color of the ribbons of drawn hair. Without one they are red, or keep the color their material was given.
+    public var ribbonColor: SIMD3<Double>?
 
     public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
@@ -66,6 +68,7 @@ public struct HairStyle: Sendable, Hashable, Codable {
         if let layers {
             guard finish == .locks else { return "Drawn hair is made of locks. Choose another style for cards or strands." }
             if let problem = swing?.problem { return problem }
+            if let ribbonColor, !ribbonColor.isFinite || ribbonColor.min() < 0 || ribbonColor.max() > 1 { return "Color values go from 0 to 1." }
             return Self.problem(of: layers)
         }
         return nil
