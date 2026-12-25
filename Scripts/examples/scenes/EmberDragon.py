@@ -31,6 +31,9 @@ HEAD_TURN = euler(HEAD_X, cross(HEAD_Z, HEAD_X), HEAD_Z)
 
 # ---- Slow shapes, made side by side ------------------------------------------------
 def make_hide(): return hide()
+def make_limbs(): return limbs()
+def make_limb_tiles(): return limb_pictures()
+def make_range(k): return paint_range(k)
 def make_scutes(): return scutes()
 def make_belly(): return belly_plates(body_field())
 def make_spines(): return spines(body_field())
@@ -67,7 +70,7 @@ def _hash_(x, y): return ((x * 374761393 + y * 668265263) >> 7 & 255) / 128 - 1
 def make_veins():
     color, rough, glow = vein_picture()
     return ([bytes(_TONE[int(clamp(c) * 4095)] for x in range(512) for c in color(x, y)) for y in range(512)],
-            [bytes(v for x in range(256) for v in (255, int(255 * rough(x * 2, y * 2)), 0)) for y in range(256)],
+            [bytes(v for x in range(256) for v in (56, int(255 * rough(x * 2, y * 2)), 0)) for y in range(256)],
             [bytes(_TONE[int(clamp(c) * 4095)] for x in range(256) for c in glow(x * 2, y * 2)) for y in range(256)])
 
 
@@ -83,20 +86,22 @@ def make_mortar(): return mortar_paint()
 
 def slow():
     """Runs the slow jobs on several cores. EMBER_KEEP names a folder that keeps results between builds while working."""
-    jobs = [(job, ()) for job in (make_hide, make_scutes, make_belly, make_spines, make_tiles, make_head, make_veins, make_banner)]
+    jobs = [(job, ()) for job in (make_hide, make_scutes, make_belly, make_spines, make_tiles, make_head, make_veins, make_banner, make_limbs, make_limb_tiles)]
     first = len(jobs)
     jobs += [(make_sky, ((k * 80, k * 80 + 80),)) for k in range(SKY_H // 80)]
     skies = len(jobs)
     jobs += [(make_flames, (k,)) for k in range(STRIPS)]
     blazes = len(jobs)
     jobs += [(make_stones, (k,)) for k in range(ACROSS * DOWN)] + [(make_mortar, ())]
+    chains = len(jobs)
+    jobs += [(make_range, (k,)) for k in range(3)]
     keep = os.environ.get("EMBER_KEEP")
     text = inspect.getsource(parts)
     out, waiting = {}, []
     for i, (job, args) in enumerate(jobs):
         # The sky depends only on the end of the parts file, the dragon only on its start.
         at, blaze = text.index("SUN_WAY = 0.0"), text.index("# ---- Fire breath")
-        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else inspect.getsource(flame_strip) + inspect.getsource(fire_ramp) if job is make_flames else text[text.index("# ---- The broken tower"):blaze] if job is make_banner else inspect.getsource(stone_paint) if job is make_stones else inspect.getsource(mortar_paint) if job is make_mortar else text[:text.index("# ---- The broken tower")]
+        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else inspect.getsource(flame_strip) + inspect.getsource(fire_ramp) if job is make_flames else text[text.index("# ---- The broken tower"):blaze] if job is make_banner else "".join(map(inspect.getsource, (eroded, finer, paint_range))) + repr((CHAINS, TILE, RANGE_W, RANGE_GRID, RANGE_DEEP, RANGE_TOP)) if job is make_range else inspect.getsource(stone_paint) if job is make_stones else inspect.getsource(mortar_paint) if job is make_mortar else text[:text.index("# ---- The broken tower")]
         key = hashlib.sha256((source + inspect.getsource(job) + repr(args)).encode()).hexdigest()[:20]
         path = Path(keep) / f"{job.__name__}-{key}.pickle" if keep else None
         if path and path.exists(): out[i] = pickle.loads(path.read_bytes())
@@ -106,10 +111,10 @@ def slow():
             for (i, job, args, path), done in [(w, pool.submit(w[1], *w[2])) for w in waiting]:
                 out[i] = done.result()
                 if path: path.parent.mkdir(exist_ok=True, parents=True); path.write_bytes(pickle.dumps(out[i]))
-    return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, blazes) for row in out[i]], [out[i] for i in range(blazes, len(jobs))]
+    return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, blazes) for row in out[i]], [out[i] for i in range(blazes, chains)], [out[i] for i in range(chains, len(jobs))]
 
 
-JPEG = {"Evening Sky": 90, "Wing Glow": 88, "Wing Gloss": 80, "Banner": 88, "Scale Color": 90, "Wing Veins": 86, "Old Stone": 74, "Old Stone Relief": 62, "Old Stone Shine": 60, "Old Mortar": 72, "Old Mortar Relief": 72}      # pictures that are saved small
+JPEG = {"Evening Sky": 90, "Wing Glow": 88, "Wing Gloss": 80, "Mountain Chains": 71, "Limb Color": 86, "Limb Bumps": 84, "Scale Bumps": 90, "Banner": 88, "Scale Color": 90, "Wing Veins": 86, "Old Stone": 74, "Old Stone Relief": 62, "Old Stone Shine": 60, "Old Mortar": 72, "Old Mortar Relief": 72}      # pictures that are saved small
 
 
 def start(s, temp, pictures):
@@ -148,6 +153,7 @@ def horn_bumps(size=128):
 def materials(s):
     m = s.material
     m("Dragon Hide", (1, 1, 1), .36, .30, clearcoat=.35, clearcoatRoughness=.25)
+    m("Limb Hide", (1, 1, 1), .40, .30, clearcoat=.30, clearcoatRoughness=.30)
     m("Bare Skin", (1, 1, 1), .50, .05, clearcoat=.2, clearcoatRoughness=.3)
     m("Dragon Scales", (1, 1, 1), .34, .30, clearcoat=.35, clearcoatRoughness=.22)
     m("Belly Plates", (1, 1, 1), .36, .45, clearcoat=.3, clearcoatRoughness=.25)
@@ -165,9 +171,7 @@ def materials(s):
     m("Black Iron", (.022, .021, .022), .45, .85)
     m("Valley Fields", (1, 1, 1), .95, emissive=[.014, .023, .028])
     m("River", (.05, .055, .06), .12, .0, emissive=[.17, .085, .045])
-    m("Near Mountains", (1, 1, 1), .95, emissive=[.017, .032, .041])
-    m("Middle Mountains", (1, 1, 1), .95, emissive=[.046, .055, .065])
-    m("Far Mountains", (1, 1, 1), .95, emissive=[.135, .092, .083])
+    m("Mountain Chains", (0, 0, 0), 1, emissive=[RANGE_TOP] * 3)
     m("Town Walls", (1, 1, 1), .9, emissive=[.050, .036, .030])
     m("Town Roofs", (1, 1, 1), .8, emissive=[.020, .015, .016])
     m("Lit Windows", (.1, .05, .02), .5, emissive=[4.2, 1.9, .55])
@@ -177,7 +181,10 @@ def materials(s):
     def texture(material, channel, picture, wrap="repeat"): return {"op": "material.texture", "materialID": material, "channel": channel, "imageID": picture, "settings": {"wrap": wrap}}
     s.tool("build_steps", label="Pictures", steps=[
         texture("Evening Sky", "emissive", "Evening Sky", "clampToEdge"), texture("Wing Skin", "baseColor", "Wing Veins", "clampToEdge"),
-        texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
+        # The red part of the gloss picture keeps the room around the scene, which only the live view can see, from shining on the wings.
+        texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), texture("Wing Skin", "occlusion", "Wing Gloss", "clampToEdge"),
+        texture("Mountain Chains", "emissive", "Mountain Chains", "clampToEdge"), texture("Mountain Chains", "occlusion", "Wing Gloss", "clampToEdge"),
+        texture("Limb Hide", "baseColor", "Limb Color"), texture("Limb Hide", "normal", "Limb Bumps"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
         texture("Wing Skin", "emissive", "Wing Glow", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
         texture("Tower Stone", "baseColor", "Old Stone", "clampToEdge"), texture("Tower Stone", "normal", "Old Stone Relief", "clampToEdge"), texture("Tower Stone", "metallicRoughness", "Old Stone Shine", "clampToEdge"),
         texture("Fire-lit Stone", "baseColor", "Old Stone", "clampToEdge"), texture("Fire-lit Stone", "normal", "Old Stone Relief", "clampToEdge"), texture("Fire-lit Stone", "metallicRoughness", "Old Stone Shine", "clampToEdge"),
@@ -187,12 +194,15 @@ def materials(s):
 
 
 def dragon(s, made, pictures):
-    skin, plates, belly, ridge, _, (hp, hf, head_plates), _, _ = made
+    skin, plates, belly, ridge, _, (hp, hf, head_plates), _, _, arms, _ = made
     def smooth(name, levels): s.modifier(name, "subdivide", levels=levels)
     # Scales are raised from a picture that repeats over the whole skin.
     put(s, "Dragon", relax(skin), "Dragon Hide")
     smooth("Dragon", 3)
     s.tool("modifier_shape", object="Dragon", kind="relief", settings={"image": pictures["Scale Height"], "height": .040, "level": .4, "direction": "outward", "repeats": 1})
+    put(s, "Dragon Limbs", relax(arms), "Limb Hide")
+    smooth("Dragon Limbs", 2)
+    s.tool("modifier_shape", object="Dragon Limbs", kind="relief", settings={"image": pictures["Limb Height"], "height": .012, "level": .4, "direction": "outward", "repeats": 1})
     put(s, "Raised Scales", plates, "Dragon Scales")
     put(s, "Belly Plates", belly, "Belly Plates"); smooth("Belly Plates", 2)
     put(s, "Spine Ridge", ridge, "Horn"); smooth("Spine Ridge", 2)
@@ -262,14 +272,12 @@ def ruin(s):
     s.mesh("Pole Tip", sphere(.085, 12, 8).join(lathe([(.05, 0), (.075, .08), (0, .34)], 10), (0, .04, 0)), "Black Iron", b, (0, 0, -60))
 
 
-def world(s):
+def world(s, chains):
     put(s, "Valley", valley(), "Valley Fields")
-    put(s, "Near Mountains", range_(900, 190, -70, 5, color=(.012, .022, .022), snow=0), "Near Mountains")
-    put(s, "Middle Mountains", range_(1500, 380, -75, 11, color=(.025, .036, .044), snow=.35), "Middle Mountains")
-    put(s, "Far Mountains", range_(2100, 640, -80, 23, color=(.05, .05, .055), snow=.5), "Far Mountains")
-    for name, size, rough in (("Near Mountains", 14, .055), ("Middle Mountains", 20, .036), ("Far Mountains", 20, .025)):
-        s.modifier(name, "subdivide", levels=2 if name == "Near Mountains" else 3)
-        s.modifier(name, "displace", strength=size, noiseScale=rough, octaves=5)
+    # Each chain is one bent wall with a painted picture, set five times around the valley.
+    for k, name in ((2, "Near Mountains"), (1, "Middle Mountains"), (0, "Far Mountains")):
+        put(s, name, range_card(k, list(chains[k][1])), "Mountain Chains")
+        for i in range(1, 360 // TILE): s.instance(name, f"{name} {i + 1}", (0, 0, 0), (0, TILE * i, 0))
     s.modifier("Valley", "subdivide", levels=1)
     put(s, "Evening Sky", sky_dome(2600, VIEW), "Evening Sky")
     a = (VIEW + 15) * pi / 180
@@ -362,19 +370,20 @@ def flicker(s):
 
 def build(s):
     temp = Path(tempfile.mkdtemp(prefix="macpoly-ember-"))
-    made, sky, flames, stones = slow()
+    made, sky, flames, stones, chains = slow()
     height, color, bumps = made[4]
     faces, faces_relief, faces_shine = stone_rows(stones[:-1], ACROSS, 4.4)
     filling, filling_relief, _ = stone_rows(stones[-1:], 1, 3.0)
     wide, high = CELL_W * ACROSS, CELL_H * DOWN
     pictures = start(s, temp, {"Old Stone": (wide, high, faces), "Old Stone Relief": (wide, high, faces_relief), "Old Stone Shine": (wide, high, faces_shine),
                                "Old Mortar": (256, 256, filling), "Old Mortar Relief": (256, 256, filling_relief),
-                               "Evening Sky": (SKY_W, SKY_H, sky), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Wing Glow": (256, 256, made[6][2]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
+                               "Evening Sky": (SKY_W, SKY_H, sky), "Mountain Chains": (RANGE_W, sum(CHAIN_ROWS), [row for rows, _ in chains for row in rows]),
+                               "Limb Height": (240, 496, made[9][0]), "Limb Color": (240, 496, made[9][1]), "Limb Bumps": (240, 496, made[9][2]), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Wing Glow": (256, 256, made[6][2]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
                                "Scale Height": (384, 384, height), "Scale Color": (384, 384, color), "Scale Bumps": (384, 384, bumps)})
     materials(s)
     dragon(s, made, pictures)
     ruin(s)
-    town_fires = world(s)
+    town_fires = world(s, chains)
     fire(s, temp, flames, town_fires)
     lights(s)
     s.tool("environment_set", preset="studio", backgroundColor=[.02, .05, .07], exposureStops=0, ambientIntensity=.16, hdriVisibleInBackground=False)

@@ -278,6 +278,9 @@ def body_field(legs=False):
         # Flight muscle, from the back to the root of the wing.
         f.egg((.72, 3.62, side * .62), (.74, .34, .34), (-.5, .72, side * .48), (1, 0, 0), .26).egg((.05, 3.12, side * .52), (.85, .36, .30), (.85, .5, 0), (0, 1, 0), .28)
         f.egg(add(shoulder, (0, .10, -side * .10)), (.62, .46, .30), sub(shoulder, elbow), (1, 0, 0), .30)
+        # Shoulder blade under the skin, with its ridge, and the muscle that ties it to the back.
+        f.egg((.55, 3.30, side * .70), (.66, .34, .15), (.36, .90, 0), (1, 0, 0), .14).cone((.98, 2.98, side * .86), (.40, 3.72, side * .60), .10, .08, .14)
+        f.cone((.30, 3.45, side * .52), (-.75, 2.92, side * .42), .24, .16, .24)
     for side, (hip, knee, hock, paw) in zip((1, -1), HIND):
         f.egg(add(mix(hip, knee, .16), (-.05, .05, -side * .08)), (.80, .66, .36), sub(knee, hip), (0, 1, 0), .32)
     def folds(x, y, z):
@@ -410,10 +413,10 @@ def unfold(rows, around_):
     return rows
 
 
-def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, belly=False, far=lambda s, r: r * 1.5 + .28, grow=1.02):
+def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, belly=False, far=lambda s, r: r * 1.5 + .28, grow=1.02, tiles=None, dense=None, wider=0.0):
     """Skin over a field, as rings around a rail. Pictures repeat so that `columns` scales go once around.
     The seam lies on the belly. Tips of scales point to the start of the rail when belly is True, else to its end."""
-    last = rail.long if last is None else last
+    last, tiles = rail.long if last is None else last, tiles or (TILE_COLUMNS, TILE_ROWS)
     rows, v, before, reach = [], 0.0, None, []
     for i in range(stations + 1):
         s = lerp(first, last, i / stations)
@@ -438,7 +441,7 @@ def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, bell
             a = pi * (2 * k / around_ - 1)
             row.append((places[i][k], a))
         girth = sum(length(sub(p[0], q[0])) for p, q in zip(row, row[1:]))
-        if before: v += (s - before[0]) / ((girth + before[1]) / 2 / columns * ROWS) / TILE_ROWS
+        if before: v += (s - before[0]) / ((girth + before[1]) / 2 / columns * ROWS) / tiles[1] * (dense(s) if dense else 1)
         before = (s, girth)
         rows.append([(p, a, v) for p, a in row])
     ids = []
@@ -448,7 +451,7 @@ def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, bell
             low = smoothstep(.55, .86, abs(a) / pi) if belly else 0
             patch = clamp(.5 + .75 * fbm(p[0] * .8, p[1] * .8, p[2] * .8, 3, 8))
             color = mix(mix(EMERALD, SHEEN, patch * .8), BRONZE, low * .8)
-            line.append(m.point(p, color, ((a / tau + .5) * columns / TILE_COLUMNS, (-v if belly else v))))
+            line.append(m.point(p, color, ((a / tau + .5 - wider * sin(a) / tau) * columns / tiles[0], (-v if belly else v))))
         ids.append(line)
     for a, b in zip(ids, ids[1:]):
         for k in range(around_): m.face((a[k], a[k + 1], b[k + 1], b[k]), 0, True)
@@ -463,29 +466,32 @@ def outward(m, start=0):
 
 
 def hide():
-    """The whole skin of trunk, legs and wing arms in one mesh."""
-    m = Skin()
-    f = body_field()
+    """The skin of the trunk, from the tail to the skull."""
+    m, f = Skin(), body_field()
     n = len(m.faces)
     sweep(m, f, SPINE, 66, 18, 30, .02, None, True, lambda s, r: r * 1.9 + .25 if s < PELVIS - .6 or s > NAPE else 1.75)
     outward(m, n)
-    def limb(g, rail, stations, around_, columns, **more):
+    return m
+
+
+def limbs():
+    """The skin of legs and wing arms. Their scales are laid like roof tiles, larger outside and smaller at the joints."""
+    m, f = Skin(), body_field()
+    def limb(g, rail, stations, around_, columns, joints, **more):
         n = len(m.faces)
-        sweep(m, g, rail, stations, around_, columns, **more)
-        outward(m, n + around_ * (stations // 2))
-        if n + around_ * (stations // 2) < len(m.faces):       # the first half follows the second
-            a, b = m.faces[n], m.faces[n + around_ * (stations // 2)]
-            first = tuple(n0 for n0 in (a[0], a[1])); flipped = b[1] - b[0] != 1
-            if flipped: m.faces[n:n + around_ * (stations // 2)] = [q[::-1] if q[1] - q[0] == 1 else q for q in m.faces[n:n + around_ * (stations // 2)]]
+        places = [rail.s[min(range(len(rail.at)), key=lambda i: length(sub(rail.at[i], q)))] for q in joints]
+        sweep(m, g, rail, stations, around_, columns, tiles=(LIMB_COLUMNS, LIMB_ROWS), dense=lambda s: 1 + .55 * max(exp(-((s - q) / .20) ** 2) for q in places), wider=.28, **more)
+        votes = sum(1 if dot(m.normal(q), sub(m.points[q[0]], rail.frame(rail.long * (.35 + .6 * i / (len(m.faces) - n)))[0])) > 0 else -1 for i, q in enumerate(m.faces[n:]) if i > (len(m.faces) - n) // 3)
+        if votes < 0: m.faces[n:] = [q[::-1] for q in m.faces[n:]]
     for near in (0, 1):
         g, rail = leg_field(0, near)
-        limb(Grown(g, f, .30, .06), rail, 19, 12, 18)
+        limb(Grown(g, f, .30, .05), rail, 18, 12, 18, FORE[near][1:3])
         g, rail = thigh(near)
-        limb(Grown(g, f, .30), rail, 16, 14, 24)
+        limb(Grown(g, f, .30, .05), rail, 15, 14, 24, HIND[near][1:2])
         g, rail = shank(near)
-        limb(Grown(g, thigh(near)[0], .13), rail, 15, 12, 12)
+        limb(Grown(g, thigh(near)[0], .13), rail, 14, 10, 12, HIND[near][1:3])
     for side in (1, -1):
-        limb(Grown(wing_field(side), f, .42), wing_rail(side), 28, 14, 9, far=lambda s, r: r * 1.5 + .34)
+        limb(Grown(wing_field(side), f, .60, .05), wing_rail(side), 26, 14, 18, WINGS[side][1:3], far=lambda s, r: r * 1.7 + .36)
     return m
 
 
@@ -548,6 +554,46 @@ def scale_pictures(size=384):
             b += bytes((code(tone_ * lerp(.9, 1.15, luck)), code(tone_), code(tone_ * .92)))
             dx = (sample[j][(i + 1) % size][0] - sample[j][i - 1][0]) * 3.4
             dy = (sample[(j + 1) % size][i][0] - sample[j - 1][i][0]) * 3.4
+            n = unit((-dx, -dy, 1))  # green points down the picture
+            c += bytes(int(round(127.5 + 127.5 * v)) for v in n)
+        height.append(bytes(a)); color.append(bytes(b)); bumps.append(bytes(c))
+    return height, color, bumps
+
+
+LIMB_COLUMNS, LIMB_ROWS = 3, 10
+
+
+def limb_pictures(wide=240, tall=496):
+    """Height, color and bumps of flat scales in staggered rows, like the tiles of an old roof. Each has its own size and place, and none a keel."""
+    luck = [[random.Random(r * 17 + c * 5 + 3).random() for c in range(4 * LIMB_COLUMNS)] for r in range(LIMB_ROWS)]
+    def at(x, y):
+        best, which, base = 0.0, 0.0, floor(y)
+        for r in range(base - 2, base + 2):
+            shift = .5 * (r % 2)
+            c0 = floor(x - shift + .5)
+            for c in (c0 - 1, c0, c0 + 1):
+                q = luck[r % LIMB_ROWS]; n = 4 * (c % LIMB_COLUMNS)
+                dy = (y - r - .16 * (q[n] - .5)) / 1.62 - .30
+                if not -.62 <= dy <= 1: continue
+                w = .58 * (.90 + .22 * q[n + 1]) * (1 - max(0, dy) ** 2.6) ** .60
+                dx = abs(x - c - shift - .14 * (q[n + 2] - .5))
+                if dx >= w: continue
+                side = dx / w
+                h = .10 + .56 * (dy + .62) / 1.62 + .10 * (1 - side * side) + .10 * q[n + 3] + .10 * min(1, (1 - side) * 4) * min(1, (1 - dy) * 7)
+                if h > best: best, which = h, q[n + 3]
+        return min(1, best), which
+    sample = [[at((i + .5) / wide * LIMB_COLUMNS, (j + .5) / tall * LIMB_ROWS) for i in range(wide)] for j in range(tall)]
+    height, color, bumps = [], [], []
+    code = lambda x: int(255 * clamp(srgb((clamp(x),))[0]) + .5)
+    for j in range(tall):
+        a, b, c = bytearray(), bytearray(), bytearray()
+        for i in range(wide):
+            h, q = sample[j][i]
+            a += bytes((int(255 * h + .5),) * 3)
+            tone_ = lerp(.10, 1.0, smoothstep(.25, .88, h)) * lerp(.62, 1.0, q)
+            b += bytes((code(tone_ * lerp(.9, 1.15, q)), code(tone_), code(tone_ * .92)))
+            dx = (sample[j][(i + 1) % wide][0] - sample[j][i - 1][0]) * 2.0
+            dy = (sample[(j + 1) % tall][i][0] - sample[j - 1][i][0]) * 2.0
             n = unit((-dx, -dy, 1))  # green points down the picture
             c += bytes(int(round(127.5 + 127.5 * v)) for v in n)
         height.append(bytes(a)); color.append(bytes(b)); bumps.append(bytes(c))
@@ -934,6 +980,9 @@ def wing_field(side):
     if v[2] * side < 0: v = mul(v, -1)
     def low(t, a=0, b=0): return add(mix(elbow, wrist, t), add(mul(back, a), mul(v, b)))
     f.chain([(*add(shoulder, (.05, -.45, -.12 * side)), .42), (*up(0), .35), (*up(.5), .185), (*elbow, .125)], .14)
+    # A web of muscle and skin runs from the arm into the neck, the crest of the back, the flank and the breast.
+    for t0, r0, end, r1 in ((.34, .15, (1.86, 3.86, .26 * side), .17), (.42, .14, (1.05, 3.92, .16 * side), .16), (.46, .14, (.10, 3.40, .22 * side), .17), (.44, .13, (-.70, 2.98, .40 * side), .15), (.34, .15, (.10, 2.70, .74 * side), .18), (.26, .17, (1.25, 2.80, .74 * side), .18)):
+        f.cone(up(t0), end, r0, r1, .26)
     f.egg(up(.13, .06, .10), (.56, .36, .30), d, fold, .16)                       # shoulder
     f.egg(up(.10, .26, .0), (.60, .24, .26), d, fold, .16).egg(up(.12, -.30, .02), (.66, .24, .26), d, fold, .16)      # chest and back pull on the arm
     f.egg(up(.52, .20, .07), (.44, .20, .19), d, fold, .04)                     # biceps
@@ -950,7 +999,9 @@ def wing_field(side):
 
 def wing_rail(side):
     shoulder, elbow, wrist, _, _ = WINGS[side]
-    return Rail([(*add(shoulder, (.02, -.32, -.05 * side)), .42), (*shoulder, .42), (*mix(shoulder, elbow, .5), .34), (*elbow, .2), (*mix(elbow, wrist, .3), .22), (*mix(elbow, wrist, .7), .15), (*wrist, .16), (*finger(side, 1, .05), .08)], (shoulder, (1, 0, 0)), 240)
+    # It starts deep in the chest and runs straight out through the shoulder, so the skin spreads evenly around the root.
+    d = unit(sub(elbow, shoulder))
+    return Rail([(*sub(shoulder, mul(d, .55)), .52), (*shoulder, .48), (*mix(shoulder, elbow, .5), .34), (*elbow, .2), (*mix(elbow, wrist, .3), .22), (*mix(elbow, wrist, .7), .15), (*wrist, .16), (*finger(side, 1, .05), .08)], (mix(shoulder, elbow, .6), (.45, 0, side)), 240)
 
 
 def fingers(m, claws, side):
@@ -1052,7 +1103,7 @@ def vein_picture(size=512, seed=4):
         crease = .92 + .10 * sin(w * 60 + 6 * noise(u * 4, w * 3, 0, 9)) * noise(u * 9, w * 6, 0, 2)
         skin = mul(mix((.17, .026, .019), (.45, .098, .034), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
         return mix(skin, (.040, .006, .007), v * .88)
-    def rough(x, y): return clamp(.50 + .16 * fbm(x * 9 / size, y * 9 / size, 0, 4, 8) - .20 * ink[y][x])
+    def rough(x, y): return clamp(.76 + .14 * fbm(x * 9 / size, y * 9 / size, 0, 4, 8) - .12 * ink[y][x])
     def glow(x, y):
         # Firelight through the skin: strong near the arm, dark along the bones and at the torn tips.
         u, w = x / size, y / size
@@ -1456,28 +1507,212 @@ def valley():
     return m
 
 
-def range_(radius, height, base, seed, deep=.55, na=112, nr=7, color=(.03, .05, .06), snow=1.0):
-    """One chain of mountains around the valley, seen from its middle."""
-    m = Skin()
-    rows = []
-    for j in range(nr):                             # the far foot is never seen
-        t = j / nr
-        r = radius * (1 + deep * (t - .6))
-        crest = (t / .75 if t < .75 else .3)
-        row = []
-        for i in range(na + 1):
-            a = (MIDDLE + spread(2 * i / na - 1)) * pi / 180
-            x, z = r * cos(a), r * sin(a)
-            fx, fz = x / radius * 2.1 + seed, z / radius * 2.1 - seed
-            warp = .3 * noise(fx * 1.7, fz * 1.7, 0, seed)
-            big = .50 + .50 * noise(fx * 1.1, fz * 1.1, 0, seed + 1)
-            rough = ridged(fx * 1.9 + warp, fz * 1.9, 0, 3, seed, .38)
-            h = height * crest ** 1.15 * (.18 + .55 * big + .55 * rough * big)
-            cap = smoothstep(.40, .85, h / height) * snow * .6
-            row.append(m.point((x, base + h, z), mix(color, (.42, .46, .52), cap)))
-        rows.append(row)
-    for a, b in zip(rows, rows[1:]):
-        for i in range(na): m.face((a[i], a[i + 1], b[i + 1], b[i]), 0, True)
+# Three chains of mountains, painted. Each: radius, height of the highest peak, floor, first and last degree of its picture, seed,
+# peaks as (degrees to the right, width, strength), haze color, haze on the crest and at the foot, trees up to this part of the height, how deep water cuts.
+CHAINS = [(2100, 545, -80, .5, 13.0, 23, [(5, 7.5, 1.0), (11, 4, .74), (-10, 7, .60), (19, 7, .60), (28, 5, .52), (-24, 6, .48), (34, 4, .42)], (.158, .108, .100), .55, .84, 0, .30),
+          (1500, 300, -75, -4.5, 8.5, 11, [(-19, 8, 1.0), (14, 8, .80), (0, 6, .60), (25, 6, .60), (-31, 5, .66), (31, 4, .52)], (.058, .062, .074), .30, .70, .34, .26),
+          (900, 100, -70, -6.0, 3.6, 5, [(-26, 6, 1.0), (22, 7, .80), (8, 5, .62), (-9, 5, .62), (33, 4, .72)], (.018, .029, .037), .20, .60, .92, .12)]
+TILE, RANGE_W, RANGE_GRID, RANGE_DEEP = 72, 2048, 480, 200      # degrees of one picture, its width, and the cells of the land behind it
+RANGE_TOP = .5          # brightness of a white point of the picture
+CHAIN_ROWS = [round((c[4] - c[3]) * RANGE_W / TILE / 8) * 8 for c in CHAINS]
+
+
+def eroded(k, nx=RANGE_GRID, ny=RANGE_DEEP, turns=70):
+    """Heights of one chain. The land rises, and running water cuts valleys, side ridges and gullies into it.
+    Goes around in x. y runs away from the viewer. Row 0 and the last row stay low."""
+    radius, high, _, _, _, seed, peaks, *_, cut = CHAINS[k]
+    cell = radius * TILE * pi / 180 / nx
+    lift, z = [], []
+    for y in range(ny):
+        for x in range(nx):
+            a = (x / nx - .5) * TILE
+            strong = .30 + .70 * max(w * exp(-(((a - at + 36) % TILE - 36) / wide) ** 2) for at, wide, w in peaks)
+            c, s_ = cos(tau * x / nx) * 5, sin(tau * x / nx) * 5
+            middle = .56 + .13 * noise(c, s_, 0, seed)
+            off = (y / (ny - 1) - middle) / (middle if y / (ny - 1) < middle else 1 - middle)
+            strong *= max(0, 1 - off * off) ** .8 * (1 + .35 * noise(c * 2.2, s_ * 2.2, y * .05, seed + 1))
+            lift.append(max(0, strong))
+            z.append(strong * 2 + .8 * noise(c * 9, s_ * 9, y * .11, seed + 2) + .8 * noise(x * .9, y * .9, 0, seed + 3) + 2)
+    n = nx * ny
+    for i in list(range(nx)) + list(range(n - nx, n)): z[i] = 0.0
+    root = 2 ** .5
+    unit_ = high / 20                                # the land rises this much in one turn, before the water cuts
+    steep = cell * .95
+    around_ = [(((x - 1) % nx) - x, ((x + 1) % nx) - x) for x in range(nx)]
+    for turn in range(turns):
+        to, far = [-1] * n, [1.0] * n
+        for y in range(1, ny - 1):
+            for x in range(nx):
+                i = y * nx + x; l, r = around_[x]; h = z[i]
+                best, where, long = 0.0, -1, 1.0
+                for q in (i + l, i + r, i - nx, i + nx):
+                    d = h - z[q]
+                    if d > best: best, where = d, q
+                b2 = best * root
+                for q in (i + l - nx, i + r - nx, i + l + nx, i + r + nx):
+                    d = h - z[q]
+                    if d > b2: b2, where, long = d, q, root
+                to[i], far[i] = where, long
+        order = sorted(range(nx, n - nx), key=z.__getitem__)
+        water = [1.0] * n
+        for i in reversed(order):
+            if to[i] >= 0: water[to[i]] += water[i]
+        for i in order:
+            q = to[i]
+            h = z[i] + lift[i] * unit_
+            if q >= 0:
+                f = cut * sqrt(water[i]) / far[i]
+                h = (h + f * z[q]) / (1 + f)
+                top = z[q] + steep * far[i]
+                if h > top: h = top
+            z[i] = h
+    most = max(z)
+    return [v * high / most for v in z], cell
+
+
+def finer(z, nx, ny, by):
+    """A smooth enlargement, around in x."""
+    parts_ = []
+    for f in range(by):
+        t = f / by
+        parts_.append((-.5 * t + t * t - .5 * t ** 3, 1 - 2.5 * t * t + 1.5 * t ** 3, .5 * t + 2 * t * t - 1.5 * t ** 3, -.5 * t * t + .5 * t ** 3))
+    wide = []
+    for y in range(ny):
+        row = z[y * nx:(y + 1) * nx]; line = []
+        for x in range(nx):
+            p, q, r, w = row[x - 1], row[x], row[(x + 1) % nx], row[(x + 2) % nx]
+            line += [a * p + b * q + c * r + d * w for a, b, c, d in parts_]
+        wide.append(line)
+    out = []
+    for y in range(ny - 1):
+        p, q, r, w = wide[max(y - 1, 0)], wide[y], wide[y + 1], wide[min(y + 2, ny - 1)]
+        for a, b, c, d in parts_: out.append([a * e + b * f + c * g + d * h for e, f, g, h in zip(p, q, r, w)])
+    return out
+
+
+def paint_range(k):
+    """One chain as rows of its picture (top first), and the height of its skyline in every column, in degrees.
+    Evening light, cool shadow, snow, scree, trees and haze are all painted in, so every view shows them alike."""
+    radius, high, floor_, low_, top_, seed, _, haze, haze_top, haze_foot, trees, _ = CHAINS[k]
+    z, cell = eroded(k)
+    nx, ny, by = RANGE_GRID, RANGE_DEEP, 3
+    sun = unit((-.80, -.42, .36))                    # right, away from the viewer, up
+    # Long evening shadows, looked up on the coarse land.
+    flat = hypot(sun[0], sun[1]); sx, sy, rise = sun[0] / flat, sun[1] / flat, sun[2] / flat * cell
+    shade = []
+    for y in range(ny):
+        for x in range(nx):
+            h, light = z[y * nx + x], 1.0
+            for step in range(1, 46):
+                yy = int(y + sy * step + .5)
+                if yy < 0 or yy >= ny: break
+                over = z[yy * nx + int(x + sx * step + .5) % nx] - h - rise * step
+                if over > 0: light = min(light, 1 - over / (.06 * step * cell + .4 * cell))
+                if light <= 0: light = 0.0; break
+            shade.append(light)
+    # How far a place lies below or above its surroundings: gullies are dark and keep snow.
+    def blur(v, r):
+        for _ in range(2):
+            out = []
+            for y in range(ny):
+                row = v[y * nx:(y + 1) * nx]; total = sum(row[i % nx] for i in range(-r, r + 1))
+                for x in range(nx):
+                    out.append(total / (2 * r + 1)); total += row[(x + r + 1) % nx] - row[x - r]
+            v = out; out = [0.0] * len(v)
+            for x in range(nx):
+                col = [v[min(max(y, 0), ny - 1) * nx + x] for y in range(-r, ny + r + 1)]; total = sum(col[:2 * r + 1])
+                for y in range(ny): out[y * nx + x] = total / (2 * r + 1); total += col[y + 2 * r + 1] - col[y]
+            v = out
+        return v
+    dip = [(a - b) / cell for a, b in zip(z, blur(z, 4))]
+    big, lit, deep = finer(z, nx, ny, by), finer(shade, nx, ny, by), finer(dip, nx, ny, by)
+    fx, fy, step = nx * by, len(big), cell / by
+    # Rock ribs and ledges finer than the water could cut.
+    for y in range(fy):
+        row = big[y]
+        for x in range(fx):
+            h = row[x] / high
+            if h < .02: continue
+            c = x / fx * 256
+            edge = min(1, min(x, fx - x) / 24)         # fades where the picture joins itself
+            rib = ridged(c * .62 + .3 * noise(x * .05, y * .05, 0, seed), y * .085, 0, 4, seed + 7, .6) - .45
+            row[x] += rib * cell * (1.25 if h > .35 else .75) * edge * min(1, h * 6)
+    tone_ = lambda v: int(clamp(srgb((clamp(v / RANGE_TOP),))[0]) * 255 + .5)
+    known = {}
+    def hue_at(y, x):
+            if (y, x) in known: return known[y, x]
+            a, b, row = big[max(y - 1, 0)], big[min(y + 1, fy - 1)], big[y]
+            h = clamp(row[x] / high)
+            nx_, ny_ = (row[x - 1] - row[(x + 1) % fx]) / (2 * step), (a[x] - b[x]) / (2 * step)
+            m = 1 / sqrt(nx_ * nx_ + ny_ * ny_ + 1)
+            light = max(0, (nx_ * sun[0] + ny_ * sun[1] + sun[2]) * m) * clamp(lit[y][x])
+            hollow = deep[y][x]
+            grain = noise(x * .31, y * .31, 0, seed + 9)
+            band = .5 + .5 * noise(x * .02, row[x] / cell * .9 + x * .012, 0, seed + 4)
+            c = mix((.20, .175, .165), (.36, .31, .275), band * .55 + .25 + .25 * grain)
+            scree = smoothstep(.56, .72, m) * smoothstep(.50, .25, h) * smoothstep(.4, -.4, hollow)
+            c = mix(c, (.37, .33, .30), scree * .8)
+            if trees: c = mix(c, mul((.030, .046, .034), 1 + .5 * grain), smoothstep(trees + .10, trees - .06, h + .10 * grain - .03 * hollow) * smoothstep(*((.50, .62) if k == 1 else (.30, .46)), m + .05 * grain))
+            line_ = .52 - .035 * hollow * (1 if hollow < 0 else .4) * -1 + .10 * noise(x * .02, y * .03, 0, seed + 5)
+            snow = smoothstep(line_, line_ + .10, h - .02 * hollow) * smoothstep(.40, .56, m + .08 * grain - .03 * hollow)
+            if k == 2: snow = 0
+            c = mix(c, (.86, .88, .93), snow * .94)
+            sky = (.55 + .45 * m) * clamp(1 + .11 * hollow, .35, 1.25)
+            c = tuple(q * (e * light + g * sky) for q, e, g in zip(c, (.88, .30, .095), (.046, .082, .128)))
+            f = lerp(haze_foot, haze_top, smoothstep(0, .75, h))
+            known[y, x] = c = tuple(q * (1 - f) + e * f for q, e in zip(c, haze))
+            return c
+    # From the viewer outward, column by column. Nearer land hides what lies behind it.
+    rows_, scale_ = CHAIN_ROWS[k], RANGE_W / TILE
+    picture, skyline = [bytearray(RANGE_W * 3) for _ in range(rows_)], []
+    for px in range(RANGE_W):
+        x = (px + .5) / RANGE_W * fx - .5
+        x0 = floor(x); t = x - x0; x1 = (x0 + 1) % fx; x0 %= fx
+        done, best, last = rows_, -90.0, None          # rows are filled from the bottom up
+        for y in range(fy):
+            r = radius + (y - fy * .5) * step
+            h = floor_ + big[y][x0] * (1 - t) + big[y][x1] * t
+            e = atan2(h - .95, r) * 180 / pi
+            if e <= best: last = None if e < best - .05 else last; continue
+            hue = mix(hue_at(y, x0), hue_at(y, x1), t)
+            up_to = (top_ - e) * scale_
+            first = max(0, int(up_to + .5))
+            from_ = (top_ - best) * scale_
+            for row in range(first, done):
+                q = clamp((from_ - row - .5) / max(1e-6, from_ - up_to)) if last else 1
+                c = mix(last, hue, q) if last else hue
+                picture[row][px * 3:px * 3 + 3] = bytes(tone_(v) for v in c)
+            done, best, last = min(done, first), e, hue
+        for row in range(done): picture[row][px * 3:px * 3 + 3] = picture[min(done, rows_ - 1)][px * 3:px * 3 + 3]
+        skyline.append(best)
+    return [bytes(r) for r in picture], skyline
+
+
+def range_card(k, skyline):
+    """A bent wall that carries the picture. Its upper edge follows the skyline."""
+    radius, low_, top_ = CHAINS[k][0], CHAINS[k][3], CHAINS[k][4]
+    scale_, n = RANGE_W / TILE, len(skyline)
+    skyline = skyline + [skyline[0]]
+    skyline[0] = skyline[-1] = (skyline[0] + skyline[-2]) / 2
+    keep = {i * n // 24 for i in range(25)}
+    def split(a, b):
+        # Keeps every corner that stands off a straight line by more than half a dot.
+        at, off = None, .75 / scale_
+        for i in range(a + 1, b):
+            d = abs(skyline[i] - lerp(skyline[a], skyline[b], (i - a) / (b - a)))
+            if d > off: at, off = i, d
+        if at: keep.add(at); split(a, at); split(at, b)
+    marks = sorted(keep)
+    for a, b in zip(marks, marks[1:]): split(a, b)
+    m, before = Skin(), None
+    high_, begin = sum(CHAIN_ROWS), sum(CHAIN_ROWS[:k])
+    for i in sorted(keep):
+        a = (MIDDLE + (i / n - .5) * TILE) * pi / 180
+        pair = []
+        for e in (low_, skyline[i]):
+            pair.append(m.point((radius * cos(a), .95 + radius * tan_(e), radius * sin(a)), None, (clamp(i / n, .0003, .9997), (begin + clamp((top_ - e) * scale_, .6, CHAIN_ROWS[k] - .6)) / high_)))
+        if before: m.face((before[0], pair[0], pair[1], before[1]), 0, True)
+        before = pair
     return m
 
 
