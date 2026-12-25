@@ -17,7 +17,7 @@ extension MCPToolRegistry {
                 "replace": S.boolean("True takes off everything that is not named here. Default false."),
                 "looseness": S.number("0 close to the body to 1 wide."),
                 "length": S.number("0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm."),
-                "sleeves": S.number("For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0.2 leaves the fingers free, 1 covers the tips. Free fingers need full hands."),
+                "sleeves": S.number("For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands."),
                 "color": S.string("Such as #6b3a1e. Default: the colors of the outfit, or of the project palette."), "trim": S.string("The color of collars, cuffs, soles and hat bands."),
                 "triangles": S.integer("A limit for all clothes together. If it is too small, the reply names the smallest that works.")
             ], required: ["character"]))]

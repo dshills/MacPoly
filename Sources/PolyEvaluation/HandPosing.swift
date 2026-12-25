@@ -41,8 +41,8 @@ public enum HandPosing {
                 let place = rest * bone.inverse * (try shown.world(grip))
                 if let same = known.first(where: { near($0.place, place, hand.unit) }) { return (same.pose, same.touch) }
                 // Where the thing was when it was felt all around. While it moves little, that still holds, seen from where it is now.
-                let isClose = felt.map { [SIMD3<Double>(0, 0, 0), [3, 0, 0], [1.5, -1, 1], [1.5, -1, -1]].allSatisfy { p in
-                    simd_distance(p, fitted.inward((felt!.place * place.inverse).transformPoint(fitted.outward(p)))) < 0.6
+                let isClose = felt.map { before in [SIMD3<Double>(0, 0, 0), [3, 0, 0], [1.5, -1, 1], [1.5, -1, -1]].allSatisfy { p in
+                    simd_distance(p, fitted.inward((before.place * place.inverse).transformPoint(fitted.outward(p)))) < 0.6
                 } } ?? false
                 if !isClose {
                     felt = (HandObstacle(triangles: mesh.map { t in (fitted.inward(place.transformPoint(t.0)), fitted.inward(place.transformPoint(t.1)), fitted.inward(place.transformPoint(t.2))) }), place, request.plain)

@@ -16,7 +16,7 @@ public struct Garment: Sendable, Hashable, Codable {
     public var looseness: Double
     /// Shares of what is usual for the piece: 1 is as drawn. How far the hem of a shirt or jacket and the legs of trousers reach down, how far boots reach up, how wide the brim of a hat is, and how far gloves reach up the arm.
     public var length: Double
-    /// How far the sleeves reach: 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0.2 leaves them free from the first joint on, 1 covers the tips.
+    /// How far the sleeves reach: 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips.
     public var sleeves: Double
     /// Linear colors of the cloth, and of the collar, cuffs and waistband.
     public var color: SIMD3<Double>, trim: SIMD3<Double>
