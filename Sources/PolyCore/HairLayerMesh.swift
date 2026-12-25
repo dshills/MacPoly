@@ -279,7 +279,7 @@ struct HairLayerGrowth {
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 22), wide = layer.width, turn = mesh.span.isFlipped ? -layer.twist : layer.twist
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 19), wide = layer.width, turn = mesh.span.isFlipped ? -layer.twist : layer.twist
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
             let at = curve.at(t), way = curve.way(t), (side, out) = HairLayerMesh.sides(at: at, way: way, turn: turn)
             return (at, side, out)
@@ -299,7 +299,7 @@ struct HairLayerGrowth {
             }
             // The lines of the picture begin and end where the strand dives below the others.
             let count = Double(HairLinePicture.strips)
-            mesh.strip = (Double(k) / count, 1 / count)
+            mesh.strip = (min(Double(k), count - Double(layer.lines)) / count, Double(layer.lines) / count)
             strand(line, outs: outs, sizes: sizes, fronts: fronts, phase: Double(k) * 2 / 3, layer)
         }
         let (end, side, out) = frame(1), way = curve.way(1), thin = size(1)

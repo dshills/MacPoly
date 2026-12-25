@@ -162,7 +162,7 @@ final class HairLayerTests: XCTestCase {
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
         // The share that is shown of a guide is called length outside.
-        XCTAssertEqual(Set(stored.subtracting(other).map { $0 == "lengthShare" ? "length" : $0 }), Set(HairLayerSetting.all.map(\.key)))
+        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "lineBands": "lines"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {
@@ -313,4 +313,16 @@ final class HairLayerTests: XCTestCase {
 
 private func XCTAssertEqual(_ a: SIMD3<Double>, _ b: SIMD3<Double>, accuracy: Double, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertLessThan(simd_distance(a, b), accuracy, file: file, line: line)
+
+    func testFineLinesOnABraidAddNoTrianglesAndMoveOnlyThePicture() throws {
+        let (scene, id) = try hero(), head = try scene.hairHead(of: id)
+        var braid = HairLayer("Braid", kind: .braid, guides: [[[0.3, -0.1, -0.2], [0.35, -0.6, 0.1], [0.35, -1.3, 0.5]]])
+        func grown(_ lines: Int) -> HairLayerMesh { braid.lines = lines; var growth = HairLayerGrowth(head); growth.grow(braid, number: 0); return growth.mesh }
+        let plain = grown(1), fine = grown(3)
+        XCTAssertEqual(plain.points, fine.points)
+        XCTAssertEqual(plain.faces.count, fine.faces.count)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(braid)).lines, 3)
+        braid.lines = 9
+        XCTAssertNotNil(braid.problem)
+    }
 }
