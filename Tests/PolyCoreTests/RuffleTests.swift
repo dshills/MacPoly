@@ -186,7 +186,8 @@ final class RuffleTests: XCTestCase {
     }
 
     private func checkMovingLegs(_ ruffle: Ruffle, _ build: CharacterBody.Build, _ detail: CharacterBody.Detail = .lowPoly) throws {
-        let (scene, id) = try figure(CharacterBody(build, detail: detail)), made = try scene.ruffleCommand(ruffle, on: id), after = try run(made.command, scene)
+        let (scene, id) = try figure(CharacterBody(build, detail: detail)), made = try scene.ruffleCommand(ruffle.swinging(0, 0), on: id), after = try run(made.command, scene)
+        // Skirts with bones of their own are tried in RuffleMotionTests, where those settle with every pose.
         let rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices(), front = simd_normalize(body.forward)
         func moved(_ legs: Legs) -> [simd_double4x4] {
             func turn(_ leg: JointID, _ other: JointID, _ way: (out: Double, ahead: Double)) -> simd_double4x4 {

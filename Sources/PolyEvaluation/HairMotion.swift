@@ -81,7 +81,7 @@ public enum HairMotion {
             let loops = motion.loops && motion.poses.count == frames.count
             for hanging in parts {
                 for chain in hanging.chains {
-                    let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles)
+                    let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs)
                     guard moved.turns.count == frames.count else { continue }
                     for track in HairSwing.tracks(moved, of: chain, skeleton: id, clip: clip) {
                         // A track that was there keeps its place and identity, so that the same swing again is no change.
@@ -130,7 +130,7 @@ public extension DocumentSnapshot {
         var out: [JointID: Transform] = [:]
         for hanging in parts {
             for chain in hanging.chains {
-                let turns = hanging.swing.motion(of: chain, head: hanging.head, frames: [worlds], fps: 30, loops: false, rest: rest, obstacles: hanging.obstacles).turns.first ?? []
+                let turns = hanging.swing.motion(of: chain, head: hanging.head, frames: [worlds], fps: 30, loops: false, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs).turns.first ?? []
                 for (bone, turn) in zip(chain.bones, turns) where turn.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 1e-3 {
                     var place = bone.restLocalTransform
                     place.rotation = turn

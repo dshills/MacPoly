@@ -2173,7 +2173,7 @@ type CharacterRuffleTool struct {
 	Stiffness *float64 `json:"stiffness,omitempty"`
 	// A line of stitches above the edge.
 	Stitches *bool `json:"stitches,omitempty"`
-	// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0.
+	// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
 	Swing *float64 `json:"swing,omitempty"`
 	// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
 	Swirl *float64 `json:"swirl,omitempty"`

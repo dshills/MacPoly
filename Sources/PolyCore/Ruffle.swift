@@ -124,7 +124,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there."),
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
-        ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off."),
+        ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
         ("stiffness", "Stiffness", \.stiffness, 0...1, "For skirts that swing: from loose and slow to springy and quick.")
     ]
 
@@ -487,17 +487,25 @@ extension Ruffle {
             let knee = simd_dot(center - (body.legs[0][1] + body.legs[1][1]) / 2, up)
             let joint = simd_dot(center - (body.legs[0][0] + body.legs[1][0]) / 2, up), apart = max(u * 0.02, abs(simd_dot(body.legs[0][0] - center, body.across)))
             /// What follows the hips and what follows each leg. `blend` is how wide the passage between the legs is.
-            func shared(_ legs: Double, _ x: Double, _ blend: Double) -> VertexSkinInfluence {
+            func shared(_ legs: Double, _ x: Double, _ blend: Double, isCarried: Bool = false) -> VertexSkinInfluence {
+                if isCarried {
+                    // Each leg carries its own side, and the bones of the skirt the middle. So a leg that goes back does not pull the front down.
+                    func own(_ x: Double) -> Double { let s = max(0, min(1, x / apart * 0.85 + 0.12)); return legs * s * s * (3 - 2 * s) }
+                    let left = own(isLeft ? x : -x), right = own(isLeft ? -x : x)
+                    return Self.influence([(bones.hips, max(0, 1 - left - right)), (bones.legs[0], left), (bones.legs[1], right)])
+                }
                 let s = max(0, min(1, 0.5 + 0.5 * x / (apart * blend))), side = s * s * (3 - 2 * s), first = legs * (isLeft ? side : 1 - side)
                 return Self.influence([(bones.hips, 1 - legs), (bones.legs[0], first), (bones.legs[1], legs - first)])
             }
             var made = strips(on: ring, drop: drop, height: u, detail: detail, facing: turn, close: close) { p, angle, down in
                 // The layers that are seen go with the legs near the hips and keep their own spread farther down. There a leg only pushes softly, or lace and prints would be pulled long.
                 let t = max(0, min(1, (down - joint + u * 0.055) / (u * 0.12))), low = max(0, min(1, (down - joint) / (u * 0.22))), away = p - center, x = simd_dot(away, body.across), z = simd_dot(away, body.forward)
+                // Bones of a skirt carry what stands away over a leg that comes forward, only as far as it has to go. What lies close to the leg goes with it.
                 let out = atan2(max(0, hypot(x, z) - close.radius(angle, 0)), max(1e-6, simd_dot(p - center, -up)))
-                return shared(t * t * (3 - 2 * t) * (0.95 - 0.45 * low) * max(0.3, 1 - max(0, out - 0.12) * 0.77), x, 1.2 + 2 * low)
+                return shared(t * t * (3 - 2 * t) * (0.95 - 0.45 * low) * (moving == nil ? max(0.3, 1 - max(0, out - 0.12) * 0.77) : max(0.08 + 0.5 * (1 - low), 1 - max(0, out - 0.12) * 1.7)), x, 1.2 + 2 * low, isCarried: moving != nil)
             }
-            guard layers > 1 || !(opening > 0.001) else { return made }
+            // A piece that is open in front and lies over a skirt has none, or it would cover that skirt.
+            guard !(opening > 0.001) || layers > 1 && !isOver else { return made }
             // A plain lining lies close under them and goes all the way with the legs. It alone keeps hips and upper thighs out of sight.
             let least = min(joint + (knee - joint) * 0.36, drop * (1 - rise) * 0.92), end = max(least, min(joint + (knee - joint) * 0.5, drop * (layers > 1 ? top : 1) * (1 - rise) * 0.92)), columns = detail.isFine ? 24 : 16, rows = detail.isFine ? 7 : 4, isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
             let start = joint - u * 0.13, first = made.garment.points.count
@@ -713,34 +721,34 @@ public extension DocumentSnapshot {
         if before != nil { commands.append(.replaceMesh(meshID: cloth.meshID, newMesh: cloth, label: "Gather Cloth")) } else {
             commands.append(.addObject(object: SceneObject(id: id, name: title, collectionID: figure.collectionID, parentID: wearer, childOrder: objectOrder.count, kind: .mesh(.init(meshID: cloth.meshID, materialSlots: slots))), mesh: cloth, meshName: title))
         }
-        // Skirts that swing have bones of their own. A change keeps those it can.
-        let gone = old.map { ruffleBones(of: $0, on: rig) } ?? []
+        // Skirts that swing have bones of their own, and a change keeps those it can. What lies over such a skirt goes with its bones, so that nothing comes through.
+        let used = old.map { ruffleBones(of: $0, on: rig) } ?? [], alone = used.subtracting(others.filter { $0 != old }.flatMap { ruffleBones(of: $0, on: rig) })
+        let below = under.lazy.filter { objects[$0]?.ruffle?.place == ruffle.place }.map { self.ruffleBones(of: $0, on: rig) }.first { !$0.isEmpty } ?? []
         var start = self, after = rig
-        if ruffle.moving != nil || !gone.isEmpty {
-            let mine = rig.joints.filter { gone.contains($0.id) }, others = Set(rig.joints.filter { !gone.contains($0.id) }.map(\.name))
-            let number = mine.first.flatMap { $0.name.split(separator: " ").dropFirst().first.flatMap { Int($0) } } ?? (1...).first { n in !others.contains { $0.hasPrefix("\(HairSwing.clothName)\(n) ") } }!
-            let names = (1...Ruffle.directions).map { "\(HairSwing.clothName)\(number) \($0)" }
-            var fresh = [JointNode](), layers = [VertexSkinInfluence]()
-            // The bones that stay are not in the way of their own new places.
+        if ruffle.place == .waist, ruffle.moving != nil || !used.isEmpty || !below.isEmpty {
+            let mine = below.isEmpty && ruffle.moving != nil ? rig.joints.filter { used.contains($0.id) } : [], kept = Set(mine.map(\.id))
+            // Without its own bones, which may get new places.
             var bare = rig
-            bare.joints = rig.joints.filter { !gone.contains($0.id) }
+            bare.joints = rig.joints.filter { !kept.contains($0.id) }
             let lining = min(made.lining, made.garment.points.count), top = bare.joints.firstIndex { $0.id == rig.joints[hips].id } ?? 0
-            if ruffle.moving != nil {
-                let before = Dictionary(uniqueKeysWithValues: bare.joints.enumerated().map { ($1.id, $0) })
-                func moved(_ pull: VertexSkinInfluence, _ way: (Int) -> Int) -> VertexSkinInfluence { var pull = pull; for k in 0..<4 { pull.jointIndices[k] = UInt16(way(Int(pull.jointIndices[k]))) }; return pull }
-                layers = made.garment.pulls.prefix(lining).map { moved($0) { rig.joints.indices.contains($0) ? before[rig.joints[$0].id] ?? top : top } }
-                fresh = Ruffle.hanging(Array(made.garment.points.prefix(lining)), &layers, on: body, world: world, rig: bare, hips: top, names: names, known: Dictionary(mine.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a }))
-                start = try laying(fresh, insteadOf: gone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)
-                after = start.skeletons[rig.id] ?? rig
-                let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) }), order = bare.joints.map(\.id) + fresh.map(\.id)
-                for i in 0..<lining { made.garment.pulls[i] = moved(layers[i]) { numbers[order[$0]] ?? 0 } }
-                for i in lining..<made.garment.pulls.count { made.garment.pulls[i] = moved(made.garment.pulls[i]) { rig.joints.indices.contains($0) ? numbers[rig.joints[$0].id] ?? 0 : 0 } }
-            } else {
-                start = try laying([], insteadOf: gone, under: rig.joints[hips].id, for: id, on: rig)
-                after = start.skeletons[rig.id] ?? rig
-                let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) })
-                for i in made.garment.pulls.indices { for k in 0..<4 { let j = Int(made.garment.pulls[i].jointIndices[k]); made.garment.pulls[i].jointIndices[k] = UInt16(rig.joints.indices.contains(j) ? numbers[rig.joints[j].id] ?? 0 : 0) } }
+            let before = Dictionary(uniqueKeysWithValues: bare.joints.enumerated().map { ($1.id, $0) })
+            func moved(_ pull: VertexSkinInfluence, _ way: (Int) -> Int) -> VertexSkinInfluence { var pull = pull; for k in 0..<4 { pull.jointIndices[k] = UInt16(way(Int(pull.jointIndices[k]))) }; return pull }
+            made.garment.pulls = made.garment.pulls.map { moved($0) { rig.joints.indices.contains($0) ? before[rig.joints[$0].id] ?? top : top } }
+            var fresh = [JointNode]()
+            if ruffle.moving != nil || !below.isEmpty {
+                let taken = Set(bare.joints.map(\.name))
+                let number = mine.first.flatMap { $0.name.split(separator: " ").dropFirst().first.flatMap { Int($0) } } ?? (1...).first { n in !taken.contains { $0.hasPrefix("\(HairSwing.clothName)\(n) ") } }!
+                let names = (1...Ruffle.directions).map { "\(HairSwing.clothName)\(number) \($0)" }, known = Dictionary(mine.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
+                var places = [Int: Int]()
+                for (i, bone) in bare.joints.enumerated() where below.contains(bone.id) { if let k = bone.name.split(separator: " ").last.flatMap({ Int($0) }), (1...Ruffle.directions).contains(k) { places[k - 1] = i } }
+                var layers = Array(made.garment.pulls.prefix(lining))
+                fresh = Ruffle.hanging(Array(made.garment.points.prefix(lining)), &layers, on: body, world: world, rig: bare, hips: top, names: names, known: known, others: places)
+                made.garment.pulls.replaceSubrange(0..<lining, with: layers)
             }
+            start = try laying(fresh, insteadOf: alone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)
+            after = start.skeletons[rig.id] ?? rig
+            let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) }), order = bare.joints.map(\.id) + fresh.map(\.id)
+            made.garment.pulls = made.garment.pulls.map { moved($0) { numbers[order[$0]] ?? 0 } }
         }
         let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.garment.pulls))
         commands.append(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)))

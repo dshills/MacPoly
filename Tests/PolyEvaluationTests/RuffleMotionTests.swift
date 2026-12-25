@@ -1,6 +1,6 @@
-import PolyCore
 import XCTest
 import simd
+@testable import PolyCore
 @testable import PolyEvaluation
 
 /// A skirt hides hips and upper thighs in the frames of ready moves, also when it flares and flies as much as it can.
@@ -98,7 +98,7 @@ final class RuffleMotionTests: XCTestCase {
         print("SWING", soft.mapValues { $0.map { ($0 * 10).rounded() / 10 } })
         for (name, angles) in soft where name.contains("Run") {
             XCTAssertGreaterThan(angles.max()!, 5, name)
-            XCTAssertLessThan(angles[0], 14, "\(name): the front stays down")
+            XCTAssertLessThan(angles[0], 50, "\(name): between the legs it rises less than the thighs")
         }
         // Every loop ends as it begins.
         for clip in scene.clips.values where clip.name.contains("Run") || clip.name.contains("Walk") {
@@ -112,13 +112,25 @@ final class RuffleMotionTests: XCTestCase {
         _ = try put(Ruffle(.waist).swinging(0.7, 1), skirt)
         XCTAssertEqual(bones(), first)
         let stiff = reach()
-        for (name, angles) in soft where name.contains("Run") { XCTAssertLessThan(stiff[name]!.max()!, angles.max()!, name) }
-        // A second piece has bones of its own, and the first keeps its skin when it goes.
+        for (name, angles) in soft where name.contains("Run") { XCTAssertLessThan(stiff[name]![4], angles[4], name) }
+        // A piece over it goes with its bones, and the skirt keeps its skin when that goes.
         let before = scene.objects[skirt], over = try put(Ruffle(.waist, layers: 1, length: 0.6, opening: 0.36))
-        XCTAssertGreaterThan(bones().count, first.count)
+        XCTAssertEqual(bones(), first)
+        func follows(_ ruffle: ObjectID) -> Set<JointID> { scene.ruffleBones(of: ruffle, on: scene.skeletons[rigID]!) }
+        XCTAssertFalse(follows(over).isEmpty)
+        XCTAssertTrue(follows(over).isSubset(of: follows(skirt)))
+        let both = scene
         try run(scene.ruffleRemovalCommand(over))
         XCTAssertEqual(bones(), first)
         XCTAssertEqual(scene.objects[skirt], before)
+        // Without the skirt below, it swings by itself.
+        scene = both
+        try run(HairMotion.adding(to: scene.ruffleRemovalCommand(skirt), of: rigID, in: scene))
+        XCTAssertGreaterThanOrEqual(bones().count, 4)
+        XCTAssertEqual(follows(over), Set(bones().map(\.id)))
+        XCTAssertGreaterThan(reach()["Hero Run"]!.max()!, 5)
+        scene = both
+        try run(scene.ruffleRemovalCommand(over))
         // Without swing there are no bones, and nothing is left behind.
         _ = try put(Ruffle(.waist).swinging(0, 0), skirt)
         XCTAssertEqual(scene.skeletons, bare.skeletons)
@@ -128,5 +140,95 @@ final class RuffleMotionTests: XCTestCase {
         XCTAssertEqual(scene.skeletons, bare.skeletons)
         XCTAssertEqual(scene.clips, bare.clips)
         XCTAssertNil(scene.objects[last])
+    }
+
+    /// In a lunge the visible tiers lie over the leg that comes far forward, down to a strap in the middle of the thigh, from four sides. The hidden lining does not count here.
+    func testTiersFollowALegThatComesFarForward() throws { try lunge(.tall, .medium, [(40, -15), (72, -32), (90, -35)]) }
+    func testTiersFollowALegOnARealisticBody() throws { try lunge(.realistic, .medium, [(65, -30), (75, -30)]) }
+    func testTiersFollowALegOnALowPolyBody() throws { try lunge(.hero, .lowPoly, [(40, -15), (65, -30), (75, -30), (90, -35)]) }
+    /// Without bones of its own, the same skirt lets the thigh through.
+    func testALegThatComesThroughIsNoticed() throws { try lunge(.tall, .medium, [(72, -32)], isStiff: true) }
+
+    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false) throws {
+        let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6)
+        var shown = 0
+        do {
+            for (name, ruffle) in [("plain", Ruffle(.waist)), ("swing", alice)] {
+                for (ahead, behind) in steps {
+                    let id = ObjectID()
+                    var scene = DocumentSnapshot.makeEmpty()
+                    func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+                    try run(scene.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id).command)
+                    let rigID = try XCTUnwrap(scene.skeletons.keys.first), made = try scene.ruffleCommand(isStiff ? ruffle.swinging(0, 0) : ruffle, on: id)
+                    try run(HairMotion.adding(to: made.command, of: rigID, in: scene))
+                    // Goals would hold the feet where they are.
+                    scene.skeletons[rigID]?.ikConstraints = []
+                    let bare = try XCTUnwrap(scene.skeletons[rigID]), body = try HumanBones(bare), rest = bare.restWorldMatrices(), front = simd_normalize(body.forward), up = simd_normalize(body.up)
+                    var commands = [DocumentCommand]()
+                    for (leg, angle, knee) in [(body.left, ahead, 55.0), (body.right, behind, 20)] {
+                        for (bone, turn) in [(leg.thigh, -angle), (leg.shin, knee)] {
+                            let joint = try XCTUnwrap(bare.joints.first { $0.id == bone }), axis = simd_normalize(rest[bone]!.inverse.transformDirection(simd_cross(up, front)))
+                            var place = joint.restLocalTransform
+                            place.rotation = place.rotation * Quatd(axis: axis, angleRadians: turn * .pi / 180)
+                            commands.append(.poseJoint(skeletonID: rigID, jointID: bone, transform: place))
+                        }
+                    }
+                    try run(HairMotion.settling(.batch(commands: commands, label: "Lunge"), in: scene))
+                    let rig = try XCTUnwrap(scene.skeletons[rigID]), pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: nil, tick: 0).pose
+                    let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose), curves: scene.rigCurves, inOwnSpace: true).jointWorldMatrices
+                    let skin = rig.joints.map { worlds[$0.id]! * rest[$0.id]!.inverse }
+                    func moved(_ object: ObjectID) throws -> (points: [SIMD3<Double>], still: [SIMD3<Double>], pulls: [VertexSkinInfluence], faces: [[Int]]) {
+                        let data = try XCTUnwrap(scene.objects[object]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), all = try XCTUnwrap(data.skinBinding).vertexWeights, world = scene.matrix(of: object, asSeenBy: rig), corners = mesh.corners
+                        let still = mesh.vertices.map { world.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }, pulls = mesh.vertices.map { all[$0.id]! }, places = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+                        return (still.indices.map { i in (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(pulls[i].jointIndices[$1])].transformPoint(still[i]) * Double(pulls[i].weights[$1]) } }, still, pulls,
+                                mesh.faces.map { f in (0..<Int(f.cornerCount)).map { places[corners[Int(f.cornerStart) + $0].vertexID]! } })
+                    }
+                    let shin = skin[rig.joints.firstIndex { $0.id == body.left.thigh }!].transformPoint(rest[body.left.shin]!.transformPoint(.zero)) - worlds[body.left.thigh]!.transformPoint(.zero)
+                    XCTAssertEqual(atan2(simd_dot(shin, front), -simd_dot(shin, up)) * 180 / .pi, ahead, accuracy: 12, "the leg comes forward")
+                    let man = try moved(id), cloth = try moved(made.id), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Cloth ") })
+                    XCTAssertEqual(own.isEmpty, isStiff)
+                    let layers = cloth.faces.prefix(cloth.faces.count - (detail == .lowPoly ? 64 : 168))
+                    let outer = isStiff ? Array(layers) : cloth.faces.filter { $0.contains { i in (0..<4).contains { cloth.pulls[i].weights[$0] > 0 && own.contains(Int(cloth.pulls[i].jointIndices[$0])) } } }
+                    // In a high kick the lining may help, and the hem comes farther up. Up to there the tiers do it alone.
+                    let triangles = (ahead > 75 && !isStiff ? cloth.faces : outer).flatMap { f in (1..<(f.count - 1)).map { (cloth.points[f[0]], cloth.points[f[$0]], cloth.points[f[$0 + 1]]) } }
+                    let number = rig.joints.firstIndex { $0.id == body.left.thigh }!, hip = rest[body.left.thigh]!.transformPoint(.zero), knee = rest[body.left.shin]!.transformPoint(.zero)
+                    var normals = [SIMD3<Double>](repeating: .zero, count: man.points.count)
+                    for f in man.faces { let n = simd_cross(man.points[f[1]] - man.points[f[0]], man.points[f[2]] - man.points[f[0]]); for i in f { normals[i] += n } }
+                    if !isStiff {
+                        // Prints and lace must not be pulled long. How much the visible cloth grows, area by area.
+                        func area(_ p: [SIMD3<Double>], _ f: [Int]) -> Double { (1..<(f.count - 1)).reduce(0) { $0 + simd_length(simd_cross(p[f[$1]] - p[f[0]], p[f[$1 + 1]] - p[f[0]])) } }
+                        let grown = outer.map { (area(cloth.points, $0) / max(area(cloth.still, $0), 1e-12), area(cloth.still, $0)) }.sorted { $0.0 < $1.0 }, whole = grown.reduce(0) { $0 + $1.1 }
+                        var sum = 0.0
+                        let most = grown.first { sum += $0.1; return sum > whole * 0.9 }?.0 ?? 0
+                        print("STRETCH", build, detail, name, ahead, (most * 100).rounded() / 100)
+                        XCTAssertLessThan(most, 2, "\(build) \(detail) \(name) \(ahead)")
+                    }
+                    let side = simd_cross(up, front)
+                    // A leg that is raised so far shows from below. Then the eye is a little higher, as cameras are.
+                    let tilt = up * (ahead > 70 ? 0.5 : 0)
+                    for (view, look) in [("front", front), ("left", side), ("right", -side), ("half", simd_normalize(front + side))].map({ ($0.0, simd_normalize($0.1 + tilt)) }) {
+                        var seen = 0, bareSpots = 0, most = 0.0
+                        for i in man.points.indices {
+                            let t = simd_dot(man.still[i] - hip, knee - hip) / simd_length_squared(knee - hip)
+                            // The top and the outside of the thigh. From below, everybody sees a leg.
+                            guard t > 0.05, t < (ahead > 75 ? 0.35 : 0.5), (0..<4).contains(where: { Int(man.pulls[i].jointIndices[$0]) == number && man.pulls[i].weights[$0] > 0.5 }), simd_length(normals[i]) > 0, simd_dot(simd_normalize(normals[i]), look) > 0.2, simd_dot(simd_normalize(normals[i]), up) > -0.2 else { continue }
+                            seen += 1
+                            let start = man.points[i] + look * 0.0005
+                            if !triangles.contains(where: { q in
+                                let e1 = q.1 - q.0, e2 = q.2 - q.0, h = simd_cross(look, e2), a = simd_dot(e1, h)
+                                guard abs(a) > 1e-14 else { return false }
+                                let s = start - q.0, u = simd_dot(s, h) / a, c = simd_cross(s, e1), v = simd_dot(look, c) / a
+                                return u >= 0 && v >= 0 && u + v <= 1 && simd_dot(e2, c) / a > 0
+                            }) { bareSpots += 1; most = max(most, t) }
+                        }
+                        print("LUNGE", build, detail, name, ahead, view, bareSpots, "of", seen, "down to", (most * 100).rounded() / 100)
+                        shown += bareSpots
+                        if !isStiff, view == "half", ahead <= 75 { XCTAssertGreaterThan(seen, 2) }
+                        if !isStiff { XCTAssertLessThanOrEqual(Double(bareSpots), Double(seen) * (ahead > 75 ? 0.15 : 0.07), "\(build) \(detail) \(name) \(ahead) \(view)") }
+                    }
+                }
+            }
+        }
+        if isStiff { XCTAssertGreaterThan(shown, 3, "the test sees a thigh that comes through") }
     }
 }

@@ -1498,7 +1498,7 @@ export interface CharacterRuffleTool {
   readonly stiffness?: number;
   /** A line of stitches above the edge. */
   readonly stitches?: boolean;
-  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0. */
+  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
   readonly swing?: number;
   /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
   readonly swirl?: number;

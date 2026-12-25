@@ -1066,7 +1066,7 @@ class Tools:
         start: How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
         stiffness: For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
         stitches: A line of stitches above the edge.
-        swing: For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0.
+        swing: For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
         swirl: How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
         top: How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
         triangles: The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.

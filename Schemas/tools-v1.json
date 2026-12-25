@@ -5463,7 +5463,7 @@
             "type" : "boolean"
           },
           "swing" : {
-            "description" : "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0.",
+            "description" : "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.",
             "type" : "number"
           },
           "swirl" : {

@@ -62,7 +62,7 @@ extension MCPToolRegistry {
             switch action {
             case "list": return .json(.object(["ruffles": .array(scene.ruffles(on: wearer).map { report($0, scene) })]))
             case "remove":
-                let id = try chosen(), command = try scene.ruffleRemovalCommand(id)
+                let id = try chosen(), command = try HairMotion.adding(to: scene.ruffleRemovalCommand(id), of: rig, in: scene)
                 let done = try await applyRigging(command, from: scene, label: command.undoLabel)
                 return .json(.object(["ruffles": .array(done.ruffles(on: wearer).map { report($0, done) })]))
             case "add", "change":
