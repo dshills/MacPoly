@@ -1254,6 +1254,8 @@ type DetailBakePairs struct {
 
 // DetailBakeTool holds the settings of Tools.DetailBake.
 type DetailBakeTool struct {
+	// Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.
+	Again *string `json:"again,omitempty"`
 	// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
 	Cut *bool `json:"cut,omitempty"`
 	// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
@@ -1287,6 +1289,8 @@ func (t Tools) DetailBake(settings DetailBakeTool) (*ToolReply, error) {
 type LightBakeTool struct {
 	// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
 	Objects []string `json:"objects"`
+	// Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).
+	Again *bool `json:"again,omitempty"`
 	// How often light passes on from surface to surface, 0 to 16 (default 3).
 	Bounces *int `json:"bounces,omitempty"`
 	// Name of the image and the UV map (default Light).
@@ -2806,7 +2810,7 @@ type GameAssetSetLevels struct {
 type GameAssetSetTool struct {
 	// Mesh objects to set up alike.
 	Objects []string `json:"objects"`
-	// Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
+	// Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
 	Collision []GameAssetSetCollision `json:"collision,omitempty"`
 	// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
 	HideBelow *float64 `json:"hideBelow,omitempty"`
@@ -2827,11 +2831,11 @@ type GameAssetCheckTool struct {
 	Engine *string `json:"engine,omitempty"`
 	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
 	Format *string `json:"format,omitempty"`
-	// Objects to check, each with everything below it. By default all objects with detail levels or collision.
+	// Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.
 	Objects []string `json:"objects,omitempty"`
 }
 
-// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 func (t Tools) GameAssetCheck(settings GameAssetCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_check", settings)
 }
@@ -2881,7 +2885,7 @@ type GameAssetHollowTool struct {
 	Limit *int `json:"limit,omitempty"`
 }
 
-// GameAssetHollow: Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+// GameAssetHollow: Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
 func (t Tools) GameAssetHollow(settings GameAssetHollowTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_hollow", settings)
 }

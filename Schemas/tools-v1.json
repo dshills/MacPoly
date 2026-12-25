@@ -3163,6 +3163,10 @@
       "name" : "detail_bake",
       "settings" : {
         "properties" : {
+          "again" : {
+            "description" : "Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.",
+            "type" : "string"
+          },
           "cut" : {
             "description" : "Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.",
             "type" : "boolean"
@@ -3256,6 +3260,10 @@
       "name" : "light_bake",
       "settings" : {
         "properties" : {
+          "again" : {
+            "description" : "Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).",
+            "type" : "boolean"
+          },
           "bounces" : {
             "description" : "How often light passes on from surface to surface, 0 to 16 (default 3).",
             "type" : "integer"
@@ -7132,7 +7140,7 @@
       "settings" : {
         "properties" : {
           "collision" : {
-            "description" : "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.",
+            "description" : "Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.",
             "items" : {
               "properties" : {
                 "center" : {
@@ -7271,7 +7279,7 @@
             "type" : "string"
           },
           "objects" : {
-            "description" : "Objects to check, each with everything below it. By default all objects with detail levels or collision.",
+            "description" : "Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.",
             "items" : {
               "description" : "Object name or UUID.",
               "type" : "string"
@@ -7281,7 +7289,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing."
+      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing."
     },
     {
       "changes" : false,
@@ -7406,7 +7414,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step."
+      "summary" : "Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step."
     },
     {
       "changes" : true,

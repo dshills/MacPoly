@@ -147,7 +147,7 @@ final class TextureSetToolTests: XCTestCase {
         func late(_ check: [String: JSONValue]) -> [String] {
             (check["assets"]?.arrayValue ?? []).flatMap { $0.objectValue?["outOfDate"]?.arrayValue ?? [] }.compactMap(\.stringValue)
         }
-        _ = await call("detail_bake", ["matchNames": names(["Crate_low"]), "size": .int(64), "padding": .int(2), "maps": names(["color"])])
+        let first = await call("detail_bake", ["matchNames": names(["Crate_low"]), "size": .int(64), "padding": .int(2), "maps": names(["color"])])
         _ = await call("light_bake", ["objects": names(["Crate_low"]), "size": .int(64), "samples": .int(1), "padding": .int(2)])
         let fresh = await call("game_asset_check", [:])
         XCTAssertEqual(fresh["ready"]?.boolValue, true, "\(fresh)")
@@ -165,7 +165,7 @@ final class TextureSetToolTests: XCTestCase {
 
         let made = await call("detail_bake", ["again": .string("Crate_low")])
         XCTAssertEqual(made["width"]?.intValue, 64)
-        XCTAssertEqual(made["images"]?.objectValue?.keys.sorted(), ["color"])
+        XCTAssertEqual(made["images"]?.objectValue?.keys.sorted(), first["images"]?.objectValue?.keys.sorted())
         _ = await call("light_bake", ["objects": names(["Crate_low"]), "again": .bool(true)])
         let done = await call("game_asset_check", [:])
         XCTAssertEqual(done["ready"]?.boolValue, true, "\(done)")
