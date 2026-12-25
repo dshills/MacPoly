@@ -68,7 +68,7 @@ public extension ImportReplacement {
         if !figure.newBones.isEmpty { bones += ". New: " + names(figure.newBones) }
         if !figure.goneBones.isEmpty { bones += ". Not in the file, but kept: " + names(figure.goneBones) }
         var result = [SceneImportSummary.Line(symbol: "figure.walk", text: bones + ".")]
-        if figure.hasNewRest { result.append(.init(symbol: "figure.arms.open", text: "Its proportions or rest pose changed. Your own moves are fitted to it.")) }
+        if figure.hasNewRest { result.append(.init(symbol: "figure.arms.open", text: "Its proportions or its starting pose changed. Your own moves are fitted to it.")) }
         if !figure.refitted.isEmpty { result.append(.init(symbol: "tshirt", text: "Fitted to the new body: " + names(figure.refitted))) }
         if !figure.movedAlong.isEmpty { result.append(.init(symbol: "hand.raised", text: "Moved along with the bones, so look how it sits: " + names(figure.movedAlong))) }
         func moves(_ list: [String], _ one: String, _ many: String) -> String { (list.count == 1 ? "1 move " + one : "\(list.count) moves " + many) + ": " + names(list) }

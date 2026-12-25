@@ -104,7 +104,13 @@ final class SceneImportSession {
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private let store: UserDefaults
     /// Nothing is read before the window is there, or after it has gone.
-    @ObservationIgnored private var isRunning = false
+    @ObservationIgnored private(set) var isRunning = false
+    #if DEBUG
+    /// Makes every file take at least this long, so that pictures and tests can act while one is being read.
+    @ObservationIgnored var slowsReading: Duration?
+    /// How often a file was being read when the window went away.
+    @ObservationIgnored private(set) var interruptions = 0
+    #endif
 
     private let projectRate: Int?
     private let scene: DocumentSnapshot?
@@ -183,6 +189,9 @@ final class SceneImportSession {
     }
 
     func stop() {
+        #if DEBUG
+        if isRunning, items.contains(where: \.isReading) { interruptions += 1 }
+        #endif
         isRunning = false
         readers.values.forEach { $0.cancel() }
         readers = [:]
@@ -208,6 +217,10 @@ final class SceneImportSession {
             }
             let clock = Task { try await Task.sleep(for: .seconds(1.5)); change { $0.takesLong = true } }
             defer { clock.cancel() }
+            #if DEBUG
+            if let pause = self?.slowsReading { try? await Task.sleep(for: pause) }
+            guard !Task.isCancelled else { return }
+            #endif
             let reader = Task.detached(priority: .userInitiated) {
                 let result = try settings.read(file, folder: folder, variants: variants, projectRate: rate)
                 try Task.checkCancellation()

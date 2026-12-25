@@ -55,8 +55,9 @@ extension InterfacePicture {
         try prepare(state)
         let palette = state.preferences.appearance.palette(scheme: light ? .light : .dark)
         let session = SceneImportSession([file], projectRate: state.activeClip?.fps, scene: state.committedSnapshot)
-        // The picture is taken once the file is read, compared and drawn.
-        InterfaceSnapshots.isReady = { !session.isReading && session.items.allSatisfy { $0.failure != nil || session.pictures.strips[$0.url]?.isComplete == true } }
+        if interrupted { session.slowsReading = .milliseconds(700) }
+        // The picture is taken once the file is read, compared and drawn, and, where that is the point, only after the reading was interrupted.
+        InterfaceSnapshots.isReady = { (!interrupted || session.interruptions > 0) && !session.isReading && session.items.allSatisfy { $0.failure != nil || session.pictures.strips[$0.url]?.isComplete == true } }
         let host = NSHostingController(rootView: SceneImportView(editor: state, family: .any, files: [file], session: session, dismiss: {})
             .padding(20).frame(width: 760).background(palette.window).environment(\.studioColors, palette).tint(palette.accent))
         // Changing the style of a window that has its content already takes the content out for a moment.
@@ -68,10 +69,11 @@ extension InterfacePicture {
         guard interrupted else { return }
         // Takes the content out while the file is being read and puts it back. "READY" says false if it stays on “Reading…”.
         Task {
-            try await Task.sleep(for: .milliseconds(30))
+            while !session.isRunning { try await Task.sleep(for: .milliseconds(10)) }
+            try await Task.sleep(for: .milliseconds(200))
             window.contentViewController = nil
             try await Task.sleep(for: .milliseconds(400))
-            print("INTERRUPTED \(session.isReading ? "while reading" : "after reading")")
+            print("INTERRUPTED \(session.interruptions > 0 ? "while reading" : "after reading")")
             window.contentViewController = host
         }
     }
