@@ -72,13 +72,13 @@ extension MeshHandle {
     /// open chain keeps the direction of every edge.
     private func settingLength(_ length: Double, edgeIDs: [UInt64], world: simd_double4x4) throws -> MeshHandle {
         let inverse = world.inverse
-        guard inverse.isFinite else { throw PolyCoreError.invalidOperation("Cannot edit a singular transform.") }
+        guard inverse.isFinite else { throw PolyCoreError.invalidOperation("This object has a size of 0. Give it a size above 0 first.") }
         let records = vertices, chosen = Set(edgeIDs)
         let slot = Dictionary(uniqueKeysWithValues: records.enumerated().map { ($1.id, $0) })
         let start = records.map { world.transformPoint(SIMD3(pgVec3d: $0.position)) }
         var place = start
         let links = try edges.filter { chosen.contains($0.id) }.map { edge -> (Int, Int) in
-            guard let a = slot[edge.v0], let b = slot[edge.v1] else { throw PolyCoreError.invalidOperation("The component selection no longer matches the edit cage.") }
+            guard let a = slot[edge.v0], let b = slot[edge.v1] else { throw PolyCoreError.invalidOperation("The selected parts are not there any more. Select them again.") }
             guard simd_distance(start[a], start[b]) > 1e-12 else { throw PolyCoreError.invalidOperation("Edge \(edge.id) has no length, so it has no direction to grow in.") }
             return (a, b)
         }

@@ -88,14 +88,22 @@ final class MaterialNodeExportTests: XCTestCase {
         XCTAssertEqual(material.alphaMode, .blend)
     }
 
-    func testFBXUsesTheAverageOfMetalAndRoughness() throws {
-        let (doc, _, images) = try scene()
-        let file = try FBXExporter(doc, options: .init())
-        mentionsNodes(file.report)
-        let copy = try FBXImporter.importFBX(data: file.scene.encoded(), name: "Live").snapshot
+    /// Metal and roughness lie beside the file. A file that travels alone still has their average.
+    func testFBXCarriesEveryImageAndTheAverageOfMetalAndRoughness() throws {
+        let (doc, _, images) = try scene(), root = try folder(), url = root.appendingPathComponent("Live.fbx")
+        mentionsNodes(try ExchangeRegistry.write(.fbx, snapshot: doc, to: url, approved: every))
+        let copy = try ExchangeRegistry.read(.fbx, from: url, authorizedRoot: root).snapshot
         let material = try expect(copy, images, all.filter { $0.0 != "metal" })
-        XCTAssertEqual(material.metallicFactor, 0.8, accuracy: 0.01)
-        XCTAssertEqual(material.roughnessFactor, 0.2, accuracy: 0.01)
+        let surface = try XCTUnwrap(material.metallicRoughnessTexture.flatMap { copy.images[$0.imageID] })
+        func pixel(_ image: PolyCore.ImageResource) throws -> [UInt8] { Array(try XCTUnwrap(ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: false)).bytes[1...2]) }
+        XCTAssertEqual(try pixel(surface), try pixel(try XCTUnwrap(images["metal"])))
+        XCTAssertEqual([material.metallicFactor, material.roughnessFactor], [1, 1])
+        XCTAssertEqual(material.metallicRoughnessTexture?.uvLayerID, material.baseColorTexture?.uvLayerID)
+
+        let alone = try FBXImporter.importFBX(data: Data(contentsOf: url), name: "Live").snapshot, plain = try expect(alone, images, all.filter { $0.0 != "metal" })
+        XCTAssertNil(plain.metallicRoughnessTexture)
+        XCTAssertEqual(plain.metallicFactor, 0.8, accuracy: 0.01)
+        XCTAssertEqual(plain.roughnessFactor, 0.2, accuracy: 0.01)
     }
 
     func testOBJWritesTheColorImageOfAnotherMap() throws {

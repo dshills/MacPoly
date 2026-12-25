@@ -11,7 +11,8 @@ final class StageRefiner {
     /// Everything that changes the picture below the overlays.
     struct Key: Equatable {
         var packet: UUID
-        var stage: ViewStage
+        /// None in the scene's own light.
+        var stage: ViewStage?
         var generation: UInt64
         var width: Int
         var height: Int
@@ -60,7 +61,7 @@ final class StageRefiner {
     }
 
     /// Adds one frame and returns the average so far, or the frame itself when averaging is not possible.
-    func add(_ frame: any MTLTexture, commandBuffer: any MTLCommandBuffer) -> any MTLTexture {
+    func add(_ frame: any MTLTexture, commandBuffer: any MTLCommandBuffer, exposureStops: Double = 0) -> any MTLTexture {
         guard let pipeline = preparePipeline(), let sum = target(like: frame) else { count = Self.frames; key = nil; return frame }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = sum
@@ -74,6 +75,8 @@ final class StageRefiner {
         encoder.setRenderPipelineState(pipeline)
         encoder.setBlendColor(red: 0, green: 0, blue: 0, alpha: 1 / Float(count + 1))
         encoder.setFragmentTexture(frame, index: 0)
+        var brightest = Float(min(12 * exp2(-exposureStops), 60_000))
+        encoder.setFragmentBytes(&brightest, length: MemoryLayout<Float>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         count += 1
@@ -119,9 +122,9 @@ final class StageRefiner {
     #include <metal_stdlib>
     using namespace metal;
     vertex float4 refine_vertex(uint id [[vertex_id]]) { return float4(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0, 0, 1); }
-    // A single very bright pixel would keep an edge jagged however many frames are averaged.
-    fragment float4 refine_fragment(float4 at [[position]], texture2d<float> frame [[texture(0)]]) {
-        return clamp(frame.read(uint2(at.xy)), 0.0, 12.0);
+    // A single very bright pixel would keep an edge jagged however many frames are averaged. The limit is white in any exposure.
+    fragment float4 refine_fragment(float4 at [[position]], texture2d<float> frame [[texture(0)]], constant float& brightest [[buffer(0)]]) {
+        return clamp(frame.read(uint2(at.xy)), 0.0, brightest);
     }
     """
 }

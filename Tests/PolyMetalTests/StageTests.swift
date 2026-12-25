@@ -58,6 +58,13 @@ final class StageTests: XCTestCase {
         XCTAssertTrue(ViewStage.suits(sunset), "A built-in sky lights the stage")
         XCTAssertFalse(ViewStage.opensOnStage(sunset), "A project saved with a sky opens as it always has")
         XCTAssertFalse(ViewStage.suits(packet { $0.environment.choose(.sunset); $0.environment.atmosphere.fogDensity = 0.01 }))
+        for elevation in [35.0, 2, -8] {
+            let calculated = packet { scene in
+                scene.environment.sunSky = SunSky(placement: .angles(elevation: elevation, azimuth: 135))
+                scene.environment.hdriVisibleInBackground = true
+            }
+            XCTAssertFalse(ViewStage.suits(calculated), "A calculated sky is shown as it is, with the sun at \(elevation) degrees")
+        }
         XCTAssertFalse(ViewStage.suits(packet { scene in
             for (id, object) in scene.objects {
                 if case .light(var light) = object.kind { light.kind = .point; scene.objects[id]?.kind = .light(light) }

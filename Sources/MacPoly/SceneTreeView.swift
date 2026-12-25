@@ -422,11 +422,10 @@ public struct SceneTreeView: View {
             Divider()
             Toggle("Scenes and View Layers", isOn: $showsLayers)
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "ellipsis").accessibilityLabel("Scene panel options")
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("More for this panel")
-        .accessibilityLabel("Scene panel options")
         .accessibilityIdentifier("macpoly.sceneTree.branches")
     }
 
