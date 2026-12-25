@@ -244,10 +244,10 @@ public enum ScriptingAPI {
                   + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. "
                   + "\(LayeredCut.allCases.map(\.toolName).joined(separator: ", ")) are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, "
                   + HairLayerSetting.all.map(\.key).joined(separator: ", ") + "}. A new name makes a layer from guides, or from the layer named in like. "
-                  + "Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. "
+                  + "Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. "
                   + "A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. "
                   + HairLayerSetting.all.map { "\($0.key): \($0.words)" }.joined(separator: " "),
-              "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records swing:number stiffness:number",
+              "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records swing:number stiffness:number ribbonColor:color",
               returns: "id:id! triangles:integer! layers:records swing:number stiffness:number"),
         .init("character.face", .edit, "Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. "
                   + "The settings are \(FaceShape.Setting.allCases.map(\.rawValue).joined(separator: ", ")). A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.",

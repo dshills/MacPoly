@@ -26,6 +26,8 @@ public struct AutomationServices: Sendable {
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
     /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
+    /// Adds the swing of a figure's hair to a change of its hair or clips.
+    public var swingHair: (@Sendable (DocumentCommand, SkeletonID, DocumentSnapshot) throws -> DocumentCommand)?
     public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
 
     /// Puts objects on bones and takes them off. The notes say what a person should know.

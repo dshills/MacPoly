@@ -2192,16 +2192,24 @@ pub struct CharacterHairTool<'a> {
     pub density: Option<f64>,
     /// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
     pub finish: Option<&'a str>,
+    /// Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
+    pub layers: Option<&'a Json>,
     /// 0.3 to 3, where 1 is usual for the style.
     pub length: Option<f64>,
     /// 0 tidy to 1 wild.
     pub mess: Option<f64>,
     /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
     pub part: Option<f64>,
+    /// For drawn styles: the color of the ribbons, such as #8c0f1e.
+    pub ribbon_color: Option<&'a str>,
     /// Another number lays the locks a little differently.
     pub seed: Option<i64>,
-    /// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+    /// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+    pub stiffness: Option<f64>,
+    /// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail.
     pub style: Option<&'a str>,
+    /// For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
+    pub swing: Option<f64>,
     /// 0.3 to 2.5, where 1 is usual for the style.
     pub volume: Option<f64>,
 }
@@ -2212,11 +2220,15 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("curl", &self.curl);
         out.optional("density", &self.density);
         out.optional("finish", &self.finish);
+        out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("mess", &self.mess);
         out.optional("part", &self.part);
+        out.optional("ribbonColor", &self.ribbon_color);
         out.optional("seed", &self.seed);
+        out.optional("stiffness", &self.stiffness);
         out.optional("style", &self.style);
+        out.optional("swing", &self.swing);
         out.optional("volume", &self.volume);
     }
 }

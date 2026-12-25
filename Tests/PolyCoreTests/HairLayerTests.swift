@@ -32,13 +32,18 @@ final class HairLayerTests: XCTestCase {
     }
 
     func testTonesFollowTheHairAndBlackHairShinesClearly() throws {
-        let (start, id) = try hero(), made = try start.drawnHairCommand(.twinBraids, on: id)
+        let (start, id) = try hero()
+        // The ready styles leave the band of light to the look, so this hair asks for a painted one.
+        var painted = try start.drawnStyle(.twinBraids, on: id)
+        painted.layers = painted.layers?.map { var layer = $0; layer.shine = 0.9; return layer }
+        let made = try start.hairCommand(painted, on: id)
         var scene = try run(made.command, start)
+        XCTAssertEqual(try material("Hero Drawn Hair", scene).anime?.shine, AnimeLook.Shine.none)
         for color in [SIMD3(0.012, 0.010, 0.010), [0.13, 0.055, 0.03], [0.42, 0.11, 0.025], [0.90, 0.60, 0.22]] as [SIMD3<Double>] {
             var style = try XCTUnwrap(scene.objects[made.objectID]?.hair)
             style.color = color
             scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
-            let hair = try material("Hero Hair", scene).baseColorFactor, shine = try material("Hero Hair Shine", scene).baseColorFactor, shade = try material("Hero Hair Shade", scene).baseColorFactor
+            let hair = try material("Hero Drawn Hair", scene).baseColorFactor, shine = try material("Hero Hair Shine", scene).baseColorFactor, shade = try material("Hero Hair Shade", scene).baseColorFactor
             for i in 0..<3 {
                 XCTAssertGreaterThan(shine[i], hair[i])
                 XCTAssertLessThan(shade[i], hair[i])
@@ -54,6 +59,51 @@ final class HairLayerTests: XCTestCase {
         style.color = [0.2, 0.1, 0.05]
         scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
         XCTAssertEqual(try material("Hero Hair Shine", scene).baseColorFactor, [0, 0, 1, 1])
+    }
+
+    func testDrawnHairStartsWithInkLinesPenLinesAndARibbonOfAnyColor() throws {
+        let (start, id) = try hero()
+        var style = try start.drawnStyle(.twinBraids, on: id)
+        style.ribbonColor = [0.02, 0.05, 0.40]
+        let made = try start.hairCommand(style, on: id)
+        var scene = try run(made.command, start)
+        let hair = try material("Hero Drawn Hair", scene), tie = try material("Hero Hair Tie", scene)
+        XCTAssertNotNil(hair.anime)
+        XCTAssertNotEqual(hair.anime?.shine, AnimeLook.Shine.none)
+        XCTAssertNotNil(tie.anime)
+        XCTAssertEqual(SIMD3(tie.baseColorFactor.x, tie.baseColorFactor.y, tie.baseColorFactor.z), [0.02, 0.05, 0.40])
+        let picture = try XCTUnwrap(hair.baseColorTexture.flatMap { scene.images[$0.imageID] })
+        XCTAssertEqual(picture.sha256, HairLinePicture.image?.sha256)
+        // A look that someone chose stays when the hair changes, and the picture is kept once.
+        var own = hair
+        own.anime = nil
+        scene = try run(.updateMaterial(material: own), scene)
+        style.color = [0.05, 0.03, 0.02]
+        scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
+        XCTAssertNil(try material("Hero Drawn Hair", scene).anime)
+        XCTAssertEqual(scene.images.values.filter { $0.sha256 == picture.sha256 }.count, 1)
+    }
+
+    func testLengthShortensAndLengthensTheGuides() throws {
+        var layer = HairLayer("Lock", guides: [[[0, 0.4, 0.3], [0, 0, 0.45], [0, -0.6, 0.4]]])
+        let whole = HairCurve(layer.guides[0]).length
+        XCTAssertEqual(layer.laid, layer.guides)
+        layer.length = 0.5
+        XCTAssertEqual(HairCurve(layer.laid[0]).length, whole * 0.5, accuracy: whole * 0.03)
+        layer.length = 1.5
+        XCTAssertEqual(HairCurve(layer.laid[0]).length, whole * 1.5, accuracy: whole * 0.05)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(layer)), layer)
+        layer.length = 1
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(layer), as: UTF8.self).contains("length"))
+    }
+
+    func testRingsLieCloserWhereALockCurves() {
+        let curve = HairCurve([[0, 0, 0], [0, -1, 0], [0, -2, 0], [0.3, -2.3, 0], [0, -2.5, 0]]), rings = curve.rings(20)
+        XCTAssertEqual(rings.count, 20)
+        XCTAssertEqual(rings[0], 0)
+        XCTAssertTrue(zip(rings, rings.dropFirst()).allSatisfy(<))
+        XCTAssertLessThan(rings[19], 1)
+        XCTAssertGreaterThan(rings.filter { $0 > 0.7 }.count, 8, "The hook gets more rings than its share of the way")
     }
 
     func testLayersChangeByNameAndNothingIsGuessed() throws {
@@ -110,7 +160,8 @@ final class HairLayerTests: XCTestCase {
         }
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
-        XCTAssertEqual(stored.subtracting(other), Set(HairLayerSetting.all.map(\.key)))
+        // The share that is shown of a guide is called length outside.
+        XCTAssertEqual(Set(stored.subtracting(other).map { $0 == "lengthShare" ? "length" : $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {
@@ -154,7 +205,8 @@ final class HairLayerTests: XCTestCase {
         edited.poseOverrides[braid.id] = braid.restLocalTransform
         scene = try run(.updateSkeleton(skeleton: edited), scene)
         var bodySkin = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
-        let vertex = try XCTUnwrap(bodySkin.vertexWeights.keys.min())
+        // On the crown, because everything that follows a bone below the head counts as head.
+        let figure = try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), vertex = try XCTUnwrap(figure.vertices.max { $0.position.y < $1.position.y }).id
         bodySkin.vertexWeights[vertex] = VertexSkinInfluence(jointIndices: [UInt16(edited.joints.count - 1), 0, 0, 0], weights: [1, 0, 0, 0])
         scene = try run(.bindMeshToSkeleton(objectID: id, binding: bodySkin), scene)
         let clip = try XCTUnwrap(scene.clips.values.first)
@@ -171,12 +223,31 @@ final class HairLayerTests: XCTestCase {
         XCTAssertFalse(bob.clips.values.contains { $0.tracks.contains { $0.target == .jointRotation(rigID, braid.id) } })
         XCTAssertLessThan(simd_distance(try XCTUnwrap(left.restWorldMatrices()[charm.id]).columns.3, charmAt.columns.3), 1e-6)
         XCTAssertEqual(bob.objects[id]?.kind.meshData?.skinBinding?.vertexWeights[vertex]?.jointIndices.x, UInt16(left.joints.count - 1))
+        // Removing the hair takes its bones along, and leaves the bone that someone added.
+        let bald = try run(scene.hairRemovalCommand(hair), scene)
+        XCTAssertNil(bald.objects[hair])
+        XCTAssertEqual(bald.skeletons[rigID]?.joints.map(\.id), body.joints.map(\.id) + [charm.id])
+        XCTAssertFalse(bald.clips.values.contains { $0.tracks.contains { $0.target == .jointRotation(rigID, braid.id) } })
         // Without swing there are no bones either.
         let still = try run(scene.hairCommand(again.swinging(0, nil), on: id, replacing: hair).command, scene)
         XCTAssertEqual(still.skeletons[rigID]?.joints.count, body.joints.count + 1)
         // A second piece of drawn hair leaves the bones of the first alone.
         let second = try start.drawnHairCommand(.twinBraids, on: id), one = try run(second.command, start), two = try run(one.drawnHairCommand(.flowing, on: id).command, one)
         XCTAssertEqual(two.skeletons[rigID], one.skeletons[rigID])
+    }
+
+    func testAnyChangeByHandTakesTheMarkOffASwingTrack() throws {
+        let target = TrackTarget.jointRotation(SkeletonID(), JointID()), turns = [0.0, 20, 0].map { Quatd(axis: [0, 0, 1], angleDegrees: $0) }
+        let plain = AnimationTrack(target: target, keyframes: turns.enumerated().map { Keyframe(tick: Int64($0) * 1000, value: .quat($1)) }), swing = plain.markedAsSwing()
+        XCTAssertFalse(plain.isSwing)
+        XCTAssertTrue(swing.isSwing)
+        XCTAssertEqual(Set(swing.keyframes.map(\.id)).count, 3)
+        var moved = swing, turned = swing, shorter = swing, longer = swing
+        moved.keyframes[1].tick += 40
+        turned.keyframes[1].value = .quat(Quatd(axis: [0, 0, 1], angleDegrees: 21))
+        shorter.keyframes.remove(at: 1)
+        longer.keyframes.append(Keyframe(tick: 4000, value: .quat(.identity)))
+        for track in [moved, turned, shorter, longer] { XCTAssertFalse(track.isSwing) }
     }
 
     func testBonesOfEveryStyle() throws {

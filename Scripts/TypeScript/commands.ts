@@ -790,7 +790,7 @@ export interface CharacterAddResult {
 export interface CharacterHairFields {
   id: string;
   skeletonID: string;
-  style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail";
   finish?: "locks" | "cards" | "strands";
   length?: number;
   volume?: number;
@@ -800,12 +800,35 @@ export interface CharacterHairFields {
   density?: number;
   seed?: number;
   color?: Color;
+  layers?: Json[];
+  swing?: number;
+  stiffness?: number;
+  ribbonColor?: Color;
 }
 
 /** What character.hair returns. */
 export interface CharacterHairResult {
   id: string;
   triangles: number;
+  layers?: Json[];
+  swing?: number;
+  stiffness?: number;
+}
+
+/** The fields of character.face. */
+export interface CharacterFaceFields {
+  id: string;
+  settings?: object;
+  look?: "calm" | "smirk" | "fierce";
+  amount?: number;
+  reset?: boolean;
+}
+
+/** What character.face returns. */
+export interface CharacterFaceResult {
+  id: string;
+  look: string;
+  settings: Json;
 }
 
 /** The fields of character.face. */
@@ -2169,7 +2192,7 @@ export class Commands extends Session {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
+  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself, to one side or the other. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. tuft: How long the loose end of a braid is. 1 is the height of the head. */
   async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
   }

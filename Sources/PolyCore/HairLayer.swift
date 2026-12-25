@@ -40,6 +40,26 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
     public var hasRibbon = false
     public var seed: UInt64 = 1
 
+    private var lengthShare: Double?
+    /// How long the hair is, as a share of its guides. Shorter hair ends on the way, longer hair runs on.
+    public var length: Double {
+        get { lengthShare ?? 1 }
+        set { lengthShare = newValue == 1 ? nil : newValue }
+    }
+
+    /// The guides as long as the hair is. The swing reads them too, so that bones reach as far as the hair.
+    var laid: [[SIMD3<Double>]] {
+        guard let lengthShare else { return guides }
+        return guides.map { guide in
+            guard guide.count > 1 else { return guide }
+            let curve = HairCurve(guide), last = guide.count - 1
+            guard lengthShare > 1 else { return (0...last).map { curve.at(lengthShare * Double($0) / Double(last)) } }
+            // Hair that runs on bends down a little on its way.
+            let more = curve.length * (lengthShare - 1), way = curve.way(1)
+            return guide + [0.5, 1].map { curve.at(1) + simd_normalize(way + [0, -0.4 * $0, 0]) * more * $0 }
+        }
+    }
+
     public init(_ name: String, kind: Kind = .locks, guides: [[SIMD3<Double>]]) {
         (self.name, self.kind, self.guides, hasRibbon) = (name, kind, guides, kind == .braid)
     }

@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 
 extension MCPToolRegistry {
     static let hairSchemas: [MCPToolSchema] = {
@@ -18,7 +19,8 @@ extension MCPToolRegistry {
                 "color": S.string("Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character."),
                 "layers": hairLayers,
                 "swing": S.number("For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7."),
-                "stiffness": S.number("For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.")
+                "stiffness": S.number("For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35."),
+                "ribbonColor": S.string("For drawn styles: the color of the ribbons, such as #8c0f1e.")
             ], required: ["character"]))]
     }()
 
@@ -86,8 +88,10 @@ extension MCPToolRegistry {
             if style.layers != nil, ["length", "volume", "part", "curl", "mess", "density"].contains(where: { args[$0] != nil }) || drawn != nil && args["finish"].map({ $0.stringValue?.lowercased() != "locks" }) == true { throw PolyCoreError.invalidOperation(HairStyle.layersDecide) }
             if let edits = args["layers"] { style = try style.applying(JSONDecoder().decode([HairLayerEdit].self, from: JSONEncoder().encode(edits))) }
             style = try style.swinging(args["swing"]?.doubleValue, args["stiffness"]?.doubleValue)
+            if let color = args["ribbonColor"]?.stringValue { style = try style.tied(with: Self.color(color, "ribbon")) }
             let made = try scene.hairCommand(style, on: wearer, replacing: old)
-            let done = try await applyRigging(made.command, from: scene, label: old == nil ? "Add Hair" : "Edit Hair")
+            let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: made.command, of: $0.skeletonID, in: scene) } ?? made.command
+            let done = try await applyRigging(command, from: scene, label: old == nil ? "Add Hair" : "Edit Hair")
             var reply: [String: JSONValue] = ["object": .string(done.objects[made.objectID]?.name ?? ""), "objectID": .string(made.objectID.uuidString), "triangles": .int(Int64(made.triangles))]
             if let layers = try listed(style) {
                 let swing = style.swing ?? HairSwing()
