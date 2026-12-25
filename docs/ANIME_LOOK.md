@@ -6,7 +6,7 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 
 **For scripts and agents:** `material_anime` with `materials`, `action` (`set`, `remove`, `inspect`), a `preset` and any of the settings below. `set` changes only what you pass.
 
-**A whole character in one step:** choose it and press *Draw Whole Character* in the same section, which is also in the Model stage's Material tab, or call `material_anime` with `figures` in place of `materials`. Skin, eyes, hair, clothes, leather and metal each get the preset that fits, also on hair, clothes and gear that move with the bones. Colors stay, clear glass stays clear, and parts that are drawn already keep their settings unless you pass `again`. One undo takes it all back. A drawn head of hair on a realistic face looks like two pictures glued together, so draw the character as a whole.
+**A whole character in one step:** choose it and press *Draw Whole Character* in the same section, which is also in the Model stage's Material tab, or call `material_anime` with `figures` in place of `materials`. Skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits, also on hair, clothes and gear that move with the bones. Colors stay, clear glass stays clear, and parts that are drawn already keep their settings unless you pass `again`. One undo takes it all back. A drawn head of hair on a realistic face looks like two pictures glued together, so draw the character as a whole.
 
 **A lantern that glows:** give its pane the preset `flat` and a `glow` of about 2, then switch on bloom with `configure_post_process` (`bloomEnabled`, `bloomIntensity` 2, `bloomSpread` 0.12). `bloomSpread` is how far the halo reaches as a share of the picture's height, so it looks the same at every size. In the app it is *Reach* under *Glow around bright areas*.
 
@@ -16,7 +16,8 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `skin`, `face` | Two pale, soft tones. A face takes light as one smooth egg, so a nose throws no hard shadow |
 | `eyes` | Clear and bright, with one crisp spot and a soft shade from the lid |
 | `hair` | A band of shine around the head |
-| `leather` | A small, stepped spot in the color of the leather |
+| `leather` | A small, stepped spot in the color of the leather, lighter worn edges and darker creases |
+| `wood` | Matte and warm, with lighter worn edges and darker creases, for handles, furniture and crates |
 | `metal` | Dark, middle and bright steps |
 | `scenery` | Quiet lines that get thinner with distance |
 | `stone` | Scenery with flecks and violet shadows, for walls, columns and floors |
@@ -58,6 +59,8 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `speckle` | Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. |
 | `speckleSize` | How large one fleck is, in meters. From 0.0001 to 10.0. |
 | `tones` | 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. |
+| `wear` | Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. |
+| `wearSize` | How wide the worn edge is, in meters. From 0.0001 to 10.0. |
 
 **Color.** A drawn surface shows exactly the color you pick on its lit side, whichever film curve the scene uses. Only AgX cannot reach the very strongest colors and comes as close as it can. Realistic objects beside it keep the curve.
 

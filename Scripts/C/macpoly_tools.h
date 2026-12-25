@@ -607,7 +607,7 @@ typedef struct {
     mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
     mp_texts materials; /* The materials to change or look at. */
     mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
-    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, metal, scenery, stone, flat. */
+    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat. */
     mp_number received_shadow; /* How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
     mp_number rim; /* A bright edge on the side away from the main light. From 0.0 to 1.0. */
     mp_number rim_width; /* How far the rim light reaches in. From 0.0 to 1.0. */
@@ -622,6 +622,8 @@ typedef struct {
     mp_number speckle; /* Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. */
     mp_number speckle_size; /* How large one fleck is, in meters. From 0.0001 to 10.0. */
     mp_integer tones; /* 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
+    mp_number wear; /* Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. */
+    mp_number wear_size; /* How wide the worn edge is, in meters. From 0.0001 to 10.0. */
 } mp_tool_material_anime_settings;
 /* Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
 static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_material_anime_settings settings) {
@@ -665,6 +667,8 @@ static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_mate
     mp_set_number(&w, "speckle", settings.speckle);
     mp_set_number(&w, "speckleSize", settings.speckle_size);
     mp_set_integer(&w, "tones", settings.tones);
+    mp_set_number(&w, "wear", settings.wear);
+    mp_set_number(&w, "wearSize", settings.wear_size);
     return mp_tool(scene, "material_anime", mp_end(&w));
 }
 

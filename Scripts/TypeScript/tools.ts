@@ -502,7 +502,7 @@ export interface MaterialAnimeTool {
   /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
   readonly paper?: number;
   /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. */
-  readonly preset?: "cloth" | "skin" | "face" | "eyes" | "hair" | "leather" | "metal" | "scenery" | "stone" | "flat";
+  readonly preset?: "cloth" | "skin" | "face" | "eyes" | "hair" | "leather" | "wood" | "metal" | "scenery" | "stone" | "flat";
   /** How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
   readonly receivedShadow?: number;
   /** A bright edge on the side away from the main light. From 0.0 to 1.0. */
@@ -531,6 +531,10 @@ export interface MaterialAnimeTool {
   readonly speckleSize?: number;
   /** 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
   readonly tones?: number;
+  /** Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. */
+  readonly wear?: number;
+  /** How wide the worn edge is, in meters. From 0.0001 to 10.0. */
+  readonly wearSize?: number;
 }
 
 export interface MaterialNodesCatalogTool {

@@ -91,6 +91,7 @@ public struct AnimeFigure: Sendable {
         (.flat, ["brow", "brows", "eyebrow", "eyebrows", "lash", "lashes", "eyelash", "eyelashes"]),
         (.hair, ["hair", "beard", "mustache", "braid", "braids", "fur"]),
         (.leather, ["leather", "boot", "boots", "shoe", "shoes", "belt", "belts", "strap", "straps", "glove", "gloves", "bag", "pouch", "holster"]),
+        (.wood, ["wood", "wooden", "timber", "plank", "planks", "oak", "walnut", "pine", "bark"]),
         (.metal, ["metal", "steel", "iron", "gold", "silver", "brass", "bronze", "copper", "chrome", "armor", "armour", "blade", "buckle", "buckles", "chain"]),
         (.skin, ["skin", "body", "hand", "hands", "ear", "ears", "nail", "nails"]),
         (.cloth, ["cloth", "clothes", "shirt", "top", "bottom", "pants", "trousers", "skirt", "dress", "coat", "cape", "jacket", "sock", "socks", "sleeve", "corset", "hat"]),

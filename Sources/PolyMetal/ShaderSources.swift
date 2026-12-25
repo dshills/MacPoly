@@ -126,7 +126,7 @@ struct AnimeLook {
     float frame;         // how firmly lines hold where something lies on this surface or hangs over it
     float glow;          // light beyond the painted color
     float innerTint;     // how far inner lines take the color of their surface
-    float speckle, speckleSize, lamps, bounce, contact, contactSize;
+    float speckle, speckleSize, lamps, bounce, contact, contactSize, wear, wearSize;
     float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
     float3 ink, center, extent;
 };
@@ -169,6 +169,8 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.bounce = as_type<float>(r[18].y);
     a.contact = as_type<float>(r[19].x);
     a.contactSize = as_type<float>(r[19].y);
+    a.wear = as_type<float>(r[20].x);
+    a.wearSize = max(as_type<float>(r[20].y), 1e-5f);
     return a;
 }
 
@@ -4448,6 +4450,7 @@ struct InkVaryings {
     float2 uv;
     float opacity;
     float pen;
+    float3 local;
     uint object [[flat]];
 };
 
@@ -4457,10 +4460,14 @@ inline float2 inkFold(float3 n) {
 }
 
 // By hand: `pack_float_to_snorm2x16` gave 0 for every value here, and lines in folds then found no surface that turns.
-inline uint inkPack(float2 p) { return as_type<uint>(short2(round(clamp(p, -1.0f, 1.0f) * 32767.0f))); }
+// 14 bits for each half of the direction, and 4 for the pattern in which edges wear off.
+inline uint inkPack(float2 p, float pattern) {
+    uint2 q = as_type<uint2>(int2(round(clamp(p, -1.0f, 1.0f) * 8191.0f))) & 0x3fffu;
+    return q.x | q.y << 14u | uint(round(saturate(pattern) * 15.0f)) << 28u;
+}
 
 inline float3 inkUnfold(uint packed) {
-    float2 p = float2(as_type<short2>(packed)) / 32767.0f;
+    float2 p = float2(as_type<int2>(uint2(packed << 18u, packed << 4u)) >> 18) / 8191.0f;
     float3 n = float3(p, 1.0f - abs(p.x) - abs(p.y));
     if (n.z < 0.0f) n.xy = (1.0f - abs(n.yx)) * select(float2(-1.0f), float2(1.0f), n.xy >= 0.0f);
     return normalize(n);
@@ -4484,6 +4491,7 @@ vertex InkVaryings ink_guide_vertex(
     out.position = frame.viewProjMatrix * world;
     out.normal = (frame.viewMatrix * float4(safeNormalize(extractNormalMatrix(inst) * float3(v.normal), float3(0.0f, 1.0f, 0.0f)), 0.0f)).xyz;
     out.away = -(frame.viewMatrix * world).z;
+    out.local = float3(v.position);
     out.pen = maps.pointColor.y < 0xfffffffeu ? coordinates[maps.pointColor.y + vid].x : 1.0f;
     // Marked edges lie a hair in front of their own surface.
     if (lift > 0.0f) {
@@ -4519,13 +4527,19 @@ fragment uint4 ink_guide_fragment(
         if (alpha < ((mat.flags & kMatBlend) != 0u ? 0.5f : 0.5f * mat.emissiveFactor.w)) discard_fragment();
     }
     float3 n = safeNormalize(in.normal, float3(0.0f, 0.0f, 1.0f));
-    return uint4(as_type<uint>(in.away), inkPack(inkFold(front ? n : -n)), in.object,
+    // The pattern lies on the object, so that worn places stay where they are when something moves.
+    float pattern = 0.0f;
+    if (maps.pointColor.z != 0u) {
+        AnimeLook a = animeLook(maps.pointColor.z, tiles);
+        if (a.wear > 0.0f) pattern = saturate(0.5f + 0.75f * (0.65f * animeNoise(in.local / (a.wearSize * 1.6f)) + 0.35f * animeNoise(in.local / (a.wearSize * 0.5f) + 9.0f)));
+    }
+    return uint4(as_type<uint>(in.away), inkPack(inkFold(front ? n : -n), pattern), in.object,
                  (maps.pointColor.z & 0x7fffffu) | (kInkMark ? 0x800000u : 0u) | uint(round(saturate(in.pen) * 255.0f)) << 24);
 }
 
 struct InkPlace {
     float3 at, normal;
-    float away, pen;
+    float away, pen, pattern;
     uint object, look;
     bool empty, marked;
 };
@@ -4537,6 +4551,7 @@ inline InkPlace inkPlace(texture2d<uint, access::read> guide, int2 pixel, consta
     p.away = as_type<float>(raw.x);
     p.empty = raw.z == 0u;
     p.normal = inkUnfold(raw.y);
+    p.pattern = float(raw.y >> 28u) / 15.0f;
     p.object = raw.z;
     p.look = inkLook(raw.w);
     p.marked = (raw.w & 0x800000u) != 0u;
@@ -4791,6 +4806,37 @@ inline float inkFoldShade(texture2d<uint, access::read> guide, int2 at, constant
     return smoothstep(0.30f, 0.42f, most) * a.foldShade;
 }
 
+// Paint and dye wear off where a surface turns outward or ends: how far it has here, 0 to 1. Broken up, as wear is.
+inline float inkWear(texture2d<uint, access::read> guide, int2 at, constant InkUniforms& ink, device const uint2* tiles) {
+    InkPlace here = inkPlace(guide, at, ink);
+    if (here.empty || here.look == 0u) return 0.0f;
+    AnimeLook a = animeLook(here.look, tiles);
+    if (a.wear <= 0.0f) return 0.0f;
+    float pixels = 0.25f * a.wearSize * ink.view.y * float(ink.size.y) / (ink.more.z > 0.5f ? max(here.away, 1e-4f) : 1.0f);
+    float small = smoothstep(0.35f, 1.0f, pixels);
+    if (small <= 0.0f) return 0.0f;
+    pixels = clamp(pixels, 1.0f, 48.0f);
+    float turn = 0.0f, rim = 0.0f;
+    for (uint k = 0u; k < 8u; ++k) {
+        float angle = float(k) * 0.3926991f;
+        int2 way = int2(round(float2(cos(angle), sin(angle)) * pixels));
+        InkPlace p = inkPlace(guide, at - way, ink), q = inkPlace(guide, at + way, ink);
+        bool inP = p.object == here.object && p.look == here.look, inQ = q.object == here.object && q.look == here.look;
+        if (inP && inQ) {
+            float3 over = q.at - p.at;
+            float size = length(over);
+            if (abs(dot(here.at - 0.5f * (p.at + q.at), here.normal)) <= 0.6f * size) turn = max(turn, dot(q.normal - p.normal, over / max(size, 1e-9f)));
+        }
+        // The end of a strap or a sole: what lies beyond is farther away. A round side that turns away has no such edge.
+        if (inP != inQ) {
+            InkPlace other = inP ? q : p;
+            if (other.empty || other.away > here.away + 0.25f * a.wearSize) rim = max(rim, smoothstep(0.35f, 0.65f, here.normal.z));
+        }
+    }
+    float most = max(smoothstep(0.35f, 0.95f, turn), 0.85f * rim);
+    return smoothstep(0.0f, 0.3f, most - 0.95f * here.pattern) * a.wear * small;
+}
+
 kernel void ink_lines_kernel(
     uint2 gid [[thread_position_in_grid]],
     constant InkUniforms& ink [[buffer(0)]],
@@ -4809,6 +4855,8 @@ kernel void ink_lines_kernel(
     uint folded = 0u;
     float shade = inkFoldShade(guide, clamp(near, int2(0), size - 1), ink, tiles, folded);
     if (shade > 0.0f) color.rgb *= mix(float3(1.0f), animeLook(folded, tiles).shadow, shade);
+    float worn = inkWear(guide, clamp(near, int2(0), size - 1), ink, tiles);
+    if (worn > 0.0f) color.rgb = mix(color.rgb, max(color.rgb, 0.0f) * 2.2f + 0.02f * color.a, worn);
     float cover = 0.0f, outer = 1.0f, air = 0.0f, closed = 0.0f, looked = 0.0f, company = 0.0f;
     uint look = 0u;
     int2 best = near;
