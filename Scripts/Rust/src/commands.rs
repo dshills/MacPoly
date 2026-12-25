@@ -1870,6 +1870,85 @@ impl FromJson for CharacterHairResult {
     }
 }
 
+/// The fields of character.blink.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterBlinkFields<'a> {
+    pub id: &'a str,
+    pub enabled: Option<bool>,
+}
+
+impl Fields for CharacterBlinkFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("enabled", &self.enabled);
+    }
+}
+
+/// What character.blink returns.
+#[derive(Clone, Debug)]
+pub struct CharacterBlinkResult {
+    pub id: String,
+    pub enabled: bool,
+}
+
+impl FromJson for CharacterBlinkResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterBlinkResult {
+            id: needed(json, "id")?,
+            enabled: needed(json, "enabled")?,
+        })
+    }
+}
+
+/// The fields of character.dress.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterDressFields<'a> {
+    pub skeleton_id: &'a str,
+    /// everyday, explorer, rider, winter
+    pub outfit: Option<&'a str>,
+    pub pieces: Option<&'a [&'a str]>,
+    pub take_off: Option<&'a [&'a str]>,
+    pub looseness: Option<f64>,
+    pub length: Option<f64>,
+    pub sleeves: Option<f64>,
+    pub color: Option<Color>,
+    pub trim: Option<Color>,
+    pub triangles: Option<i64>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for CharacterDressFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("outfit", &self.outfit);
+        out.optional("pieces", &self.pieces);
+        out.optional("takeOff", &self.take_off);
+        out.optional("looseness", &self.looseness);
+        out.optional("length", &self.length);
+        out.optional("sleeves", &self.sleeves);
+        out.optional("color", &self.color);
+        out.optional("trim", &self.trim);
+        out.optional("triangles", &self.triangles);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What character.dress returns.
+#[derive(Clone, Debug)]
+pub struct CharacterDressResult {
+    pub pieces: Vec<Json>,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterDressResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterDressResult {
+            pieces: needed(json, "pieces")?,
+            triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
 /// The fields of character.moves.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterMovesFields<'a> {
@@ -3285,6 +3364,16 @@ impl Scene {
     /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
+    }
+
+    /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
+    pub fn character_blink(&self, fields: CharacterBlinkFields) -> Result<CharacterBlinkResult> {
+        self.command("character.blink", &fields)
+    }
+
+    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+    pub fn character_dress(&self, fields: CharacterDressFields) -> Result<CharacterDressResult> {
+        self.command("character.dress", &fields)
     }
 
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.

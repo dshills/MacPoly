@@ -3503,7 +3503,7 @@ fragment float4 pbr_fragment_instanced(
     float3 Lo = float3(0.0f);
 
     // Baked light takes the place of every lamp and the sky, as it does in a game. Glass has none.
-    bool baked = (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
+    bool baked = !kPlainSurface && (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
     if (baked) {
         Lo = baseColor.rgb * sampleSurfaceMap(bakedLightTex, bakedLightSampler, in.lightUV, maps.light, tiles).rgb * as_type<float>(maps.light.y);
     }

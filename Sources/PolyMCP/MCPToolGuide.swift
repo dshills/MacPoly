@@ -94,6 +94,7 @@ enum MCPToolGuide {
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe"],
+        "character_dress": ["clothes", "clothing", "outfit", "dress", "wear", "shirt", "jacket", "coat", "trousers", "pants", "jeans", "boots", "shoes", "hat", "costume", "garment", "undress"],
         "character_gun": ["gun", "rifle", "pistol", "handgun", "shoot", "shooter", "fire", "reload", "magazine", "slide", "bolt", "aim", "weapon", "soldier"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
         "move_transfer": ["retarget", "retargeting", "mocap", "motion", "capture", "bvh", "mixamo", "video", "movie", "mp4", "film", "another", "skeleton", "armature", "copy", "animation", "transfer", "clip"],
@@ -108,6 +109,7 @@ enum MCPToolGuide {
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
+        "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
@@ -198,8 +200,9 @@ enum MCPToolGuide {
             }
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
-        case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "game_asset_set", "game_asset_check", "game_asset_hollow": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_dress": return "Dressing \(settings["character"]?.stringValue ?? "a character")"
         case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
         case "character_gun": return "Giving \(settings["skeleton"]?.stringValue ?? "a character") a \(settings["gun"]?.stringValue ?? "gun")"
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"

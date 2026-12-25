@@ -71,7 +71,7 @@ extension RigidWorld {
         }
     }
 
-    private func lump(_ members: [Int]) -> RigidLump? {
+    func lump(_ members: [Int]) -> RigidLump? {
         var lump = RigidLump(members: members, properties: properties[members[0]])
         var momentum = SIMD3<Double>.zero, linear = 0.0, angular = 0.0
         for i in members {
@@ -154,7 +154,7 @@ extension RigidWorld {
 
     /// Spreads what acted on the pieces of a lump over its bonds, as in a block that gives a little everywhere: a bond is
     /// as stiff as its area is large, so that a splinter does not have to carry the weight of the whole.
-    private mutating func spread(_ loads: RigidLumpLoads, over lump: RigidLump, _ bonds: [Int], _ starts: [PhysicsPose], _ dt: Double) {
+    mutating func spread(_ loads: RigidLumpLoads, over lump: RigidLump, _ bonds: [Int], _ starts: [PhysicsPose], _ dt: Double) {
         let members = lump.members, count = members.count
         var place = [Int: Int](minimumCapacity: count)
         for (k, i) in members.enumerated() { place[i] = k }

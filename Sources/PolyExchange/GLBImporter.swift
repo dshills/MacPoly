@@ -2450,7 +2450,7 @@ public enum GLBImporter {
         var crossing = Set<String>(), limited = Set<String>()
         // One rate for the whole file if possible, so that all moves sit on one timeline.
         let clipTimes = try options.defaultFPS == nil ? rawAnims.map { try GLBFrameRate.times($0, reader.readScalars) } : []
-        let common = options.defaultFPS ?? GLBFrameRate.find(clipTimes.flatMap { $0 })
+        let common = options.defaultFPS ?? GLBFrameRate.find(clipTimes.flatMap { $0 }, project: options.projectFPS)
 
         func deduplicateKeyframes(_ keyframes: [Keyframe]) -> [Keyframe] {
             var dedupedKeys: [Keyframe] = []
@@ -2478,7 +2478,8 @@ public enum GLBImporter {
                 throw ExchangeError.invalidInput("glTF animation '\(clipName)' missing channels or samplers.")
             }
 
-            let fps = common ?? GLBFrameRate.find(clipTimes[animIdx]) ?? 24
+            let fps = options.defaultFPS ?? GLBFrameRate.noted(animObj) ?? common
+                ?? GLBFrameRate.find(clipTimes[animIdx], project: options.projectFPS) ?? options.projectFPS ?? 24
             var tracks: [AnimationTrack] = []
             var maxSampleSeconds: Double = 0.0
 

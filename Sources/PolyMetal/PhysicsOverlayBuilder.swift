@@ -41,7 +41,7 @@ public final class PhysicsOverlayBuilder {
         guard selection.mode != .sculpt else { return nil }
         let isObjectMode = selection.mode == .object
         let taking = selection.selectedObjectIDs.filter {
-            snapshot.objects[$0]?.physics?.isEnabled == true && snapshot.effectiveViewportVisible(objectID: $0)
+            snapshot.objects[$0].map { Self.physics(of: $0) != nil } == true && snapshot.effectiveViewportVisible(objectID: $0)
         }
         let hasJoints = isObjectMode && snapshot.physics?.joints.isEmpty == false
         if !entries.isEmpty { entries = entries.filter { taking.contains($0.key) } }
@@ -55,7 +55,7 @@ public final class PhysicsOverlayBuilder {
             for instance in packet.instances where wanted.contains(instance.objectID) { meshes[instance.objectID] = packet.meshes[instance.contentKey] }
         }
         for id in taking {
-            guard let object = snapshot.objects[id], let physics = object.physics, let world = packet.worldMatrices[id] else { continue }
+            guard let object = snapshot.objects[id], let physics = Self.physics(of: object), let world = packet.worldMatrices[id] else { continue }
             if physics.isDeformable {
                 state.addPins(pinnedPoints(of: object, physics.fabric, world: world, snapshot: snapshot, packet: packet, mesh: meshes[id]), view: view, style: style)
             } else if isObjectMode, let outline = outline(of: object, physics, world: world, snapshot: snapshot, meshes: meshes),
@@ -74,6 +74,12 @@ public final class PhysicsOverlayBuilder {
                                   changedJoint: changedJoint, view: view, style: style) { state.add(symbol) }
         }
         return state.isEmpty ? nil : state
+    }
+
+    /// Collision for game engines shows the same way on objects without physics of their own.
+    private static func physics(of object: SceneObject) -> ObjectPhysics? {
+        if let physics = object.physics, physics.isEnabled { return physics }
+        return object.gameAsset?.collisions.isEmpty == false ? ObjectPhysics(kind: .obstacle, shape: .gameAsset) : nil
     }
 
     // MARK: - Joints

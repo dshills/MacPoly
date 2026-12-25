@@ -191,7 +191,7 @@ struct RigidWorld: Sendable {
     private func clearance(_ a: Int, _ b: Int) -> Double { min(0.005, 0.02 * min(properties[a].thickness, properties[b].thickness)) }
 
     /// Takes the fields for the next step. `sample` tells how the air moves and what else pushes at a place.
-    /// A body that came to rest wakes when its force changes. One that waits for a touch does not.
+    /// A body that came to rest wakes when its force changes. One that waits for a touch wakes when the force moves it.
     mutating func feel(_ sample: (SIMD3<Double>) -> (air: SIMD3<Double>, push: SIMD3<Double>)) {
         var exposed = bodies.indices.map { index -> Double in
             guard properties[index].inverseMass > 0 else { return 0 }
@@ -214,10 +214,16 @@ struct RigidWorld: Sendable {
             let drag = 0.6 * simd_length(found.air) * max(exposed[index], 0) * properties[index].inverseMass
             return RigidForce(push: found.push, air: found.air + wind, drag: drag)
         }
+        let isChanged = bodies.indices.map { properties[$0].inverseMass > 0 && simd_distance(forces[$0].pull, felt[$0]) > 0.05 }
+        let moved = Set(movedByFields(isWaiting, changed: isChanged))
         for index in bodies.indices where properties[index].inverseMass > 0 {
             let pull = forces[index].pull
             if current[index].isAsleep {
-                guard !isWaiting[index], simd_distance(pull, felt[index]) > 0.05 else { continue }
+                guard isWaiting[index] ? moved.contains(index) : isChanged[index] else {
+                    // Too weak. It is looked at again when the force changes.
+                    if isChanged[index] { felt[index] = pull }
+                    continue
+                }
                 current[index].isAsleep = false
                 stillTime[index] = 0
             }
@@ -407,7 +413,7 @@ struct RigidWorld: Sendable {
         return lumps.isEmpty ? [] : current.indices.filter { current[$0].isAsleep && properties[$0].inverseMass > 0 && lumps.contains(lumpOf[$0]) }
     }
 
-    private func isOverloaded(_ joint: RigidJointState, _ dt: Double) -> Bool {
+    func isOverloaded(_ joint: RigidJointState, _ dt: Double) -> Bool {
         joint.settings.breakForce.map { joint.load(current) / dt > $0 } ?? false
     }
 
