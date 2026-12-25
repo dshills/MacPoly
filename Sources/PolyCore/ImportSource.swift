@@ -1,0 +1,66 @@
+import Foundation
+
+/// Where an imported object came from and how it looked then, so that a changed file can replace it.
+public struct ImportSource: Codable, Hashable, Sendable {
+    /// The name of the file, without its folder. Projects travel, and folders say more than people want to share.
+    public var file: String
+    /// Tells apart two files of the same name. Made from the whole path, which cannot be read back.
+    public var place: String
+    /// The object in that file: its name after the names of its parents.
+    public var part: String
+    /// The mesh as it came in. Nil on objects without one.
+    public var mesh: String?
+    /// The names of its materials in the file, one for each slot.
+    public var materials: [String]
+    public var transform: Transform
+
+    public static let maximumText = 1024, maximumSlots = 256
+
+    public init(file: String, place: String, part: String, mesh: String? = nil, materials: [String] = [], transform: Transform = .identity) {
+        self.file = String(file.suffix(Self.maximumText))
+        self.place = place
+        self.part = String(part.suffix(Self.maximumText))
+        self.mesh = mesh
+        self.materials = materials.prefix(Self.maximumSlots).map { String($0.prefix(Self.maximumText)) }
+        self.transform = transform
+    }
+
+    /// Why this cannot be stored, in one sentence.
+    public var problem: String? {
+        let texts = [file, place, part, mesh ?? ""] + materials
+        return texts.allSatisfy { $0.count <= Self.maximumText } && materials.count <= Self.maximumSlots
+            && transform.translation.isFinite && transform.rotation.isFinite && transform.scale.isFinite ? nil : "The note about the imported file is out of range."
+    }
+
+    public static func place(of url: URL) -> String {
+        String(ImageResource.computeSHA256Hex(Data(url.standardizedFileURL.resolvingSymlinksInPath().path.utf8)).prefix(32))
+    }
+
+    /// The object's own name, without its parents.
+    var leaf: String { part.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? part }
+}
+
+public extension DocumentSnapshot {
+    /// The scene of a file that was just read, with every object knowing where it came from.
+    func rememberingImport(of url: URL) -> DocumentSnapshot {
+        var next = self, used = [String: Int]()
+        let file = url.lastPathComponent, place = ImportSource.place(of: url)
+        for id in objectOrder {
+            guard let object = objects[id] else { continue }
+            var names = [object.name], parent = object.parentID, steps = 0
+            while let up = parent.flatMap({ objects[$0] }), steps < 256 {
+                names.append(up.name)
+                parent = up.parentID
+                steps += 1
+            }
+            // A slash inside a name would look like another parent.
+            var part = names.reversed().map { $0.replacingOccurrences(of: "/", with: "∕") }.joined(separator: "/")
+            used[part, default: 0] += 1
+            if let count = used[part], count > 1 { part += " (\(count))" }
+            let data = object.kind.meshData
+            next.objects[id]?.importSource = ImportSource(file: file, place: place, part: part, mesh: data.flatMap { meshes[$0.meshID]?.contentHashHex },
+                                                          materials: data?.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" } ?? [], transform: object.transform)
+        }
+        return next
+    }
+}

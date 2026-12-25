@@ -709,7 +709,8 @@ public enum DocumentReducer {
                         particles: src.particles?.remapping(oldToNewObject),
                         forceField: src.forceField,
                         hair: src.hair,
-                        garment: src.garment
+                        garment: src.garment,
+                        importSource: src.importSource
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.

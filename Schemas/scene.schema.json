@@ -1780,6 +1780,19 @@
         "source": { "description": "Identifies the shape, UVs and originals that the images were made from.", "type": "string", "maxLength": 128 }
       }
     },
+    "importSource": {
+      "description": "The file that an object came from and how it looked then, so that a changed file can replace it.",
+      "type": "object",
+      "required": ["file", "place", "part", "materials", "transform"],
+      "properties": {
+        "file": { "description": "The name of the file, without its folder.", "type": "string", "maxLength": 1024 },
+        "place": { "description": "Tells apart files of the same name. Made from the path, which cannot be read back.", "type": "string", "maxLength": 1024 },
+        "part": { "description": "The object in that file: its name after the names of its parents.", "type": "string", "maxLength": 1024 },
+        "mesh": { "description": "Hash of the mesh as it came in. Missing on objects without one.", "type": "string", "maxLength": 1024 },
+        "materials": { "description": "Names of its materials in the file, one for each slot.", "type": "array", "maxItems": 256, "items": { "type": "string", "maxLength": 1024 } },
+        "transform": { "description": "Its place in the file.", "type": "object" }
+      }
+    },
     "surfaceWearLayer": {
       "type": "object",
       "required": ["amount", "width", "breakup", "color"],
@@ -2182,6 +2195,7 @@
         "geometryGraph": { "$ref": "#/$defs/geometryGraph" },
         "gameAsset": { "$ref": "#/$defs/gameAsset" },
         "surfaceWear": { "$ref": "#/$defs/surfaceWear" },
+        "importSource": { "$ref": "#/$defs/importSource" },
         "physics": { "$ref": "#/$defs/objectPhysics" },
         "particles": { "$ref": "#/$defs/particleEmitter" },
         "forceField": { "$ref": "#/$defs/forceField" },
