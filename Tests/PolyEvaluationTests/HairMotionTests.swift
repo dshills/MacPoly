@@ -74,4 +74,90 @@ final class HairMotionTests: XCTestCase {
         XCTAssertTrue(try clip("Hero Jump", after).tracks.contains(where: \.isSwing))
         XCTAssertEqual(try clip("Hero Idle", after), idle)
     }
+
+    /// How far each part of a chain is from an obstacle, the first part left out, because the head holds it.
+    private func gaps(_ points: [SIMD3<Double>], _ a: SIMD3<Double>, _ b: SIMD3<Double>) -> [Double] {
+        points.dropFirst().map { point in
+            let way = b - a, t = min(1, max(0, simd_dot(point - a, way) / max(simd_length_squared(way), 1e-18)))
+            return simd_distance(point, a + way * t)
+        }
+    }
+
+    func testHairSettlesOutsideTheBodyInATiltedPose() throws {
+        let (start, id, rigID) = try hero([.idle]), made = try start.drawnHairCommand(.twinBraids, on: id)
+        let scene = try run(HairMotion.adding(to: made.command, of: rigID, in: start), start), rig = try XCTUnwrap(scene.skeletons[rigID]), hanging = try XCTUnwrap(scene.hangingHair(on: rigID))
+        XCTAssertTrue(hanging.bones.allSatisfy { rig.poseOverrides[$0] == nil }, "At rest the hair keeps its form")
+        let head = try XCTUnwrap(rig.joints.first { $0.id == hanging.head }), rest = rig.restWorldMatrices()
+        let layers = try XCTUnwrap(scene.objects[hanging.hair]?.hair?.layers), braids = hanging.chains.filter { chain in layers.first { $0.id == chain.layer }?.kind == .braid }
+        XCTAssertEqual(braids.count, 2)
+        var sunk = 0.0
+        for (axis, angle) in [(SIMD3<Double>(0, 0, 1), 25.0), ([0, 0, 1], -25), ([1, 0, 0], 25)] {
+            var place = head.restLocalTransform
+            place.rotation = place.rotation * Quatd(axis: axis, angleDegrees: angle)
+            let pose = DocumentCommand.poseJoint(skeletonID: rigID, jointID: head.id, transform: place), stiff = try run(pose, scene), command = HairMotion.settling(pose, in: scene), soft = try run(command, scene)
+            let posed = try XCTUnwrap(soft.skeletons[rigID])
+            XCTAssertEqual(posed.poseOverrides[head.id], stiff.skeletons[rigID]?.poseOverrides[head.id])
+            XCTAssertTrue(Set(posed.poseOverrides.keys).subtracting([head.id]).isSubset(of: hanging.bones), "Only hair moves with it")
+            func worlds(_ scene: DocumentSnapshot) throws -> [JointID: simd_double4x4] { SkinningEvaluator.evaluateSkeleton(try XCTUnwrap(scene.skeletons[rigID]), inOwnSpace: true).jointWorldMatrices }
+            let free = try worlds(soft), rigid = try worlds(stiff)
+            for chain in braids {
+                func points(_ worlds: [JointID: simd_double4x4]) throws -> [SIMD3<Double>] {
+                    let last = try XCTUnwrap(chain.bones.last)
+                    return try chain.bones.map { try XCTUnwrap(worlds[$0.id]).transformPoint(.zero) } + [try XCTUnwrap(worlds[last.id]).transformPoint([0, last.boneLength, 0])]
+                }
+                for thing in hanging.obstacles {
+                    let undo = try XCTUnwrap(rest[thing.bone]).inverse, a = undo.transformPoint(thing.a), b = undo.transformPoint(thing.b)
+                    func all(_ worlds: [JointID: simd_double4x4]) throws -> [Double] { let world = try XCTUnwrap(worlds[thing.bone]); return gaps(try points(worlds), world.transformPoint(a), world.transformPoint(b)) }
+                    // No nearer than at rest, or than the shape itself where the braid was farther away.
+                    let allowed = gaps(chain.points, thing.a, thing.b).map { min($0, thing.radius + chain.room) }
+                    for (now, least) in zip(try all(free), allowed) { XCTAssertGreaterThan(now, least - 0.004, "\(axis) \(angle)") }
+                    for (now, least) in zip(try all(rigid), allowed) { sunk = max(sunk, least - now) }
+                }
+            }
+            // One undo, and a second look finds nothing left to do.
+            XCTAssertNil(try soft.settlingHair(on: rigID, from: soft))
+            XCTAssertEqual(try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().inversePatch.previousSnapshot.semanticHash(), scene.semanticHash())
+            // Back at rest the hair is as it was.
+            let back = DocumentCommand.poseJoint(skeletonID: rigID, jointID: head.id, transform: head.restLocalTransform)
+            let again = try run(HairMotion.settling(back, in: soft), soft)
+            XCTAssertTrue(hanging.bones.allSatisfy { again.skeletons[rigID]?.poseOverrides[$0] == nil })
+        }
+        XCTAssertGreaterThan(sunk, 0.01, "Without settling a braid sinks into the body")
+    }
+
+    func testAStrandPosedByHandStaysWhenThePoseChanges() throws {
+        let (start, id, rigID) = try hero([.idle]), made = try start.drawnHairCommand(.twinBraids, on: id)
+        var scene = try run(HairMotion.adding(to: made.command, of: rigID, in: start), start)
+        let hanging = try XCTUnwrap(scene.hangingHair(on: rigID)), bone = try XCTUnwrap(hanging.chains.first?.bones.first), head = try XCTUnwrap(scene.skeletons[rigID]?.joints.first { $0.id == hanging.head })
+        var own = bone.restLocalTransform
+        own.rotation = own.rotation * Quatd(axis: [1, 0, 0], angleDegrees: 12)
+        scene = try run(HairMotion.settling(.poseJoint(skeletonID: rigID, jointID: bone.id, transform: own), in: scene), scene)
+        let kept = try XCTUnwrap(scene.skeletons[rigID]?.poseOverrides[bone.id])
+        XCTAssertLessThan(kept.rotation.angularDistanceRadians(to: own.rotation), 1e-6)
+        var tilt = head.restLocalTransform
+        tilt.rotation = tilt.rotation * Quatd(axis: [0, 0, 1], angleDegrees: 25)
+        scene = try run(HairMotion.settling(.poseJoint(skeletonID: rigID, jointID: head.id, transform: tilt), in: scene), scene)
+        XCTAssertEqual(scene.skeletons[rigID]?.poseOverrides[bone.id], kept)
+        XCTAssertTrue(hanging.chains.dropFirst().contains { $0.bones.contains { scene.skeletons[rigID]?.poseOverrides[$0.id] != nil } })
+    }
+
+    func testWhatAFigureWearsKeepsHairAway() throws {
+        let (start, id, rigID) = try hero([.idle]), made = try start.drawnHairCommand(.twinBraids, on: id)
+        var scene = try run(made.command, start)
+        let bare = try XCTUnwrap(scene.hangingHair(on: rigID)).obstacles, body = try XCTUnwrap(scene.objects[id]), data = try XCTUnwrap(body.kind.meshData), rig = try XCTUnwrap(scene.skeletons[rigID]), chest = try HumanBones(rig).chest
+        let number = UInt16(try XCTUnwrap(rig.joints.firstIndex { $0.id == chest }))
+        // A wide coat: the points of the body that follow the chest, a third farther out.
+        var binding = try XCTUnwrap(data.skinBinding), coatData = data
+        binding.vertexWeights = binding.vertexWeights.filter { $0.value.jointIndices[0] == number && $0.value.weights[0] > 0.5 }
+        coatData.skinBinding = binding
+        var coat = SceneObject(name: "Coat", collectionID: body.collectionID, transform: body.transform, kind: .mesh(coatData))
+        coat.transform.scale *= [1.33, 1, 1.33]
+        scene.objects[coat.id] = coat
+        scene.objectOrder.append(coat.id)
+        let dressed = try XCTUnwrap(scene.hangingHair(on: rigID))
+        XCTAssertEqual(dressed.wearer, id)
+        XCTAssertTrue(zip(bare, dressed.obstacles).contains { $1.radius > $0.radius * 1.03 })
+        scene.objects[coat.id]?.viewportVisible = false
+        XCTAssertEqual(try scene.hangingHair(on: rigID)?.obstacles, bare, "Hidden clothes do not count")
+    }
 }

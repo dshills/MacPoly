@@ -16,7 +16,7 @@ public struct HangingHair: Sendable {
 public extension DocumentSnapshot {
     /// The hair that swings on this armature, or nil. Only one piece of hair on a figure has bones.
     func hangingHair(on id: SkeletonID) throws -> HangingHair? {
-        guard let rig = skeletons[id], let wearer = wearer(following: id), let figure = objects[wearer]?.kind.meshData, let mesh = meshes[figure.meshID] else { return nil }
+        guard let rig = skeletons[id], let wearer = wearer(following: id), let figure = objects[wearer]?.kind.meshData, meshes[figure.meshID] != nil else { return nil }
         for hair in hair(on: wearer) {
             guard let style = objects[hair]?.hair, let swing = style.moving, let layers = style.layers, let binding = objects[hair]?.kind.meshData?.skinBinding else { continue }
             let body = try HumanBones(rig), world = matrix(of: wearer, asSeenBy: rig), place = world * (try hairHead(of: wearer)).place
@@ -31,10 +31,24 @@ public extension DocumentSnapshot {
             }
             let numbers = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, UInt16(clamping: $0)) }), mine = Set(chains.flatMap { $0.bones.compactMap { numbers[$0.id] } })
             guard binding.vertexWeights.values.contains(where: { pull in (0..<4).contains { pull.weights[$0] > 0 && mine.contains(pull.jointIndices[$0]) } }) else { continue }
-            let skin = mesh.vertices.map { world.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }
-            return HangingHair(hair: hair, wearer: wearer, swing: swing, chains: chains, head: body.head, obstacles: HairSwing.obstacles(body, place: place, skin: skin))
+            return HangingHair(hair: hair, wearer: wearer, swing: swing, chains: chains, head: body.head, obstacles: HairSwing.obstacles(body, place: place, skin: solidPoints(on: rig, body)))
         }
         return nil
+    }
+
+    /// The points at rest of all that hair must stay out of: the figure and what it wears, but no other hair and nothing held in a hand.
+    private func solidPoints(on rig: SkeletonResource, _ body: HumanBones) -> [SIMD3<Double>] {
+        var held = Set([body.left.hand, body.right.hand])
+        while case let more = rig.joints.filter({ $0.parentJointID.map(held.contains) ?? false && !held.contains($0.id) }), !more.isEmpty { held.formUnion(more.map(\.id)) }
+        let numbers = Set(rig.joints.indices.filter { held.contains(rig.joints[$0].id) }.map { UInt16(clamping: $0) })
+        return objectOrder.flatMap { id -> [SIMD3<Double>] in
+            guard let object = objects[id], object.viewportVisible, object.hair == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = meshes[data.meshID] else { return [] }
+            let world = matrix(of: id, asSeenBy: rig)
+            return mesh.vertices.compactMap { vertex in
+                if let pull = skin.vertexWeights[vertex.id], (0..<4).reduce(0, { $0 + (numbers.contains(pull.jointIndices[$1]) ? Double(pull.weights[$1]) : 0) }) > 0.5 { return nil }
+                return world.transformPoint(SIMD3<Double>(pgVec3d: vertex.position))
+            }
+        }
     }
 
     /// Everything from this scene to another one as one change. It runs once, on this scene.
