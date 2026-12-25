@@ -2483,6 +2483,7 @@ typedef struct {
     const char *collision; /* JSON. Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
     mp_number hide_below; /* Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
     const char *levels; /* JSON. LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
+    mp_integer screen_pixels; /* How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080. */
 } mp_tool_game_asset_set_settings;
 /* Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
 static inline mp_tool_reply mp_tool_game_asset_set(mp_scene *scene, mp_tool_game_asset_set_settings settings) {
@@ -2491,7 +2492,18 @@ static inline mp_tool_reply mp_tool_game_asset_set(mp_scene *scene, mp_tool_game
     mp_set_json(&w, "collision", settings.collision);
     mp_set_number(&w, "hideBelow", settings.hide_below);
     mp_set_json(&w, "levels", settings.levels);
+    mp_set_integer(&w, "screenPixels", settings.screen_pixels);
     return mp_tool(scene, "game_asset_set", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts objects; /* Required. Mesh objects whose images to bring down, each with everything below it. */
+} mp_tool_game_asset_textures_settings;
+/* Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step. */
+static inline mp_tool_reply mp_tool_game_asset_textures(mp_scene *scene, mp_tool_game_asset_textures_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "game_asset_textures", mp_end(&w));
 }
 
 typedef struct {
@@ -2500,7 +2512,7 @@ typedef struct {
     const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
     mp_texts objects; /* Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked. */
 } mp_tool_game_asset_check_settings;
-/* Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
+/* Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
 static inline mp_tool_reply mp_tool_game_asset_check(mp_scene *scene, mp_tool_game_asset_check_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "clips", settings.clips);

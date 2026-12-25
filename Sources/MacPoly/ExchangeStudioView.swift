@@ -61,7 +61,7 @@ struct ExchangeStudioView: View {
         return engine
     }
     private var showsEngine: Bool {
-        direction == .write && !GameAssetConvention.supported(by: format).isEmpty && snapshot.objects.values.contains { $0.gameAsset != nil }
+        direction == .write && !GameAssetConvention.supported(by: format).isEmpty && snapshot.objects.values.contains { $0.gameAsset?.hasParts == true }
     }
     private var joinsColors: Bool { joins && canJoin }
     private var canJoin: Bool { direction == .write && !GameAssetConvention.supported(by: format).isEmpty }

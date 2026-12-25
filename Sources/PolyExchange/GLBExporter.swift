@@ -193,7 +193,7 @@ public enum GLBExporter {
         let evaluator = options.evaluator ?? SceneEvaluator()
         let convention = options.gameAssets ?? .gltf
         var scopeIDs = scope(snapshot, options)
-        let owners = scopeIDs.filter { snapshot.objects[$0]?.gameAsset != nil && snapshot.effectiveRenderVisible(objectID: $0) }
+        let owners = scopeIDs.filter { snapshot.objects[$0]?.gameAsset?.hasParts == true && snapshot.effectiveRenderVisible(objectID: $0) }
         let gameAssets = owners.isEmpty ? nil : GameAssetRealization(
             snapshot, owners: owners, collisionBesideOwner: convention.placesCollisionBesideOwner, evaluator: evaluator)
         if let gameAssets {

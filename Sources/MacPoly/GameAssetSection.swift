@@ -8,6 +8,7 @@ struct GameAssetSection: View {
     let object: SceneObject
     @State private var busy = false
     @State private var isOutdated = false
+    @State private var budget = TextureBudget()
 
     private var spec: GameAssetSpec { object.gameAsset ?? GameAssetSpec() }
 
@@ -33,11 +34,16 @@ struct GameAssetSection: View {
                           identifier: "macpoly.inspector.gameAsset") {
                 VStack(alignment: .leading, spacing: 10) {
                     levels
+                    if !budget.images.isEmpty {
+                        Divider()
+                        textures
+                    }
                     Divider()
                     collisions
-                    StudioHint("Simpler copies and collision shapes for a game engine. They go into GLB, glTF and FBX files and never change what you see here.")
+                    StudioHint("Simpler copies and collision shapes go into GLB, glTF and FBX files for a game engine. They never change what you see here.")
                 }
                 .disabled(busy || object.locked)
+                .task(id: Moment(object: object.id, revision: editor.snapshot.revision)) { await measureTextures() }
             }
         }
     }
@@ -116,6 +122,88 @@ struct GameAssetSection: View {
 
     private func makeEditable(_ id: UUID) {
         run { snapshot, owner in try GameAssetRealization.editableLevel(id, of: owner, in: snapshot) }
+    }
+
+    // MARK: - Textures
+
+    private var textures: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Textures").foregroundStyle(.secondary)
+                Spacer()
+                Text(Self.memory(budget.memory)).monospacedDigit().foregroundStyle(.secondary)
+                    .help("What the images take in a game's graphics memory, compressed and with their smaller copies")
+            }
+            HStack(spacing: 3) {
+                Text("Closest on screen").foregroundStyle(.secondary).fixedSize()
+                TextField("Closest on screen", value: Binding(get: { spec.screenPixels ?? GameAssetSpec.usualScreenPixels }, set: { value in
+                    let range = GameAssetSpec.screenPixelRange, value = min(max(value, range.lowerBound), range.upperBound)
+                    guard value != spec.screenPixels ?? GameAssetSpec.usualScreenPixels else { return }
+                    edit { $0.screenPixels = value == GameAssetSpec.usualScreenPixels ? nil : value }
+                }), format: .number.grouping(.never))
+                    .textFieldStyle(.roundedBorder).controlSize(.mini).frame(width: 52)
+                    .multilineTextAlignment(.trailing).labelsHidden().accessibilityLabel("Closest on screen, in pixels")
+                    .accessibilityIdentifier("macpoly.inspector.gameAsset.screenPixels")
+                Text("pixels").foregroundStyle(.secondary)
+            }
+            .help("How many pixels the longest side of the object covers when the player is closest to it")
+            if budget.oversized.isEmpty {
+                Text("The images fit this size.").font(.caption2).foregroundStyle(.secondary)
+            } else {
+                tooBig
+            }
+        }
+        .font(.caption)
+    }
+
+    private var tooBig: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Too big for its size on screen", systemImage: "exclamationmark.triangle.fill").fontWeight(.semibold).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(budget.oversized.prefix(4), id: \.id) { image in
+                HStack(spacing: 6) {
+                    Text(image.name).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Text("\(Self.size(image.width, image.height)), needs \(Self.size(image.enoughWidth, image.enoughHeight))")
+                        .monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                }
+            }
+            if budget.oversized.count > 4 { Text("and \(budget.oversized.count - 4) more").foregroundStyle(.secondary) }
+            HStack {
+                Button("Fit to Size", systemImage: "arrow.down.right.and.arrow.up.left") { fitTextures() }
+                    .controlSize(.small)
+                    .help("Makes these images smaller. Objects that share them stay sharp too. One Undo brings them back.")
+                    .accessibilityIdentifier("macpoly.inspector.gameAsset.fitTextures")
+                Spacer(minLength: 0)
+                Text("Saves \(Self.memory(budget.saving))").monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.inspector.gameAsset.tooBig")
+    }
+
+    private static func memory(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .memory)) }
+    private static func size(_ width: Int, _ height: Int) -> String { width == height ? "\(width)" : "\(width) × \(height)" }
+
+    /// Waits for a pause, because measuring evaluates every mesh that shows the images.
+    private func measureTextures() async {
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        let snapshot = editor.snapshot, owner = object.id
+        let found = await Task.detached(priority: .utility) { TextureBudget.find([owner], in: snapshot)[owner] ?? TextureBudget() }.value
+        if !Task.isCancelled { budget = found }
+    }
+
+    private func fitTextures() {
+        run { snapshot, owner in
+            guard let command = try TextureBudget.fitting([owner], in: snapshot) else {
+                throw PolyCoreError.invalidOperation("The images fit the size on screen already.")
+            }
+            return command
+        }
     }
 
     // MARK: - Collision

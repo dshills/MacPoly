@@ -1423,18 +1423,26 @@ class Tools:
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 
-    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None) -> Any:
+    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None, screen_pixels: int | None = None) -> Any:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
 
         objects: Mesh objects to set up alike.
         collision: Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
         hide_below: Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
         levels: LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
+        screen_pixels: How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.
         """
-        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels})
+        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels, "screenPixels": screen_pixels})
+
+    def game_asset_textures(self, *, objects: Sequence[str]) -> Any:
+        """Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.
+
+        objects: Mesh objects whose images to bring down, each with everything below it.
+        """
+        return self._run('game_asset_textures', {"objects": objects})
 
     def game_asset_check(self, *, clips: Sequence[str] | None = None, engine: Literal["gltf", "unreal", "unity", "godot"] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, objects: Sequence[str] | None = None) -> Any:
-        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.

@@ -2035,6 +2035,13 @@ export interface GameAssetSetTool {
   readonly hideBelow?: number;
   /** LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
   readonly levels?: readonly ({ readonly below?: number; readonly keepBorders?: boolean; readonly object?: string; readonly triangles?: number; })[];
+  /** How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080. */
+  readonly screenPixels?: number;
+}
+
+export interface GameAssetTexturesTool {
+  /** Mesh objects whose images to bring down, each with everything below it. */
+  readonly objects: readonly string[];
 }
 
 export interface GameAssetCheckTool {
@@ -7738,7 +7745,12 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
+  /** Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step. */
+  gameAssetTextures(settings: GameAssetTexturesTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_textures", settings);
+  }
+
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }

@@ -11,6 +11,8 @@ Select a mesh and open **Game Asset** in the Object inspector.
 - **Keep Openings Free**, at the top of the collision menu, is for hollow props. It splits the mesh into up to 16 convex hulls that follow it, so that a character can walk through an arch, enter a hut or sit on a chair. It replaces the other shapes. The hulls keep their form when the mesh changes. The section then says **Out of date**, and the round arrow fits them again.
 - Select the object to see its collision as fine lines on the canvas. **Show physics shapes, joints and pins** in the view options hides them.
 
+- **Textures** shows how much graphics memory the images take, compressed and with their smaller copies. **Closest on screen** is how many pixels the longest side of the object covers when the player is closest to it. It starts at 1080. Images with more points than that are listed as **Too big for its size on screen**, and **Fit to Size** brings them down. See [Texture size](#texture-size).
+
 An authored level is placed as if its origin were the owner's origin, so it can stand beside the owner in the scene. A collision object counts where it stands relative to the owner. Meshes used as levels or collision are not exported a second time on their own.
 
 The data is saved in the `.macpoly` package under the `game-assets.v1` feature, which needs MacPoly 1.12 or later to open. Fitted hulls add `hollow-collision.v1`, and shapes that follow their mesh add `following-collision.v1`. Both need 1.17. Packages that do not use it are unchanged. Generated levels are recipes, so they follow later edits of the mesh. Nothing here changes the viewport or renders.
@@ -56,6 +58,19 @@ FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with e
 - An unselected parent is written as an empty transform.
 
 [Importing FBX](OPEN_MORE_FILES.md) reads the hierarchy, materials, skeletons, shape keys and clips. It skips lower levels and collision meshes by name, so a delivered file comes back as its render mesh. GLB import does the same, and also reads lights, skins and motion.
+
+## Texture size
+
+An image with more points than the screen can show costs memory and looks no better. A mug that never gets taller than 200 pixels does not need an image of 2048 points.
+
+- **What it measures.** For each material on the object it compares the points of the image on the surface with the pixels on screen. Repeats and shared sheets count as they are, because it looks at the map and not at the image alone. It measures the parts of the surface that get the fewest points, and only a tenth of the surface may have fewer.
+- **When it speaks.** An image is too big when half of it would still give every pixel a point of its own. So an image that fits is never made blurry.
+- **Shared images** stay as large as the object that needs most. An object without its own setting counts with 1080 pixels.
+- **Fit to Size** halves the images as often as it can, in one undo step. Colors are mixed as light, directions in normal maps keep their length, and cutouts keep their outline. The smaller images are saved as PNG.
+- **Left alone:** painted layers, shader nodes, materials with a real size in meters, images in several UDIM tiles, baked light, the sky, HDR images, an image that serves as color and as normal map at once, and images from a linked library. Each side stays at 16 points or more.
+- It evaluates every object that shows the images, so the numbers follow a moment after an edit.
+
+Agents set the pixels with `screenPixels` in `game_asset_set`, see `textureMB` and `tooBig` in `game_asset_check`, and bring the images down with `game_asset_textures`. The setting is saved under the `screen-size.v1` feature.
 
 ## Join plain colors into one material
 

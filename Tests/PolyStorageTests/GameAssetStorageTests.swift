@@ -77,6 +77,14 @@ final class FittedHullStorageTests: XCTestCase {
         XCTAssertEqual(kept.objects[owner]?.gameAsset, following.objects[owner]?.gameAsset)
         XCTAssertFalse(kept.isReadOnly)
 
+        // The size on screen survives on its own.
+        var sized = scene
+        sized.objects[owner]?.gameAsset = GameAssetSpec(screenPixels: 256)
+        let third = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: third) }
+        XCTAssertEqual(Set(try PackageWriter().write(snapshot: sized, to: third).manifest.requiredFeatures), ["game-assets.v1", "screen-size.v1"])
+        XCTAssertEqual(try PackageReader().read(at: third).snapshot.objects[owner]?.gameAsset?.screenPixels, 256)
+
         let flat: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
         let line: [SIMD3<Double>] = (0..<4).map { SIMD3(Double($0), 0, 0) }
         let many: [SIMD3<Double>] = (0..<65).map { (n: Int) -> SIMD3<Double> in

@@ -209,6 +209,8 @@ An object whose Game Asset collision was fitted with **Keep Openings Free** stor
 
 A box, sphere or capsule that follows its mesh adds the required feature `following-collision.v1`, also with reader 1.17.0. Shapes with a size set by hand, and those from earlier projects, are written as before and keep their size.
 
+A Game Asset with its own value for **Closest on screen** adds the required feature `screen-size.v1`, also with reader 1.17.0. The default of 1080 pixels is not written.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
@@ -277,6 +279,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **403 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **404 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

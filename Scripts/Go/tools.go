@@ -2816,11 +2816,24 @@ type GameAssetSetTool struct {
 	HideBelow *float64 `json:"hideBelow,omitempty"`
 	// LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
 	Levels []GameAssetSetLevels `json:"levels,omitempty"`
+	// How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.
+	ScreenPixels *int `json:"screenPixels,omitempty"`
 }
 
 // GameAssetSet: Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
 func (t Tools) GameAssetSet(settings GameAssetSetTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_set", settings)
+}
+
+// GameAssetTexturesTool holds the settings of Tools.GameAssetTextures.
+type GameAssetTexturesTool struct {
+	// Mesh objects whose images to bring down, each with everything below it.
+	Objects []string `json:"objects"`
+}
+
+// GameAssetTextures: Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.
+func (t Tools) GameAssetTextures(settings GameAssetTexturesTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_textures", settings)
 }
 
 // GameAssetCheckTool holds the settings of Tools.GameAssetCheck.
@@ -2835,7 +2848,7 @@ type GameAssetCheckTool struct {
 	Objects []string `json:"objects,omitempty"`
 }
 
-// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 func (t Tools) GameAssetCheck(settings GameAssetCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_check", settings)
 }

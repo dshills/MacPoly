@@ -7237,6 +7237,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "screenPixels" : {
+            "description" : "How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.",
+            "type" : "integer"
           }
         },
         "required" : [
@@ -7245,6 +7249,27 @@
         "type" : "object"
       },
       "summary" : "Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level."
+    },
+    {
+      "changes" : true,
+      "name" : "game_asset_textures",
+      "settings" : {
+        "properties" : {
+          "objects" : {
+            "description" : "Mesh objects whose images to bring down, each with everything below it.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step."
     },
     {
       "changes" : false,
@@ -7289,7 +7314,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing."
+      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing."
     },
     {
       "changes" : false,

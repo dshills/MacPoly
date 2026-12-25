@@ -54,6 +54,10 @@ Surface patterns such as wood grain, brick or lava are drawn into the images wit
 
 Animated materials are drawn with the values they have at rest.
 
+## Size
+
+A finished set can still be larger than the asset needs. **Game Asset** in the Object inspector says when an image is [too big for its size on screen](PARITY_GAME_ASSETS.md#texture-size) and brings it down in one step.
+
 ## Tools and scripts
 
 * MCP: `texture_set` and `detail_bake`. The older `bake_maps` bakes one map for one pair. It no longer puts curvature or height into the color unless `assignToMaterial` is true.

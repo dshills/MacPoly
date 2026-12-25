@@ -63,6 +63,36 @@ final class GameAssetToolTests: XCTestCase {
         XCTAssertEqual(again["code"]?.stringValue, "FILE_EXISTS")
     }
 
+    func testImagesThatAreTooBigAreNamedAndBroughtDownInOneStep() async throws {
+        let size = 256, pixels = Data((0..<size * size).flatMap { i in [UInt8(i % 256), UInt8(i / size), 80, 255] })
+        let image = ImageResource(name: "Bark", format: .png, width: size, height: size,
+                                  encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: pixels, width: size, height: size).get())
+        try await pack()
+        let rock = try await { try XCTUnwrap($0.objects.values.first { $0.name == "Mossy Rock" }) }(host.readSnapshot())
+        _ = try await host.applyCommand(.applyMaterialTexture(objectID: rock.id, channel: .baseColor, image: image), label: nil)
+        let set = try await call("game_asset_set", #"{"objects":["Mossy Rock"],"screenPixels":16}"#)
+        XCTAssertEqual(set["assets"]?.arrayValue?.first?.objectValue?["screenPixels"]?.intValue, 16)
+        try await call("game_asset_set", #"{"objects":["Mossy Rock"],"screenPixels":5}"#, fails: true)
+
+        let check = try await call("game_asset_check", "{}")
+        let found = try XCTUnwrap(check["assets"]?.arrayValue?.first?.objectValue?["tooBig"]?.arrayValue?.first?.objectValue)
+        XCTAssertEqual(found["image"]?.stringValue, "Bark")
+        XCTAssertTrue((check["warnings"]?.arrayValue ?? []).contains { $0.stringValue?.contains("game_asset_textures") == true })
+        XCTAssertEqual(check["ready"]?.boolValue, true, "it works, it is only heavy")
+
+        let undo = await host.readHistorySummary().undoCount
+        let fit = try await call("game_asset_textures", #"{"objects":["Mossy Rock"]}"#)
+        XCTAssertEqual(fit["changed"]?.boolValue, true)
+        let undoAfter = await host.readHistorySummary().undoCount
+        XCTAssertEqual(undoAfter, undo + 1)
+        let small = await host.readSnapshot().images[image.id]
+        XCTAssertEqual(small.map { Int64($0.width) }, found["enough"]?.arrayValue?.first?.intValue.map(Int64.init))
+        let again = try await call("game_asset_check", "{}")
+        XCTAssertNil(again["assets"]?.arrayValue?.first?.objectValue?["tooBig"])
+        let nothing = try await call("game_asset_textures", #"{"objects":["Mossy Rock"]}"#)
+        XCTAssertEqual(nothing["changed"]?.boolValue, false)
+    }
+
     func testPlainColorsShareOneMaterialOnlyInTheFile() async throws {
         try await call("character_add", #"{"name":"Hero"}"#)
         let before = await host.readSnapshot().semanticHash()
@@ -187,7 +217,7 @@ final class GameAssetToolTests: XCTestCase {
         try await pack()
         let before = await host.readSnapshot().semanticHash()
         for (tool, settings, words) in [
-            ("game_asset_set", #"{"objects":["Barrel"]}"#, "levels, collision or hideBelow"),
+            ("game_asset_set", #"{"objects":["Barrel"]}"#, "levels, collision, hideBelow or screenPixels"),
             ("game_asset_set", #"{"objects":["Barrel"],"levels":[{}]}"#, "Level 1"),
             ("game_asset_set", #"{"objects":["Barrel"],"levels":[{"triangles":0.5,"below":0.2},{"triangles":0.2,"below":0.4}]}"#, "LOD2"),
             ("game_asset_set", #"{"objects":["Barrel"],"collision":[{"shape":"sphere","height":2}]}"#, "no 'height'"),

@@ -46,7 +46,7 @@ public struct GameAssetRealization: Sendable {
     public init(_ source: DocumentSnapshot, owners: Set<ObjectID>, collisionBesideOwner: Bool = false,
                 evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) {
         snapshot = source
-        let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset != nil }
+        let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset?.hasParts == true }
         guard !hosts.isEmpty else { return }
         var needed = Set(hosts)
         for id in hosts { needed.formUnion(source.objects[id]?.gameAsset?.sourceObjectIDs ?? []) }

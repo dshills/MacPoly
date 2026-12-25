@@ -176,7 +176,7 @@ struct BlendSavePlan {
         losses.insert("Blender supplies workspace, environment and render defaults. Only frame dimensions and supported clip timing transfer.")
         if !doc.referencePictures.isEmpty { losses.insert("Reference pictures stay in MacPoly.") }
         if !doc.textBlocks.isEmpty { losses.insert("Text blocks and scripts stay in MacPoly.") }
-        if doc.objects.values.contains(where: { $0.gameAsset != nil }) {
+        if doc.objects.values.contains(where: { $0.gameAsset?.hasParts == true }) {
             losses.insert("Detail levels and collision shapes stay in MacPoly. Export GLB or FBX to deliver them.")
         }
         if doc.objects.values.contains(where: { $0.surfaceWear != nil }) {

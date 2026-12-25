@@ -4706,6 +4706,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_paint_colors": return try await handleColorPaint(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
+            case "game_asset_textures": return try await handleGameAssetTextures(arguments)
             case "game_asset_hollow": return try await handleHollowCollision(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)

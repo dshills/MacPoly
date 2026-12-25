@@ -16,18 +16,27 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
     public var collisions: [CollisionShape]
     /// Which mesh the fitted hulls belong to. They take a while to make, so a change marks them instead of moving them.
     public var hullsFittedTo: String?
+    /// How many pixels the longest side of the object covers on screen at its closest. Its images need no more points than that. Nil means `usualScreenPixels`.
+    public var screenPixels: Int?
 
+    /// As tall as a Full HD screen.
+    public static let usualScreenPixels = 1080
+    public static let screenPixelRange = 16...8192
     public static let maximumLevels = 7
     public static let maximumCollisions = 64
 
-    public init(levels: [DetailLevel] = [], cullCoverage: Double = 0, collisions: [CollisionShape] = [], hullsFittedTo: String? = nil) {
+    public init(levels: [DetailLevel] = [], cullCoverage: Double = 0, collisions: [CollisionShape] = [], hullsFittedTo: String? = nil,
+                screenPixels: Int? = nil) {
         self.levels = levels
         self.cullCoverage = cullCoverage
         self.collisions = collisions
         self.hullsFittedTo = hullsFittedTo
+        self.screenPixels = screenPixels
     }
 
-    public var isEmpty: Bool { levels.isEmpty && collisions.isEmpty }
+    public var isEmpty: Bool { !hasParts && screenPixels == nil }
+    /// Whether there is anything to export beside the object itself.
+    public var hasParts: Bool { !levels.isEmpty || !collisions.isEmpty }
     public var hasFittedHulls: Bool { collisions.contains { $0.geometry.isFittedHull } }
 
     /// True when the mesh changed after the hulls were fitted. Projects from before this was noted say false.
@@ -101,6 +110,9 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
         guard Set(levels.map(\.id)).count == levels.count, Set(collisions.map(\.id)).count == collisions.count else {
             throw fail("Duplicate detail level or collision ID.")
         }
+        guard screenPixels.map(Self.screenPixelRange.contains) ?? true else {
+            throw fail("The largest size on screen must be from \(Self.screenPixelRange.lowerBound) to \(Self.screenPixelRange.upperBound) pixels.")
+        }
         guard cullCoverage.isFinite, (0..<1).contains(cullCoverage) else { throw fail("Culling size must be from 0 to below 1.") }
         guard cullCoverage == 0 || !levels.isEmpty else { throw fail("Add a detail level before setting a culling size.") }
         var previous = 1.0
@@ -119,7 +131,7 @@ public struct GameAssetSpec: Codable, Hashable, Sendable {
             guard id != owner, let source = snapshot.objects[id], source.kind.meshData != nil else {
                 throw fail("Choose another existing mesh object as the source.")
             }
-            guard source.gameAsset == nil else {
+            guard source.gameAsset?.hasParts != true else {
                 throw fail("‘\(source.name)’ has its own detail levels or collision and cannot be a source.")
             }
         }

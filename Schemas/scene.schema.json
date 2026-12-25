@@ -1721,6 +1721,7 @@
         },
         "cullCoverage": { "description": "Fraction of screen height below which nothing is drawn. Zero never culls.", "type": "number", "minimum": 0, "exclusiveMaximum": 1 },
         "hullsFittedTo": { "description": "Fingerprint of the mesh that the fitted hulls belong to. A different one marks them as out of date.", "type": "string" },
+        "screenPixels": { "description": "How many pixels the longest side of the object covers on screen at its closest, which decides how large its images need to be. Omitted for 1080. Requires the screen-size.v1 package feature.", "type": "integer", "minimum": 16, "maximum": 8192 },
         "collisions": {
           "type": "array", "maxItems": 64,
           "items": {

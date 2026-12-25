@@ -74,6 +74,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case cameraOptics = "camera-optics.v1"
     case hollowCollision = "hollow-collision.v1"
     case followingCollision = "following-collision.v1"
+    case screenSize = "screen-size.v1"
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
@@ -88,7 +89,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -155,6 +156,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .hollowCollision: return "Keep the hulls that follow hollow collision shapes."
         case .followingCollision: return "Keep collision shapes that change with their mesh."
+        case .screenSize: return "Keep the largest size on screen of game assets."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .bakedLight: return "Keep light and shadow baked for games."
@@ -232,6 +234,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.collisions.contains(where: \.followsMesh) == true }) { features.append(.followingCollision) }
+        if snapshot.objects.values.contains(where: { $0.gameAsset?.screenPixels != nil }) { features.append(.screenSize) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
