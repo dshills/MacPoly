@@ -1,6 +1,17 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface RigReduceBonesTool {
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** MacPoly picks the bones that show the least until each group is small enough. */
+  readonly limits?: readonly ({ readonly atMost: number; readonly bones: readonly string[]; })[];
+  /** Only say what would happen. Default false. */
+  readonly preview?: boolean;
+  /** Exactly these bones go. */
+  readonly remove?: readonly string[];
+}
+
 export interface CadLinkLoadTool {
   /** Local .cadlink file from MacCad. */
   readonly path: string;
@@ -3693,7 +3704,7 @@ export interface ClipActionTool {
 export interface ClipCreateTool {
   /** Clip name. */
   readonly name: string;
-  /** End frame inclusive (default 47). */
+  /** End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer. */
   readonly endFrame?: number;
   /** Frames per second (1-120, default 24). */
   readonly fps?: number;
@@ -8054,6 +8065,11 @@ export class Tools {
   private readonly session: Session;
   constructor(session: Session) {
     this.session = session;
+  }
+
+  /** Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones. */
+  rigReduceBones(settings: RigReduceBonesTool): Promise<ToolReply> {
+    return this.session.tool("rig_reduce_bones", settings);
   }
 
   /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */

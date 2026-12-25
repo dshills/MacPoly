@@ -144,6 +144,8 @@ public:
     mp_rig_get_weights_result rig_get_weights(mp_rig_get_weights_fields fields) const { auto result = mp_cmd_rig_get_weights(raw, fields); check(raw); return result; }
     /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
     mp_rig_set_weights_result rig_set_weights(mp_rig_set_weights_fields fields) const { auto result = mp_cmd_rig_set_weights(raw, fields); check(raw); return result; }
+    /// Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused.
+    mp_rig_reduce_bones_result rig_reduce_bones(mp_rig_reduce_bones_fields fields) const { auto result = mp_cmd_rig_reduce_bones(raw, fields); check(raw); return result; }
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
     void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
     /// Copies a bone and those below it to the other side.

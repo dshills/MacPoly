@@ -201,7 +201,7 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 ### Rig and pose a character
 
-Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. For a game, take away the bones that nobody will miss. See [Character posing](CHARACTER_POSING.md).
 
 ### Give a character hair
 

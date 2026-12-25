@@ -19,6 +19,8 @@ public:
     mp_scene *raw;
     explicit Tools(const Scene &scene) : raw(scene.raw) {}
 
+    /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+    mp_tool_reply rig_reduce_bones(mp_tool_rig_reduce_bones_settings settings) const { auto reply = mp_tool_rig_reduce_bones(raw, settings); check(raw); return reply; }
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
     mp_tool_reply cad_link_load(mp_tool_cad_link_load_settings settings) const { auto reply = mp_tool_cad_link_load(raw, settings); check(raw); return reply; }
     /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.

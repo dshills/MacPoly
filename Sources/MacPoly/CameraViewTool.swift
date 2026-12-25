@@ -155,7 +155,7 @@ final class CameraViewTool {
             return editor.reportTransientError("This camera has no focus yet. Choose Set Focus and click what should be sharp.")
         }
         // The first key brings its own clip, as it does for objects.
-        let fresh = editor.activeClip == nil ? AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48) : nil
+        let fresh = editor.activeClip == nil ? editor.committedSnapshot.newClip() : nil
         guard case .camera(var data)? = editor.snapshot.objects[id]?.kind, let focus = data.optics.focus,
               let distance = liveDistance(id, in: editor), let key = focusKey(id, distance, in: editor, clip: fresh) else { return }
         // Keys hold a distance, so let go of the object.
