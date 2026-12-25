@@ -58,12 +58,33 @@ final class AnimeFigureTests: XCTestCase {
         XCTAssertTrue(back.materials.values.allSatisfy { $0.anime == nil })
     }
 
+    /// Eyes with painted lights want plain color, and clean skin around them.
+    func testDrawnFaceStaysFlat() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let names = ["Skin", "Hair", "Top", "Eyes", "Eye Whites", "Pupils", "IrisRims", "Glints", "Lashes", "Lines", "Brows", "Lips", "Mouth"]
+        let materials = names.map { MaterialResource(name: "Mia \($0)") }, mesh = MeshHandle.cube()
+        for material in materials { scene.materials[material.id] = material }
+        scene.meshes[mesh.meshID] = mesh
+        let mia = SceneObject(name: "Mia", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: materials.map(\.id))))
+        scene.objects[mia.id] = mia
+        scene.objectOrder.append(mia.id)
+        let drawn = try apply(XCTUnwrap(scene.animeFigureCommand(AnimeFigure(of: [mia.id], in: scene))), scene)
+        func look(_ name: String) throws -> AnimeLook { try XCTUnwrap(drawn.materials.values.first { $0.name == "Mia \(name)" }?.anime) }
+        for name in names.dropFirst(3) { XCTAssertEqual(try look(name), AnimeLook(.flat), name) }
+        XCTAssertEqual(try look("Hair"), AnimeLook(.hair))
+        XCTAssertEqual(try look("Top"), AnimeLook(.cloth))
+        let skin = try look("Skin")
+        XCTAssertEqual([skin.rim, skin.bounce, skin.paper], [0, 0, 0])
+        XCTAssertEqual(skin.receivedShadow, 0.35)
+    }
+
     func testNamesAreReadAsWholeWords() {
         func fits(_ name: String, _ metal: Double = 0) -> AnimeLook.Preset? {
             AnimeFigure.preset(for: MaterialResource(name: name, metallicFactor: metal), on: SceneObject(name: "Thing", collectionID: CollectionID(), kind: .empty))
         }
         XCTAssertEqual(fits("Mia Hair Tie"), .cloth)
         XCTAssertEqual(fits("eyeWhites"), .eyes)
+        XCTAssertEqual(fits("Mia Brows"), .flat)
         XCTAssertEqual(fits("Leather Belt Buckle"), .metal)
         XCTAssertEqual(fits("Chair"), .cloth)
         XCTAssertEqual(fits("Chair", 1), .metal)

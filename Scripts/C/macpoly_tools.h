@@ -597,6 +597,7 @@ typedef struct {
     mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
     mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
     mp_number folds; /* How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
+    mp_number frame; /* How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
     mp_number glow; /* Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
     mp_number gradient; /* A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
     mp_doubles ink_color; /* The color of the lines. Linear red, green and blue, 0 to 1. */
@@ -639,6 +640,7 @@ static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_mate
     mp_set_number(&w, "foldShade", settings.fold_shade);
     mp_set_number(&w, "foldSize", settings.fold_size);
     mp_set_number(&w, "folds", settings.folds);
+    mp_set_number(&w, "frame", settings.frame);
     mp_set_number(&w, "glow", settings.glow);
     mp_set_number(&w, "gradient", settings.gradient);
     mp_set_numbers(&w, "inkColor", settings.ink_color);

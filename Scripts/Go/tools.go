@@ -631,6 +631,8 @@ type MaterialAnimeTool struct {
 	FoldSize *float64 `json:"foldSize,omitempty"`
 	// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
 	Folds *float64 `json:"folds,omitempty"`
+	// How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+	Frame *float64 `json:"frame,omitempty"`
 	// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
 	Glow *float64 `json:"glow,omitempty"`
 	// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.

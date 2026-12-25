@@ -481,6 +481,8 @@ export interface MaterialAnimeTool {
   readonly foldSize?: number;
   /** How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
   readonly folds?: number;
+  /** How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
+  readonly frame?: number;
   /** Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
   readonly glow?: number;
   /** A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
