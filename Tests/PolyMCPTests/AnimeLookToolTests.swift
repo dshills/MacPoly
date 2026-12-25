@@ -61,11 +61,10 @@ final class AnimeLookToolTests: XCTestCase {
         XCTAssertEqual(lace.anime, cloth.anime)
         XCTAssertEqual(now.materials[stitches.id]?.anime, AnimeLook(.flat), "A look that is there stays.")
         XCTAssertNil(now.materials[buckle.id]?.anime)
-        let again = await call("set")
-        XCTAssertFalse("\(again)".contains("alsoDrawn"), "Nothing is left to draw.")
-        _ = try await host.undo()
+        XCTAssertTrue(now.undrawnTrim(of: [cloth.id]).isEmpty, "Nothing is left to draw.")
         _ = try await host.undo()
         let back = await host.readSnapshot()
+        XCTAssertNil(back.materials[cloth.id]?.anime)
         XCTAssertNil(back.materials[lace.id]?.anime, "One undo takes back both.")
     }
 
