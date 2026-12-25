@@ -49,7 +49,7 @@ public enum VideoFile {
         let way = orientation(turn), isTurned = [.left, .right, .leftMirrored, .rightMirrored].contains(way)
         let size = isTurned ? SIMD2(Double(natural.height), Double(natural.width)) : SIMD2(Double(natural.width), Double(natural.height))
         let painter = previews ? CIContext(options: [.cacheIntermediates: false]) : nil, step = max(1 / 15.0, seconds / Double(mostPreviews))
-        var people = PeopleSeen(), small: (part: CGRect, time: Double)?, kept = [VideoTake.Preview](), count = 0, last = -Double.infinity
+        var people = PeopleSeen(), small: (part: CGRect, time: Double)?, trouble = Trouble(), kept = [VideoTake.Preview](), count = 0, last = -Double.infinity
         while true {
             if cancelled() { throw CancellationError() }
             let isDone = try autoreleasepool { () throws -> Bool in
@@ -59,7 +59,7 @@ public enum VideoFile {
                 // Thirty pictures a second tell all there is to a move. More only take longer.
                 guard time - last > 0.85 / 30 else { return false }
                 last = time
-                let body = people.add(try Self.people(pixels, way, size, time, &small))
+                let body = people.add(Self.people(pixels, way, size, time, &small, &trouble))
                 count += 1
                 var preview: VideoTake.Preview?
                 if let painter, kept.last.map({ time - $0.time >= step - 1e-6 }) ?? true {
@@ -73,6 +73,8 @@ public enum VideoFile {
         }
         if reader.status == .failed { throw reader.error ?? ExchangeError.invalidInput("“\(title)” cannot be read to its end.") }
         let seen = people.main
+        // When most pictures fail, the reason is not the person.
+        if let error = trouble.error, trouble.times * 2 >= count, !seen.contains(where: { !$0.body.isEmpty }) { throw error }
         guard !seen.isEmpty else { throw ExchangeError.invalidInput("No person was found in this video. It works best with the whole body in view and not too far away, good light, and clothes that stand out from the room.") }
         return VideoTake(name: url.deletingPathExtension().lastPathComponent, start: from, end: to, rate: pace > 0 ? Double(pace) : 30, size: size, pictures: count, seen: seen, previews: kept, others: people.hasOthers)
     }
@@ -90,26 +92,29 @@ public enum VideoFile {
     /// Enough to look alive, and few enough to keep.
     private static let mostPreviews = 240
 
+    /// The looks at which macOS failed.
+    private struct Trouble {
+        var error: (any Error)?, times = 0
+        mutating func add(_ new: any Error) { error = new; times += 1 }
+    }
+
     /// Everybody in one picture. Usually that is one person, and then nothing is looked at twice.
-    private static func people(_ pixels: CVPixelBuffer, _ way: CGImagePropertyOrientation, _ size: SIMD2<Double>, _ time: Double, _ small: inout (part: CGRect, time: Double)?) throws -> [SeenBody] {
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: way), found = try flat(handler, CGRect(origin: .zero, size: CGSize(width: size.x, height: size.y)))
+    private static func people(_ pixels: CVPixelBuffer, _ way: CGImagePropertyOrientation, _ size: SIMD2<Double>, _ time: Double, _ small: inout (part: CGRect, time: Double)?, _ trouble: inout Trouble) -> [SeenBody] {
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: way), found = flat(handler, &trouble, CGRect(origin: .zero, size: CGSize(width: size.x, height: size.y)))
         // Somebody small in the background is no actor.
         let tall = found.map(PeopleSeen.height), most = tall.max() ?? 0
         let near = found.indices.filter { tall[$0] > most * 0.4 && found[$0].values.filter { $0.trust > 0.2 }.count >= 5 }.sorted { tall[$0] > tall[$1] }.prefix(3).map { found[$0] }
-        // Somebody far away is looked at once more, cut out and larger, or their depth is not found. Whoever was just lost is looked for where they were.
+        let whole = deep(handler, &trouble)
+        // Somebody far away is looked at once more, cut out and larger, when their depth is not found. Whoever was just lost is looked for where they were.
         if near.count == 1, most < size.y * smallest { small = (around(near[0], size), time) } else if near.count > 0 || small.map({ time - $0.time > VideoMotion.longestHole }) ?? false { small = nil }
-        if let part = small?.part, let closer = enlarged(pixels, way, part) {
-            let handler = VNImageRequestHandler(cgImage: closer), deep = VNDetectHumanBodyPose3DRequest()
-            let again = try flat(handler, part).filter { $0.values.filter { $0.trust > 0.2 }.count >= 5 }.max { PeopleSeen.height($0) < PeopleSeen.height($1) }
+        if whole == nil, let part = small?.part, let closer = enlarged(pixels, way, part) {
+            let handler = VNImageRequestHandler(cgImage: closer)
+            let again = flat(handler, &trouble, part).filter { $0.values.filter { $0.trust > 0.2 }.count >= 5 }.max { PeopleSeen.height($0) < PeopleSeen.height($1) }
             if let picture = again ?? near.first {
-                try handler.perform([deep])
                 small = (around(picture, size), time)
-                return [SeenBody(time: time, body: deep.results?.first.map(joints) ?? [:], picture: picture)]
+                return [SeenBody(time: time, body: deep(handler, &trouble).map(joints) ?? [:], picture: picture)]
             }
         }
-        let deep = VNDetectHumanBodyPose3DRequest()
-        try handler.perform([deep])
-        let whole = deep.results?.first
         guard near.count > 1 else {
             guard let whole else { return near.map { SeenBody(time: time, body: [:], picture: $0) } }
             return [SeenBody(time: time, body: joints(whole), picture: near.first ?? found.first ?? [:])]
@@ -122,15 +127,12 @@ public enum VideoFile {
             let far = simd_distance(spot.place, hips) / max(PeopleSeen.height(picture), 1e-9)
             if far < closest { own = i; closest = far }
         } }
-        return try near.enumerated().map { i, picture in
+        return near.enumerated().map { i, picture in
             if i == own, let whole { return SeenBody(time: time, body: joints(whole), picture: picture) }
             let sure = picture.values.filter { $0.trust > 0.2 }.map { $0.place / size }, low = sure.reduce(sure[0]) { simd_min($0, $1) }, high = sure.reduce(sure[0]) { simd_max($0, $1) }
             let room = max((high.x - low.x) * size.x, (high.y - low.y) * size.y) * 0.25 / size, from = simd_clamp(low - room, .zero, .one), to = simd_clamp(high + room, .zero, .one)
-            let deep = VNDetectHumanBodyPose3DRequest()
-            deep.regionOfInterest = CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
-            try handler.perform([deep])
             // Without depth the picture still tells most of it.
-            return SeenBody(time: time, body: deep.results?.first.map(joints) ?? [:], picture: picture)
+            return SeenBody(time: time, body: deep(handler, &trouble, CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)).map(joints) ?? [:], picture: picture)
         }
     }
 
@@ -139,9 +141,10 @@ public enum VideoFile {
     private static let painter = CIContext(options: [.cacheIntermediates: false])
 
     /// The bodies in a picture that shows a part of the whole one. Places are those in the whole picture.
-    private static func flat(_ handler: VNImageRequestHandler, _ part: CGRect) throws -> [[BodyPoint: SeenBody.Spot]] {
+    private static func flat(_ handler: VNImageRequestHandler, _ trouble: inout Trouble, _ part: CGRect) -> [[BodyPoint: SeenBody.Spot]] {
         let flat = VNDetectHumanBodyPoseRequest()
-        try handler.perform([flat])
+        // Now and then macOS stumbles over one picture. That is no reason to give up on the video.
+        do { try handler.perform([flat]) } catch { trouble.add(error); return [] }
         return (flat.results ?? []).map { one in
             var picture = [BodyPoint: SeenBody.Spot]()
             for (point, name) in inPicture {
@@ -150,6 +153,13 @@ public enum VideoFile {
             }
             return picture
         }
+    }
+
+    private static func deep(_ handler: VNImageRequestHandler, _ trouble: inout Trouble, _ region: CGRect? = nil) -> VNHumanBodyPose3DObservation? {
+        let deep = VNDetectHumanBodyPose3DRequest()
+        if let region { deep.regionOfInterest = region }
+        do { try handler.perform([deep]) } catch { trouble.add(error); return nil }
+        return deep.results?.first
     }
 
     /// The part of the picture around a person, with room to move.
