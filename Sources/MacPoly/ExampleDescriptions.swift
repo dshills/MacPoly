@@ -16,7 +16,6 @@ enum ExampleDescriptions {
         "AtlantisBioluminescentTemple": ("Atlantis Temple", "A sunken marble temple with a golden dragon, jellyfish, clownfish and glowing coral"),
         "BoraBoraCoralAtollBungalows": ("Bora Bora Bungalows", "Thatched bungalows on stilts along a wooden pier, above a turquoise lagoon with a sailboat and a green island"),
         "BotanicalConservatory": ("Botanical Garden", "A marble fountain and potted orange trees under a glass dome"),
-        "BreakingUrn": ("Breaking Urn", "A painted clay urn stands on a stone pedestal for a second, then a blast throws its pieces and red dust through a dark hall"),
         "CappadociaSunriseBalloons": ("Balloons at Sunrise", "Colorful hot-air balloons float over the rock towers of Cappadocia and a quiet river"),
         "CelestialHarpObservatory": ("Harp on the Terrace", "A golden harp on a marble terrace by the water, with an observatory and a purple evening sky"),
         "CinematicWatchMacro": ("Watch Close-Up", "A steel wristwatch with a leather strap, so close that you see its gears and jewels"),
@@ -80,7 +79,6 @@ enum ExampleDescriptions {
         "VersaillesCrystalBallroom": ("Palace Room with Fireplace", "A blue and gold room with a chandelier, a marble fireplace, bookshelves, a grand piano and a red rug"),
         "VictorianClocktowerFog": ("London Tram", "A red tram on a wet cobbled street in front of Big Ben on a hazy evening"),
         "VolcanicMayanSanctuary": ("Mayan Pyramid", "A mossy step pyramid between trees and torches, with glowing lava in the cracks of the ground"),
-        "WhirlingLeaves": ("Leaves in the Wind", "Red and golden autumn leaves whirl around an old street lamp in the evening mist, beside an empty bench"),
         "Windmill": ("Turning Windmill", "A small windmill whose four red, white and blue blades turn. Good for a first look at animation")
     ]
 }
