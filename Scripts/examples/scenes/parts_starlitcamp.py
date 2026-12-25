@@ -511,6 +511,7 @@ def light_picture(path):
 MOON = unit((-.80, .42, .30))
 FAR_TOP = .62
 RIDGE_W, RIDGE_H, RIDGE_AZ, RIDGE_ALT = 4096, 620, 72 * RAD, 23 * RAD
+SNOW = .36          # how flat the ground must be to hold snow
 _ridge = {}
 
 
@@ -531,6 +532,12 @@ def ridge_height(x, z):
     return h + k * (15 * (ridged(x / 31, z / 31, 0, 6, 4, .56) - .5) + 4.5 * (ridged(x / 8, z / 8, 0, 4, 14, .6) - .5) + 1.0 * fbm(x * .5, z * .5, 0, 3, 8, .6))
 
 
+def crag(x, z):
+    """Broken rock on the faces of the peaks. Only the painter sees it, so the skyline stays as it is."""
+    bend = 2.2 * noise(x * .11, z * .11, 0, 27)
+    return 3.4 * (ridged(x / 7.5 + .2 * bend, z / 7.5, 0, 5, 24, .62) - .5) + .9 * (ridged(x / 1.9, z / 1.9, 0, 3, 25, .6) - .5)
+
+
 def _ridge_column(i):
     """One upright line of the picture, from the foot up, and the height of the skyline."""
     az = RIDGE_AZ * (2 * (i + .5) / RIDGE_W - 1)
@@ -547,16 +554,25 @@ def _ridge_column(i):
                 r = lerp(last[1], t, q)
                 x, z = sx * r, sz * r
                 y = ridge_height(x, z)
-                n = unit((ridge_height(x - e, z) - ridge_height(x + e, z), 2 * e, ridge_height(x, z - e) - ridge_height(x, z + e)))
+                side = [ridge_height(x + a_, z + b_) for a_, b_ in ((-e, 0), (e, 0), (0, -e), (0, e))]
+                rough = [crag(x + a_, z + b_) for a_, b_ in ((-e, 0), (e, 0), (0, -e), (0, e))]
+                wide = unit((side[0] - side[1], 2 * e, side[2] - side[3]))
+                n = unit((side[0] - side[1] + rough[0] - rough[1], 2 * e, side[2] - side[3] + rough[2] - rough[3]))
                 dark = 0.0
                 for j in range(1, 13):
                     g = 2.4 * j ** 1.36
                     dark = max(dark, (ridge_height(x + MOON[0] * g, z + MOON[2] * g) - y - MOON[1] * g - .3) / (.8 + g * .10))
-                lit = max(0, dot(n, MOON)) * (1 - clamp(dark))
-                white = smoothstep(-.10, .14, (y - 26) / 122 + .62 * (n[1] - .50) + .20 * fbm(x * .07, z * .07, 0, 4, 17) + .10 * noise(x * .5, z * .5, 0, 18))
-                snow = add(mul((.24, .37, .56), lit), mul((.018, .038, .076), .55 + .6 * n[1]))
-                stone = add(mul((.050, .072, .105), lit), mul((.0050, .0105, .0205), .6 + .6 * n[1]))
-                c = mix(stone, snow, white)
+                lit = max(0, .25 * dot(wide, MOON) + .75 * dot(n, MOON)) * (1 - clamp(dark))
+                # Snow lies where the ground is flat enough to hold it and in the gullies, more of it high up. Steep faces are bare, with thin white ledges along the layers.
+                patch, grain = fbm(x * .07, z * .07, 0, 4, 17), noise(x * 1.3, y * 1.3, z * 1.3, 18)
+                layer = y * .16 + .055 * x + 2.6 * fbm(x * .045, y * .045, z * .045, 4, 19)
+                ledge = smoothstep(.20, .02, abs(layer % 1 - .5)) * smoothstep(.02, .40, noise(x * .16, y * .16, z * .16, 20) + .9 * (n[1] - .30))
+                hold = .55 * wide[1] + .45 * n[1] - .055 * sum(rough) / 4 + .20 * patch + .16 * (y / 122 - .35) + .05 * grain
+                white = max(smoothstep(SNOW - .035, SNOW + .035, hold), .45 * ledge * smoothstep(SNOW - .22, SNOW - .04, hold))
+                snow = add(mul((.265, .41, .62), lit ** .85), mul((.018, .038, .076), .55 + .6 * n[1]))
+                tone = 1 + .45 * noise(0, layer * 5.3, 0, 21) + .30 * grain
+                stone = mul(add(mul((.040, .062, .098), lit), mul((.0042, .0098, .0200), .5 + .7 * n[1])), tone)
+                c = mix(stone, mul(snow, 1 + .07 * grain), white)
                 c = mix(c, (.018, .050, .068), .72 * smoothstep(52, 4, y) + .10)          # cold air low down
                 line.append(c)
                 top += step
@@ -575,7 +591,7 @@ def paint_ridge(path):
         a = array_("f", []); a.frombytes(data); columns.append(a)
     rng = random.Random(2)
     rows = [[min(255, int(srgb(clamp(columns[x][3 * (RIDGE_H - 1 - y) + k] / FAR_TOP)) * 255 + rng.random())) for x in range(RIDGE_W) for k in range(3)] for y in range(RIDGE_H)]
-    jpeg(path, RIDGE_W, RIDGE_H, rows, 84)
+    jpeg(path, RIDGE_W, RIDGE_H, rows, 70)
     Path(str(path) + ".json").write_text(json.dumps([h for h, _ in done]))
 
 
@@ -604,15 +620,13 @@ def bank(a): return 112 + 20 * noise(a * 1.7, 0, 0, 5) + 8 * noise(a * 6, 1, 0, 
 
 
 def far_forest():
-    """Dark banks around the lake, and firs that are copied onto them.
-    Slots: 0 bank, 2 to 4 firs, 5 a simple fir for the thick of the wood, 6 places."""
+    """Low banks around the lake and three firs that are copied onto them. Slots: 0 bank, 1 to 3 firs, 4 places."""
     m = Mesh()
     cols = 100
     at = lambda a, out, h: (sin(a) * (bank(a) + out), h, -cos(a) * (bank(a) + out))
-    roll = lambda a: 1 + .55 * noise(a * 5, 0, 0, 9) + .22 * noise(a * 19, 1, 0, 9)
-    m.grid([[at(tau * i / cols, out, h * roll(tau * i / cols)) for i in range(cols)] for out, h in ((0, -.05), (2.0, .9), (30, 3.6), (60, 6.0))], True, 0, True)
+    m.grid([[at(tau * i / cols, out, h * (1 + .7 * noise(tau * i / cols * 5, k, 0, 9))) for i in range(cols)] for k, (out, h) in enumerate(((0, 0), (4, 1.3), (30, 3.0), (60, 4.0)))], True, 0, True)
     places = Mesh()
-    places.grid([[at(tau * i / 72, out, h * roll(tau * i / 72)) for i in range(72)] for out, h in ((.5, .0), (8, 1.2), (30, 3.5), (58, 5.8))], True, 6, True)
+    places.grid([[at(tau * i / 72, out, h) for i in range(72)] for out, h in ((1.0, .1), (9, .9), (34, 2.0))], True, 4, True)
     m.join(places)
     rng = random.Random(12)
     for k in range(3):
@@ -623,18 +637,14 @@ def far_forest():
             turn = rng.random() * tau
             top = m.point((0, y + .10, 0))
             ring = [m.point((cos(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42) * rng.uniform(.8, 1.2), y - .085 * (1.25 - q) * (1 if j % 2 else .3), sin(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42))) for j in range(sides * 2)]
-            for j in range(sides * 2): m.face((top, ring[(j + 1) % (sides * 2)], ring[j]), k + 2)
-    for y, w, tall in ((.02, .17, .42), (.25, .125, .40), (.50, .08, .50)):
-        top = m.point((0, y + tall, 0))
-        ring = [m.point((cos(tau * j / 4 + y * 9) * w, y, sin(tau * j / 4 + y * 9) * w)) for j in range(4)]
-        for j in range(4): m.face((top, ring[(j + 1) % 4], ring[j]), 5)
+            for j in range(sides * 2): m.face((top, ring[(j + 1) % (sides * 2)], ring[j]), k + 1)
     return m
 
 
 def far_rocks():
-    """Rocks that stand in the shallows of the far shore. All in slot 1, for forest_uv."""
+    """Rocks that stand in the shallows of the far shore. All in slot 5, for forest_uv."""
     rng, m = random.Random(8), Mesh()
-    for _ in range(34):                                                  # rocks that stand in the shallows
+    for _ in range(16):                                                  # rocks that stand in the shallows
         a, s = rng.uniform(-1.05, 1.05), rng.choice((.35, .45, .6, .8, 1.1))
         out = bank(a) + rng.uniform(-1.6, 1.0)
         x, z = sin(a) * out, -cos(a) * out
@@ -643,22 +653,21 @@ def far_rocks():
         top = m.point((x + s * rng.uniform(-.2, .2), s * rng.uniform(.8, 1.05), z))
         for j in range(6):
             i = (j + 1) % 6
-            m.face((ring[i], ring[j], high[j]), 1); m.face((ring[i], high[j], high[i]), 1); m.face((high[i], high[j], top), 1)
+            m.face((ring[i], ring[j], high[j]), 5); m.face((ring[i], high[j], high[i]), 5); m.face((high[i], high[j], top), 5)
     return m
 
 
 def forest_uv(p, n, c, slot):
-    if slot == 6: return (.3 + .7 * clamp(1 - 1.1 * (hypot(c[0], c[2]) - bank(atan2(c[0], -c[2]))) / 60)) * (1 if c[2] < -25 else .35) * (.35 + 1.3 * clamp(.5 + noise(atan2(c[0], -c[2]) * 4.5, 2, 0, 3))), 0
+    if slot == 4: return (.3 + .7 * clamp(1 - 2.2 * (hypot(c[0], c[2]) - bank(atan2(c[0], -c[2]))) / 60)) * (1 if c[2] < -25 else .35) * (.35 + 1.3 * clamp(.5 + noise(atan2(c[0], -c[2]) * 4.5, 2, 0, 3))), 0
     lit = max(0, dot(n, MOON))
-    if slot == 1: return clamp(.07 + .26 * lit, .02, .98), .5
-    if slot == 5: return clamp(.05 + .16 * lit, .02, .98), .5
-    if slot: return clamp(.06 + .32 * lit + .08 * smoothstep(.4, .0, p[1]), .02, .98), .5
-    return .03 + .07 * smoothstep(1.0, 5, c[1]), .5
+    if slot == 5: return clamp(.20 + .30 * lit, .02, .98), .5                 # rocks that stand in the mist
+    if slot: return clamp(.10 + .30 * lit + .45 * smoothstep(.75, .0, p[1]), .02, .98), .5
+    return .55, .5
 
 
-def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
-    """A trunk and one ring of boughs, which fir_graph copies up the trunk. Slots: 0 bark, 1 sprays.
-    A bough is a long spray that hangs down at both sides, with smaller sprays below it. Returns the mesh, its picture places and its tones."""
+def fir(seed, height=10.0, tiers=26, boughs=7, wide=.19, lift=.0):
+    """A trunk and one ring of boughs, which fir_graph copies up the trunk. Slots: 0 trunk, 1 the full middle of a bough, 2 its cut-out edge, 3 branches.
+    A bough is a solid branch that carries one large frond and a smaller one below it. Returns the mesh, its picture places and its tones."""
     rng, m, spots, tones = random.Random(seed), Mesh(), {}, {}
     n, k = 13, 10
     rows = []
@@ -670,35 +679,37 @@ def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
     m.grid(rows, True, 0, True)
     if dot(m.normal(m.faces[0]), (rows[0][0][0], 0, rows[0][0][2])) < 0: flipped(m)
     reach = height * wide
-    def sheet(path, side, half, sag, u0=0.0):
-        """A spray along a path. `half` is half of its width and `sag` how far its sides hang down."""
-        grid_, tone = [], rng.uniform(.55, 1.30)
-        for i, p in enumerate(path):
-            u = lerp(u0, .985, i / (len(path) - 1))
-            e = min(.5, spray_edge(u) * 1.06 + .02)
-            row = []
-            for v in (-1, 0, 1):
-                q = add(add(p, mul(side, v * e * 2 * half)), (0, -abs(v) * sag * e * 2 * half, 0))
-                q = (q[0], q[1] + rng.uniform(-1, 1) * .02 * half, q[2])
-                spots[q], tones[q] = (u, .5 + v * e), min(1.0, tone * (.45 + .75 * u) * (1.0 if v else .85))
+    def frond(at, side, long, sag, kind, tone, cuts=(0, .10, .24, .42, .62, .82, 1)):
+        grid_, first = [], len(m.faces)
+        for u in cuts:
+            p, row = at(u), []
+            edge, full = frond_edge(u), frond_full(u)
+            for y in (-edge, -full, 0, full, edge):
+                far_ = abs(y) / .56
+                q = add(p, add(mul(side, y * long / FROND_L * 1.06), (0, -sag * long * .30 * far_ ** 1.35 + rng.uniform(-.012, .012) * long * (y != 0), 0)))
+                spots[q] = u, (kind + .5 + y / FROND_W) / 2
+                tones[q] = min(1.0, tone * (.50 + .60 * u + .12 * far_))
                 row.append(q)
             grid_.append(row)
-        m.grid(grid_, slot=1, flip=True)
+        m.grid(grid_, slot=1, smooth=True, flip=True)
+        for i in range(first, len(m.faces)):
+            if (i - first) % 4 in (0, 3): m.slots[i] = 2
     for b in range(boughs):
-        a = tau * (b + rng.uniform(-.30, .30)) / boughs
-        long, tilt = reach * rng.uniform(.66, 1.12), rng.uniform(-.06, .16) + lift
-        out, side = (cos(a), 0, sin(a)), (-sin(a), 0, cos(a))
+        a = tau * (b + rng.uniform(-.26, .26)) / boughs
+        long, tilt = reach * rng.uniform(.72, 1.12), rng.uniform(-.06, .16) + lift
         up0, sway = rng.uniform(-.16, .16), rng.uniform(-.12, .12)
-        def at(q): return add(add((0, up0 + long * (tilt * q - .58 * q * q + .24 * q ** 4), 0), mul(out, long * q)), mul(side, long * sway * q * q))
-        sheet([at(.04 + .96 * i / 6) for i in range(7)], side, long * .17, rng.uniform(.25, .75), .03)
-        for q in (.20, .36, .52, .68):
-            for sgn in (-1, 1):
-                go = unit(add(add(mul(side, sgn * rng.uniform(.8, 1.1)), mul(out, rng.uniform(.55, .9))), (0, rng.uniform(-.75, -.35), 0)))
-                size, p = long * (.52 - .36 * q) * rng.uniform(.75, 1.25), at(q)
-                across = unit(add(unit(cross(go, (0, 1, 0))), (0, rng.uniform(-.55, .55), 0)))
-                sheet([add(add(p, mul(go, size * h)), (0, -.22 * size * h * h, 0)) for h in (0, .5, 1)], across, size * .22, .35, .08)
+        def path(a, long, up0, tilt, droop):
+            out, side = (cos(a), 0, sin(a)), (-sin(a), 0, cos(a))
+            return (lambda q: add(add((0, up0 + long * (tilt * q - droop * q * q + .24 * q ** 4), 0), mul(out, long * (.03 + .97 * q))), mul(side, long * sway * q * q))), side
+        at, side = path(a, long, up0, tilt, .58)
+        frond(at, side, long, rng.uniform(.45, 1.0), b % 2, rng.uniform(.70, 1.30))
+        m.join(tube([add(at(q), (0, -.012, 0)) for q in (0, .25, .55)], [.021, .014, .006], 3, 3, caps=False))
+        less = long * rng.uniform(.56, .72)
+        at, side = path(a + rng.choice((-1, 1)) * rng.uniform(.28, .50), less, up0 - .10 * long, tilt - .10, .66)
+        frond(at, side, less, rng.uniform(.7, 1.3), 1 - b % 2, rng.uniform(.50, .85), (0, .14, .30, .62, 1))
     def uv(p, n_, c, slot):
-        if slot: return spots.get(p, (.5, .5))
+        if slot in (1, 2): return spots.get(p, (.5, .25))
+        if slot == 3: return p[0] * 2, p[2] * 2
         u, mid = atan2(p[2], p[0]) / tau, atan2(c[2], c[0]) / tau
         return (u + (1 if mid - u > .5 else -1 if u - mid > .5 else 0)) * 2, p[1] / .75
     def color(p, n_):
@@ -707,31 +718,38 @@ def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
     return m, uv, color
 
 
-def fir_graph(s, name, height=10.0, tiers=34, bare=.07):
+def fir_graph(s, name, height=10.0, tiers=24, bare=.07, crown=8):
+    """Copy the ring of boughs up the trunk: `tiers` along all of it, and `crown` small ones between them near the top."""
     link = lambda a, x, b, y: {"do": "connect", "from": a, "fromSocket": x, "to": b, "toSocket": y}
-    steps = [{"do": "add", "kind": "separateGeometry", "name": "Bough Ring", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Bough Ring", "Geometry"),
-             {"do": "add", "kind": "curveLine", "name": "Trunk Line", "settings": {"start": [0, height * bare, 0], "end": [0, height * .985, 0]}},
-             {"do": "add", "kind": "curveToPoints", "name": "Tiers", "settings": {"count": tiers}}, link("Trunk Line", "Curve", "Tiers", "Curve"),
-             {"do": "add", "kind": "instanceOnPoints", "name": "Boughs", "settings": {"alignNormal": False}}, link("Tiers", "Points", "Boughs", "Points"), link("Bough Ring", "Selected", "Boughs", "Instance"),
-             {"do": "add", "kind": "rotateInstances", "name": "Turn", "settings": {"local": True}}, link("Boughs", "Geometry", "Turn", "Geometry"),
-             {"do": "add", "kind": "realizeInstances", "name": "Plain Fir"}, {"do": "add", "kind": "joinGeometry", "name": "Whole Fir"}, link("Bough Ring", "Rest", "Whole Fir", "GeometryA"), link("Turn", "Geometry", "Whole Fir", "GeometryB"),
-             link("Whole Fir", "Geometry", "Plain Fir", "Geometry"), link("Plain Fir", "Geometry", "Group Output", "Geometry")]
-    wire(s, name, steps, [("Bough Ring", slots_between(1, 1)),
-        ("Boughs", program({"t": ("curveParameter",), "one": ("constant", {}, 1.0), "left": ("subtract", {"a": "one", "b": "t"}), "bend": ("constant", {}, .82), "size": ("power", {"a": "left", "b": "bend"}),
-                            "seed": ("constant", {}, 5), "luck": ("random", {"seed": "seed"}), "k": ("constant", {}, .30), "some": ("multiply", {"a": "luck", "b": "k"}), "base": ("constant", {}, .84), "vary": ("add", {"a": "some", "b": "base"}),
-                            "wild": ("multiply", {"a": "size", "b": "vary"}), "tip": ("constant", {}, .035), "all": ("add", {"a": "wild", "b": "tip"})}, scale="all")),
-        ("Turn", program({"seed": ("constant", {}, 9), "luck": ("random", {"seed": "seed"}), "full": ("constant", {}, 360.0), "turn": ("multiply", {"a": "luck", "b": "full"}), "zero": ("constant", {}, 0.0),
-                          "way": ("combine", {"x": "zero", "y": "turn", "z": "zero"})}, rotation="way"))])
+    number = lambda v: ("constant", {}, v)
+    steps = [{"do": "add", "kind": "separateGeometry", "name": "Bough Ring", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Bough Ring", "Geometry")]
+    fields, last = [("Bough Ring", slots_between(1, 3))], ("Bough Ring", "Rest")
+    for k, (part, count, low, high) in enumerate((("", tiers, bare, .985), (" at the Top", crown, .735, .965))):
+        line, spots, copies, turn, whole = (f"{n}{part}" for n in ("Trunk Line", "Tiers", "Boughs", "Turn", "Whole Fir"))
+        steps += [{"do": "add", "kind": "curveLine", "name": line, "settings": {"start": [0, height * low, 0], "end": [0, height * high, 0]}},
+                  {"do": "add", "kind": "curveToPoints", "name": spots, "settings": {"count": count}}, link(line, "Curve", spots, "Curve"),
+                  {"do": "add", "kind": "instanceOnPoints", "name": copies, "settings": {"alignNormal": False}}, link(spots, "Points", copies, "Points"), link("Bough Ring", "Selected", copies, "Instance"),
+                  {"do": "add", "kind": "rotateInstances", "name": turn, "settings": {"local": True}}, link(copies, "Geometry", turn, "Geometry"),
+                  {"do": "add", "kind": "joinGeometry", "name": whole}, link(*last, whole, "GeometryA"), link(turn, "Geometry", whole, "GeometryB")]
+        last = whole, "Geometry"
+        # Boughs get shorter toward the top, each ring a little different.
+        fields += [(copies, program({"t": ("curveParameter",), "all": number(1.0 if not k else (1 - low) / (1 - bare)), "drop": number(1.0 if not k else (high - low) / (1 - bare)), "down": ("multiply", {"a": "t", "b": "drop"}),
+                                     "left": ("subtract", {"a": "all", "b": "down"}), "bend": number(.82), "size": ("power", {"a": "left", "b": "bend"}),
+                                     "seed": number(5 + k), "luck": ("random", {"seed": "seed"}), "k": number(.30), "some": ("multiply", {"a": "luck", "b": "k"}), "base": number(.84), "vary": ("add", {"a": "some", "b": "base"}),
+                                     "wild": ("multiply", {"a": "size", "b": "vary"}), "tip": number(.055), "sum": ("add", {"a": "wild", "b": "tip"})}, scale="sum")),
+                   (turn, program({"seed": number(9 + k), "luck": ("random", {"seed": "seed"}), "full": number(360.0), "turn": ("multiply", {"a": "luck", "b": "full"}), "zero": number(0.0),
+                                   "way": ("combine", {"x": "zero", "y": "turn", "z": "zero"})}, rotation="way"))]
+    steps += [{"do": "add", "kind": "realizeInstances", "name": "Plain Fir"}, link(*last, "Plain Fir", "Geometry"), link("Plain Fir", "Geometry", "Group Output", "Geometry")]
+    wire(s, name, steps, fields)
 
 
 def mist(radius, height, strength, seed):
     m = Mesh()
-    cols = 110
-    far = radius if callable(radius) else lambda a: radius
-    m.grid([[(sin(a) * far(a), height * q, -cos(a) * far(a)) for a in (tau * i / cols for i in range(cols))] for q in (0, .12, .3, .55, 1)], True, 0, True)
+    cols = 40
+    m.grid([[(sin(a) * radius, height * q, -cos(a) * radius) for a in (tau * i / cols for i in range(cols))] for q in (0, .12, .3, .55, 1)], True, 0, True)
     def color(p, n):
         a, q = atan2(p[0], -p[2]), p[1] / height
-        ragged = smoothstep(-.10, .38, fbm(sin(a) * 9, cos(a) * 9, seed + q * .8, 4, seed)) * 1.25 + .06
+        ragged = clamp(.55 + .9 * fbm(sin(a) * 5, cos(a) * 5, seed + q, 4, seed))
         return 1, 1, 1, strength * ragged * (1 - q) ** 1.6 * (1 if q else .85)
     return m, color
 
@@ -1016,7 +1034,7 @@ def log_uv(p, n, c, slot):
     return (u + (1 if mid - u > .5 else -1 if u - mid > .5 else 0)) * 2, p[0] / .62
 
 
-def blanket(r=.205, wide=.74):
+def blanket(r=.205, wide=.58):
     """Lies over a trunk that runs along X. Texture places come from blanket_uv."""
     m, n, k = Mesh(), 16, 30
     rows = []
@@ -1110,35 +1128,45 @@ def mug():
 
 
 def boot():
-    """A worn leather boot with its toe along +Z. Slots: 0 leather, 1 sole, 2 lace, 3 lining."""
-    m, k = Mesh(), 16
-    # Rings follow a bent spine from the toe, up over the instep, to the top of the shaft.
-    spine = [((0, .036, .176), (0, 0, 1), .012, .010), ((0, .040, .170), (0, .05, 1), .030, .024), ((0, .046, .150), (0, .08, 1), .043, .036), ((0, .052, .110), (0, .18, 1), .050, .044),
-             ((0, .062, .068), (0, .38, 1), .050, .054), ((0, .078, .030), (0, .75, 1), .046, .066), ((0, .100, .004), (0, 1.2, .8), .043, .068), ((0, .134, -.012), (0, 1, .28), .043, .060),
-             ((0, .175, -.018), (0, 1, .05), .046, .056), ((0, .225, -.020), (0, 1, 0), .051, .060), ((0, .265, -.021), (0, 1, 0), .054, .064)]
-    rows = []
-    for c, d, a, b in spine:
-        w = unit(cross((1, 0, 0), d) if d[2] >= 0 else d)
-        d = unit(d)
-        w = unit(cross((1, 0, 0), d))
-        rows.append([(c[0] + a * cos(e), max(.018, c[1] + b * sin(e) * w[1]), c[2] + b * sin(e) * w[2]) for e in (tau * i / k for i in range(k))])
-    m.grid(rows, True, 0, True)
-    if dot(m.normal(m.faces[k * 8]), (m.points[m.faces[k * 8][0]][0], 0, 0)) < 0 : flipped(m)
-    top = rows[-1]
-    m.join(tube(top, .0055, 6, 0, True))
-    inner = Mesh()
-    inner.grid([[(x * .93, y, -.021 + (z + .021) * .93) for x, y, z in top], [(x * .85, y - .12, -.021 + (z + .021) * .85) for x, y, z in top]], True, 3, True, flip=False)
-    m.join(inner)
-    m.join(sphere(1, 12, 7), (0, .052, -.040), (0, 0, 0), (.042, .050, .044), slot=0)
-    sole = [(.036 * (1 + .30 * smoothstep(.0, .11, z) - .12 * smoothstep(-.02, .04, z) * smoothstep(.09, .04, z)) * sqrt(max(0, 1 - abs((z - .048) / .140) ** 5)), z) for z in (lerp(-.0919, .1879, i / 12) for i in range(13))]
-    shape = [(x, -z) for x, z in sole] + [(-x, -z) for x, z in reversed(sole)]
-    shape = [p for i, p in enumerate(shape) if hypot(p[0] - shape[i - 1][0], p[1] - shape[i - 1][1]) > 1e-5]
-    area = sum(a[0] * b[1] - a[1] * b[0] for a, b in zip(shape, shape[1:] + shape[:1]))
-    m.join(prism(shape if area > 0 else shape[::-1], .022), (0, .012, 0), (-90, 0, 0), slot=1)
-    for i in range(6):
-        t = i / 5
-        y, z = lerp(.108, .235, t), lerp(.088, .044, min(1, t * 1.7))
-        m.join(tube([(-.024, y, z - .010), (0, y + .006, z + .002), (.024, y, z - .010)], .0028, 5, 2))
+    """A worn leather boot with its toe along +Z. Slots: 0 leather, 1 sole, 2 lace, 3 lining and cuff."""
+    m, k = Mesh(), 22
+    # Level cuts from the sole to the cuff: height, back of the heel, front, half of the width.
+    cuts = [(.022, -.078, .184, .047), (.036, -.084, .192, .051), (.054, -.085, .190, .051), (.070, -.083, .178, .048), (.083, -.081, .154, .045), (.096, -.079, .124, .043), (.112, -.077, .096, .041),
+            (.132, -.074, .075, .040), (.158, -.072, .058, .040), (.190, -.073, .048, .043), (.225, -.077, .044, .047), (.262, -.081, .044, .050)]
+    def ring(y, back, front, w, grow=0.0):
+        row, low = [], smoothstep(.10, .05, y)
+        for i in range(k):
+            e = tau * i / k
+            z = (back + front) / 2 + (front - back) / 2 * cos(e)
+            waist = 1 - low * (.20 * exp(-((z - .012) / .036) ** 2) + .14 * smoothstep(.0, -.05, z))
+            crease = 1 + .05 * noise(y * 60, cos(e) * 2, sin(e) * 2, 3) * smoothstep(.07, .11, y)
+            x = w * waist * crease * (abs(sin(e)) ** .82) * (1 if sin(e) > 0 else -1)
+            row.append((x * (1 + grow), y, z + grow * .06 * cos(e)))
+        return row
+    def outward(part):
+        f = max(part.faces, key=lambda q: abs(part.points[q[0]][0]))
+        return part if part.normal(f)[0] * part.points[f[0]][0] > 0 else flipped(part)
+    rows = [ring(*c) for c in cuts]
+    leather = Mesh(); leather.grid(rows, True, 0, True); m.join(outward(leather))
+    m.join(tube(rows[-1], .0075, 7, 3, True))                            # a padded cuff
+    inner = Mesh(); inner.grid([[(x * .92, y, z * .92 - .0015) for x, y, z in rows[-1]], [(x * .80, y - .13, z * .80 - .004) for x, y, z in rows[-1]]], True, 3, True)
+    m.join(flipped(outward(inner)))
+    for low_, high_, grow in ((.008, .024, .10), (.0, .009, .06)):       # the welt and the tread
+        rows = [ring(low_, *cuts[0][1:], grow), ring(high_, *cuts[0][1:], grow)]
+        edge = Mesh(); edge.grid(rows, True, 1, False); m.join(outward(edge))
+        for row, up in ((rows[1], 1), (rows[0], -1)):
+            lid = Mesh(); ids = [lid.point(p) for p in row]; lid.face(ids, 1)
+            if lid.normal(lid.faces[0])[1] * up < 0: flipped(lid)
+            m.join(lid)
+    def front(y):
+        for a, b in zip(cuts, cuts[1:]):
+            if y <= b[0]: return lerp(a[2], b[2], (y - a[0]) / (b[0] - a[0]))
+        return cuts[-1][2]
+    marks = [(y, front(y) + .004) for y in (.098, .120, .145, .172, .200, .228)]
+    for i, (y, z) in enumerate(marks):
+        m.join(tube([(-.024, y, z - .014), (0, y + .002, z + .001), (.024, y, z - .014)], .0034, 5, 2))
+        if i: m.join(tube([(-.022, marks[i - 1][0], marks[i - 1][1] - .012), (0, (y + marks[i - 1][0]) / 2, (z + marks[i - 1][1]) / 2 + .003), (.022, y, z - .012)], .0030, 5, 2))
+    m.join(tube([(-.010, .250, -.084), (-.008, .285, -.092), (.008, .285, -.092), (.010, .250, -.084)], .0036, 5, 0))      # the loop to pull it on
     return m
 
 
@@ -1308,60 +1336,97 @@ def sparks(count=70, seed=6):
 
 
 # ---- Needles, bark and wood ------------------------------------------------
-SPRAY_L, SPRAY_W = 1.6, .84
+FROND_L, FROND_W = 2.0, 1.2          # meters that one bough covers in the picture
 
 
-def cut_out(path, width, height, line):
-    """A picture with clear parts. line(y) gives four bytes for each pixel."""
-    with crew() as pool: rows = pool.map(line, range(height), 8)
+def frond_reach(u):
+    """How far the twigs reach to the side, from the trunk (0) to the tip (1)."""
+    return .56 * smoothstep(-.12, .24, u) * (1 - clamp(u)) ** .78
+
+
+def frond_edge(u): return frond_reach(u) + .024           # where the bough is cut
+def frond_full(u): return .46 * frond_reach(u) + .002     # nothing is see-through inside this line
+
+
+def cut_out(path, width, height, rows):
+    """A picture with clear parts. rows hold four bytes for each pixel."""
     raw = b"".join(b"\0" + bytes(r) for r in rows)
     def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
-def spray_edge(u):
-    """Half the width of a fir spray, from the branch (0) to the tip (1), as a share of the picture."""
-    return .5 * smoothstep(-.10, .20, u) * (1 - u) ** .62 + .035
-
-
-def spray(x, y):
-    """A flat fir spray seen from above, in meters: x along the branch, y across. Returns how much of a needle or twig is there, and its shade."""
-    side, off = (1 if y > 0 else -1), abs(y)
-    best = (0.0, 0.0)
-    if off < .0080 * (1 - .8 * x / SPRAY_L): return 1.0, -1.0
-    lean = 52 * RAD
-    gap = .088
-    start = x - off / tan_(lean) - .55 * off * off - (.5 * gap if side > 0 else 0)
-    for k in (floor(start / gap), floor(start / gap) + 1):
-        luck = _hash(k, side, 0, 5)
-        root, e = k * gap, start - k * gap
-        if root < .02 or root > SPRAY_L: continue
-        across = (e + .010 * luck * off / .2) * sin(lean)
-        along = off / sin(lean)
-        reach = spray_edge(root / SPRAY_L) * SPRAY_W / sin(lean) * (.74 + .30 * luck)
-        if along > reach: continue
-        d = abs(across)
-        if d < .0030: return 1.0, -.6
-        long = .0275 * min(1, (reach - along) / .03 + .35)                 # needles get short at the tip of a twig
-        if d > long: continue
-        comb = ((along - .55 * d) / .0082 + .5 * (across > 0) + luck) % 1
-        wide = .84 * (1 - (d / long) ** 4)
-        inside = clamp((wide / 2 - abs(comb - .5)) * .0082 / .0010 + .5)
-        if inside > best[0]: best = inside, .45 * _hash(int((along - .55 * d) / .0082), k, side, 9) + .55 * along / max(.05, reach)
-    return best
-
-
-def _spray_row(j):
-    W, H, row = 1024, 512, []
-    for i in range(W):
-        a, shade = spray((i + .5) / W * SPRAY_L, ((j + .5) / H - .5) * SPRAY_W)
-        if shade <= -.5: c = (.060, .040, .024)
-        else: c = mix((.012, .034, .022), (.046, .094, .050), clamp(.42 + .75 * shade))
-        row += [*(int(srgb(v) * 255 + .5) & 0xFC for v in c), int(a * 15 + .5) * 17]
-    return row
-
-
-def spray_picture(path): cut_out(path, 1024, 512, _spray_row)
+def frond_picture(path):
+    """Two fir boughs seen from above, one below the other. Every needle is a stroke. The middle is closed with dark green, so only the edge needs to be clear."""
+    W, H, half = 1024, 1024, 512
+    sx, sy = W / FROND_L, half / FROND_W
+    tone, cover = [(.0055, .0150, .0105)] * (W * H), [0.0] * (W * H)
+    def stroke(a, b, wide, c0, c1, top, solid=1.0):
+        """A thin line from a to b in pixels, from color c0 to c1. With no colors it only darkens what is there."""
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        far_ = dx * dx + dy * dy + 1e-9
+        r = wide / 2 + 1
+        for j in range(max(top, int(min(a[1], b[1]) - r)), min(top + half, int(max(a[1], b[1]) + r) + 1)):
+            for i in range(max(0, int(min(a[0], b[0]) - r)), min(W, int(max(a[0], b[0]) + r) + 1)):
+                q = clamp(((i + .5 - a[0]) * dx + (j + .5 - a[1]) * dy) / far_)
+                d = hypot(i + .5 - a[0] - q * dx, j + .5 - a[1] - q * dy)
+                k, at = clamp(wide / 2 + .5 - d) * solid, j * W + i
+                if k <= 0: continue
+                if c0 is None: tone[at] = mul(tone[at], 1 - k)
+                else:
+                    tone[at] = mix(tone[at], mix(c0, c1, q), k)
+                    cover[at] = max(cover[at], k)
+    for kind in (0, 1):
+        rng, top, twigs = random.Random(61 + kind), kind * half, []
+        px = lambda x, y: (x * sx, top + half / 2 + y * sy)
+        def grow(x, y, angle, long, turn, wood, limit, fresh):
+            """A twig that bends as it goes and stops at the outline."""
+            line, step = [(x, y)], .02
+            for i in range(int(long / step)):
+                angle += turn * step
+                x, y = x + cos(angle) * step, y + sin(angle) * step
+                if x > FROND_L * .985 or abs(y) > frond_reach(x / FROND_L) * limit: break
+                line.append((x, y))
+            if len(line) > 1: twigs.append((line, wood, fresh))
+            return line
+        for sgn in (-1, 1):
+            x = .05 + .03 * (sgn > 0)
+            while x < 1.90:
+                lean, fresh = rng.uniform(48, 62) * RAD, rng.uniform(-.34, .30)
+                main = grow(x, 0, sgn * lean, 1.2, -sgn * rng.uniform(.25, .75), .0050, rng.choice((.62, .78, .90, 1.0)) * rng.uniform(.94, 1.0), fresh)
+                for i in range(3, len(main) - 1, 3):
+                    left = (len(main) - i) * .02
+                    for s_ in (-1, 1):
+                        (x0, y0), (x1, y1) = main[i], main[i + 1]
+                        grow(x0, y0, atan2(y1 - y0, x1 - x0) + s_ * rng.uniform(38, 52) * RAD, min(.17, .06 + .40 * left) * rng.uniform(.7, 1.15), -s_ * 1.6, .0026, 1.0, fresh + rng.uniform(-.10, .10))
+                x += rng.uniform(.095, .135) * (1 - .25 * x / FROND_L)
+        twigs.sort(key=lambda w: (w[1], rng.random()))
+        spine = [(i * .02, .010 * sin(i * .11 + kind)) for i in range(98)]
+        twigs.append((spine, .012, 0))
+        for line, wood, fresh in twigs:
+            for a, b in zip(line, line[1:]): stroke(px(a[0], a[1] + .004), px(b[0], b[1] + .004), 17, None, None, top, .21)       # its shade on what lies below
+            for i, (a, b) in enumerate(zip(line, line[1:])):
+                along, angle = i / len(line), atan2(b[1] - a[1], b[0] - a[0])
+                stroke(px(*a), px(*b), max(1.1, wood * (1 - .7 * along) * sx), (.050, .034, .021), (.050, .034, .021), top)
+                if wood > .01 and a[0] < .25: continue
+                for k in range(4):
+                    for s_ in (-1, 1):
+                        root = mix(a, b, (k + rng.random()) / 4)
+                        way = angle + s_ * rng.uniform(42, 66) * RAD * (1 - .45 * smoothstep(.75, 1, along))
+                        long = .027 * rng.uniform(.75, 1.1) * (1 - .25 * along)
+                        light = clamp(.42 + fresh + .38 * along + rng.uniform(-.22, .22))
+                        c = mix((.013, .037, .024), (.056, .112, .060), light)
+                        stroke(px(*root), px(root[0] + cos(way) * long, root[1] + sin(way) * long), 1.25, mul(c, .55), c, top)
+    rows = []
+    for j in range(H):
+        row, kind = [], j // half
+        y = ((j - kind * half + .5) / half - .5) * FROND_W
+        for i in range(W):
+            u, at = (i + .5) / W, j * W + i
+            closed = u < .95 and abs(y) < frond_full(u) + .006
+            a = 1.0 if closed else cover[at]
+            row += [*(int(srgb(clamp(v)) * 255 + .5) & 0xF0 for v in (tone[at] if a > .05 else (.016, .040, .026))), int(a * 3 + .5) * 85]
+        rows.append(row)
+    cut_out(path, W, H, rows)
 
 
 def bark(u, v):
@@ -1485,12 +1550,12 @@ def pictures(s):
              "Canvas": (inspect.getsource(canvas_picture), lambda p: canvas_picture(p, False)), "Canvas Glow": (inspect.getsource(canvas_picture), lambda p: canvas_picture(p, True)),
              "Plaid": (inspect.getsource(plaid_picture), plaid_picture), "Bark": (code_(bark, _bark_row, bark_picture), bark_picture), "Bark Bumps": (code_(bark, _bark_bump_row, bark_bumps), bark_bumps),
              "End Grain": (code_(end_grain, end_picture), end_picture), "Split Wood": (code_(split_picture), split_picture),
-             "Canoe Planks": (code_(_plank_row, plank_picture), plank_picture), "Fir Spray": (code_(spray_edge, spray, _spray_row, spray_picture), spray_picture), "Flame": (inspect.getsource(flame) + inspect.getsource(flame_picture), flame_picture)}
+             "Canoe Planks": (code_(_plank_row, plank_picture), plank_picture), "Fir Bough": (code_(frond_reach, frond_edge, frond_full, frond_picture), frond_picture), "Flame": (inspect.getsource(flame) + inspect.getsource(flame_picture), flame_picture)}
     folder = Path(tempfile.gettempdir()) / "macpoly-starlitcamp"
     folder.mkdir(exist_ok=True)
     places = {}
     for name, (code, make) in parts.items():
-        path = places[name] = folder / f"{name.replace(' ', '')}-{hashlib.sha1(code.encode()).hexdigest()[:10]}.{'png' if name == 'Fir Spray' else 'jpg'}"
+        path = places[name] = folder / f"{name.replace(' ', '')}-{hashlib.sha1(code.encode()).hexdigest()[:10]}.{'png' if name == 'Fir Bough' else 'jpg'}"
         if not path.exists(): make(path)
         s.tool("image_add", name=name, path=str(path))
     return places["Ridge"]
