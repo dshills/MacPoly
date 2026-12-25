@@ -208,7 +208,10 @@ final class QuickKernelTests: XCTestCase {
 
     /// Strong lamps over a wet floor. A few bright samples carry much of the light there, and the limit for them must not take it away.
     func testStrongLampsOverAWetFloor() throws {
-        let lamps = (0..<10).map { i in bulb([Double(i % 5) * 0.9 - 1.6, 0.6 + Double(i / 5) * 1.6, Double(i % 3) - 1], 14) }
+        let lamps: [(LightData, Transform)] = (0..<10).map { (i: Int) -> (LightData, Transform) in
+            let x = Double(i % 5) * 0.9 - 1.6, y = 0.6 + Double(i / 5) * 1.6, z = Double(i % 3) - 1
+            return bulb(SIMD3<Double>(x, y, z), 14)
+        }
         for metallic in [0.0, 1] {
             let ball = MaterialResource(name: "Ball", baseColorFactor: [0.9, 0.3, 0.6, 1], metallicFactor: metallic, roughnessFactor: 0.2)
             try check("wet floor, metal \(metallic)", room(ball, lamps: lamps) { doc in
