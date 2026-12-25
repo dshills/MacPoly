@@ -5,12 +5,13 @@ from kit import *
 from scenes.parts_runearmory import *
 from scenes.parts_runearmory import tile, save
 from scenes.parts_lanternexplorer import Tint, put
+from scenes.parts_blacksmithforge import anvil, tongs
 
 FRAMES = 180  # six seconds
 FLOOR, BACK, SIDE, ROOF = -.16, -1.80, 5.3, 4.9  # the chamber
 SKY = unit((.24, 1.0, .36))  # toward the opening in the roof
 HEARTH = 2.3  # where the forge stands along the left wall
-GLOW = {"Greatsword": 3.4, "Saber": 3.4, "Battle Axe": 3.2, "War Hammer": 3.0, "Spear": 3.4, "Bow": 3.2, "Quiver": 3.0, "Staff": 3.4, "Crystal": 4.6, "Shield": 3.0}
+GLOW = {"Greatsword": 3.4, "Saber": 3.4, "Battle Axe": 3.2, "War Hammer": 3.0, "Spear": 3.4, "Bow": 3.2, "Quiver": 3.0, "Staff": 3.4, "Crystal": 6.2, "Shield": 3.0}
 
 
 def weapons(s):
@@ -28,7 +29,7 @@ def weapons(s):
         save(path, data)
         if name in ("Color", "Gloss"):  # saved small
             small = path.with_suffix(".jpg")
-            subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "84", str(path), "--out", str(small)], check=True, capture_output=True)
+            subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "84" if name == "Color" else "74", str(path), "--out", str(small)], check=True, capture_output=True)
             path = small
         s.tool("image_add", path=str(path), name=f"Armory {name}")
     for name, part in parts.items():
@@ -57,17 +58,18 @@ def runes(s):
     s.tool("clip_create", name="Runes", fps=30, startFrame=0, endFrame=FRAMES - 1, terminalKeyFrame=FRAMES)
     steps = []
     for name, power in GLOW.items():
-        phase = (HANGS[name][0][0] + 1.65) / 3.33 * .62 + (.04 if name == "Crystal" else 0)
-        for k in range(13):
-            wave = .5 + .5 * cos(tau * (k / 12 - phase + .31))
-            value = power * (.62 + .62 * wave ** 2)
+        phase = HANGS[name][0][0] / 3.33 * .40  # from left to right, with the middle of the rack brightest at the start
+        for k in range(25):
+            wave = .5 + .5 * cos(tau * (k / 24 - phase))
+            value = lerp(1.1 if name == "Crystal" else .5, power * 1.24, wave ** 1.4)
             for color in ("Red", "Green", "Blue"):
-                steps.append({"op": "curve.edit", "operation": "insert", "clipID": "Runes", "ownerID": f"{name} Surface", "channel": f"emission{color}", "frame": FRAMES // 12 * k, "value": round(value, 4), "interpolation": "linear"})
+                steps.append({"op": "curve.edit", "operation": "insert", "clipID": "Runes", "ownerID": f"{name} Surface", "channel": f"emission{color}", "frame": round(FRAMES * k / 24), "value": round(value, 4), "interpolation": "linear"})
     for i in range(0, len(steps), 390): s.tool("build_steps", label="Rune light", steps=steps[i:i + 390])
     for k in range(13):
-        s.tool("keyframe_insert", clip="Runes", object="Crystal", channel="translation", frame=FRAMES // 12 * k, value=[0, round(.022 * sin(tau * k / 12), 5), 0])
+        s.tool("keyframe_insert", clip="Runes", object="Crystal", channel="translation", frame=FRAMES // 12 * k, value=[0, round(.028 * sin(tau * k / 12), 5), 0])
         s.tool("keyframe_insert", clip="Runes", object="Crystal", channel="rotation", frame=FRAMES // 12 * k, value=[0, 30 * k, 0])
-        s.tool("keyframe_insert", clip="Runes", object="Stage Crystal Light", channel="lightIntensity", frame=FRAMES // 12 * k, value=round(1.5 + .5 * cos(tau * (k / 12 - .34)), 4))
+        wave = .5 + .5 * cos(tau * (k / 12 - .20))
+        for light, most in (("Stage Crystal Light", 2.4), ("Stage Crystal Halo", 5.5)): s.tool("keyframe_insert", clip="Runes", object=light, channel="lightIntensity", frame=FRAMES // 12 * k, value=round(most * (.30 + .70 * wave), 4))
     s.tool("animation_clip", clip="Runes", activate=True)
 
 
@@ -89,10 +91,10 @@ def stone_pictures(s):
         path = s._temp / f"Stone {name}.png"
         save(path, bytes(data), n)
         s.tool("image_add", path=str(path), name=f"Stone {name}")
-    for material, tint, rough, deep in (("Stage Wall Stone", (.092, .108, .138), 1.0, .8), ("Stage Floor Stone", (.072, .080, .100), .30, .16)):
+    for material, tint, rough, deep in (("Stage Back Stone", (.013, .020, .034), 1.0, .8), ("Stage Wall Stone", (.046, .052, .066), 1.0, .8), ("Stage Floor Stone", (.050, .058, .078), .32, .16)):
         s.material(material, tint, rough)
         s.tool("build_steps", label=material, steps=[*({"op": "material.texture", "materialID": material, "channel": k, "imageID": f"Stone {v}"} for k, v in (("baseColor", "Color"), ("normal", "Relief"), ("metallicRoughness", "Gloss"))),
-                                                     {"op": "material.set", "materialID": material, "settings": {"normalScale": deep}}])
+                                                     {"op": "material.set", "materialID": material, "settings": {"normalScale": deep, **({} if "Floor" in material else {"ior": 1.22})}}])
 
 
 def toned(mesh, shade):
@@ -112,8 +114,8 @@ def toned(mesh, shade):
 def chamber(s):
     stone_pictures(s)
     foot = lambda x, y, z: .45 + .55 * smoothstep(FLOOR, FLOOR + .9, y)
-    wall = lambda wide, seed, opening=None: toned(stone_wall(wide, ROOF - FLOOR, .45, .70, 1.40, .018, .030, seed, opening, 3), lambda x, y, z: .45 + .55 * smoothstep(0, .9, y))
-    put(s, "Stage Back Wall", wall(2 * SIDE + .4, 3), "Stage Wall Stone", (0, FLOOR, BACK - .17), tile=.42)
+    wall = lambda wide, seed, opening=None, shade=lambda x, y, z: .45 + .55 * smoothstep(0, .9, y): toned(stone_wall(wide, ROOF - FLOOR, .45, .70, 1.40, .018, .030, seed, opening, 3), shade)
+    put(s, "Stage Back Wall", wall(2 * SIDE + .4, 3, None, lambda x, y, z: .22 + .78 * exp(-(x / 2.5) ** 2 - ((y - 1.5) / 1.35) ** 2)), "Stage Back Stone", (0, FLOOR, BACK - .17), tile=.42)
     deep = 8.2
     middle = BACK + deep / 2
     put(s, "Stage Left Wall", wall(deep, 4, lambda a, b, c, d: abs((a + b) / 2 - (middle - HEARTH)) < 1.15 and c < 1.6), "Stage Wall Stone", (-SIDE - .17, FLOOR, middle), (0, 90, 0), tile=.42)
@@ -133,16 +135,9 @@ def chamber(s):
     m.join(box(.70, .42, 2.0, .05, 1), (-SIDE - .10, FLOOR, HEARTH))
     put(s, "Stage Pillars", toned(m, foot), "Stage Wall Stone", tile=.5)
     # The roof, with an opening for the shaft of light, and the dark inside of the hearth.
-    m, (x, z) = Mesh(), (SKY[0] / SKY[1] * (ROOF - 1.0), SKY[2] / SKY[1] * (ROOF - 1.0))
-    rings = []
-    for y, open_ in ((ROOF - .02, True), (ROOF + .28, True), (ROOF + .28, False), (ROOF - .02, False)):  # a round opening in a square roof
-        ring = []
-        for k in range(32):
-            a, b = cos(tau * k / 32), sin(tau * k / 32); far = 1 / max(abs(a), abs(b))
-            ring.append(m.point((x + 2.75 * a, y, z + .15 + 1.42 * b) if open_ else ((SIDE + .5) * a * far, y, 2.1 + 4.5 * b * far)))
-        rings.append(ring)
-    for a, b in zip(rings, rings[1:] + rings[:1]):
-        for k in range(32): m.face((a[k], b[k], b[(k + 1) % 32], a[(k + 1) % 32]), 0, False)
+    m = Mesh()
+    a, b, d, w = -3.4, 5.2, .14, SIDE + .4  # the opening is wide, so its edge falls outside the picture
+    for x0, x1, z0, z1 in ((-w, w, BACK - .4, d), (-w, a, d, 6.6), (b, w, d, 6.6)): m.join(box(x1 - x0, .3, z1 - z0), ((x0 + x1) / 2, ROOF - .02, (z0 + z1) / 2))
     for sign_ in (-1, 1): m.join(box(.16, 3.0, 1.6), (-SIDE - .16, FLOOR, HEARTH + 2.02 * sign_))
     m.join(box(.16, 1.14, 3.0), (-SIDE - .16, FLOOR + 1.86, HEARTH))
     for q, at in (((.1, 2.0, 2.6), (-SIDE - .95, FLOOR, HEARTH)), ((.9, .1, 2.6), (-SIDE - .5, FLOOR + 1.9, HEARTH)), ((.9, 2.0, .1), (-SIDE - .5, FLOOR, HEARTH - 1.2)), ((.9, 2.0, .1), (-SIDE - .5, FLOOR, HEARTH + 1.2))): m.join(box(*q), at)
@@ -176,6 +171,36 @@ def glowing(s, name, m):
         out.face(q, slot, True)
     for k in slots: s.material(f"{name} {k + 1}", (.02, .01, .01), .9, emissive=[(1.1, .12, .012), (3.6, .80, .09), (6.2, 1.9, .28)][k])
     put(s, name, out, [f"{name} {k + 1}" for k in slots])
+
+
+def workbench(s):
+    """The smith's corner on the right: a bench, two unfinished blades, tongs on the wall and an anvil with hot steel."""
+    s.material("Stage Bench Wood", (.044, .027, .016), .80); s.material("Stage Raw Steel", (.105, .125, .155), .46, .75)
+    s.material("Stage Hot Steel", (.10, .03, .01), .6, emissive=[3.4, .62, .06]); s.material("Stage Lamp Glass", (.2, .08, .02), .5, emissive=[4.2, 1.7, .42])
+    def blank(rows):
+        """An unfinished blade along Y from rows of (y, half width, half depth)."""
+        return loft(Mesh(), [(0, y) for y, _, _ in rows], [[(-w, 0), (-w * .55, d), (w * .55, d), (w, 0), (w * .55, -d), (-w * .55, -d)] for _, w, d in rows])
+    sword = lambda: blank([(-.17, .011, .006), (0, .014, .007), (.004, .044, .010), (.62, .038, .009), (.84, .001, .002)])
+    m = Mesh()
+    for k in range(4): m.join(box(1.46, .065, .148, .010, 1), (0, .80, -.225 + k * .150))  # planks of the top
+    for x in (-.62, .62):
+        for z in (-.20, .20): m.join(box(.10, .80, .10, .012, 1), (x, 0, z))
+        m.join(box(.07, .08, .40, .01, 1), (x, .16, 0))
+    m.join(box(1.30, .045, .42, .01, 1), (0, .24, 0)); m.join(box(1.40, .10, .05, .012, 1), (0, 1.62, -.36))
+    m.join(cylinder(.25, .52, 14, .23, .02), (-.62, 0, 1.05))  # the block below the anvil
+    steel = Mesh().join(anvil(), (-.62, .52, 1.05), (0, 24, 0), slot=0)
+    for x, turn, wide in ((-.36, 4, .05), (-.05, -3, .06), (.24, 5, .045)):
+        steel.join(tongs(.48, wide), (x, 1.62, -.315), (0, 0, turn)); steel.join(cylinder(.010, .07, 8), (x, 1.632, -.335), (90, 0, 0))
+    flat = lambda piece, yaw: Mesh().join(Mesh().join(piece, rot=(90, 0, 0)), rot=(0, yaw, 0))
+    steel.join(flat(sword(), 68), (-.16, .877, .10)); steel.join(sword(), (.56, 1.035, -.10), (-14, 0, 3))
+    for y, r_ in ((.865, .075), (1.085, .070)): steel.join(cylinder(r_, .022, 8), (-.50, y, -.02))
+    for k in range(4): steel.join(cylinder(.006, .21, 5), (-.50 + .062 * cos(tau * k / 4), .880, -.02 + .062 * sin(tau * k / 4)))
+    on_anvil = (-.66, .874, .78)
+    steel.join(flat(blank([(-.12, .012, .008), (.10, .032, .011), (.24, .031, .010)]), 14), on_anvil)
+    glow = flat(blank([(.24, .031, .010), (.50, .028, .009), (.62, .010, .004)]), 14); glow = Mesh().join(glow, on_anvil)
+    lamp = Mesh().join(cylinder(.045, .17, 8, .038), (-.50, .888, -.02))
+    place = ((SIDE - .40, FLOOR, 1.48), (0, -90, 0))
+    for name, mesh, material in (("Bench", m, "Bench Wood"), ("Tools", steel, "Raw Steel"), ("Hot Blade", glow, "Hot Steel"), ("Lamp", lamp, "Lamp Glass")): put(s, f"Stage {name}", mesh, f"Stage {material}", *place)
 
 
 def light_shaft(s):
@@ -219,15 +244,24 @@ def build(s):
     weapons(s)
     game_ready(s)
     chamber(s)
+    workbench(s)
     light_shaft(s)
     s.tool("environment_set", preset="studio", backgroundColor=[.006, .007, .010], exposureStops=0, ambientIntensity=.12, hdriVisibleInBackground=False)
     add_ = lambda **k: s.tool("object_add_light", **k)
-    add_(name="Stage Sky Shaft", kind="directional", position=[9 * v for v in SKY], target=[0, 0, 0], color=[.62, .84, 1.0], intensity=6.5, castsShadows=True)
-    s.tool("add_area_light", name="Stage Forge Glow", position=[-SIDE + .45, FLOOR + 1.15, HEARTH], target=[0, 1.1, 0], width=1.5, height=1.5, color=[1, .46, .15], intensity=125, range=14, castsShadows=True)
-    s.tool("add_area_light", name="Stage Warm Fill", position=[-2.8, 1.9, 5.2], target=[0, 1.0, 0], width=2.4, height=1.8, color=[1, .66, .40], intensity=11, range=14, castsShadows=False)
-    s.tool("add_area_light", name="Stage Cool Rim", position=[3.6, 3.3, -1.1], target=[.4, 1.1, .1], width=1.4, height=.9, color=[.46, .74, 1.0], intensity=26, range=9, castsShadows=False)
+    add_(name="Stage Sky Shaft", kind="directional", position=[9 * v for v in SKY], target=[0, 0, 0], color=[.62, .84, 1.0], intensity=1.3, castsShadows=True)
+    add_(name="Stage Sky Pool", kind="spot", position=[1.0, 4.5, 1.7], target=[0, .2, .15], color=[.60, .82, 1.0], intensity=78, range=12, innerConeDegrees=3, outerConeDegrees=37, castsShadows=True)
+    s.tool("add_area_light", name="Stage Forge Glow", position=[-SIDE + 1.55, FLOOR + 1.25, HEARTH], target=[0, 1.1, 0], width=1.4, height=1.4, color=[1, .46, .15], intensity=118, range=14, castsShadows=True)
+    s.tool("add_area_light", name="Stage Warm Fill", position=[-2.8, 1.9, 5.2], target=[0, 1.0, 0], width=2.4, height=1.8, color=[1, .74, .50], intensity=9, range=14, castsShadows=False)
+    # Cones instead of areas: the live view and Realistic calculate them the same way, and they pass in front of the wall.
+    for side, x, power in (("Right", 3.0, 78), ("Left", -2.9, 66)):
+        add_(name=f"Stage Cool Rim {side}", kind="spot", position=[x, 4.3, .30], target=[0, 1.30, 0], color=[.42, .72, 1.0], intensity=power, range=7, innerConeDegrees=9, outerConeDegrees=25, castsShadows=False)
+    add_(name="Stage Wall Wash", kind="spot", position=[0, 4.6, 2.2], target=[.3, 1.7, BACK], color=[.45, .66, 1.0], intensity=85, range=9, innerConeDegrees=5, outerConeDegrees=42, castsShadows=False)
+    add_(name="Stage Hearth Glow", kind="point", position=[-SIDE - .10, FLOOR + 1.0, HEARTH], color=[1, .40, .12], intensity=4.0, range=3.5, castsShadows=False)
+    add_(name="Stage Hearth Spill", kind="point", position=[-SIDE + 1.35, FLOOR + 2.0, HEARTH - .15], color=[1, .50, .20], intensity=6.5, range=5, castsShadows=False)
+    add_(name="Stage Bench Lamp", kind="point", position=[SIDE - .62, 1.22, 1.02], color=[1, .56, .24], intensity=2.6, range=4, castsShadows=False)
     crystal_at = add(HANGS["Staff"][0], rotate((0, .96, .16), HANGS["Staff"][1]))
     add_(name="Stage Crystal Light", kind="point", position=list(crystal_at), color=[.10, .92, .84], intensity=1.9, range=3.2, castsShadows=False)
+    add_(name="Stage Crystal Halo", kind="point", position=[crystal_at[0], crystal_at[1], BACK + .75], color=[.10, .92, .84], intensity=4.4, range=2.6, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, bloomEnabled=True, bloomIntensity=.34, bloomThreshold=1.2, vignetteIntensity=.24, ssaoEnabled=True, ssaoIntensity=1.0, ssaoRadius=.25)
     s.tool("object_add_camera", name="Armory Camera", position=[1.15, 1.45, 7.15], target=[0, 1.10, 0], focalLengthMM=44, setActive=True)
     runes(s)
