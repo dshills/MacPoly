@@ -1,3 +1,4 @@
+import Metal
 import PolyCore
 import PolyEvaluation
 @testable import PolyMetal
@@ -52,5 +53,54 @@ final class DrawnLightTests: XCTestCase {
         for size in [0, 0.2] {
             XCTAssertEqual(try picture { lamp, ball in LightShaping(sourceRadius: lamp == "Key" ? size : 0, reach: lamp == "Red" ? .except([ball]) : .everything) }, without, "Key of \(size) m")
         }
+    }
+
+    /// A thing drawn as leather between the sun and a lamp behind it, seen from a little above.
+    private func behind(_ mesh: MeshHandle, rim: Double, final: Bool) throws -> [UInt8] {
+        guard let device = MTLCreateSystemDefaultDevice(), !final || MetalPathTracer.isSupported() else { throw XCTSkip("No such view on this Mac") }
+        var scene = DocumentSnapshot.makeEmpty(), leather = MaterialResource(name: "Leather", baseColorFactor: [0.2, 0.1, 0.05, 1])
+        var look = AnimeLook(.leather)
+        (look.rim, look.rimWidth, look.line) = (rim, 0.8, 0)
+        leather.anime = look
+        scene.meshes[mesh.meshID] = mesh
+        scene.materials[leather.id] = leather
+        let root = scene.rootCollectionID
+        let thing = SceneObject(name: "Thing", collectionID: root, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [leather.id])))
+        let camera = SceneObject(name: "Camera", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: [1, 1.4, 3.6], target: .zero), kind: .camera(.init()))
+        let sun = SceneObject(name: "Sun", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: [-3, 3, 2], target: .zero), kind: .light(LightData(kind: .directional, intensity: 3)))
+        let lamp = SceneObject(name: "Lamp", collectionID: root, transform: Transform(translation: [1.6, 1.9, -2.2]), kind: .light(LightData(kind: .point, color: [1, 0.6, 0.2], intensity: 30)))
+        for object in [thing, camera, sun, lamp] { scene.objects[object.id] = object }
+        scene.objectOrder = [thing, camera, sun, lamp].map(\.id)
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        scene.renderSettings.activeCameraID = camera.id
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+        guard final else { return try OffscreenRenderer(device: device).renderRGBA8SRGB(packet: packet, width: 96, height: 96, samplesPerPixel: 4, shadingMode: .sceneLit) }
+        return try MetalPathTracer(device: device).renderFrame(packet: packet, width: 96, height: 96, settings: PathTracerSettings(samplesPerPixel: 4, maxBounces: 1, enableDenoiser: false)).rgba8SRGBBytes
+    }
+
+    func testALampBehindEdgesRoundThingsAndLeavesFlatFacesAlone() throws {
+        for final in [false, true] {
+            let ball = MeshHandle.uvSphere(radius: 0.8, segments: 48, rings: 24), box = MeshHandle.cube(size: .one)
+            func gap(_ mesh: MeshHandle) throws -> Int { zip(try behind(mesh, rim: 0, final: final), try behind(mesh, rim: 1, final: final)).count { abs(Int($0) - Int($1)) > 2 } }
+            XCTAssertGreaterThan(try gap(ball), 500, final ? "final picture" : "working view")
+            XCTAssertEqual(try gap(box), 0, final ? "final picture" : "working view")
+        }
+    }
+
+    func testWornTilesCountAsFlat() throws {
+        // A tile whose border lies a little lower, as on an old floor.
+        func tile(_ drop: Double) throws -> MeshHandle {
+            let p: [SIMD3<Double>] = (0..<16).map { [Double($0 % 4) * 0.1, [5, 6, 9, 10].contains($0) ? 0 : -drop, Double($0 / 4) * 0.1] }
+            let faces: [UInt32] = [0, 1, 2, 4, 5, 6, 8, 9, 10].flatMap { [$0, $0 + 4, $0 + 5, $0 + 1] }
+            return try MeshHandle.buildFromRaw(positions: p, faceCornerCounts: Array(repeating: 4, count: 9), faceVertexIndices: faces).get().mesh
+        }
+        func isFlat(_ mesh: MeshHandle) throws -> Bool {
+            let shown = try mesh.triangulateDisplay().get()
+            return withExtendedLifetime(shown) { SurfaceMaps.isFlat(shown.displayMesh.vertices) }
+        }
+        XCTAssertTrue(try isFlat(tile(0.008)))
+        XCTAssertFalse(try isFlat(tile(0.05)))
+        XCTAssertFalse(try isFlat(.cube(size: .one)))
+        XCTAssertFalse(try isFlat(.uvSphere(radius: 1, segments: 48, rings: 24)))
     }
 }

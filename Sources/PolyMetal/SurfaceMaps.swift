@@ -209,7 +209,8 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
             layout.light.x = try offset(mat.bakedLight?.texture)
-            if let look = mat.anime {
+            if var look = mat.anime {
+                if look.rim > 0, Self.isFlat(mesh.displayMesh.vertices) { look.rim = 0 }
                 layout.drawn.x = UInt32(tiles.count + 1)
                 let part = Self.extent(of: mat.id, on: mesh, slots: slotsOf[key] ?? [], when: look.calm > 0)
                 tiles += look.record(center: (part.min + part.max) / 2, half: (part.max - part.min) / 2,
@@ -366,6 +367,14 @@ final class SurfaceMaps: @unchecked Sendable {
             }
         }
         return low.x <= high.x ? (SIMD3<Double>(low), SIMD3<Double>(high)) : (mesh.localBounds.min, mesh.localBounds.max)
+    }
+
+    /// Whether every corner looks the same way within 12 degrees, as on a floor of worn tiles. Such a thing has no form for a bright edge
+    /// to follow. Anything round is found out after a few corners.
+    static func isFlat(_ vertices: UnsafeBufferPointer<PGDisplayVertex>) -> Bool {
+        guard let first = vertices.first?.normal else { return true }
+        let way = simd_normalize(SIMD3(first.x, first.y, first.z))
+        return vertices.allSatisfy { simd_dot(way, SIMD3($0.normal.x, $0.normal.y, $0.normal.z)) > 0.978 }
     }
 
     func texture(_ role: MapRole) -> any MTLTexture { textures[role.rawValue] }
