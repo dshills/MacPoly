@@ -853,6 +853,7 @@
 		69A3D5EAEFC4D08630FBCC34 /* StoredCurveValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E5BF06B7309A1E67ECA9E7 /* StoredCurveValues.swift */; };
 		69A484F39A1E473AD093F97D /* CameraToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23FB2AF4BDD20D5995E83917 /* CameraToolTests.swift */; };
 		69E265487D1263316050737E /* VolumeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C857C8C8536384E5E4DAABF2 /* VolumeService.swift */; };
+		69E4E6201BF7178E89AD0CC1 /* Before.cadlink in Resources */ = {isa = PBXBuildFile; fileRef = 9BAD0D90B28D0FAF76AA5BDB /* Before.cadlink */; };
 		69E75B58B961FF6CC800E257 /* EffectSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCDE1956395A028321D2C883 /* EffectSettings.swift */; };
 		6A101317D3906035A739341E /* EditableField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 677C7E27988164F8FF4D1097 /* EditableField.swift */; };
 		6A16C7171014AA25C1505C5D /* pg_folds.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = 2B1B3A8615D06FD7566C5A95 /* pg_folds.hpp */; };
@@ -1301,6 +1302,7 @@
 		A3A310DEDC0376C1F7DD296D /* PhysicsEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = E84C856E80CB6DDDA8315B0C /* PhysicsEditing.swift */; };
 		A3B4498E1A3EABBB9E042709 /* SurfaceModifierView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5ACF17564EEF7DF8B9B30B /* SurfaceModifierView.swift */; };
 		A3B6EE1664E901E7E60DCC0F /* CPUVolumeTracer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849964F92AACE85712F785C9 /* CPUVolumeTracer.swift */; };
+		A3E6DAAF243775045BF939B7 /* Teal.cadlink in Resources */ = {isa = PBXBuildFile; fileRef = 8EC2775DB0C88E3E22FEF67B /* Teal.cadlink */; };
 		A40F01270EA2C91DAE010B55 /* SculptToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6E8BB7E87C9004FF1AF34C /* SculptToolsView.swift */; };
 		A410BC327CD5EA3FF5B2D9C7 /* HumanMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = 166C1D8AD7406B1F3909F83B /* HumanMoves.swift */; };
 		A41129E9E18F160C731E8931 /* ScriptSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 272422ABF532DEF8D1E42CCA /* ScriptSession.swift */; };
@@ -3727,6 +3729,7 @@
 		8E484890406A410BEBC1B1DD /* ApprovedScriptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovedScriptTests.swift; sourceTree = "<group>"; };
 		8E5FC4B1444DC84F8670973D /* FaceSets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceSets.swift; sourceTree = "<group>"; };
 		8E90F32A9CBE7E92479E76F5 /* MainMenuBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenuBuilder.swift; sourceTree = "<group>"; };
+		8EC2775DB0C88E3E22FEF67B /* Teal.cadlink */ = {isa = PBXFileReference; path = Teal.cadlink; sourceTree = "<group>"; };
 		8F1B0CA6564D85FD690F0953 /* SolvedClipBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolvedClipBanner.swift; sourceTree = "<group>"; };
 		8F31221A73103F570F49AD81 /* DrawingVectors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingVectors.swift; sourceTree = "<group>"; };
 		8F33DD2B2FCBF7436A56A851 /* ShaderLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderLibrary.swift; sourceTree = "<group>"; };
@@ -3812,6 +3815,7 @@
 		9B01EE202DF668500E9564BD /* CurveSweep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveSweep.swift; sourceTree = "<group>"; };
 		9B3B2341136A0198C27BDDDA /* TriangleBudgetTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriangleBudgetTool.swift; sourceTree = "<group>"; };
 		9B96FB8D908DF24BA409910D /* PhysicsOverlayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsOverlayTests.swift; sourceTree = "<group>"; };
+		9BAD0D90B28D0FAF76AA5BDB /* Before.cadlink */ = {isa = PBXFileReference; path = Before.cadlink; sourceTree = "<group>"; };
 		9BAD7577523ACB5077139729 /* HairSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HairSection.swift; sourceTree = "<group>"; };
 		9BAF827068FD24FFB405D783 /* AlpineFairytaleGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlpineFairytaleGenerators.swift; sourceTree = "<group>"; };
 		9BAF88CE18986479B4B35AC2 /* PhysicsRunTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsRunTests.swift; sourceTree = "<group>"; };
@@ -6814,6 +6818,15 @@
 			path = MacPolyCLI;
 			sourceTree = "<group>";
 		};
+		B9B45BA3D182A61A87A0827B /* cad */ = {
+			isa = PBXGroup;
+			children = (
+				9BAD0D90B28D0FAF76AA5BDB /* Before.cadlink */,
+				8EC2775DB0C88E3E22FEF67B /* Teal.cadlink */,
+			);
+			path = cad;
+			sourceTree = "<group>";
+		};
 		C476DDDBD674BEE802A8B9C8 /* PolyJobsTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -7032,6 +7045,7 @@
 		F695D16DD20C8B56B6A3BBA9 /* Parity */ = {
 			isa = PBXGroup;
 			children = (
+				B9B45BA3D182A61A87A0827B /* cad */,
 				44F967CC0F6D11E6A68AA801 /* usd */,
 			);
 			path = Parity;
@@ -7668,6 +7682,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				69E4E6201BF7178E89AD0CC1 /* Before.cadlink in Resources */,
+				A3E6DAAF243775045BF939B7 /* Teal.cadlink in Resources */,
 				0AA9B68E44314EA11AE51036 /* motion.usda in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
