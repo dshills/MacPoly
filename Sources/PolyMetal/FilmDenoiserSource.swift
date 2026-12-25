@@ -65,15 +65,14 @@ enum FilmDenoiserSource {
                                   constant uint4& info [[buffer(0)]], // width, height, colorStep, depthStep
                                   Source colorA [[texture(0)]], Source colorB [[texture(1)]],
                                   Source depthA [[texture(2)]], Source depthB [[texture(3)]],
-                                  device float* outLum [[buffer(1)]],
+                                  device float4* outSum [[buffer(1)]],
                                   device float* outDepth [[buffer(2)]]) {
         uint w = info.x, h = info.y;
         uint total = w * h;
         uint cIdx = tid * info.z;
         if (cIdx < total) {
             uint2 p = uint2(cIdx % w, cIdx / w);
-            float4 sum = colorA.read(p) + colorB.read(p);
-            outLum[tid] = dot(sum.rgb, float3(0.1063f, 0.3576f, 0.0361f));
+            outSum[tid] = colorA.read(p) + colorB.read(p);
         }
         uint dIdx = tid * info.w;
         if (dIdx < total) {

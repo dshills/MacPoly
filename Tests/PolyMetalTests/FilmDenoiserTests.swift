@@ -80,6 +80,17 @@ final class FilmDenoiserTests: XCTestCase {
         XCTAssertLessThan(error(result, truth), error(zip(a.color, b.color).map { ($0 + $1) / 2 }, truth) / 4)
     }
 
+    /// The processor measures pictures in strips, the graphics chip whole ones. Both have to clean with the same numbers.
+    func testBothWaysOfMeasuringAgree() throws {
+        let denoiser = try FilmDenoiser()
+        for seed in 1...40 as ClosedRange<UInt64> {
+            let a = scene(noise: 0.3, seed: seed).half, b = scene(noise: 0.3, seed: seed + 1000).half
+            let measured = try denoiser.measureScale(first: denoiser.uploadRawHalf(a, width: width, height: height),
+                                                     second: denoiser.uploadRawHalf(b, width: width, height: height), width: width, height: height)
+            XCTAssertEqual(measured, FilmScale(a, b), "Picture \(seed)")
+        }
+    }
+
     func testLeavesCleanPictureAlone() throws {
         let clean = scene(noise: 0, seed: 1)
         let result = try FilmDenoiser().denoise(clean.half, clean.half, width: width, height: height)
