@@ -131,7 +131,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("start", "Starts Higher", \.start, -0.5...3, "How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse."),
         ("lift", "Lift", \.lift, 0...1, "Lets the hems fly up, as in a turn."),
         ("swirl", "Swirl", \.swirl, -1...1, "How far the hems lag behind in a turn. Positive goes to the left of the wearer."),
-        ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there."),
+        ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there."),
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
         ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
@@ -220,6 +220,7 @@ struct RuffleRing {
 
 extension Ruffle {
 
+
     typealias V = SIMD3<Double>
 
     /// Cloth with marks for its picture: how far along and how far down each corner lies, in widths of the lace.
@@ -247,7 +248,7 @@ extension Ruffle {
         }
         func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
         let puffs = place == .sleeves ? self.layers : 1, layers = place == .sleeves ? 1 : self.layers
-        let loose = 1 - evenness, isOpen = opening > 0.001, sides = detail.sides, isFine = detail.isFine, reach = (1 - opening) * 2 * .pi, from = facing + opening * .pi, isPuff = place == .sleeves
+        let loose = 1 - evenness, isOpen = opening > 0.001, isFine = detail.isFine, sides = place == .sleeves && isFine && detail.sides >= 6 && gathers > 0.01 ? 20 : detail.sides, reach = (1 - opening) * 2 * .pi, from = facing + opening * .pi, isPuff = place == .sleeves
         /// How far down a place is, when the front is shorter or the cloth ends in points.
         func scale(_ angle: Double) -> Double {
             let away = abs(atan2(sin(angle - facing), cos(angle - facing))) / .pi
@@ -290,13 +291,20 @@ extension Ruffle {
                 let i = Int(x) % folds, t = x - x.rounded(.down), near = t < 0.5 ? (i + folds - 1) % folds : (i + 1) % folds, far = abs(t - 0.5)
                 return list[i] * (1 - ease(far * 2) * 0.5) + list[near] * ease(far * 2) * 0.5
             }
-            // Fine gathers run down from the seam and end at different heights. They need corners of their own.
-            let ripple = place == .waist && layer == 0 && isFine && sides >= 6 ? gathers : 0, ripples = 2
+            // Fine gathers run down from the seam and end at different heights, and into a puff from both of its seams. They need corners of their own.
+            let ripple = (place == .waist && layer == 0 || isPuff) && isFine && sides >= 6 ? gathers : 0, ripples = isPuff ? 5 : 2
             let reaches = (0..<(folds * ripples)).map { _ in 0.55 + abs(next()) * 0.9 }
             /// How much of a gather is left at a place: its strength, and where it lies between two hollows.
             func gather(_ x: Double, _ t: Double) -> (size: Double, wave: Double) {
                 guard ripple > 0 else { return (0, 0) }
-                let along = x * Double(ripples), i = Int(along) % reaches.count, far = t * long / max(1e-9, min(long, drop * 0.5) * reaches[i] * (0.75 + 0.5 * ripple))
+                let along = x * Double(ripples), i = Int(along) % reaches.count
+                if isPuff {
+                    // Those that come from below lie elsewhere than those from above.
+                    let place = pow(max(0, min(1, t)), puffs > 1 ? 1.25 : 1) * Double(puffs), f = min(place - place.rounded(.down), 1), isLow = f > 0.5, near = (isLow ? 1 - f : f) * long / Double(puffs), own = reaches[isLow ? (i * 7 + 3) % reaches.count : i]
+                    let left = max(0, 1 - near / max(1e-9, long / Double(puffs) * 0.5 * own * (0.6 + 0.5 * ripple)))
+                    return (ripple * 0.55 * ease(near / (drop * 0.03)) * pow(left, 0.7), (along - along.rounded(.down)) * 2 * .pi)
+                }
+                let far = t * long / max(1e-9, min(long, drop * 0.5) * reaches[i] * (0.75 + 0.5 * ripple))
                 return (ripple * ease(t * long / (drop * 0.03)) * pow(max(0, 1 - far), 0.55), (along - along.rounded(.down)) * 2 * .pi)
             }
             let turnedLeft = simd_dot(ring.front, simd_cross(ring.side, ring.way)) > 0 ? -1.0 : 1
@@ -340,7 +348,9 @@ extension Ruffle {
                 let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = max(0, min(t, 1)), at = isOpen ? min(x, Double(folds) - 1e-9) : x
                 let soft = layer == 0 && place == .waist ? 0.34 : 0.06
                 let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
-                return (half * between(sizes, at) * grown, wave, grown)
+                // Folds of a single layer that flies get flatter toward its end, which is what makes a ribbon of it.
+                let flat = place == .waist && layers == 1 ? 1 - 0.6 * min(1, lift * 1.6) * ease((t0 - 0.45) / 0.55) : 1
+                return (half * between(sizes, at) * grown * flat, wave, grown * flat)
             }
             func laid(_ k: Int, _ t: Double, lift rise: Double = 0, more: Double = 0, isSmooth: Bool = false) -> (V, Double, Double) {
                 let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), t0 = max(0, min(t, 1))
@@ -379,9 +389,15 @@ extension Ruffle {
                 // A single layer flies as a ribbon: it gets narrow and runs in waves.
                 let ribbon = isOverskirt ? wavy * ease(far1 * 1.2) : 0, narrow = isOverskirt ? lift * ease(far1 * 1.2) : 0, wave1 = far1 * 7.5 + Double(seed) * 1.3 + (base - middle) * 0.6, sway = drop * 0.17 * ribbon * pow(far1, 0.8)
                 let flown = seam + wide * cos(bow) + down * sin(bow) * 0.82 + tip * 0.45 + sway * 0.6 * cos(wave1), low = down * cos(bow) - wide * sin(bow) * 0.35 + roll - tip + sway * 1.3 * sin(wave1)
-                let turned = middle + (base - middle) * (1 - 0.5 * narrow) + aside / max(out, 1e-9) + swirl * 0.9 * pow(far1, 1.4)
+                // Its end rolls up in a long, soft curl, here more and there less.
+                let rolled = isOverskirt ? min(1, lift * 1.6) * 1.8 * max(0.12, 0.55 + 0.6 * sin(base * 2 + Double(seed) * 0.7)) : 0
+                let turned = middle + (base - middle) * (1 - 0.2 * narrow) + aside / max(out, 1e-9) + swirl * 0.9 * pow(far1, 1.4)
                 // Where a hem curls, it turns out and shows the inside.
-                return held(flown, low, turned, rolled: isOverskirt ? 0 : waves * min(long, drop * 0.4) * 0.5 * c * max(0, bend))
+                let rest = held(flown, low, turned, rolled: isOverskirt ? 0 : waves * min(long, drop * 0.4) * 0.5 * c * max(0, bend))
+                guard rolled > 0, t0 > 0.5 else { return rest }
+                // The last half bends along a circle that closes toward the end.
+                let past = (t0 - 0.5) * long, turn = rolled * pow((t0 - 0.5) * 2, 1.3), size1 = past / max(1e-6, turn), lean = min(1.35, bow + 0.45), ahead = ring.way * cos(lean) + ring.direction(turned) * sin(lean), above = ring.direction(turned) * cos(lean) - ring.way * sin(lean)
+                return (rest.0 + ahead * (size1 * sin(turn) - past) + above * size1 * (1 - cos(turn)), rest.1, rest.2)
             }
             struct Row { var t: Double, lift = 0.0, more = 0.0, slot: UInt32 = 0, isDashed = false }
             let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.015, ruffled * 0.2), hem = 1 - min(0.10, height * 0.008 / long)
