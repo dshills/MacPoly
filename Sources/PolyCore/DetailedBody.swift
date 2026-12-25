@@ -353,8 +353,8 @@ extension DetailedBody {
         for i in 0..<steps { for k in 0..<6 { let a = i * 6 + k, b = i * 6 + (k + 1) % 6; piece.faces.append([a, a + 6, b + 6, b]) } }
         for end in [0, steps * 6] { piece.faces.append([end, end + 1, end + 2, end + 3]); piece.faces.append([end, end + 3, end + 4, end + 5]) }
         piece.parts = piece.faces.map { _ in .brows }
-        // Drawn brows are a cooler brown than hair of the same kind.
-        if isAnime { for i in piece.points.indices { piece.tones[i] = [1, 0.70, 0.80] } }
+        // Drawn brows are a deeper, warmer brown than hair of the same kind.
+        if isAnime { for i in piece.points.indices { piece.tones[i] = [1, 0.64, 0.40] } }
         return piece
     }
 }
