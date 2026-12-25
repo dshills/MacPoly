@@ -158,7 +158,7 @@ public struct CADLink: Codable, Equatable, Sendable {
             return curved ? result : nil
         }
 
-        fileprivate func mesh(_ amount: CADOffset, smooth: Bool) throws -> MeshHandle {
+        fileprivate func mesh(_ amount: CADOffset, smooth: Bool, normals: [SIMD3<Float>]? = nil) throws -> MeshHandle {
             let xyz = try coordinates(amount)
             var vertices = [SIMD3<Double>]()
             vertices.reserveCapacity(xyz.count / 3)
@@ -168,11 +168,25 @@ public struct CADLink: Codable, Equatable, Sendable {
             let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: vertices,
                 faceCornerCounts: Array(repeating: 3, count: indices.count / 3),
                 faceVertexIndices: indices.map { UInt32($0) },
-                cornerNormals: smooth ? Self.cornerNormals(vertices, indices) : nil).get().mesh
+                cornerNormals: normals ?? (smooth ? Self.cornerNormals(vertices, indices) : nil)).get().mesh
             guard mesh.vertexCount == vertices.count, mesh.faceCount == indices.count / 3 else {
                 throw invalidCAD("Geometry changed during import of \(name).")
             }
             return mesh
+        }
+
+        /// Is this saved mesh the linked shape? Another version of macOS may round the angle weights of the smooth
+        /// shading differently, so the last digits of the normals may differ. Everything else has to be the same.
+        fileprivate func matches(_ saved: MeshHandle, _ amount: CADOffset, smooth: Bool) throws -> Bool {
+            let expected = try mesh(amount, smooth: smooth)
+            if expected.contentHashHex == saved.contentHashHex { return true }
+            guard smooth, expected.cornerCount == saved.cornerCount else { return false }
+            func normals(_ mesh: MeshHandle) -> [SIMD3<Float>] {
+                mesh.corners.map { [$0.splitNormal.x, $0.splitNormal.y, $0.splitNormal.z] }
+            }
+            let kept = normals(saved)
+            guard zip(kept, normals(expected)).allSatisfy({ simd_distance($0, $1) < 1e-4 }) else { return false }
+            return try mesh(amount, smooth: smooth, normals: kept).contentHashHex == saved.contentHashHex
         }
     }
 
@@ -306,6 +320,13 @@ public struct CADBinding: Codable, Sendable, Equatable {
     fileprivate var amounts: [String:CADOffset]
     // Older projects keep their original flat mesh hashes on open and refresh.
     fileprivate var smoothNormals: Bool? = nil
+    /// The link is saved inside scene.json, which holds at most 64 MiB. The rest is room for the scene itself.
+    static let largestSize = 48 * 1024 * 1024
+    func checkSize(limit: Int = largestSize) throws {
+        guard try encoded().count <= limit else {
+            throw invalidCAD("This assembly is too large to be saved in a MacPoly project. Export it from MacCad with coarser curves or fewer parts.")
+        }
+    }
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -483,7 +504,9 @@ public extension DocumentSnapshot {
             finish.apply(to: &material)
             next.materials[part.materialID] = material
         }
-        next.cadBinding = CADBinding(link: link, amounts: offsets, smoothNormals: smooth)
+        let binding = CADBinding(link: link, amounts: offsets, smoothNormals: smooth)
+        try binding.checkSize()
+        next.cadBinding = binding
         next.clips[link.clipID] = motion
         if motion != nil || next.renderSettings.activeClipID == link.clipID {
             next.renderSettings.activeClipID = motion?.id
@@ -529,7 +552,7 @@ public extension DocumentSnapshot {
             let data = objects[part.objectID]?.kind.meshData
             guard data == MeshObjectData(meshID: part.meshID, materialSlots: [part.materialID]),
                   let mesh = meshes[part.meshID],
-                  try part.mesh(binding.offset(part.id), smooth: binding.smoothNormals == true).contentHashHex == mesh.contentHashHex else {
+                  try part.matches(mesh, binding.offset(part.id), smooth: binding.smoothNormals == true) else {
                 throw invalidCAD("Geometry of \(part.name) no longer matches the linked revision.")
             }
         }

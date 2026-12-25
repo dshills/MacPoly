@@ -174,3 +174,45 @@ extension CADLinkMotionTests {
         XCTAssertNil(CADLink.Part.cornerNormals(points, [0,1,2,0,0,2]))
     }
 }
+
+extension CADLinkMotionTests {
+    /// Two triangles that meet at a shallow angle, so that their shading is smooth.
+    private func smoothScene() throws -> (DocumentSnapshot, UUID) {
+        let id = UUID()
+        let finish = CADLink.Finish(color: [0.2,0.3,0.8], metallic: 0.1, roughness: 0.4, opacity: 1)
+        let link = CADLink(version: 1, linkID: UUID(), revision: UUID(), units: "mm", up: "Z",
+            parts: [.init(id: id, name: "Curve", positions: [0,0,0, 10,0,0, 0,10,0, 0,0,0, 0,-10,2, 10,0,0],
+                          indices: [0,1,2,3,4,5], editable: false, finish: finish, sculpt: nil)], frames: [])
+        let empty = DocumentSnapshot.makeEmpty()
+        return (try DocumentReducer.apply(command: empty.cadLinkCommand(link), to: empty, selection: .init()).get().snapshot, id)
+    }
+
+    func testSavedShadingMayDifferOnlyInItsLastDigits() throws {
+        let (scene, id) = try smoothScene()
+        XCTAssertNoThrow(try scene.validateCADBinding())
+        let mesh = try XCTUnwrap(scene.meshes[MeshID(id)])
+        let points = mesh.vertices.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        let normals = mesh.corners.map { SIMD3<Float>($0.splitNormal.x, $0.splitNormal.y, $0.splitNormal.z) }
+        XCTAssertGreaterThan(simd_distance(normals[0], simd_normalize(SIMD3<Float>(0, 1, 0))), 0.01)
+        func changed(_ normalShift: Float, _ pointShift: Double = 0) throws -> DocumentSnapshot {
+            var next = scene, moved = normals, shape = points
+            moved[0] = simd_normalize(moved[0] + SIMD3<Float>(normalShift, 0, 0))
+            shape[2].y += pointShift
+            next.meshes[MeshID(id)] = try MeshHandle.buildFromRaw(id: MeshID(id), positions: shape, faceCornerCounts: [3,3],
+                faceVertexIndices: [0,1,2,3,4,5], cornerNormals: moved).get().mesh
+            XCTAssertNotEqual(next.meshes[MeshID(id)]?.contentHashHex, mesh.contentHashHex)
+            return next
+        }
+        XCTAssertNoThrow(try changed(1e-6).validateCADBinding())
+        XCTAssertThrowsError(try changed(0.05).validateCADBinding())
+        XCTAssertThrowsError(try changed(1e-6, 1e-7).validateCADBinding())
+    }
+
+    func testRefusesAnAssemblyThatAProjectCannotHold() throws {
+        let binding = try XCTUnwrap(smoothScene().0.cadBinding)
+        let size = try binding.encoded().count
+        XCTAssertNoThrow(try binding.checkSize(limit: size))
+        XCTAssertThrowsError(try binding.checkSize(limit: size - 1))
+        XCTAssertLessThan(CADBinding.largestSize, 64 * 1024 * 1024)
+    }
+}

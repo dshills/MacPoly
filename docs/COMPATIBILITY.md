@@ -207,6 +207,10 @@ New projects have the field `realisticSurfaces` in `scene.json` and the required
 
 An object whose Game Asset collision was fitted with **Keep Openings Free** stores the corners of each convex hull, up to 64 per hull. The project then has the required feature `hollow-collision.v1`, and earlier versions of MacPoly refuse to open it. Projects without fitted hulls are written as before.
 
+### 2.19 A MacCad Live Link needs reader 1.17.0
+
+A project with a [linked MacCad assembly](MCP.md#maccad-live-link) has the required feature `cad-link.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before. The project keeps the whole assembly, so it opens without the `.cadlink` file, and it never holds the path of that file. The saved link may take up to 48 MiB. MacPoly refuses a larger assembly when you link it.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
