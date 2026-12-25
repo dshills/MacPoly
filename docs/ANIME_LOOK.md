@@ -23,6 +23,8 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `stone` | Scenery with flecks and violet shadows, for walls, columns and floors |
 | `flat` | The plain color without lines, for clouds, glowing things and painted highlights |
 
+In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine and Light*, *Ink Lines* and *Paint and Wear*. The size of an effect shows up once the effect is switched on. Tools take the names below.
+
 | Setting | What it does |
 |---|---|
 | `accentColor` | The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. |

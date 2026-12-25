@@ -154,7 +154,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         .init(key: "softness", path: \.softness, range: 0...1, title: "Soft edge", help: "0 is a crisp edge between tones, 1 a wide blend."),
         .init(key: "receivedShadow", path: \.receivedShadow, range: 0...1, title: "Cast shadows",
               help: "How strongly the shadows of other shapes fall on this one."),
-        .init(key: "shineStrength", path: \.shineStrength, range: 0...1, title: "Shine", help: "How bright the stepped shine is."),
+        .init(key: "shineStrength", path: \.shineStrength, range: 0...1, title: "Shine strength", help: "How bright the stepped shine is."),
         .init(key: "shineSize", path: \.shineSize, range: 0...1, title: "Shine size", help: "How large the spot or how wide the band is."),
         .init(key: "rim", path: \.rim, range: 0...1, title: "Rim light", help: "A bright edge on the side away from the main light."),
         .init(key: "rimWidth", path: \.rimWidth, range: 0...1, title: "Rim width", help: "How far the rim light reaches in."),
@@ -188,6 +188,39 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         .init(key: "glow", path: \.glow, range: 0...4, title: "Glow",
               help: "Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it."),
     ] }
+
+    /// Settings that belong together, as the app shows them.
+    public struct Group: Sendable {
+        public let title: String
+        public let help: String
+        public let keys: [String]
+    }
+
+    public static let groups: [Group] = [
+        .init(title: "Shadow", help: "Colors of the shadow and where it starts",
+              keys: ["shadowColor", "accentColor", "shadowEdge", "accentEdge", "softness", "gradient", "receivedShadow", "calm"]),
+        .init(title: "Folds and Gaps", help: "Shade inside folds and where parts meet", keys: ["foldShade", "foldSize", "contact", "contactSize"]),
+        .init(title: "Shine and Light", help: "Shine, rim light, lamps and glow",
+              keys: ["shineStrength", "shineSize", "rim", "rimWidth", "bounce", "lampLight", "glow"]),
+        .init(title: "Ink Lines", help: "Outlines and lines inside the shape",
+              keys: ["inkColor", "line", "innerLine", "innerTint", "folds", "frame", "fade", "borders", "seamLines", "sharpLines"]),
+        .init(title: "Paint and Wear", help: "Paper grain, flecks and worn edges", keys: ["paper", "speckle", "speckleSize", "wear", "wearSize"]),
+    ]
+
+    /// Whether a setting changes anything now. The size of something that is switched off does not.
+    public func uses(_ key: String) -> Bool {
+        switch key {
+        case "shineStrength", "shineSize": shine != .none
+        case "accentEdge": tones == 3
+        case "foldSize": foldShade > 0
+        case "contactSize": contact > 0
+        case "rimWidth": rim > 0
+        case "speckleSize": speckle > 0
+        case "wearSize": wear > 0
+        case "innerLine", "innerTint", "folds", "frame", "fade": line > 0
+        default: true
+        }
+    }
 
     public struct Tint {
         public let key: String

@@ -929,7 +929,7 @@ pub struct MaterialAnimeTool<'a> {
     pub contact_size: Option<f64>,
     /// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
     pub fade: Option<f64>,
-    /// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+    /// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
     pub figures: Option<&'a [&'a str]>,
     /// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
     pub fold_shade: Option<f64>,
@@ -957,7 +957,7 @@ pub struct MaterialAnimeTool<'a> {
     pub materials: Option<&'a [&'a str]>,
     /// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
     pub paper: Option<f64>,
-    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
+    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
     pub preset: Option<&'a str>,
     /// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
     pub received_shadow: Option<f64>,

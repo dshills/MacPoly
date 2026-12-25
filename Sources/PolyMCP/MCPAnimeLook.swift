@@ -5,10 +5,10 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         var properties: [String: JSONValue] = [
             "materials": S.array(items: S.string("Material name or UUID."), description: "The materials to change or look at."),
-            "figures": S.array(items: S.string("Object name or UUID."), description: "Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings."),
+            "figures": S.array(items: S.string("Object name or UUID."), description: "Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings."),
             "again": S.boolean("With figures and set: start afresh on parts that are drawn already."),
             "action": S.string("Operation", enumValues: ["set", "remove", "inspect"]),
-            "preset": S.string("Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights.", enumValues: AnimeLook.Preset.allCases.map(\.rawValue)),
+            "preset": S.string("Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights.", enumValues: AnimeLook.Preset.allCases.map(\.rawValue)),
             "tones": S.integer("1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent."),
             "shine": S.string("Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.", enumValues: AnimeLook.Shine.allCases.map(\.rawValue)),
         ]
