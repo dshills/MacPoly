@@ -2534,6 +2534,8 @@ pub struct CharacterRuffleTool<'a> {
     pub symbol_rows: Option<f64>,
     /// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
     pub symbol_size: Option<f64>,
+    /// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+    pub symbols: Option<&'a [&'a str]>,
     /// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
     pub top: Option<f64>,
     /// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
@@ -2575,6 +2577,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("swirl", &self.swirl);
         out.optional("symbolRows", &self.symbol_rows);
         out.optional("symbolSize", &self.symbol_size);
+        out.optional("symbols", &self.symbols);
         out.optional("top", &self.top);
         out.optional("triangles", &self.triangles);
         out.optional("trim", &self.trim);

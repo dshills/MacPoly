@@ -1487,6 +1487,7 @@
 		BC0F56BB02B210FD0B7EDB9A /* LatticeSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D4D804965ED84E30579721 /* LatticeSource.swift */; };
 		BC102E7B035808ED7CA47288 /* CurveModifierPackageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46F2F5E1F660B3F90740C8EE /* CurveModifierPackageTests.swift */; };
 		BC20C733B613627829B81B71 /* ShapeKeyToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80892D1ADB15215FC8B4EF01 /* ShapeKeyToolTests.swift */; };
+		BC4055BD525979862BF63FB2 /* RuffleSymbols.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6153ED51C62A1AEB217D7F12 /* RuffleSymbols.swift */; };
 		BC62B05D75A89D3E9A7EDA4A /* CyberMetropolisGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FCDA872FD4FDE360ECC24FB /* CyberMetropolisGenerators.swift */; };
 		BC68E8530408A529785B4CC5 /* GeometryFieldInterpreter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90AC177FE6E77335D0B4607C /* GeometryFieldInterpreter.swift */; };
 		BC889B15891F74059866D2CA /* SessionReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF878B4F35D6AB46BD2AF6F8 /* SessionReplay.swift */; };
@@ -3399,6 +3400,7 @@
 		60C7F89D5201F06A2A51DA94 /* BlendMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendMotionTests.swift; sourceTree = "<group>"; };
 		60D3A8C750A3A9C920F3746F /* RigFixExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigFixExchangeTests.swift; sourceTree = "<group>"; };
 		610B875816329E808DEF72DB /* SculptSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SculptSample.swift; sourceTree = "<group>"; };
+		6153ED51C62A1AEB217D7F12 /* RuffleSymbols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuffleSymbols.swift; sourceTree = "<group>"; };
 		615B1C97A80BBFC6B37D4CFA /* HandPosing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandPosing.swift; sourceTree = "<group>"; };
 		619D5ACA9B143BD5E8FF98C0 /* PhysicsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsUITests.swift; sourceTree = "<group>"; };
 		61A3F8598E80EFBFA05CD481 /* SequenceMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceMediaTests.swift; sourceTree = "<group>"; };
@@ -6576,6 +6578,7 @@
 				2E02A32C957A87EF17B2BEAB /* RoyalPavilionGenerators.swift */,
 				148743C00F5D7ABD0B2ED7FD /* Ruffle.swift */,
 				F2B5D00561F258C35891B970 /* RuffleSwing.swift */,
+				6153ED51C62A1AEB217D7F12 /* RuffleSymbols.swift */,
 				6D76ECA169645FF90BC90FA5 /* SceneArrangement.swift */,
 				BF1A1DF2E40329691CF4AC32 /* SceneChanges.swift */,
 				8179166B942216B633B16CDC /* SceneFileCommands.swift */,
@@ -8433,6 +8436,7 @@
 				A13E47D16648BD51B67168EA /* RoyalPavilionGenerators.swift in Sources */,
 				94B5879904F904C94A67C0D7 /* Ruffle.swift in Sources */,
 				E241D35FAF3314CE2FE64A26 /* RuffleSwing.swift in Sources */,
+				BC4055BD525979862BF63FB2 /* RuffleSymbols.swift in Sources */,
 				08ED34928B500C77EC01B2DA /* SceneArrangement.swift in Sources */,
 				7149D7B40916D4F393E14E26 /* SceneChanges.swift in Sources */,
 				1082DA622892179A3B5EF387 /* SceneFileCommands.swift in Sources */,

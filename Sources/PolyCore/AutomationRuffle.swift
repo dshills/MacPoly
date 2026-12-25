@@ -8,6 +8,14 @@ extension Ruffle {
         for setting in numbers { ruffle[keyPath: setting.path] = try s.number(setting.key, ruffle[keyPath: setting.path], in: setting.range) }
         ruffle.print = try s.choice("print", ruffle.print)
         ruffle.edge = try s.choice("edge", ruffle.edge)
+        if let texts = try s.optionalTexts("symbols") {
+            ruffle.symbols = try texts.map { text in
+                guard let symbol = Symbol(text), texts.count <= 60 else { throw AutomationError("\(context): 'symbols' takes up to 60 texts such as \"heart 1 -20 0.5 0.8\": heart, club, diamond or spade, tier 1 to 8, angle -180 to 180, height 0 to 1, size 0.3 to 2.") }
+                return symbol
+            }
+            // They need a print that has them.
+            if !texts.isEmpty, values?["print"] == nil { ruffle.print = .cardSuits }
+        }
         ruffle.isStitched = try s.flag("stitches", ruffle.isStitched)
         func color(_ name: String, _ old: SIMD3<Double>) throws -> SIMD3<Double> { let c = try s.color(name, SIMD4(old, 1)); return [c.x, c.y, c.z] }
         ruffle.color = try color("color", ruffle.color)

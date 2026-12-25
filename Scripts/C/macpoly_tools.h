@@ -1825,6 +1825,7 @@ typedef struct {
     mp_number swirl; /* How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
     mp_number symbol_rows; /* 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
     mp_number symbol_size; /* How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
+    mp_texts symbols; /* Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
     mp_number top; /* How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
     mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
     const char *trim; /* Lace and stitches, such as #fff8e8. */
@@ -1863,6 +1864,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "swirl", settings.swirl);
     mp_set_number(&w, "symbolRows", settings.symbol_rows);
     mp_set_number(&w, "symbolSize", settings.symbol_size);
+    mp_set_texts(&w, "symbols", settings.symbols);
     mp_set_number(&w, "top", settings.top);
     mp_set_integer(&w, "triangles", settings.triangles);
     mp_set_text(&w, "trim", settings.trim);

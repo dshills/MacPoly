@@ -29,6 +29,14 @@ final class RuffleToolTests: XCTestCase {
         XCTAssertEqual(changed["layers"]?.intValue, 3, "what is left out stays")
         XCTAssertEqual(changed["fullness"]?.doubleValue, 3)
         XCTAssertEqual(changed["limit"]?.intValue, 100_000)
+        // The skirt swings in the clip, and symbols can have places of their own.
+        let dressed = await host.readSnapshot()
+        XCTAssertGreaterThan(dressed.clips.values.first?.tracks.count ?? 0, bare.clips.values.first?.tracks.count ?? 0)
+        let placed = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","symbols":["heart 1 -20 0.5 0.8","club 2"]}"#)
+        XCTAssertEqual(placed["symbols"]?.arrayValue?.compactMap(\.stringValue), ["heart 1 -20 0.5 0.8", "club 2 0 0.5 1"])
+        XCTAssertEqual(placed["print"]?.stringValue, "cardSuits")
+        let even = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","symbols":[]}"#)
+        XCTAssertEqual(even["symbols"]?.arrayValue?.count, 0)
         let listed = try await call("character_ruffle", #"{"character":"Hero","action":"list"}"#)
         XCTAssertEqual(listed["ruffles"]?.arrayValue?.compactMap { $0["ruffle"]?.stringValue }, ["Hero Skirt", "Hero Skirt 2"])
         let left = try await call("character_ruffle", #"{"character":"Hero","action":"remove","ruffle":"Hero Skirt 2"}"#)
@@ -40,7 +48,8 @@ final class RuffleToolTests: XCTestCase {
         let before = await host.readSnapshot()
         for settings in [#"{"character":"Hero","action":"add"}"#, #"{"character":"Hero","action":"add","place":"knee"}"#, #"{"character":"Hero","action":"add","place":"neck","volume":2}"#,
                          #"{"character":"Hero","action":"add","place":"neck","fullness":9}"#, #"{"character":"Hero","action":"add","place":"neck","layers":0}"#, #"{"character":"Hero","action":"change","ruffle":"Hero"}"#,
-                         #"{"character":"Hero","action":"add","place":"waist","triangles":10}"#, #"{"character":"Hero","action":"add","place":"waist","color":"red"}"#, #"{"character":"Hero","action":"sew"}"#] {
+                         #"{"character":"Hero","action":"add","place":"waist","triangles":10}"#, #"{"character":"Hero","action":"add","place":"waist","color":"red"}"#, #"{"character":"Hero","action":"sew"}"#,
+                         #"{"character":"Hero","action":"add","place":"waist","symbols":["star 1"]}"#, #"{"character":"Hero","action":"add","place":"waist","layers":2,"symbols":["heart 5"]}"#] {
             let reply = try await call("character_ruffle", settings, fails: true)
             XCTAssertTrue(reply.stringValue?.contains("Nothing was changed") == true, "\(settings) \(reply)")
         }

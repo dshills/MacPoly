@@ -25,9 +25,8 @@ public enum ClothPrint: String, Sendable, CaseIterable, Codable, Identifiable {
     /// The figures end here, and the trim begins.
     static let zone = 0.82
     var hasFigures: Bool { self == .cardSuits }
-    /// How wide the place of one figure is, in lengths of the layer, and how many different ones there are.
-    static func cell(isTop: Bool) -> Double { isTop ? 0.5 : 1 }
-    static func kinds(isTop: Bool) -> Int { isTop ? 1 : 2 }
+    /// How wide the place of one figure is, and how far it reaches from its middle, in lengths of the layer. There are four: heart, club, diamond and spade.
+    static let cell = 0.5, radius = 0.15
     /// Where a place on a layer lies in the picture. It keeps off the line between the bands.
     static func down(_ t: Double, isTop: Bool) -> Double { (isTop ? 0 : 0.5) + 0.5 * max(0.004, min(0.996, t)) }
 
@@ -95,8 +94,7 @@ public enum ClothPrint: String, Sendable, CaseIterable, Codable, Identifiable {
                     case .none: break
                     case .cardSuits:
                         vine()
-                        // Hearts on the first layer, and now and then a club, a diamond or a spade on the others.
-                        let wide = Self.cell(isTop: isTop), at = u / wide, n = Int(at), kind = isTop ? 0 : n + 1, x = (at - at.rounded(.down) - 0.5) * wide, size = isTop ? 0.15 : 0.19
+                        let wide = Self.cell, at = u / wide, kind = Int(at), x = (at - at.rounded(.down) - 0.5) * wide, size = Self.radius
                         ink(Self.suit(kind, x / size, (Self.figures - v) / size) * size, kind % 2 == 0 ? red : black)
                     case .trim: vine()
                     case .dots:

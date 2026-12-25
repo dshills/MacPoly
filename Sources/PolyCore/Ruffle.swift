@@ -54,6 +54,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var swing = 0.0, stiffness = 0.35
     /// How large the hearts and clubs of a print are, and how far they alternate between a higher and a lower row.
     public var symbolSize = 1.0, symbolRows = 0.0
+    /// Symbols with places of their own. When there are any, the even ones go.
+    public var symbols: [Symbol] = []
     public var print: ClothPrint
     public var edge: Edge
     /// A line of stitches above the edge.
@@ -90,7 +92,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, symbolSize, symbolRows, print, edge, isStitched, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -105,6 +107,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
         (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
         (symbolSize, symbolRows) = (try c.decodeIfPresent(Double.self, forKey: .symbolSize) ?? 1, try c.decodeIfPresent(Double.self, forKey: .symbolRows) ?? 0)
+        symbols = try c.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
     }
 
     /// The settings that are numbers, with their limits, for scripts, agents and the panel alike.
@@ -139,6 +142,9 @@ public struct Ruffle: Sendable, Hashable, Codable {
         for setting in Self.numbers where !setting.range.contains(self[keyPath: setting.path]) {
             return "\(setting.title) goes from \(setting.range.lowerBound.formatted()) to \(setting.range.upperBound.formatted())."
         }
+        guard symbols.count <= 60, symbols.allSatisfy(\.isValid) else { return "There can be up to 60 symbols, with angles from -180 to 180, heights from 0 to 1 and sizes from 0.3 to 2." }
+        let tiers = place == .sleeves ? 1 : layers
+        if let symbol = symbols.first(where: { $0.tier > tiers }) { return "There is a symbol on tier \(symbol.tier), but only \(tiers == 1 ? "1 tier" : "\(tiers) tiers")." }
         guard triangles ?? 1 > 0 else { return "The limit has to be at least 1 triangle." }
         guard color.isFinite, trim.isFinite, min(color.min(), trim.min()) >= 0, max(color.max(), trim.max()) <= 1 else { return "Color values go from 0 to 1." }
         return nil
@@ -352,24 +358,45 @@ extension Ruffle {
                 return along.map { $0 / along[spans] * whole }
             }
             let printed = print == .none ? pieces(long) : pieces(long * ClothPrint.shape, at: ClothPrint.zone)
-            // Figures stand upright on the front of a fold. A group of folds shares one.
-            let cell = ClothPrint.cell(isTop: layer == 0) * long, group = print.hasFigures ? max(1, Int((Double(folds) * cell / max(1e-9, printed[spans] * long * ClothPrint.shape) * (layer == 0 ? 1.7 : 2.4) / (1 + symbolRows * 0.7)).rounded(.up))) : 1
-            func figure(_ point: Int, _ k: Int) -> SIMD2<Float> {
-                let fold = min(k - (k > 0 && k % sides == 0 ? 1 : 0), spans - 1) / sides, first = fold / group * group, chosen = min(first + (group / 2 + layer) % group, folds - 1), crest = chosen * sides + sides / 2, blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: layer == 0))]
-                // The lowest layers stay plain.
-                guard fold == chosen, layer == 0 || layer <= layers / 2 else { return blank }
-                let row = ClothPrint.figures + symbolRows * (first / group % 2 == 0 ? -0.24 : 0.06), (p, angle, _) = spot(crest, row), way = made.points[point] - p, n = first / group % ClothPrint.kinds(isTop: layer == 0), wide = ClothPrint.cell(isTop: layer == 0)
-                let x = max(-wide / 2, min(wide / 2, simd_dot(way, ring.direction(angle + .pi / 2)) / (long * symbolSize))), y = max(0.02, min(ClothPrint.zone - 0.02, ClothPrint.figures + simd_dot(way, ring.way) / (long * symbolSize)))
-                return [Float((wide * (Double(n) + 0.5) + x) / ClothPrint.shape), Float(ClothPrint.down(y, isTop: layer == 0))]
+            // Figures stand upright and are always whole: between the hem above and the trim, and away from an open side.
+            var figures = [Figure]()
+            if print.hasFigures {
+                let seen = layer == 0 ? 0.04 : max(0.04, (end - step - start) / long + 0.06), turnedLeft = simd_dot(ring.front, simd_cross(ring.side, ring.way)) > 0 ? -1.0 : 1
+                /// Puts one at the column that is nearest to an angle. `radius` is a share of the length of the layer, and `height` goes from 0 to 1 or, for the even ones, is a place on the layer.
+                func put(_ kind: Int, at k: Int, _ place: Double, isShare: Bool, radius wanted: Double) {
+                    let angle0 = spot(k, ClothPrint.figures).1, far = max(0.2, scale(angle0)), radius = min(wanted / far, max(0.01, (ClothPrint.zone - 0.03 - seen) / 2)), low = seen + radius, high = ClothPrint.zone - 0.03 - radius
+                    let t = isShare ? low + (high - low) * place : max(low, min(high, place))
+                    var k = k
+                    if isOpen {
+                        // It moves away from an open side until it fits.
+                        let room = radius * long * far * 1.1
+                        func free(_ k: Int) -> Double { let p = spot(k, t).0; return min(simd_distance(p, spot(0, t).0), simd_distance(p, spot(spans, t).0)) }
+                        if free(k) < room { k = (0...spans).filter { free($0) >= room }.min { abs($0 - k) < abs($1 - k) } ?? spans / 2 }
+                    }
+                    let (p, angle, _) = spot(k, t)
+                    figures.append(Figure(middle: p, side: ring.direction(angle + .pi / 2), out: ring.direction(angle), scale: radius * long * far / ClothPrint.radius, kind: kind))
+                }
+                if symbols.isEmpty {
+                    // A group of folds shares one, on the front of a fold. The lowest layers stay plain.
+                    let cell = (layer == 0 ? 0.5 : 1) * long, group = max(1, Int((Double(folds) * cell / max(1e-9, printed[spans] * long * ClothPrint.shape) * (layer == 0 ? 1.7 : 2.4) / (1 + symbolRows * 0.7)).rounded(.up)))
+                    if layer == 0 || layer <= layers / 2 {
+                        for (n, first) in stride(from: 0, to: folds, by: group).enumerated() {
+                            let chosen = min(first + (group / 2 + layer) % group, folds - 1)
+                            put(layer == 0 ? 0 : n % 2 + 1, at: chosen * sides + sides / 2, ClothPrint.figures + symbolRows * (n % 2 == 0 ? -0.24 : 0.06), isShare: false, radius: (layer == 0 ? 0.15 : 0.19) * symbolSize)
+                        }
+                    }
+                } else {
+                    for symbol in symbols where symbol.tier == layer + 1 {
+                        let wanted = symbol.angle / 180 * .pi * turnedLeft
+                        let k = (0..<spans).min { a, b in func far(_ k: Int) -> Double { let d = spot(k, ClothPrint.figures).1 - wanted; return abs(atan2(sin(d), cos(d))) }; return far(a) < far(b) }!
+                        put(Symbol.Kind.allCases.firstIndex(of: symbol.kind)!, at: k, symbol.height, isShare: true, radius: 0.066 * drop / long * symbol.size)
+                    }
+                }
             }
+            let blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: layer == 0))]
             let scallops = pieces(max(lace, height * 0.004) * LacePicture.shape)
             /// The layer above keeps the light away: 0 is dark, 1 is free.
             func light(_ t: Double) -> Float { layer == 0 ? 1 : Float(ease((start + long * t - (end - step)) / (step * 0.55))) }
-            func figures(_ part: [Int], _ corners: [(Int, Int, Double)], _ turned: [Int], _ face: [Int]) -> [SIMD2<Float>] {
-                // All corners of a face take the fold that the face is on.
-                let k = corners.map(\.1).min()!
-                return part.map { figure($0, k + (k % sides == 0 ? 1 : 0)) }
-            }
             /// Hollows between the folds lie in their own shadow, the more the deeper they are.
             func hollow(_ k: Int, _ t: Double) -> Float {
                 let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? 1 - 0.55 * Self.puff(t, puffs) : max(layer == 0 && place == .waist ? 0.72 * ease(t * 3.5) : 0, ease((t - 1 + ruffled / long) / (ruffled / long)))
@@ -397,7 +424,7 @@ extension Ruffle {
                                 let c = corners[turned[face.firstIndex(of: point)!]], t = row.slot == 2 ? 1 : min(1, c.2)
                                 return light(t) * hollow(c.1, t)
                             })
-                            marks.append(print.hasFigures && row.slot != 2 && low <= ClothPrint.zone + 1e-9 ? figures(part, corners, turned, face) : part.map { point in let c = corners[turned[face.firstIndex(of: point)!]]; return [Float(along[c.1]), Float(print == .none || row.slot == 2 ? c.2 : ClothPrint.down(c.2, isTop: layer == 0))] })
+                            marks.append(print.hasFigures && row.slot != 2 && low <= ClothPrint.zone + 1e-9 ? Self.marks(part.map { made.points[$0] }, on: figures, way: ring.way, isTop: layer == 0) ?? part.map { _ in blank } : part.map { point in let c = corners[turned[face.firstIndex(of: point)!]]; return [Float(along[c.1]), Float(print == .none || row.slot == 2 ? c.2 : ClothPrint.down(c.2, isTop: layer == 0))] })
                         }
                     }
                 }

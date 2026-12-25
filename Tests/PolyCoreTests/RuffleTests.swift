@@ -144,6 +144,49 @@ final class RuffleTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(sizes.max()) / XCTUnwrap(sizes.min()), 1.02, "one size all along the hem")
     }
 
+    /// Every symbol is on the cloth as a whole, where it was asked for, also next to a slit and on short tiers.
+    func testPlacedSymbolsAreWhole() throws {
+        let (scene, id) = try figure(CharacterBody(.tall, detail: .medium))
+        var skirt = Ruffle(.waist, layers: 5, length: 1.4, fullness: 2, depth: 0.3, evenness: 0.35, flare: 0.12, rise: 0.35, opening: 0.12, facing: 24, spread: 0.45, top: 0.46, print: .cardSuits)
+        let wanted = ["heart 1 -40 0.8 0.8", "heart 1 0 0.2 0.8", "heart 1 60 0 1.2", "club 2 -60 0.5", "diamond 2 90 1", "spade 3 -100 0.5 0.6", "club 1 150 1 2", "diamond 3 24 0.5"]
+        skirt.symbols = wanted.compactMap(Ruffle.Symbol.init)
+        XCTAssertEqual(skirt.symbols.map(\.text), ["heart 1 -40 0.8 0.8", "heart 1 0 0.2 0.8", "heart 1 60 0 1.2", "club 2 -60 0.5 1", "diamond 2 90 1 1", "spade 3 -100 0.5 0.6", "club 1 150 1 2", "diamond 3 24 0.5 1"])
+        for wrong in ["", "star 1", "heart 0", "heart 1.5", "heart 1 200", "heart 1 0 2", "heart 1 0 0 9", "heart 1 0 0 1 1", "heart x"] { XCTAssertNil(Ruffle.Symbol(wrong), wrong) }
+        let made = try scene.ruffleCommand(skirt, on: id), after = try run(made.command, scene), rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), shape = try mesh(made.id, after), corners = shape.corners, uv = try XCTUnwrap(shape.uvCoordinates())
+        let world = after.matrix(of: made.id, asSeenBy: rig), places = Dictionary(uniqueKeysWithValues: shape.vertices.map { ($0.id, world.transformPoint(SIMD3<Double>(pgVec3d: $0.position))) }), middle = rig.restWorldMatrices()[body.hips]!.transformPoint(.zero)
+        let left = body.side * (simd_dot(rig.restWorldMatrices()[body.left.thigh]!.transformPoint(.zero) - middle, body.side) > 0 ? 1 : -1)
+        struct Piece { var uv: [SIMD2<Double>], middle: SIMD3<Double> }
+        let pieces = shape.faces.filter { $0.materialSlot == 0 }.map { f -> Piece in
+            let own = (0..<Int(f.cornerCount)).map { Int(f.cornerStart) + $0 }
+            return Piece(uv: own.map { SIMD2(Double(uv[$0].x), Double(uv[$0].y)) }, middle: own.reduce(SIMD3<Double>.zero) { $0 + places[corners[$1].vertexID]! } / Double(own.count))
+        }
+        for symbol in skirt.symbols {
+            let kind = Double(Ruffle.Symbol.Kind.allCases.firstIndex(of: symbol.kind)!), center = SIMD2((ClothPrint.cell * (kind + 0.5)) / ClothPrint.shape, ClothPrint.down(ClothPrint.figures, isTop: symbol.tier == 1))
+            func angle(_ p: SIMD3<Double>) -> Double { atan2(simd_dot(p - middle, left), simd_dot(p - middle, body.forward)) * 180 / .pi }
+            /// Faces that show this place of the picture, near the place that was asked for.
+            func shows(_ place: SIMD2<Double>) -> [Piece] {
+                pieces.filter { piece in
+                    var isIn = true, sign = 0.0
+                    for i in piece.uv.indices { let a = piece.uv[i], b = piece.uv[(i + 1) % piece.uv.count], c = (b.x - a.x) * (place.y - a.y) - (b.y - a.y) * (place.x - a.x); if abs(c) > 1e-12 { if sign * c < 0 { isIn = false; break }; sign = c } }
+                    return isIn && sign != 0
+                }
+            }
+            let there = shows(center)
+            XCTAssertFalse(there.isEmpty, symbol.text)
+            // Next to the slit it moves aside.
+            XCTAssertTrue(there.contains { let d = angle($0.middle) - symbol.angle; return abs(atan2(sin(d * .pi / 180), cos(d * .pi / 180))) * 180 / .pi < (symbol.angle == 24 ? 60 : 14) }, "\(symbol.text): \(there.map { angle($0.middle).rounded() })")
+            var missing = 0
+            for k in 0..<48 { for r in [0.3, 0.6, 0.9] {
+                let a = Double(k) / 48 * 2 * .pi, place = center + SIMD2(cos(a) / ClothPrint.shape, sin(a) * 0.5) * (ClothPrint.radius * r)
+                if shows(place).isEmpty { missing += 1 }
+            } }
+            print("WHOLE", symbol.text, missing, "of 144 missing")
+            XCTAssertEqual(missing, 0, symbol.text)
+        }
+        skirt.symbols[0].tier = 6
+        XCTAssertNotNil(skirt.problem)
+    }
+
     /// How far the left and the right leg go out to the side and forward, in radians.
     private struct Legs { let name: String, left: (out: Double, ahead: Double), right: (out: Double, ahead: Double)
         /// Feet apart and hips lower than standing, in meters for a figure whose legs are 0.8 m long. The knees bend.
