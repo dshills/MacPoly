@@ -3059,6 +3059,70 @@ inline float3 ptSampleDiffuseEnvironment(float3 initial, float3 T, float3 B, flo
     return pick;
 }
 
+/// The sky has parts far brighter than the rest, and `skyAim` tells where they are. See SkyAim.swift.
+constant bool kAimedSky [[function_constant(3)]];
+
+// The first place in a running sum that reaches u.
+inline uint ptSkyFind(device const float* sums, uint count, float u) {
+    uint low = 0u, high = count - 1u;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (sums[middle] < u) low = middle + 1u; else high = middle;
+    }
+    return low;
+}
+
+// Turns a direction into the frame of the sky picture, and back.
+inline float3 ptIntoSky(float3 d, float turn) {
+    float c = cos(turn), s = sin(turn);
+    return float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+}
+inline float3 ptOutOfSky(float3 r, float turn) {
+    float c = cos(turn), s = sin(turn);
+    return float3(r.x * c + r.z * s, r.y, r.z * c - r.x * s);
+}
+
+// Chance per steradian that ptSkyDraw gives a direction in the frame of the sky.
+inline float ptSkyDensity(device const float* sky, float3 r) {
+    uint w = uint(sky[0]), h = uint(sky[1]);
+    float v = acos(clamp(r.y, -1.0f, 1.0f)) * kPTInvPi;
+    uint x = min(uint((atan2(r.z, r.x) * (0.5f * kPTInvPi) + 0.5f) * float(w)), w - 1u), y = min(uint(v * float(h)), h - 1u);
+    device const float* rows = sky + 8;
+    device const float* row = rows + h + y * w;
+    float chance = (rows[y] - (y > 0u ? rows[y - 1u] : 0.0f)) * (row[x] - (x > 0u ? row[x - 1u] : 0.0f));
+    return chance * float(w * h) / (2.0f * kPTPi * kPTPi * max(sin(v * kPTPi), 1e-4f));
+}
+
+inline float3 ptSkyDraw(device const float* sky, float2 u) {
+    uint w = uint(sky[0]), h = uint(sky[1]);
+    device const float* rows = sky + 8;
+    uint y = ptSkyFind(rows, h, u.x);
+    device const float* row = rows + h + y * w;
+    uint x = ptSkyFind(row, w, u.y);
+    float top = y > 0u ? rows[y - 1u] : 0.0f, left = x > 0u ? row[x - 1u] : 0.0f;
+    float v = (float(y) + saturate((u.x - top) / max(rows[y] - top, 1e-12f))) / float(h) * kPTPi;
+    float a = ((float(x) + saturate((u.y - left) / max(row[x] - left, 1e-12f))) / float(w) - 0.5f) * 2.0f * kPTPi;
+    return float3(sin(v) * cos(a), cos(v), sin(v) * sin(a));
+}
+
+// How often a matte surface aims at the bright parts: by the light they give it, next to that of the rest of the sky.
+inline float ptSkyShareMatte(device const float* sky, float3 normal) {
+    float3 middle = float3(sky[4], sky[5], sky[6]);
+    float facing = max(dot(normal, middle), 0.0f) + 0.25f * (1.0f - min(length(middle), 1.0f));
+    float bright = sky[2] * facing;
+    return min(bright / max(bright + kPTPi * sky[3], 1e-9f), 0.85f);
+}
+
+// The same for a shiny surface, which sees the bright parts only near its mirror direction.
+inline float ptSkyShareGloss(device const float* sky, float3 normal, float3 view, float nv, float alpha) {
+    float3 middle = float3(sky[4], sky[5], sky[6]);
+    float together = min(length(middle), 1.0f);
+    float3 way = ptSafeNormalize(middle, float3(0.0f, 1.0f, 0.0f));
+    if (dot(way, normal) <= 0.0f) return 0.0f;
+    float bright = sky[2] * together * ptGlossPDF(dot(normal, ptSafeNormalize(view + way, normal)), nv, alpha);
+    return min(bright / max(bright + sky[3], 1e-9f), 0.7f);
+}
+
 struct PTContributions {
     float3 direct;
     float3 directTransmission;
@@ -3264,6 +3328,7 @@ kernel void pathtrace_rows_kernel(
     device float4* passes [[buffer(25)]],
     device const PTShaderWord* shaderCode [[buffer(14)]],
     device const float2* coordinates [[buffer(9)]],
+    device const float* skyAim [[buffer(16), function_constant(kAimedSky)]],
     device const uint2* tiles [[buffer(10)]],
     texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
     constant PTFrameUniforms& params [[buffer(0)]],
@@ -4381,12 +4446,23 @@ kernel void pathtrace_rows_kernel(
                     if (bounce == 0u) layers.lobe = 1u;
                     // GGX VNDF microfacet specular reflection
                     float alpha = max(roughness * roughness, 0.0025f);
-                    float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
-                    float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
-                    nextDir = reflect(-V, H);
+                    float aim = kAimedSky ? ptSkyShareGloss(skyAim, ptIntoSky(N, hdriRot), ptIntoSky(V, hdriRot), Ve.z, alpha) : 0.0f;
+                    float3 H;
+                    if (kAimedSky && aim > 0.0f && rngNextFloat(rng) < aim) {
+                        nextDir = ptOutOfSky(ptSkyDraw(skyAim, float2(u1, u2)), hdriRot);
+                        H = ptSafeNormalize(V + nextDir, N);
+                    } else {
+                        float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
+                        H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+                        nextDir = reflect(-V, H);
+                    }
                     float NdotL = dot(N, nextDir);
                     if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
                         break;
+                    }
+                    if (kAimedSky && aim > 0.0f) {
+                        float own = ptGlossPDF(dot(N, H), Ve.z, alpha);
+                        throughput *= own / max(aim * ptSkyDensity(skyAim, ptIntoSky(nextDir, hdriRot)) + (1.0f - aim) * own, 1e-12f);
                     }
                     float VdotH = max(dot(V, H), 0.0f);
                     float3 Fh = calibrated && iridFactor == 0.0f
@@ -4408,7 +4484,20 @@ kernel void pathtrace_rows_kernel(
                         float3 sssTint = frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f);
                         throughput *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     } else {
-                        if (calibrated && ambientIntensity > 0 && bounce < 2u) {
+                        if (kAimedSky) {
+                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(N, hdriRot));
+                            float3 way;
+                            if (rngNextFloat(rng) < aim) {
+                                way = ptSkyDraw(skyAim, float2(u1, u2));
+                                float3 world = ptOutOfSky(way, hdriRot);
+                                Llocal = float3(dot(world, T), dot(world, B), dot(world, N));
+                                if (Llocal.z <= 1e-5f) break;
+                            } else {
+                                way = ptIntoSky(T * Llocal.x + B * Llocal.y + N * Llocal.z, hdriRot);
+                            }
+                            float own = Llocal.z * kPTInvPi;
+                            throughput *= own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                        } else if (calibrated && ambientIntensity > 0 && bounce < 2u) {
                             Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
                         }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
