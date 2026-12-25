@@ -247,8 +247,8 @@ public enum ScriptingAPI {
         .init("character.blink", .edit, "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.",
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
         .init("character.hands", .edit, "Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. "
-                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key.",
-              "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id clipID:id frame:integer",
+                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.",
+              "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id wrist:flag clipID:id frame:integer",
               returns: "touching:records! clips:texts! notes:texts!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
                   + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.",

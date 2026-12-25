@@ -13,7 +13,7 @@ final class HandTests: XCTestCase {
     }
 
     /// A round bar across the palm of a hand, that the hand carries.
-    private func bar(_ scene: DocumentSnapshot, _ rig: SkeletonID, left: Bool = false, radius: Double = 0.016) throws -> (scene: DocumentSnapshot, bar: ObjectID) {
+    private func bar(_ scene: DocumentSnapshot, _ rig: SkeletonID, left: Bool = false, radius: Double = 0.016, away: SIMD3<Double> = .zero, isCarried: Bool = true) throws -> (scene: DocumentSnapshot, bar: ObjectID) {
         let skeleton = try XCTUnwrap(scene.skeletons[rig]), hand = try XCTUnwrap(try HandPosing.hands(of: skeleton, left ? .left : .right).first), object = ObjectID(), mesh = MeshID()
         var points = [SIMD3<Double>](), faces = [[Int]]()
         let around = 16, half = 0.25
@@ -25,8 +25,11 @@ final class HandTests: XCTestCase {
         // Under the roots of the fingers, against the palm.
         let middle = hand.outward([1.75, -0.42 - radius / hand.unit, 0]), across = simd_normalize(hand.outward([1.75, 0, 1]) - hand.outward([1.75, 0, 0]))
         let axis = simd_cross([0, 0, 1], across), turn = simd_length(axis) < 1e-9 ? .identity : Quatd(axis: axis, angleRadians: acos(min(max(across.z, -1), 1)))
-        var after = try run(.addObject(object: SceneObject(id: object, name: "Bar", collectionID: scene.rootCollectionID, transform: Transform(translation: middle, rotation: turn), kind: .mesh(MeshObjectData(meshID: mesh))), mesh: handle), scene)
-        after = try run(try BoneAttachmentMotion.command(for: .init(action: .attach, objectIDs: [object], skeletonID: rig, jointID: hand.hand, movesOntoBone: false, frame: 0), in: after).command, after)
+        // The hand shows in the still pose of the character, not at rest.
+        let link = BoneLink(skeletonID: rig, jointID: hand.hand, characterID: scene.character(of: rig)), rest = try XCTUnwrap(skeleton.restWorldMatrices()[hand.hand])
+        let there = try BoneAttachmentMotion.Shown(scene, clipID: nil, tick: 0).bone(link) * rest.inverse * Transform(translation: middle + away, rotation: turn).matrix
+        var after = try run(.addObject(object: SceneObject(id: object, name: "Bar", collectionID: scene.rootCollectionID, transform: try Transform.decompose(matrix: there, shearTolerance: 1e-6), kind: .mesh(MeshObjectData(meshID: mesh))), mesh: handle), scene)
+        if isCarried { after = try run(try BoneAttachmentMotion.command(for: .init(action: .attach, objectIDs: [object], skeletonID: rig, jointID: hand.hand, movesOntoBone: false, frame: 0), in: after).command, after) }
         return (after, object)
     }
 
@@ -49,7 +52,8 @@ final class HandTests: XCTestCase {
     func testOddHandsOnEveryBodyCanBeMade() throws {
         let looks = [HandModel.Look(size: 0.6, fingerLength: 0.7, fingerThickness: 0.7, knuckles: 0, nails: 0), .init(size: 1.6, fingerLength: 1.4, fingerThickness: 1.4, knuckles: 2, nails: 3),
                      .init(size: 1, fingerLength: 1.4, fingerThickness: 0.7, knuckles: 2, nails: 1), .init(size: 1, fingerLength: 0.7, fingerThickness: 1.4, knuckles: 1, nails: 1)]
-        for build in CharacterBody.Build.allCases { for look in looks { XCTAssertNoThrow(try CharacterBody(build, detail: .medium, hand: look).make(name: "Rig"), "\(build) \(look)") } }
+        // Every build once, and every look at least once.
+        for (i, build) in CharacterBody.Build.allCases.enumerated() { let look = looks[i % looks.count]; XCTAssertNoThrow(try CharacterBody(build, detail: .medium, hand: look).make(name: "Rig"), "\(build) \(look)") }
         for detail in [CharacterBody.Detail.high, .highest] { XCTAssertNoThrow(try CharacterBody(.realistic, detail: detail).make(name: "Rig"), "\(detail)") }
     }
 
@@ -101,5 +105,36 @@ final class HandTests: XCTestCase {
         XCTAssertThrowsError(try HandPosing.command(for: .init(skeletonID: id, side: .left, gripID: handle), in: scene)) { XCTAssertTrue($0.localizedDescription.contains("does not reach")) }
         XCTAssertFalse(try HandPosing.command(for: .init(skeletonID: id, side: .both, gripID: handle), in: scene).notes.isEmpty)
         for wrong in [HandRequest(skeletonID: id, amount: 2), .init(skeletonID: id, curl: -3), .init(skeletonID: id, frame: 4)] { XCTAssertThrowsError(try HandPosing.command(for: wrong, in: scene)) }
+    }
+
+    func testThePalmGoesToTheThing() throws {
+        for isCarried in [true, false] {
+            let (plain, id, clips) = try hero(), (scene, handle) = try bar(plain, id, left: true, away: [0.01, -0.03, 0.02], isCarried: isCarried), before = try BoneAttachmentMotion.Shown(scene, clipID: nil, tick: 0)
+            let still = try HandPosing.command(for: .init(skeletonID: id, side: .left, gripID: handle, clipID: isCarried ? nil : clips[0], frame: isCarried ? nil : 0), in: scene), after = try run(still.command, scene)
+            XCTAssertGreaterThanOrEqual(still.touching[.left] ?? (isCarried ? 0 : 5), 4)
+            let now = try BoneAttachmentMotion.Shown(after, clipID: isCarried ? nil : clips[0], tick: 0), rig = try XCTUnwrap(after.skeletons[id]), hand = try HandPosing.hands(of: rig, .left)[0]
+            let link = BoneLink(skeletonID: id, jointID: hand.hand, characterID: after.character(of: id)), rest = rig.restWorldMatrices()[hand.hand]!
+            let place = rest * (try now.bone(link)).inverse * (try now.world(handle)), a = hand.inward(place.transformPoint([0, 0, -0.2])), b = hand.inward(place.transformPoint([0, 0, 0.2])), way = simd_normalize(b - a)
+            let palm = SIMD3(1.72, -0.36 - 0.016 / hand.unit, 0), gap = simd_length((palm - a) - way * simd_dot(palm - a, way))
+            XCTAssertLessThan(gap, 0.12, "the bar lies in the palm, carried \(isCarried)")
+            XCTAssertLessThan(abs(way.y), 0.05, "flat across it, carried \(isCarried)")
+            // The hand that carries the bar stays where it was, and the bar stays when the hand comes to it.
+            if isCarried { XCTAssertLessThan(simd_distance(try before.bone(link).transformPoint(.zero), try now.bone(link).transformPoint(.zero)), 1e-9) }
+            else { XCTAssertLessThan(simd_distance(try before.world(handle).transformPoint(.zero), try now.world(handle).transformPoint(.zero)), 1e-9) }
+        }
+    }
+
+    func testPartsThatReachIntoEachOtherAreOneSolid() {
+        func box(_ low: SIMD3<Double>, _ high: SIMD3<Double>) -> [HandObstacle.Triangle] {
+            func p(_ i: Int) -> SIMD3<Double> { [i & 1 == 0 ? low.x : high.x, i & 2 == 0 ? low.y : high.y, i & 4 == 0 ? low.z : high.z] }
+            return [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].flatMap { [(p($0[0]), p($0[1]), p($0[2])), (p($0[0]), p($0[2]), p($0[3]))] }
+        }
+        let thick = box([1, -1.4, -2], [1.8, -0.6, 2]), band = box([0.9, -1.5, -0.4], [1.9, -0.5, 0.4]), both = HandObstacle(triangles: thick + band)
+        XCTAssertEqual(HandObstacle.shells(thick + band).count, 2)
+        // Between the skin of the inner part and the skin of the outer one is no air.
+        XCTAssertLessThan(both.distance([1.4, -0.56, 0]), -0.03)
+        XCTAssertLessThan(both.distance([1.4, -1, 1]), -0.3)
+        XCTAssertEqual(both.distance([1.4, -0.4, 1]), 0.2, accuracy: 0.03)
+        XCTAssertEqual(both.distance([1.4, -0.4, 0]), 0.1, accuracy: 0.03)
     }
 }

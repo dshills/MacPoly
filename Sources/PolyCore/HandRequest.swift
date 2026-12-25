@@ -16,13 +16,15 @@ public struct HandRequest: Sendable, Equatable {
     public var curl: Double, spread: Double, thumb: Double
     /// The thing that the fingers close around.
     public var gripID: ObjectID?
+    /// Whether the palm goes to the thing first: what the hand carries settles into it, and to anything else the hand moves with its arm.
+    public var movesWrist: Bool
     /// Nil sets the still pose, and every clip that moves these fingers for its whole length.
     public var clipID: ClipID?
     /// Only a key at this frame of the clip, instead of its whole length.
     public var frame: Int?
 
     public init(skeletonID: SkeletonID, side: Side = .both, pose: HandPose.Ready = .relaxed, toward: HandPose.Ready? = nil, amount: Double = 0.5, curl: Double = 0, spread: Double = 0, thumb: Double = 0,
-                gripID: ObjectID? = nil, clipID: ClipID? = nil, frame: Int? = nil) {
+                gripID: ObjectID? = nil, movesWrist: Bool = true, clipID: ClipID? = nil, frame: Int? = nil) {
         self.skeletonID = skeletonID
         self.side = side
         self.pose = pose
@@ -32,6 +34,7 @@ public struct HandRequest: Sendable, Equatable {
         self.spread = spread
         self.thumb = thumb
         self.gripID = gripID
+        self.movesWrist = movesWrist
         self.clipID = clipID
         self.frame = frame
     }

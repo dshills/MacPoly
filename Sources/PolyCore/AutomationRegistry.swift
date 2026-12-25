@@ -111,6 +111,7 @@ public enum AutomationRegistry {
         let blinks: Bool?
         let detail: String?
         let hands, pose, toward: String?
+        let wrist: Bool?
         let handSize, fingerLength, fingerThickness, knuckles, nailLength, amount, spread, thumb: Double?
         let nails: [Double]?
         let gripID: ObjectID?

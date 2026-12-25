@@ -357,8 +357,11 @@ extension Garment {
             for i in points.indices {
                 let limb = body.arms[simd_distance(skin[i], body.arms[0][2]) < simd_distance(skin[i], body.arms[1][2]) ? 0 : 1], t = FittingBody.along(limb, skin[i])
                 let open = min(max((1.94 - t) / max(0.30 * length - 0.06, 0.02), 0), 1)
-                below[i] += u * 0.011 * looseness * open
-                points[i] += normals[i] * (u * 0.011 * looseness * open)
+                // Around the wrist the leather stands off a little, so that the hand does not look pinched.
+                let ease = max(0, 1 - abs(t - 1.97) / 0.14)
+                let more = u * looseness * (0.0055 * open + 0.0030 * ease * ease * (3 - 2 * ease))
+                below[i] += more
+                points[i] += normals[i] * more
             }
         }
         // A boot stands on the ground that the foot stood on.
@@ -468,7 +471,7 @@ extension Garment {
     /// A band around an edge, thicker than the cloth, that turns inward and ends just above the skin.
     private func finish(_ loop: [Int], _ way: V, skin: [V], normals: [V], height u: Double, body: FittingBody, into cloth: inout FittedGarment) {
         let n = loop.count
-        let isGlove = kind == .gloves, thick = u * (isGlove ? 0.0010 : 0.0035), wide = u * (isGlove ? isWrist(loop, skin, body) ? 0.006 : 0.0030 : simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : 0.014), inside = u * (isGlove ? 0.0003 : 0.0015)
+        let isGlove = kind == .gloves, thick = u * (isGlove ? isWrist(loop, skin, body) ? 0.0012 : 0.0004 : 0.0035), wide = u * (isGlove ? isWrist(loop, skin, body) ? 0.006 : 0.0016 : simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : 0.014), inside = u * (isGlove ? 0.0003 : 0.0015)
         // The far end of the band bends with the skin that it lies over, not with the skin at the cut.
         let ends = loop.map { skin[$0] + way * wide }, near = body.faces(around: ends)
         let further = Dictionary(uniqueKeysWithValues: zip(loop, ends).map { ($0, body.pull(near: $1, among: near) ?? cloth.pulls[$0]) })
