@@ -106,6 +106,7 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                LightHandlesOverlay(editor: editorState).coordinateSpace(name: "lights")
                 if editorState.agent?.isQuiet != true {
                     if let bone = editorState.boneAttach.label(editorState, in: geo.size) { BoneNameTag(name: bone.name).position(bone.at) }
                     if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }

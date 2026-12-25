@@ -323,6 +323,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
     public var libraryLinks: [LibraryLink]
+    public internal(set) var cadBinding: CADBinding?
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
@@ -384,6 +385,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
         libraryLinks: [LibraryLink] = [],
+        cadBinding: CADBinding? = nil,
         textBlocks: [TextBlock] = [],
         referencePictures: [ReferencePicture] = [],
         assets: [AssetMark] = [],
@@ -428,6 +430,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.collections = collections
         self.sceneLayout = sceneLayout
         self.libraryLinks = libraryLinks
+        self.cadBinding = cadBinding
         self.textBlocks = textBlocks
         self.referencePictures = referencePictures
         self.assets = assets
@@ -775,6 +778,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let hdriID = environment.hdriImageID {
             set.insert(hdriID)
         }
+        set.formUnion(objects.values.compactMap { $0.kind.lightData?.shaping.pattern?.pictureID })
         for object in objects.values { for modifier in object.kind.meshData?.modifiers ?? [] { set.formUnion(modifier.imageIDs) } }
         return set
     }
@@ -986,6 +990,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             paintStacks[id]!.digest(into: &hasher)
         }
 
+        if let cadBinding {
+            feedTag("cad-link.v1")
+            feedString((try? cadBinding.encoded().base64EncodedString()) ?? "invalid")
+        }
         for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
             feedTag("asset-libraries.v1")
             feedString((try? link.encoded().base64EncodedString()) ?? "invalid")
@@ -1313,6 +1321,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedBool(l.range != nil)
                 if let r = l.range { feedDouble(r) }
                 feedBool(l.castsShadows)
+                if l.shaping != .standard { feedTag("light-shaping.v1"); feedString(l.shaping.fingerprint) }
             }
         }
 
@@ -1372,11 +1381,21 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTexture(light.texture)
                 feedDouble(light.strength)
             }
+            for case let record? in [mat.bakedLight?.record, mat.detailBake] {
+                feedTag("bakeRecord")
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                if let data = try? encoder.encode(record) { feedJSON(data) }
+            }
             if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
                 feedTag("closure")
                 feedDouble(mat.anisotropy)
                 feedDouble(mat.volumeDensity)
                 feedDouble(mat.hairRoughness)
+            }
+            if mat.tintDepth != 0 {
+                feedTag("tint depth")
+                feedDouble(mat.tintDepth)
             }
             if let link = mat.colorLink {
                 feedTag("color link \(link.material.uuidString)")
@@ -1478,12 +1497,19 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedDouble(environment.exposureStops)
         feedDouble(environment.ambientIntensity)
         feedBool(environment.studioPreviewOverride)
+        if let sky = environment.sunSky { feedTag("sun-sky.v1"); feedString(sky.fingerprint) }
         if environment.postProcess != PostProcessSettings() {
             let pp = environment.postProcess
             feedTag("postProcess")
             feedBool(pp.ssaoEnabled); feedDouble(pp.ssaoIntensity); feedDouble(pp.ssaoRadius)
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
+        }
+        if environment.atmosphere != AtmosphereSettings() {
+            let haze = environment.atmosphere
+            feedTag("haze.v1")
+            feedDouble(haze.fogDensity); feedVec3(haze.fogColor); feedDouble(haze.fogHeightFalloff)
+            feedDouble(haze.fogBaseHeight); feedDouble(haze.fogStartDistance); feedDouble(haze.fogMaxOpacity)
         }
 
         if let sequenceTimeline {

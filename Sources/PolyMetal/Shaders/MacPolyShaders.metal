@@ -14,6 +14,9 @@ constant uint kMaxLights = 16;
 // The library is compiled with safe math, which keeps corner points and random patterns the same in every pass.
 // The light math of the canvas does not need that. Relaxed, it takes about half the time on an M1 Pro, still respects infinities
 // and NaN, and moved at most 163 of 3.7 million pixels, nearly all by one step of 255. New light functions want the same line.
+// Surface patterns share safeNormalize with it, but only for the model's axes and the finished normal. Their colors and heights
+// stay safe, and none of 13.6 million bump normals over all 68 patterns changed. Keep relaxed math out of the pattern code itself:
+// there it moves strong edges.
 inline float radiantIntensity(uint kind, float power, float2 profile) {
 #pragma METAL fp math_mode(relaxed)
     if (kind == 1u) return power / (4.0f * M_PI_F);
@@ -3219,12 +3222,13 @@ inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, samp
 // w is 0 when the picture doesn't show that place. `leave` is then the direction to look up in the sky.
 inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearScene& scene, texture2d<float> behind, depth2d<float> behindDepth,
                                 texture2d<float> exitNormal, depth2d<float> exitDepth, float3 P, float4 place, float3 V, float3 N,
-                                bool front, float owner, float ior, float roughness, thread float3& leave) {
+                                bool front, float owner, float ior, float roughness, thread float3& leave, thread float& deep) {
     constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
     constexpr sampler point(filter::nearest, address::clamp_to_edge);
     const float2 size = frame.viewportParams.xy;
     float3 from = P;
     leave = -V;
+    deep = -1.0f; // How far the way through the object is. Negative when it has no far side
     float2 here = place.xy / size;
     float zOut = exitDepth.sample(point, here);
     const float unit = 0.01f * max(length(P), 1e-3f);
@@ -3257,6 +3261,7 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
             reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
         }
         gone = false;
+        deep = reach >= 0.0f ? reach : thick;
         out = safeNormalize(out, inside);
         if (dot(out, inside) <= 0.0f) out = inside;
         leave = refract(inside, -out, ior);
@@ -3705,16 +3710,20 @@ fragment float4 pbr_fragment_instanced(
                 refrDir = R;
             }
             float4 seen = float4(0.0f);
+            float deep = -1.0f;
             if (kSeesThrough) {
                 seen = lightThroughGlass(frame, clearScene, behindTex, behindDepthTex, glassExitTex, glassExitDepthTex,
-                                         in.worldPos, in.position, V, N, isFrontFacing, clearOwner(inst), ior, clampedRoughness, refrDir);
+                                         in.worldPos, in.position, V, N, isFrontFacing, clearOwner(inst), ior, clampedRoughness, refrDir, deep);
             }
+            // With a tint depth, thin places let light through nearly unchanged and deep ones get dark.
+            const float tintDepth = as_type<float>(maps.pointColor.y);
+            float3 tint = tintDepth > 0.0f && deep >= 0.0f ? pow(clamp(baseColor.rgb, 1e-3f, 1.0f), deep / tintDepth) : baseColor.rgb;
             // Light bends less than it bounces, so it spreads less. The factor is the one closest to the ray tracer.
             float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.45f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
             float3 through = mix(refrEnv * transScale, seen.rgb, seen.w);
-            float3 transmitted = through * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor;
+            float3 transmitted = through * tint * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor;
             // Ensure specular reflection on glass stays bright at grazing angles
             float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - ambientIntensity, 0.0f);
             iblBase += transmitted + glassRefl;

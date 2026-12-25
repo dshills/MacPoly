@@ -48,7 +48,7 @@ extension DocumentEditorState {
         do {
             // A running preview is not part of the document yet.
             let clip = try BoneAttachmentMotion.copy(selection.selectedObjectIDs, in: committedSnapshot, at: attachmentMoment)
-            ObjectClipboard.put(clip, places: Array(boxes(of: Array(committedSnapshot.objectSubtrees(rootedAt: Set(selection.selectedObjectIDs)))).values))
+            ObjectClipboard.put(clip, places: Array(boxes(of: Array(committedSnapshot.objectSubtrees(rootedAt: Set(committedSnapshot.withCompanions(selection.selectedObjectIDs))))).values))
             statusBannerMessage = "Copied \(Self.counted(clip.names)). Paste here or in another open project."
             return true
         } catch { reportTransientError(error.localizedDescription); return false }

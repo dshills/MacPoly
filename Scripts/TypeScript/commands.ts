@@ -1307,6 +1307,7 @@ export interface MaterialSettings {
   sheenRoughness?: number;
   transmission?: number;
   ior?: number;
+  tintDepth?: number;
   dispersion?: number;
   iridescence?: number;
   iridescenceThicknessNM?: number;
@@ -2278,12 +2279,12 @@ export class Commands extends Session {
     return (await this.command("palette.edit", fields)) as unknown as PaletteEditResult;
   }
 
-  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object. */
   async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
     return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
   }
 
-  /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+  /** Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}. */
   async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
     return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
   }

@@ -23,6 +23,22 @@
         "properties": { "generation": { "type": "integer", "minimum": 0 }, "records": { "type": "array" } }
       }
     },
+    "cadBinding": {
+      "description": "MacCad snapshot and local sculpt offsets in millimeters. Requires cad-link.v1. The document does not grant access to an external file.",
+      "type": "object", "additionalProperties": false, "required": ["link", "amounts"],
+      "properties": {
+        "link": { "$ref": "#/$defs/cadLink" },
+        "smoothNormals": { "type": "boolean" },
+        "amounts": {
+          "type": "object", "maxProperties": 4096,
+          "propertyNames": { "$ref": "#/$defs/uuid" },
+          "additionalProperties": { "oneOf": [
+            { "type": "number" },
+            { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" } }
+          ] }
+        }
+      }
+    },
     "referencePictures": {
       "description": "Pictures to model against in the editor. Never part of a render, export or scene bounds. Position and size are in meters. The picture faces local +Z.",
       "type": "array", "minItems": 1, "maxItems": 64,
@@ -424,6 +440,75 @@
   },
   "additionalProperties": true,
   "$defs": {
+    "cadLink": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "linkID", "revision", "units", "up", "parts", "frames"],
+      "properties": {
+        "version": { "const": 1 },
+        "linkID": { "$ref": "#/$defs/uuid" },
+        "revision": { "$ref": "#/$defs/uuid" },
+        "acceptedRevision": { "$ref": "#/$defs/uuid" },
+        "acceptedSHA256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "units": { "const": "mm" },
+        "up": { "const": "Z" },
+        "parts": { "type": "array", "minItems": 1, "maxItems": 4096, "items": { "$ref": "#/$defs/cadPart" } },
+        "frames": {
+          "type": "array", "maxItems": 1801,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["time", "poses"],
+            "properties": {
+              "time": { "type": "number", "minimum": 0 },
+              "poses": {
+                "type": "array", "maxItems": 4096,
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["id", "matrix"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "matrix": {
+                      "description": "Column-major rigid transform from the assembled position.",
+                      "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "cadUnitValue": { "type": "number", "minimum": 0, "maximum": 1 },
+    "cadPart": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "positions", "indices", "editable", "finish"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "positions": { "type": "array", "minItems": 9, "maxItems": 9000000, "items": { "type": "number" } },
+        "indices": { "type": "array", "minItems": 3, "maxItems": 15000000, "items": { "type": "integer", "minimum": 0 } },
+        "editable": { "type": "boolean" },
+        "finish": {
+          "type": "object", "additionalProperties": false,
+          "required": ["color", "metallic", "roughness", "opacity"],
+          "properties": {
+            "color": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "$ref": "#/$defs/cadUnitValue" } },
+            "metallic": { "$ref": "#/$defs/cadUnitValue" },
+            "roughness": { "$ref": "#/$defs/cadUnitValue" },
+            "opacity": { "$ref": "#/$defs/cadUnitValue" }
+          }
+        },
+        "sculpt": {
+          "type": "object", "additionalProperties": false,
+          "required": ["axis", "weights", "limitMM"],
+          "properties": {
+            "axis": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+            "basis": { "type": "array", "minItems": 12, "maxItems": 12000000, "items": { "$ref": "#/$defs/cadUnitValue" } },
+            "weights": { "type": "array", "minItems": 3, "maxItems": 3000000, "items": { "$ref": "#/$defs/cadUnitValue" } },
+            "limitMM": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      },
+      "if": { "required": ["sculpt"] }, "then": { "properties": { "editable": { "const": true } } }
+    },
     "animatedPath": {
       "type": "object", "required": ["owner", "channel"],
       "properties": {
@@ -1720,6 +1805,8 @@
           }
         },
         "cullCoverage": { "description": "Fraction of screen height below which nothing is drawn. Zero never culls.", "type": "number", "minimum": 0, "exclusiveMaximum": 1 },
+        "hullsFittedTo": { "description": "Fingerprint of the mesh that the fitted hulls belong to. A different one marks them as out of date.", "type": "string" },
+        "screenPixels": { "description": "How many pixels the longest side of the object covers on screen at its closest, which decides how large its images need to be. Omitted for 1080. Requires the screen-size.v1 package feature.", "type": "integer", "minimum": 16, "maximum": 8192 },
         "collisions": {
           "type": "array", "maxItems": 64,
           "items": {
@@ -1729,6 +1816,7 @@
               "id": { "$ref": "#/$defs/uuid" },
               "translation": { "$ref": "#/$defs/vec3" },
               "rotation": { "$ref": "#/$defs/quaternionXYZW" },
+              "followsMesh": { "description": "A box, sphere or capsule that is fitted to the mesh again whenever it is used, so the stored size and place are those of the last fit. Requires the following-collision.v1 package feature. Omitted when false.", "type": "boolean" },
               "geometry": { "oneOf": [
                 { "type": "object", "required": ["type", "size"], "properties": { "type": { "const": "box" }, "size": { "$ref": "#/$defs/vec3" } } },
                 { "type": "object", "required": ["type", "radius"], "properties": { "type": { "const": "sphere" }, "radius": { "type": "number", "exclusiveMinimum": 0 } } },
@@ -2641,6 +2729,32 @@
         "castsShadow": {
           "type": "boolean",
           "default": true
+        },
+        "shaping": {
+          "description": "Size, warmth, exposure, reach, group and pattern of the light. Requires light-shaping.v1.",
+          "type": "object",
+          "required": ["sourceRadius", "sunAngleDegrees", "outline", "exposureStops", "reach", "reachObjectIDs"],
+          "properties": {
+            "sourceRadius": { "type": "number", "minimum": 0, "maximum": 1000 },
+            "sunAngleDegrees": { "type": "number", "minimum": 0, "maximum": 90 },
+            "outline": { "enum": ["rectangle", "ellipse"] },
+            "temperatureKelvin": { "type": ["number", "null"], "minimum": 1700, "maximum": 20000 },
+            "exposureStops": { "type": "number", "minimum": -20, "maximum": 20 },
+            "reach": { "enum": ["everything", "only", "except"] },
+            "reachObjectIDs": { "type": "array", "items": { "$ref": "#/$defs/uuid" } },
+            "group": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
+            "pattern": {
+              "description": "A picture of the project, or a measured lamp with 181 rows of 1 or 36 columns.",
+              "oneOf": [
+                { "type": "null" },
+                { "type": "object", "required": ["pictureID"], "properties": { "pictureID": { "$ref": "#/$defs/uuid" } } },
+                {
+                  "type": "object", "required": ["name", "columns", "levels"],
+                  "properties": { "name": { "type": "string" }, "columns": { "enum": [1, 36] }, "levels": { "type": "string", "contentEncoding": "base64" } }
+                }
+              ]
+            }
+          }
         }
       },
       "allOf": [
@@ -2705,6 +2819,19 @@
           "description": "Photographic exposure adjustment in EV stops applied in linear light before tone mapping.",
           "type": "number",
           "default": 0.0
+        },
+        "atmosphere": {
+          "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",
+          "type": "object",
+          "required": ["fogDensity", "fogColor", "fogHeightFalloff", "fogBaseHeight", "fogStartDistance", "fogMaxOpacity"],
+          "properties": {
+            "fogDensity": { "description": "How much light the air takes away per meter. 0 is clear air.", "type": "number", "minimum": 0 },
+            "fogColor": { "description": "Linear red, green and blue.", "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "fogHeightFalloff": { "description": "How fast it thins with height, per meter.", "type": "number", "minimum": 0 },
+            "fogBaseHeight": { "description": "Height in meters where it is thickest.", "type": "number" },
+            "fogStartDistance": { "description": "Meters in front of the camera that stay clear.", "type": "number", "minimum": 0 },
+            "fogMaxOpacity": { "description": "The most it can cover.", "type": "number", "minimum": 0, "maximum": 1 }
+          }
         }
       },
       "additionalProperties": true

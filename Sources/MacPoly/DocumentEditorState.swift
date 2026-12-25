@@ -758,13 +758,19 @@ public final class DocumentEditorState {
 
     @ObservationIgnored private let visibleParts = VisiblePartCache()
 
-    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
+    /// During a Live Link drag, keep the newest sample queued behind the one in progress.
+    /// Apply and cancel use the ordinary synchronous refresh, which discards queued samples.
+    func previewCADChange() {
+        refreshScene(deferred: false, trackingCAD: true)
+    }
+
+    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (trackingCAD || rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -2030,6 +2036,28 @@ public final class DocumentEditorState {
         } catch {
             editPreviewError = error.localizedDescription
             statusBannerMessage = editPreviewError
+        }
+    }
+
+    // MARK: - Dragging a light on the canvas
+
+    func beginLightPreview() -> Bool {
+        guard !hasActivePreview, case .success = history.beginPreview(label: "Shape Light") else { return false }
+        return true
+    }
+
+    func updateLightPreview(_ id: ObjectID, _ light: LightData) {
+        guard history.hasActivePreview, case .success = history.updatePreview(command: .updateLight(objectID: id, light: light)) else { return }
+        reevaluateScene()
+    }
+
+    func endLightPreview() {
+        let result = history.commitPreview(policy: .warn)
+        if case .failed = result {
+            history.cancelPreview()
+            reevaluateScene()
+        } else {
+            _ = handleHistoryCommitResult(result, retryCommand: nil)
         }
     }
 

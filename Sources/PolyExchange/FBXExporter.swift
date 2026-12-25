@@ -33,6 +33,8 @@ struct FBXExporter {
     private var materialIndex = [MaterialID: Int]()
     private var plainMaterial: Int?
     private var imageIndex = [ImageID: Int]()
+    private var turnedIndex = [ImageID: Int]()
+    private var relief = ReliefExport()
     private var sharedGeometry = [String: Int]()
     /// Geometries whose shapes follow the pose, with the key of each shape.
     private var shapeKeys = [(geometry: Int, keys: [ShapeKeyID])]()
@@ -64,6 +66,7 @@ struct FBXExporter {
         do { try build(source) } catch {
             report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
         }
+        report.warnings += relief.warnings
         report.informationalNotes += original.visualNodeNotes(materialIndex.keys)
         if !surfacePlans.isEmpty { report.engineStep = SurfacePacking.step(in: options.convention, ownOcclusion: surfacePlans.contains(where: \.splits)) }
         ParticleExport.appendLoss(original, ids: options.selection.map { Set($0) }, format: "FBX", frame: options.frame, to: &report.losses)
@@ -91,7 +94,7 @@ struct FBXExporter {
             guard let object = scene.objects[id] else { return false }
             return scope.contains(id) && scene.effectiveRenderVisible(objectID: id) && !object.name.hasPrefix(StudioStageBuilder.objectNamePrefix)
         }
-        let owners = Set(source.objectOrder.filter { source.objects[$0]?.gameAsset != nil && exportable($0, source) })
+        let owners = Set(source.objectOrder.filter { source.objects[$0]?.gameAsset?.hasParts == true && exportable($0, source) })
         var assets = GameAssetRealization(source, owners: owners, collisionBesideOwner: options.convention.placesCollisionBesideOwner)
         report.errors += assets.errors
         if options.convention == .godot, !assets.assets.values.allSatisfy(\.levels.isEmpty) {
@@ -488,14 +491,17 @@ struct FBXExporter {
                 lossy["HDR and UDIM textures", default: []].append(source.name)
                 continue
             }
-            result.textures.append(.init(property: property, image: imageNode(binding.imageID, image),
+            // Unreal reads green as we do, down the picture. Everything else reads it up.
+            let turned = property == "NormalMap" && engine != .unreal ? relief.turned(image) : nil
+            if turned != nil { result.reliefPointsUp = true }
+            result.textures.append(.init(property: property, image: try imageNode(binding.imageID, turned ?? image, turned: turned != nil),
                                          map: binding.uvLayerID.flatMap(mapName) ?? "", repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
         }
         if let light = source.bakedLight {
             guard let image = snapshot.images[light.texture.imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
                 throw ExchangeError.invalidInput("Bake the light of ‘\(source.name)’ again before exporting. Its image is missing.")
             }
-            let file = scene.images[imageNode(light.texture.imageID, image)]
+            let file = scene.images[try imageNode(light.texture.imageID, image)]
             files[file.filename] = image.encodedBytes
             lights[file.filename] = light.strength
         }
@@ -523,10 +529,10 @@ struct FBXExporter {
         packet.meshes.values.lazy.compactMap { $0.meshHandle.uvLayers.first { $0.id == id }?.name }.first
     }
 
-    private mutating func imageNode(_ id: ImageID, _ image: ImageResource) -> Int {
-        if let known = imageIndex[id] { return known }
+    private mutating func imageNode(_ id: ImageID, _ image: ImageResource, turned: Bool = false) throws -> Int {
+        if let known = turned ? turnedIndex[id] : imageIndex[id] { return known }
         let stem = (image.name as NSString).lastPathComponent.replacingOccurrences(of: ".\(image.format.fileExtension)", with: "")
-        imageIndex[id] = scene.images.count
+        if turned { turnedIndex[id] = scene.images.count } else { imageIndex[id] = scene.images.count }
         scene.images.append(.init(filename: imageNames.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
                                   data: image.encodedBytes))
         return scene.images.count - 1
