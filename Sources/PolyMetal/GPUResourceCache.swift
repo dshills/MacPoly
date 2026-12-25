@@ -159,11 +159,22 @@ public final class GPUResourceCache: @unchecked Sendable {
     private let facetLock = NSLock()
     private var knownFacets: [String: [SIMD2<Float>]?] = [:]
 
-    /// The roundness of flat facets, kept while materials change. Meshes that move in every frame push the others out now and then.
+    /// For tests: how many shapes were measured.
+    var measuredFacets: Int { facetLock.withLock { knownFacets.count } }
+
+    /// The roundness of flat facets, measured once for each shape. A figure that moves keeps what its resting mesh has.
     func drawnFacets(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
-        let key = mesh.renderCacheKey
+        let key = mesh.rest?.contentHashHex ?? mesh.renderCacheKey
         if let known = facetLock.withLock({ knownFacets[key] }) { return known }
-        let made = DrawnFacets.bends(mesh)
+        let made: [SIMD2<Float>]?
+        if let rest = mesh.rest, let shown = try? rest.triangulateDisplay().get().displayMesh, shown.vertexCount == mesh.displayMesh.vertexCount {
+            let size = rest.bounds.max - rest.bounds.min
+            made = withExtendedLifetime(shown) { DrawnFacets.bends(shown.vertices, shown.indices, reach: Float(size.max()) / 2) }
+        } else if mesh.rest != nil {
+            return DrawnFacets.bends(mesh)   // a sculpted figure has other corners than its resting mesh
+        } else {
+            made = DrawnFacets.bends(mesh)
+        }
         facetLock.withLock {
             if knownFacets.count >= 256 { knownFacets.removeAll() }
             knownFacets[key] = .some(made)

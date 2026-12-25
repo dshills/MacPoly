@@ -112,6 +112,33 @@ final class DrawnLightTests: XCTestCase {
         XCTAssertEqual(try bends(crate, up: false).max(), 1, "Its bevel is round")
     }
 
+    /// Twenty faceted figures of about 5,000 triangles, each in a pose of its own. Only the first pose of the first one is measured.
+    func testAFigureThatMovesIsMeasuredOnce() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let hero = try faceted(.uvSphere(radius: 0.8, segments: 72, rings: 36)), cache = try GPUResourceCache(device: device), clock = ContinuousClock()
+        let moved = try XCTUnwrap(hero.vertices.first?.id)
+        func posed(_ weight: Double) throws -> EvaluatedRenderMesh {
+            var scene = DocumentSnapshot.makeEmpty(), data = MeshObjectData(meshID: hero.meshID)
+            data.shapeKeys = [ShapeKey(name: "Nod", weight: weight, vertexDeltas: [moved: SIMD3(0.05, 0, 0)])]
+            scene.meshes[hero.meshID] = hero
+            let object = SceneObject(name: "Hero", collectionID: scene.rootCollectionID, kind: .mesh(data))
+            scene.objects[object.id] = object
+            scene.objectOrder = [object.id]
+            scene.collections[scene.rootCollectionID]?.objectIDs = [object.id]
+            return try XCTUnwrap(SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1).meshes.values.first)
+        }
+        let poses = try (1...20).map { try posed(Double($0) / 20) }
+        XCTAssertEqual(Set(poses.map(\.renderCacheKey)).count, 20)
+        XCTAssertTrue(poses.allSatisfy { $0.rest === hero })
+        var first: [SIMD2<Float>]?
+        let once = clock.measure { first = cache.drawnFacets(poses[0]) }
+        let later = clock.measure { for pose in poses.dropFirst() { XCTAssertEqual(cache.drawnFacets(pose)?.count, first?.count) } }
+        print("DRAWN FACETS \(poses[0].triangleCount) triangles: first \(once), nineteen more poses \(later)")
+        XCTAssertEqual(first?.count, poses[0].displayMesh.vertexCount)
+        XCTAssertEqual(cache.measuredFacets, 1)
+        XCTAssertLessThan(later, once)
+    }
+
     func testWornTilesCountAsFlat() throws {
         // A tile whose border lies a little lower, as on an old floor.
         func tile(_ drop: Double) throws -> MeshHandle {

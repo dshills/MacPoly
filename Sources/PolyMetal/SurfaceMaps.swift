@@ -210,7 +210,8 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.occlusion.x = try offset(mat.occlusionTexture)
             layout.light.x = try offset(mat.bakedLight?.texture)
             if var look = mat.anime {
-                if look.rim > 0, Self.isFlat(mesh.displayMesh.vertices) { look.rim = 0 }
+                // Not on cloth that moves, or its edge would come and go.
+                if look.rim > 0, mesh.rest == nil, Self.isFlat(mesh.displayMesh.vertices) { look.rim = 0 }
                 layout.drawn.x = UInt32(tiles.count + 1)
                 let part = Self.extent(of: mat.id, on: mesh, slots: slotsOf[key] ?? [], when: look.calm > 0)
                 tiles += look.record(center: (part.min + part.max) / 2, half: (part.max - part.min) / 2,
