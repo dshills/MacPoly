@@ -798,6 +798,21 @@ impl Fields for MaterialRealSizeTool<'_> {
     }
 }
 
+/// The settings of `Tools::material_relief`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialReliefTool<'a> {
+    /// Leave out to check every material with bumps. Required with turn.
+    pub materials: Option<&'a [&'a str]>,
+    /// Turn the bumps of these materials around, whatever their pictures show.
+    pub turn: Option<bool>,
+}
+impl Fields for MaterialReliefTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("materials", &self.materials);
+        out.optional("turn", &self.turn);
+    }
+}
+
 /// The settings of `Tools::material_nodes_catalog`.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialNodesCatalogTool<'a> {
@@ -12777,6 +12792,11 @@ impl Tools<'_> {
     /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
     pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
         self.0.tool("material_real_size", &settings)
+    }
+
+    /// Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+    pub fn material_relief(&self, settings: MaterialReliefTool) -> Result<ToolReply> {
+        self.0.tool("material_relief", &settings)
     }
 
     /// List every material node with its purpose, sockets, settings, ranges and choices.

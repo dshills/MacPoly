@@ -609,6 +609,19 @@ func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, erro
 	return t.scene.Tool("material_real_size", settings)
 }
 
+// MaterialReliefTool holds the settings of Tools.MaterialRelief.
+type MaterialReliefTool struct {
+	// Leave out to check every material with bumps. Required with turn.
+	Materials []string `json:"materials,omitempty"`
+	// Turn the bumps of these materials around, whatever their pictures show.
+	Turn *bool `json:"turn,omitempty"`
+}
+
+// MaterialRelief: Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+func (t Tools) MaterialRelief(settings MaterialReliefTool) (*ToolReply, error) {
+	return t.scene.Tool("material_relief", settings)
+}
+
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.
 type MaterialNodesCatalogTool struct {
 	// Words that the node's name, purpose or group must contain.
