@@ -32,7 +32,7 @@ struct FittingBody {
     init(_ mesh: MeshHandle, binding: MeshSkinBinding, rig: SkeletonResource, world: simd_double4x4, skull: HairHead? = nil, hair: [V] = []) throws {
         self.skull = skull
         self.hair = hair
-        let bones = try HumanBones(rig), rest = rig.restWorldMatrices(), back = world.inverse
+        let bones = try HumanBones.found(in: rig), rest = rig.restWorldMatrices(), back = world.inverse
         headBone = rig.joints.firstIndex { $0.id == bones.head } ?? 0
         func place(_ id: JointID) -> V { back.transformPoint(rest[id]?.transformPoint(.zero) ?? .zero) }
         func below(_ first: [JointID]) -> Set<Int> {

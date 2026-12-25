@@ -116,4 +116,60 @@ final class DressImportedTests: XCTestCase {
             }
         }
     }
+
+    /// A hero whose bones have other names, as other programs give them.
+    private func renamed(_ name: (String) -> String?) throws -> (scene: DocumentSnapshot, id: ObjectID) {
+        var (scene, id) = try figures(.hero, .lowPoly).file
+        let rig = try XCTUnwrap(scene.skeletons.keys.first)
+        for i in scene.skeletons[rig]!.joints.indices { scene.skeletons[rig]!.joints[i].name = name(scene.skeletons[rig]!.joints[i].name) ?? "node_\(i)" }
+        return (scene, id)
+    }
+
+    /// The names in the sample figures of the glTF makers.
+    private static let sample = ["Hips": "Skeleton_torso_joint_1", "Spine": "Skeleton_torso_joint_2", "Chest": "torso_joint_3", "Neck": "Skeleton_neck_joint_1", "Head": "Skeleton_neck_joint_2",
+                                 "Upper Arm.L": "Skeleton_arm_joint_L__4_", "Forearm.L": "Skeleton_arm_joint_L__3_", "Hand.L": "Skeleton_arm_joint_L__2_",
+                                 "Upper Arm.R": "Skeleton_arm_joint_R", "Forearm.R": "Skeleton_arm_joint_R__2_", "Hand.R": "Skeleton_arm_joint_R__3_",
+                                 "Thigh.L": "leg_joint_L_1", "Shin.L": "leg_joint_L_2", "Foot.L": "leg_joint_L_3", "Toes.L": "leg_joint_L_5",
+                                 "Thigh.R": "leg_joint_R_1", "Shin.R": "leg_joint_R_2", "Foot.R": "leg_joint_R_3", "Toes.R": "leg_joint_R_5"]
+
+    func testClothesAndHairFindABodyByItsShape() throws {
+        let plain = try figures(.hero, .lowPoly).file, usual = try run(plain.scene.dressCommand(Outfit.explorer.pieces, on: plain.id).command, plain.scene)
+        for (title, names) in [("sample", { Self.sample[$0] }), ("no names", { _ in nil })] as [(String, (String) -> String?)] {
+            let (bare, id) = try renamed(names), rig = try XCTUnwrap(bare.skeletons.values.first)
+            XCTAssertThrowsError(try HumanBones(rig), "The names alone say nothing.")
+            XCTAssertNil(HumanBones.problem(of: rig))
+            let dress = try bare.dressCommand(Outfit.explorer.pieces, on: id)
+            var scene = try run(dress.command, bare)
+            XCTAssertEqual(try holes(id, scene), [], title)
+            for (kind, piece, _) in dress.pieces {
+                let twin = try XCTUnwrap(usual.garments(on: plain.id).first { usual.objects[$0]?.garment?.kind == kind }), a = try box(piece, scene), b = try box(twin, usual)
+                XCTAssertLessThan(max(simd_distance(a.low, b.low), simd_distance(a.high, b.high)), 1e-6, "\(title) \(kind)")
+            }
+            let hair = try scene.hairCommand(HairStyle(), on: id)
+            scene = try run(hair.command, scene)
+            XCTAssertGreaterThan(try box(hair.objectID, scene).high.y, try box(id, scene).high.y - 0.02, title)
+        }
+    }
+
+    func testAPlainReasonWhenABodyCannotBeDressed() throws {
+        var (scene, id) = try renamed { Self.sample[$0] }
+        let rig = try XCTUnwrap(scene.skeletons.keys.first)
+        // A figure whose left arm ends at the elbow.
+        var gone = Set(scene.skeletons[rig]!.joints.filter { $0.name == "Skeleton_arm_joint_L__3_" }.map(\.id))
+        for _ in 0..<6 { for bone in scene.skeletons[rig]!.joints where bone.parentJointID.map(gone.contains) == true { gone.insert(bone.id) } }
+        scene.skeletons[rig]!.joints.removeAll { gone.contains($0.id) }
+        let reason = try XCTUnwrap(HumanBones.problem(of: scene.skeletons[rig]!))
+        print("REASON", reason)
+        XCTAssertTrue(reason.contains("two arms"))
+        XCTAssertTrue(reason.contains("Add Human Rig"))
+        XCTAssertThrowsError(try scene.dressCommand([Garment(.shirt)], on: id)) { XCTAssertTrue($0.localizedDescription.contains(reason), $0.localizedDescription) }
+        // Something with three bones is no person, so nothing is said about clothes until somebody asks for them.
+        scene.skeletons[rig]!.joints.removeAll { !["Skeleton_torso_joint_1", "Skeleton_torso_joint_2", "torso_joint_3"].contains($0.name) }
+        XCTAssertNil(HumanBones.problem(of: scene.skeletons[rig]!))
+        // A body that lies on its belly, like an animal.
+        var lying = try renamed { Self.sample[$0] }.scene
+        let belly = try XCTUnwrap(lying.skeletons.keys.first), root = try XCTUnwrap(lying.skeletons[belly]?.joints.firstIndex { $0.name == "Skeleton_torso_joint_2" })
+        lying.skeletons[belly]!.joints[root].restLocalTransform.rotation = Quatd(axis: [1, 0, 0], angleDegrees: 80) * lying.skeletons[belly]!.joints[root].restLocalTransform.rotation
+        XCTAssertThrowsError(try HumanBones.found(in: lying.skeletons[belly]!)) { print("LYING", $0.localizedDescription); XCTAssertTrue($0.localizedDescription.contains("upright")) }
+    }
 }

@@ -26,7 +26,7 @@ public extension DocumentSnapshot {
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("“\(object.name)” follows no armature. Hair needs a character with a Head bone.")
         }
-        let bones = try HumanBones(rig), world = matrix(of: id, asSeenBy: rig)
+        let bones = try HumanBones.found(in: rig), world = matrix(of: id, asSeenBy: rig)
         // Everything that hangs from the head bone counts as head, such as a jaw.
         var all = Set([bones.head])
         for _ in 0..<8 { for bone in rig.joints { if let parent = bone.parentJointID, all.contains(parent) { all.insert(bone.id) } } }
@@ -174,7 +174,7 @@ public extension DocumentSnapshot {
 
     /// Hair follows the head. What hangs below the chin goes over to the chest, so that long hair lies on the back.
     private static func hairPulls(_ made: HairStyle.Made, on rig: SkeletonResource) throws -> [UInt64: VertexSkinInfluence] {
-        let bones = try HumanBones(rig), back = made.place.inverse
+        let bones = try HumanBones.found(in: rig), back = made.place.inverse
         guard let head = rig.joints.firstIndex(where: { $0.id == bones.head }), let chest = rig.joints.firstIndex(where: { $0.id == bones.chest }) else { throw PolyCoreError.invalidOperation("The armature has no head.") }
         var pulls = [UInt64: VertexSkinInfluence]()
         for vertex in made.mesh.vertices {

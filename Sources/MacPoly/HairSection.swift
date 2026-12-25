@@ -13,7 +13,7 @@ struct HairSection: View {
         let scene = editor.snapshot
         if object.hair != nil { return scene.wearer(ofHair: object.id).map { ($0, object.id) } }
         guard let rig = object.kind.meshData?.skinBinding?.skeletonID, scene.wearer(following: rig) == object.id,
-              let bones = scene.skeletons[rig], (try? HumanBones(bones)) != nil else { return nil }
+              let bones = scene.skeletons[rig], (try? HumanBones.found(in: bones)) != nil else { return nil }
         return (object.id, scene.hair(on: object.id).first)
     }
 

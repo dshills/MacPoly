@@ -38,7 +38,7 @@ public struct OutfitProbe: Sendable {
         guard !worn.isEmpty else { return nil }
         var tall = (low: Double.infinity, high: -Double.infinity)
         // A chin that rests on a collar is no hole.
-        let head = (try? HumanBones(rig)).flatMap { bones in rig.joints.firstIndex { $0.id == bones.head } }
+        let head = (try? HumanBones.found(in: rig)).flatMap { bones in rig.joints.firstIndex { $0.id == bones.head } }
         var skin = [[Int]]()
         for object in [wearer] + worn {
             guard let data = scene.objects[object]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding else { continue }
