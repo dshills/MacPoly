@@ -237,9 +237,9 @@ public struct HairHead: Sendable {
 
     /// How far a point below the chin is from the nearest skin or cloth, and the way that leads off it. Inside, the distance is below zero. Beside a hem or the edge of a collar the way leads around the edge, so that hair bends over it.
     func gap(_ point: SIMD3<Double>) -> (depth: Double, out: SIMD3<Double>)? {
-        let all = (point.y < -0.5 ? [body] : []) + (point.y < -0.2 ? clothes : []), at = place.transformPoint(point)
+        let all = (point.y < -0.5 ? [body] : []) + (point.y < -0.2 ? clothes : []), at = place.transformPoint(point), reach = 0.4 * simd_length(place.transformVector([0, 1, 0]))
         return all.compactMap { index -> (depth: Double, out: SIMD3<Double>)? in
-            guard let hit = index.nearest(to: at) else { return nil }
+            guard let hit = index.nearest(to: at, maxDistance: reach) else { return nil }
             let way = point - inverse.transformPoint(hit.point), far = simd_length(way), out = simd_normalize(inverse.transformVector(hit.normal)), over = simd_dot(way, out)
             guard far < 0.4 else { return nil }
             guard far > 1e-6 else { return (0, out) }

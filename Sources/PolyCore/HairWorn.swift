@@ -34,13 +34,19 @@ extension HairHead {
             let t = min(1, max(0, (-0.02 - plain[i].y) / 0.30))
             return i == 0 ? 0 : t * t * (3 - 2 * t)
         }
+        // Nothing gets closer to the cloth than it moves. So a place that was far from it needs no new look before it has come that much nearer.
+        var seen = plain, spare = [Double](repeating: -1, count: last + 1)
         func pushed(_ line: [SIMD3<Double>], _ room: Double) -> (line: [SIMD3<Double>], most: Double) {
             var out = line, most = 0.0
-            for i in 1...last where line[i].y < Self.shoulders {
+            for i in 1...last where line[i].y < Self.shoulders && (simd_distance(line[i], seen[i]) >= spare[i] - room || (line[i].y < -0.5) != (seen[i].y < -0.5)) {
                 let way = Self.course(line, i), side = simd_normalize(simd_cross(way, HairLayerMesh.round(line[i])) + [0, 0, 1e-9]) * wide * 0.7
+                let middle = gap(line[i]), free = middle?.depth ?? 0.4
+                (seen[i], spare[i]) = (line[i], free - wide * 0.7)
+                // Its edges reach no further than its width.
+                guard spare[i] < room else { continue }
                 var need = 0.0
-                for across in [-1.0, 0, 1] {
-                    guard let ground = gap(line[i] + side * across) else { continue }
+                for ground in [gap(line[i] - side), middle, gap(line[i] + side)] {
+                    guard let ground else { continue }
                     let more = room - ground.depth
                     if more > need, more < 0.4 { need = more; out[i] = line[i] + ground.out * more }
                 }
@@ -55,6 +61,7 @@ extension HairHead {
         var pull = zip(first.line, plain).map { simd_distance($0, $1) > 0.003 ? 0.0 : 1 }
         for _ in 0..<12 { pull = pull.indices.map { i in min(pull[i], (pull[max(0, i - 1)] + pull[i] + pull[min(last, i + 1)]) / 3) } }
         for _ in 0..<12 {
+            let before = line
             for _ in 0..<(weight > 0 ? 10 : 40) {
                 let old = line
                 for i in 1..<last { line[i] += ((old[i - 1] + old[i + 1]) / 2 - old[i]) * 0.6 * free[i] }
@@ -62,6 +69,8 @@ extension HairHead {
             }
             for i in 1...last { line[i] += (plain[i] - line[i]) * (0.01 + 0.20 * pull[i] + 0.8 * (1 - free[i])); line[i].y -= weight * free[i] * (1 - pull[i]) }
             line = pushed(line, room + 0.012).line
+            // It has settled.
+            if zip(line, before).allSatisfy({ simd_distance_squared($0, $1) < 9e-6 }) { break }
         }
         // At the end only what still sinks in moves, and its neighbors with it, so that no ridge shows where a lock touches a fold.
         for _ in 0..<5 {
@@ -127,7 +136,8 @@ extension DocumentSnapshot {
         for id in all {
             guard let style = scene.objects[id]?.hair else { continue }
             scene = try DocumentReducer.apply(command: scene.hairCommand(style, on: wearer, replacing: id).command, to: scene, selection: .init()).get().snapshot
-            // Without a hat, all of it shows again.
+            // The command hides what is inside a hat. Without one, all of the hair shows again.
+            guard !scene.garments(on: wearer).contains(where: { scene.objects[$0]?.garment?.kind == .hat }) else { continue }
             scene = try DocumentReducer.apply(command: .batch(commands: scene.tucking(id, on: wearer), label: ""), to: scene, selection: .init()).get().snapshot
         }
         scene.revision = revision
