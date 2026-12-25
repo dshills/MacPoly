@@ -209,7 +209,7 @@ final class OverlappingSurfacesTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
         for (name, units, glass) in [("petal", false, false), ("petal in real light units", true, false), ("pane", false, true)] {
             var doc = DocumentSnapshot.makeDefault()
-            for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
+            for id in doc.objects.keys { doc.objects[id]?.renderVisible = false }
             doc.calibratedLighting = units
             var material = MaterialResource(name: name, baseColorFactor: [0.8, 0.3, 0.4, 1], roughnessFactor: 0.6)
             material.metallicFactor = 0

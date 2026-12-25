@@ -3167,6 +3167,8 @@ fragment float4 glass_exit_fragment(MeshVaryings in [[stage_in]],
     return float4(safeNormalize(in.worldNormal, float3(0.0f, 1.0f, 0.0f)), clearOwner(inst));
 }
 
+constant float kGlassBlur = 0.75f; // How wide frosted glass spreads what is behind it, compared with the ray tracer
+
 inline float3 clearToScreen(constant FrameUniforms& frame, float4 clip) {
     float3 p = clip.xyz / max(clip.w, 1e-6f);
     return float3((p.xy + frame.viewportParams.zw) * float2(0.5f, -0.5f) + 0.5f, p.z);
@@ -3187,7 +3189,15 @@ inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, samp
     if (gone) return -1.0f;
     float3 s = clearToScreen(frame, clip);
     gone = !clearOnScreen(s.xy) || s.z >= 1.0f;
-    if (gone) return -1.0f;
+    if (gone) {
+        // A wall or floor usually goes on past the edge of the picture. Show its last visible part instead of the sky.
+        float4 last = frame.viewProjMatrix * float4(from + along * before, 1.0f);
+        if (s.z >= 1.0f || last.w <= 1e-5f) return -1.0f;
+        float2 a = clearToScreen(frame, last).xy, way = s.xy - a;
+        float2 room = select((select(float2(0.0f), float2(1.0f), way > 0.0f) - a) / way, float2(1.0f), abs(way) < 1e-6f);
+        float2 edge = clamp(a + way * saturate(min(room.x, room.y)), 0.5f / frame.viewportParams.xy, 1.0f - 0.5f / frame.viewportParams.xy);
+        return clearOnScreen(a) && depth.sample(point, edge) < 1.0f ? t : -1.0f;
+    }
     float z = depth.sample(point, s.xy);
     if (z >= 1.0f || s.z < z || distance(clearToWorld(frame, s.xy, z), from + along * t) >= 2.0f * (t - before) + slack) return -1.0f;
     float near = before, far = t;
@@ -3220,21 +3230,24 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
         float thick = distance(clearToWorld(frame, here, zOut), P);
         from = P + inside * thick;
         float3 out = exitNormal.sample(point, here).xyz;
-        float2 uv = clearToScreen(frame, frame.viewProjMatrix * float4(from, 1.0f)).xy;
-        float z = clearOnScreen(uv) ? exitDepth.sample(point, uv) : 1.0f;
-        if (z < 1.0f) {
-            // The bent line leaves near this place. Meet the surface there.
+        // The bent line leaves somewhere else. Step to the surface that lies there, a few times, each time closer.
+        for (uint i = 0u; i < 4u; ++i) {
+            float2 uv = clearToScreen(frame, frame.viewProjMatrix * float4(from, 1.0f)).xy;
+            if (!clearOnScreen(uv)) break;
             float4 there = exitNormal.sample(point, uv);
-            float down = dot(inside, there.xyz), t = dot(clearToWorld(frame, uv, z) - P, there.xyz) / max(down, 1e-3f);
-            if (abs(there.w - owner) < 0.5f && down > 0.05f && t > 0.0f && t < 4.0f * thick) {
-                from = P + inside * t;
-                thick = t;
-                out = there.xyz;
-            }
+            if (abs(there.w - owner) > 0.5f) break;
+            float3 place = clearToWorld(frame, uv, exitDepth.sample(point, uv));
+            float down = dot(inside, there.xyz), t = dot(place - P, there.xyz) / max(down, 1e-3f);
+            if (down < 0.05f || t <= 0.0f || t > 3.0f * distance(place, P)) break;
+            from = P + inside * t;
+            thick = t;
+            out = there.xyz;
         }
         // Things may stand inside, like the floor of a pool.
         for (uint i = 0u; i < 8u && reach < 0.0f && !gone; ++i) {
-            reach = clearMeet(frame, behindDepth, point, P, inside, thick * float(i) / 8.0f, thick * float(i + 1u) / 8.0f, 0.0f, gone);
+            // Stop just before the far side, so that glass standing on a floor always ends at the glass.
+            const float part = 0.97f * thick / 8.0f;
+            reach = clearMeet(frame, behindDepth, point, P, inside, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
         }
         gone = false;
         out = safeNormalize(out, inside);
@@ -3263,16 +3276,20 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     float4 clip = reach >= 0.0f ? frame.viewProjMatrix * float4(from + leave * reach, 1.0f) : frame.viewProjMatrix * float4(leave, 0.0f);
     if (clip.w <= 1e-5f) return float4(0.0f);
     float2 at = clearToScreen(frame, clip).xy;
-    if (!clearOnScreen(at)) return float4(0.0f);
+    const float2 wanted = at;
+    if (reach >= 0.0f) at = clamp(at, 0.5f / size, 1.0f - 0.5f / size); else if (!clearOnScreen(at)) return float4(0.0f);
     if (reach < 0.0f) {
         // Nothing solid that way. The background has no depth, and anything else there stands in front of it.
         if (scene.ground.z < 0.5f || behindDepth.sample(point, at) < 1.0f) return float4(0.0f);
     }
+    // Past the edge of the picture this is a guess, so it fades into the sky.
+    float2 beyond = max(wanted - 1.0f, -wanted);
+    float sure = 1.0f - smoothstep(0.0f, 0.6f, max(beyond.x, beyond.y));
     // Frosted glass blurs what is far behind it more than what touches it.
-    float spread = 0.6f * roughness * roughness * max(reach, 0.0f);
+    float spread = kGlassBlur * roughness * roughness * max(reach, 0.0f);
     float3 up = float3(frame.viewProjMatrix[0].y, frame.viewProjMatrix[1].y, frame.viewProjMatrix[2].y);
-    float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : 0.6f * roughness * roughness * length(up) * 0.5f * size.y;
-    return float4(behind.sample(smooth, at, level(log2(max(2.0f * pixels, 1.0f)))).rgb, 1.0f);
+    float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : kGlassBlur * roughness * roughness * length(up) * 0.5f * size.y;
+    return float4(behind.sample(smooth, at, level(log2(max(2.0f * pixels, 1.0f)))).rgb, sure);
 }
 
 fragment float4 pbr_fragment_instanced(

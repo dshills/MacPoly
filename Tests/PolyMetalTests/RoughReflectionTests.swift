@@ -245,7 +245,7 @@ final class RoughReflectionTests: XCTestCase {
         add("Ball", { .uvSphere(id: $0, radius: 0.45, segments: 96, rings: 48) }, [-0.6, -0.6, 0], .one, clear(0))
         add("Frosted", { .cube(id: $0, size: .one) }, [0.6, -0.6, 0], [0.9, 0.9, 0.05], clear(0.45))
         let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
-            .lookAt(eye: [0.3, 0.2, 9], target: .zero, projection: .perspective(focalLengthMM: 100), aspectRatio: 2))
+            .lookAt(eye: [0.3, 0.2, 9], target: .zero, projection: .perspective(focalLengthMM: 60), aspectRatio: 2))
         let tracer = try MetalPathTracer(device: device), w = 480, h = 240
         let real = try tracer.renderFrame(packet: shot, width: w, height: h,
                                           settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 8, enableDenoiser: false)).rgba8SRGBBytes
