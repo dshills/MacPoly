@@ -81,7 +81,8 @@ public enum DeliveryRunner {
             let shots = Dictionary(uniqueKeysWithValues: plan.shots.map { ($0.name, $0) })
             let documentHash = snapshot.semanticHash()
             // Realistic frames had no glow before, so a delivery must not go on with them.
-            let glow = backend.engineKind == .pathTracer && snapshot.environment.postProcess.bloomEnabled ? "/glow-1" : ""
+            let look = snapshot.environment.postProcess
+            let glow = backend.engineKind == .pathTracer && look.bloomEnabled && look.bloomIntensity > 0 ? "/glow-1" : ""
             let frozen = FrozenDelivery(plan: plan,
                 renderer: "\(backend.rendererBuild)/\(backend.engineName)/delivery-1" + glow,
                 source: documentHash, packageInventory: packageHash, dependencies: composite.dependencies,
