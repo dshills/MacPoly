@@ -24,6 +24,7 @@ enum ExampleDescriptions {
         "CyberRainStormSkyline": ("City in the Rain", "A neon city at night in the rain, with a monorail, a hover bike and a small ramen shop"),
         "DeepSeaBathysphere": ("Yellow Submarine", "A small yellow submarine explores coral, jellyfish and an old stone window under the sea"),
         "DutchWindmillTulipCanals": ("Windmills and Tulips", "Dutch windmills beside a canal, with rows of red, yellow and purple tulips and a stone bridge"),
+        "EmberDragon": ("Fire-Breathing Dragon", "A green dragon with red wings sits on a broken tower and breathes fire over a town at dusk"),
         "EmeraldForestVikingFjord": ("Viking Fjord", "A Viking longship with a dragon head and a striped sail lies beside a wooden hall in a green fjord"),
         "GatsbyJazzLounge": ("Jazz Bar", "A 1920s bar with a glowing jukebox, red stools, a coffee machine and green and gold wallpaper"),
         "GrandChessAtelier": ("Chess by Candlelight", "Golden and purple metal chess pieces on a marble board, with candles and a chess clock"),
