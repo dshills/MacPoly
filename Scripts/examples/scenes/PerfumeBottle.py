@@ -183,7 +183,7 @@ def build(s):
         picture(s, "Perfume Glow", "Amber Perfume", "emissive")
         look(s, "Perfume and Inner Wall", 1, alphaMode="blend")
         s.mesh("Perfume Surface", liquid_top(line), "Perfume Surface", rot=turn)
-    tube_path = spline([(0, 3.26, 0), (.0, 2.4, .0), (.03, 1.5, .02), (.13, .78, .06), (.22, .59, .10)], 10)
+    tube_path = spline([(0, 3.26, 0), (.0, 2.4, .0), (-.02, 1.5, .02), (-.06, .78, .05), (-.10, .59, .08)], 10)
     s.mesh("Dip Tube", tube(tube_path, .045, 20), "Dip Tube", rot=turn)
     collar = lathe(turned([(0, 0), (.455, 0)], [(.455, 0), (.475, .02), (.455, .05)], [(.455, .05), (.43, .06)], [(.43, .06), (.43, .10)]), 72, 1, crease=30)
     collar.join(knurl(.445, .30, 72, .014, .012, per=4), (0, .09, 0), slot=0)

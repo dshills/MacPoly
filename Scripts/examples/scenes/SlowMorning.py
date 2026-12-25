@@ -227,8 +227,8 @@ def build(s):
     cling.points = done
     put("Honey on the Dipper", cling, "Honey", add(start, (hx, hy, hz)), smooth=1)
     top = min(start[1] + p[1] for p in done if hypot(p[0] + start[0] - land[0], p[2] + start[2] - land[2]) < .04)
-    fall = [(land[0], lerp(top + .018, .531, k / 6), land[2]) for k in range(7)]
-    put("Honey Thread", pipe(fall, lambda t: .010 + .008 * smoothstep(.3, 0, t) + .012 * smoothstep(.85, 1, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey Thread", (hx, hy, hz), smooth=1)
+    fall = [(land[0], lerp(top + .075, .531, k / 10), land[2]) for k in range(11)]  # starts inside the coat
+    put("Honey Thread", pipe(fall, lambda t: .0135 + .020 * smoothstep(.5, 0, t) + .012 * smoothstep(.85, 1, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey Thread", (hx, hy, hz), smooth=1)
     run = curve([(-way[0] * d + .012 * sin(y * 30), y, -way[2] * d) for d, y in ((.426, .748), (.420, .705), (.412, .655), (.428, .610), (.459, .545), (.480, .455), (.484, .33), (.496, .235))], 4)
     put("Honey Drip", pipe(run, lambda t: .014 + .006 * smoothstep(.2, 0, t) + .003 * sin(t * 11) + .013 * smoothstep(.82, .97, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey Drip", (hx, hy, hz), smooth=1)
     paper = Sheet()
