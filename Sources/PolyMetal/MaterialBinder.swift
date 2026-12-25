@@ -195,7 +195,7 @@ final class MaterialBinder {
 
     func bind(_ surface: SurfaceBinding) {
         guard surface !== current else { return }
-        if let pipelines = surface.layout.pointColor.x == .max ? pipelines : painted ?? pipelines {
+        if let pipelines = surface.layout.pointColor.x == .max && surface.layout.pointColor.z == 0 ? pipelines : painted ?? pipelines {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
             let wanted = tested ? pipelines.tested : surface.isPlain ? pipelines.plain : pipelines.opaque

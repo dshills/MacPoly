@@ -881,7 +881,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         var binder = bindScene()
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
-        let painted = maps.pointColors.isEmpty ? nil
+        let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
+        let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
             : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
