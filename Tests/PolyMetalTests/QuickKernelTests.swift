@@ -1,0 +1,128 @@
+import Metal
+@testable import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+import simd
+import XCTest
+
+/// The quick kernels repeat the shading of the full one. Each feature is traced both ways, and once more by the full kernel with every
+/// lamp asked at every step, because the quick way asks one lamp at a time.
+final class QuickKernelTests: XCTestCase {
+    private let width = 96, height = 64
+
+    /// A ball in the corner of a room.
+    private func room(_ ball: MaterialResource, lamps: [(LightData, Transform)], change: (inout DocumentSnapshot) -> Void = { _ in }) throws -> RenderPacket {
+        var doc = DocumentSnapshot.makeEmpty(name: "Room")
+        let wall = MaterialResource(name: "Wall", baseColorFactor: [0.75, 0.6, 0.5, 1], roughnessFactor: 0.9)
+        let cube = MeshHandle.cube(), sphere = try MeshHandle.uvSphere(radius: 0.6, segments: 48, rings: 24)
+        doc.meshes = [cube.meshID: cube, sphere.meshID: sphere]
+        for m in [wall, ball] { doc.materials[m.id] = m }
+        func add(_ name: String, _ place: Transform, _ kind: ObjectKind) -> ObjectID {
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: place, kind: kind)
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            return object.id
+        }
+        for (name, at, size) in [("Floor", SIMD3(0, -0.7, 0), SIMD3(6, 0.2, 6)), ("Back", [0, 1.5, -2], [6, 5, 0.2]), ("Side", [-2, 1.5, 0], [0.2, 5, 6])] as [(String, SIMD3<Double>, SIMD3<Double>)] {
+            _ = add(name, Transform(translation: at, scale: size), .mesh(.init(meshID: cube.meshID, materialSlots: [wall.id])))
+        }
+        _ = add("Ball", Transform(translation: [0, 0, 0]), .mesh(.init(meshID: sphere.meshID, materialSlots: [ball.id])))
+        for (i, lamp) in lamps.enumerated() { _ = add("Lamp \(i)", lamp.1, .light(lamp.0)) }
+        doc.renderSettings.activeCameraID = add("Camera", CameraMath.cameraWorldTransform(eye: [2.4, 1.3, 3.4], target: [-0.3, 0.1, 0]), .camera(.init()))
+        doc.environment.ambientIntensity = 0.15
+        change(&doc)
+        return SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
+    }
+
+    private func bulb(_ at: SIMD3<Double>, _ power: Double = 6, _ shaping: LightShaping = .standard) -> (LightData, Transform) {
+        (LightData(kind: .point, intensity: power, shaping: shaping), Transform(translation: at))
+    }
+
+    private func sun(_ pitch: Double, angle: Double = 0.5) -> (LightData, Transform) {
+        (LightData(kind: .directional, intensity: 3, shaping: LightShaping(sunAngleDegrees: angle)), Transform(rotation: Quatd(axis: [1, 0, 0], angleRadians: pitch * .pi / 180)))
+    }
+
+    /// Average brightness of blocks of 8 x 8 pixels, which hides the grain.
+    private func blocks(_ beauty: [SIMD4<Float>]) -> [Float] {
+        var out = [Float](repeating: 0, count: width / 8 * (height / 8))
+        for (i, v) in beauty.enumerated() { out[(i / width) / 8 * (width / 8) + (i % width) / 8] += min((v.x + v.y + v.z) / 3, 4) / 64 }
+        return out
+    }
+
+    private func check(_ name: String, _ packet: RenderPacket, samples: Int = 512, allowed: Float = 0.05) throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        XCTAssertFalse(packet.hasBlockingErrors, name)
+        let tracer = try MetalPathTracer(device: device)
+        let settings = PathTracerSettings(samplesPerPixel: samples, maxBounces: 6, enableDenoiser: false)
+        func whole(quick: Bool) throws -> [Float] {
+            tracer.usesQuickKernels = quick
+            return blocks(try tracer.cleanedPlanes(packet: packet, width: width, height: height, settings: settings, transparentBackground: false, isCancelled: { false }).beauty)
+        }
+        let quick = try whole(quick: true), full = try whole(quick: false)
+        var every: [Float] = []
+        let passes = PathTracerSettings(samplesPerPixel: samples, maxBounces: 6, enableDenoiser: false, enableAOVExport: true)
+        _ = try tracer.renderTiles(packet: packet, settings: passes, plan: PathTraceTilePlan(width: width, height: height, tileSize: 128, transparentBackground: false)) { every = self.blocks($0.beauty) }
+        for (what, other) in [("the full kernel", full), ("every lamp asked", every)] {
+            let mean = other.reduce(0, +) / Float(other.count), got = quick.reduce(0, +) / Float(quick.count)
+            let apart = (zip(quick, other).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) } / Float(other.count)).squareRoot() / max(mean, 1e-4)
+            print("QUICK \(name) against \(what): mean \(got / max(mean, 1e-4)), blocks apart \(apart)")
+            XCTAssertGreaterThan(mean, 0.005, name)
+            XCTAssertEqual(got / max(mean, 1e-4), 1, accuracy: 0.02, "\(name) against \(what): brightness")
+            XCTAssertLessThan(apart, allowed, "\(name) against \(what): places")
+        }
+    }
+
+    private var three: [(LightData, Transform)] { [bulb([1.5, 2, 1.5]), bulb([-1, 1.5, 1.5], 3), sun(-50)] }
+
+    func testPlainSurfaces() throws {
+        try check("matte", room(MaterialResource(name: "Matte", baseColorFactor: [0.2, 0.5, 0.8, 1], roughnessFactor: 0.8), lamps: three))
+        try check("metal", room(MaterialResource(name: "Metal", baseColorFactor: [0.9, 0.7, 0.3, 1], metallicFactor: 1, roughnessFactor: 0.25), lamps: three))
+    }
+
+    func testClearAndLayeredSurfaces() throws {
+        var glass = MaterialResource(name: "Glass", baseColorFactor: [0.8, 0.95, 0.9, 1], roughnessFactor: 0.05)
+        glass.transmissionFactor = 1
+        var paint = MaterialResource(name: "Paint", baseColorFactor: [0.7, 0.1, 0.1, 1], roughnessFactor: 0.5)
+        paint.clearcoatFactor = 1
+        paint.sheenColor = [0.3, 0.3, 0.4]
+        var skin = MaterialResource(name: "Skin", baseColorFactor: [0.8, 0.6, 0.5, 1], roughnessFactor: 0.6)
+        skin.subsurfaceFactor = 0.7
+        for (name, material) in [("glass", glass), ("coat and sheen", paint), ("skin", skin)] {
+            for realistic in [false, true] {
+                try check("\(name), realistic \(realistic)", room(material, lamps: three) { $0.realisticSurfaces = realistic }, allowed: 0.08)
+            }
+        }
+    }
+
+    func testCutoutsAndSeeThroughSurfaces() throws {
+        var veil = MaterialResource(name: "Veil", baseColorFactor: [0.3, 0.6, 0.9, 0.4], roughnessFactor: 0.8)
+        veil.alphaMode = .blend
+        try check("see-through", room(veil, lamps: three))
+    }
+
+    func testLampsWithASizeAndManyLamps() throws {
+        let matte = MaterialResource(name: "Matte", baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.7)
+        try check("large bulbs", room(matte, lamps: [bulb([1.5, 1.6, 1.5], 6, LightShaping(sourceRadius: 0.5)), bulb([-1, 1.5, 1.5], 3, LightShaping(sourceRadius: 0.3))]))
+        try check("wide low sun", room(matte, lamps: [sun(-4, angle: 20), bulb([-1, 1.5, 1.5], 1)]))
+        try check("fourteen lamps", room(matte, lamps: (0..<14).map { bulb([1.8 * cos(Double($0) * 0.45), 1.8, 1.8 * sin(Double($0) * 0.45)], 1 + Double($0 % 4)) }))
+        try check("thirty lamps", room(matte, lamps: (0..<30).map { bulb([1.8 * cos(Double($0) * 0.21), 1.8, 1.8 * sin(Double($0) * 0.21)], 0.5 + Double($0 % 4) / 2) }))
+    }
+
+    func testAPictureIsTheSameHoweverTheWorkIsCut() {
+        let work = TraceWork(start: 1000)
+        XCTAssertEqual(work.rows(width: 100, samples: 2, left: 50), 5)
+        XCTAssertEqual(work.rows(width: 5000, samples: 2, left: 50), 1, "Never less than a row")
+        work.measured(seconds: 0.001, amount: 1000)
+        XCTAssertEqual(work.size, 2000, "Short work may grow")
+        work.measured(seconds: 0.001, amount: 10)
+        XCTAssertEqual(work.size, 2000, "The small rest of a picture says nothing")
+        work.measured(seconds: 0.3, amount: 2000)
+        XCTAssertEqual(work.size, 250, "Long work shrinks at once")
+        for _ in 0..<40 { work.measured(seconds: 0.001, amount: work.size) }
+        XCTAssertEqual(work.size, TraceWork.most)
+        let smoke = TraceWork(start: 1000, fixed: true)
+        smoke.measured(seconds: 0.001, amount: 1000)
+        XCTAssertEqual(smoke.size, 1000)
+    }
+}
