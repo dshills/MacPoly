@@ -1205,7 +1205,7 @@ typedef struct {
     const char *skeleton; /* Required. Armature name or UUID. */
     mp_flag use_dual_quaternion; /* Keep volume in twists. Default: as the present binding, else false. */
 } mp_tool_rig_shape_weights_settings;
-/* Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method. */
+/* Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named. */
 static inline mp_tool_reply mp_tool_rig_shape_weights(mp_scene *scene, mp_tool_rig_shape_weights_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -1226,7 +1226,7 @@ typedef struct {
     mp_vector start; /* gradient: world position with full weight. */
     mp_number strength; /* smooth and sharpen: 0 to 1, default 0.5. */
     mp_number threshold; /* clean: remove weights below this, default 0.01. */
-    mp_integers vertex_i_ds; /* Only these vertices. Default all. */
+    mp_integers vertex_i_ds; /* Only these vertices. IDs start at 1. Default all. */
 } mp_tool_rig_weight_tool_settings;
 /* Edit the weights of a bound mesh in one step. mirror copies one side to the other by bone name and position. Locked bones keep their weights. */
 static inline mp_tool_reply mp_tool_rig_weight_tool(mp_scene *scene, mp_tool_rig_weight_tool_settings settings) {
@@ -1384,6 +1384,38 @@ static inline mp_tool_reply mp_tool_motion_trails(mp_scene *scene, mp_tool_motio
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_integer(&w, "startFrame", settings.start_frame);
     return mp_tool(scene, "motion_trails", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Bound mesh name or UUID. */
+    mp_integer after; /* Go on behind this vertex ID, for long lists. */
+    const char *bone; /* Only points that this bone moves. Name or UUID. */
+    mp_integer limit; /* 1 to 5000 points, default 500. */
+    mp_integers vertex_i_ds; /* Only these. Default all. */
+} mp_tool_rig_get_weights_settings;
+/* Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools. */
+static inline mp_tool_reply mp_tool_rig_get_weights(mp_scene *scene, mp_tool_rig_get_weights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "after", settings.after);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "rig_get_weights", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh name or UUID. */
+    const char *weights; /* Required. JSON. Groups of points. A later group wins. */
+    const char *skeleton; /* Armature name or UUID. Default: the one the mesh follows. */
+} mp_tool_rig_set_weights_settings;
+/* Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points. */
+static inline mp_tool_reply mp_tool_rig_set_weights(mp_scene *scene, mp_tool_rig_set_weights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "weights", settings.weights);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    return mp_tool(scene, "rig_set_weights", mp_end(&w));
 }
 
 typedef struct {

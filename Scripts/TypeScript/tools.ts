@@ -977,7 +977,7 @@ export interface RigWeightToolTool {
   readonly strength?: number;
   /** clean: remove weights below this, default 0.01. */
   readonly threshold?: number;
-  /** Only these vertices. Default all. */
+  /** Only these vertices. IDs start at 1. Default all. */
   readonly vertexIDs?: readonly number[];
 }
 
@@ -1093,6 +1093,28 @@ export interface MotionTrailsTool {
   readonly skeleton?: string;
   /** Default the clip start. */
   readonly startFrame?: number;
+}
+
+export interface RigGetWeightsTool {
+  /** Bound mesh name or UUID. */
+  readonly object: string;
+  /** Go on behind this vertex ID, for long lists. */
+  readonly after?: number;
+  /** Only points that this bone moves. Name or UUID. */
+  readonly bone?: string;
+  /** 1 to 5000 points, default 500. */
+  readonly limit?: number;
+  /** Only these. Default all. */
+  readonly vertexIDs?: readonly number[];
+}
+
+export interface RigSetWeightsTool {
+  /** Mesh name or UUID. */
+  readonly object: string;
+  /** Groups of points. A later group wins. */
+  readonly weights: readonly ({ readonly bones: Json; readonly vertexIDs?: readonly number[]; })[];
+  /** Armature name or UUID. Default: the one the mesh follows. */
+  readonly skeleton?: string;
 }
 
 export interface CharacterAddTool {
@@ -7534,7 +7556,7 @@ export class Tools {
     return this.session.tool("scene_reference_picture", settings);
   }
 
-  /** Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method. */
+  /** Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named. */
   rigShapeWeights(settings: RigShapeWeightsTool): Promise<ToolReply> {
     return this.session.tool("rig_shape_weights", settings);
   }
@@ -7567,6 +7589,16 @@ export class Tools {
   /** Report the path of objects and bones through a clip with key positions. Nothing is added to the document. */
   motionTrails(settings: MotionTrailsTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_trails", settings);
+  }
+
+  /** Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools. */
+  rigGetWeights(settings: RigGetWeightsTool): Promise<ToolReply> {
+    return this.session.tool("rig_get_weights", settings);
+  }
+
+  /** Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points. */
+  rigSetWeights(settings: RigSetWeightsTool): Promise<ToolReply> {
+    return this.session.tool("rig_set_weights", settings);
   }
 
   /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */

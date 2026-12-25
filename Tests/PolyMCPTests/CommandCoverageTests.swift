@@ -242,7 +242,7 @@ final class CommandCoverageTests: XCTestCase {
             case .updateSkeleton: .shared("rig.lockBone")
             case .deleteSkeleton: .shared("rig.remove")
             case .removeIKConstraint: .shared("rig.removeIK")
-            case .bindMeshToSkeleton: .toolOnly("rig_shape_weights")
+            case .bindMeshToSkeleton: .shared("rig.setWeights")
             case .poseJoint: .toolOnly("rig_pose_joint")
             case .setIKConstraint: .toolOnly("rig_add_ik")
             case .addShapeKey: .toolOnly("shape_key_add")
