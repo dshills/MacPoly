@@ -113,6 +113,7 @@ public enum AutomationRegistry {
         let faceStyle, preset: String?
         let reset: Bool?
         let hands, pose, toward: String?
+        let wrist: Bool?
         let handSize, fingerLength, fingerThickness, knuckles, nailLength, amount, spread, thumb: Double?
         let nails: [Double]?
         let gripID: ObjectID?

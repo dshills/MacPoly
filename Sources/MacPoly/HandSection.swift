@@ -14,6 +14,7 @@ struct HandSection: View {
     @State private var spread = 0.0
     @State private var thumb = 0.0
     @State private var grip: ObjectID?
+    @State private var movesWrist = true
     @State private var isBusy = false
     @State private var note: String?
 
@@ -62,7 +63,9 @@ struct HandSection: View {
                         Button("Close") { apply(rig.id) }.disabled(grip == nil)
                             .help("Each finger closes until it touches, and stays on it in every clip").accessibilityIdentifier("macpoly.hands.close")
                     }
-                    if let note { StudioHint(note) } else { StudioHint("Put the object in the hand first, then close the fingers around it.") }
+                    Toggle("Bring the Palm to It", isOn: $movesWrist).disabled(grip == nil)
+                        .help("What the hand carries settles into the palm. To anything else the hand moves with its arm, such as the second hand on a hammer.").accessibilityIdentifier("macpoly.hands.wrist")
+                    if let note { StudioHint(note) } else { StudioHint("Attach the object to one hand, or bring a hand near it, then close. With both hands, the second one goes to it as well.") }
                 }
                 .disabled(object.locked || isBusy)
                 .overlay { if isBusy { ProgressView().controlSize(.small) } }
@@ -86,7 +89,7 @@ struct HandSection: View {
 
     private func apply(_ rig: SkeletonID) {
         note = nil
-        let request = HandRequest(skeletonID: rig, side: side, pose: grip == nil ? pose : .hold, toward: toward, amount: amount, curl: curl, spread: spread, thumb: thumb, gripID: grip), scene = editor.committedSnapshot
+        let request = HandRequest(skeletonID: rig, side: side, pose: grip == nil ? pose : .hold, toward: toward, amount: amount, curl: curl, spread: spread, thumb: thumb, gripID: grip, movesWrist: movesWrist), scene = editor.committedSnapshot
         guard grip != nil else {
             do { _ = editor.commit(try HandPosing.command(for: request, in: editor.snapshot).command) } catch { note = error.localizedDescription }
             return

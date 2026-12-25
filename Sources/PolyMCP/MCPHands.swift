@@ -10,7 +10,7 @@ extension MCPToolRegistry {
         return [MCPToolSchema(
             name: "character_hands",
             description: "Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. "
-                + "It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step.",
+                + "With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.",
             inputSchema: S.object(properties: [
                 "character": S.string("Name or UUID of the character or its armature."),
                 "side": S.string("Which hand. Default both. With grip, a hand that is not near the object only takes the pose.", enumValues: HandRequest.Side.allCases.map(\.rawValue)),
@@ -20,6 +20,7 @@ extension MCPToolRegistry {
                 "spread": S.number("-1 presses the fingers together, 1 fans them out. Default 0."),
                 "thumb": S.number("-1 moves the thumb out to the side, 1 in over the palm. Default 0."),
                 "grip": S.string("Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves."),
+                "wrist": S.boolean("With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers."),
                 "clip": S.string("Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers."),
                 "frame": S.integer("With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.")
             ], required: ["character"]))]
@@ -46,7 +47,7 @@ extension MCPToolRegistry {
         let request = HandRequest(skeletonID: rig, side: try choice(HandRequest.Side.self, "side") ?? .both, pose: try choice(HandPose.Ready.self, "pose") ?? (grip == nil ? .relaxed : .hold),
                                   toward: try choice(HandPose.Ready.self, "toward"), amount: args["amount"]?.doubleValue ?? 0.5,
                                   curl: args["curl"]?.doubleValue ?? 0, spread: args["spread"]?.doubleValue ?? 0, thumb: args["thumb"]?.doubleValue ?? 0,
-                                  gripID: grip, clipID: try args["clip"]?.stringValue.map { try resolveClip($0, in: scene).id }, frame: args["frame"]?.intValue.map { Int($0) })
+                                  gripID: grip, movesWrist: args["wrist"]?.boolValue ?? true, clipID: try args["clip"]?.stringValue.map { try resolveClip($0, in: scene).id }, frame: args["frame"]?.intValue.map { Int($0) })
         do {
             let made = try HandPosing.command(for: request, in: scene), done = try await applyRigging(made.command, from: scene, label: made.command.undoLabel)
             return .json(.object([

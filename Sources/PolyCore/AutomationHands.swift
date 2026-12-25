@@ -27,7 +27,7 @@ enum AutomationHands {
             return whole
         }
         let request = HandRequest(skeletonID: rig, side: side, pose: try ready(a.pose, "pose") ?? (a.gripID == nil ? .relaxed : .hold), toward: try ready(a.toward, "toward"), amount: a.amount ?? 0.5,
-                                  curl: a.curl ?? 0, spread: a.spread ?? 0, thumb: a.thumb ?? 0, gripID: a.gripID, clipID: a.clipID, frame: frame)
+                                  curl: a.curl ?? 0, spread: a.spread ?? 0, thumb: a.thumb ?? 0, gripID: a.gripID, movesWrist: a.wrist ?? true, clipID: a.clipID, frame: frame)
         do {
             let made = try hands(request, scene)
             var outcome = AutomationAuthoring.Outcome(command: made.command)
