@@ -668,6 +668,24 @@ static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_
 }
 
 typedef struct {
+    const char *action; /* Required. Operation One of: set, remove, inspect. */
+    mp_texts materials; /* Required. The materials to change or look at. */
+    mp_flag shift; /* Show another part of the pictures or of the pattern on each copy. Needs an opaque material with pictures that repeat. */
+    mp_number shine; /* How far copies differ in roughness, 0 to 1. 0.35 is gentle. */
+    mp_number tone; /* How far copies differ in brightness, and a little in warmth, 0 to 1. 0.35 is gentle. */
+} mp_tool_material_vary_copies_settings;
+/* Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy. */
+static inline mp_tool_reply mp_tool_material_vary_copies(mp_scene *scene, mp_tool_material_vary_copies_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_flag(&w, "shift", settings.shift);
+    mp_set_number(&w, "shine", settings.shine);
+    mp_set_number(&w, "tone", settings.tone);
+    return mp_tool(scene, "material_vary_copies", mp_end(&w));
+}
+
+typedef struct {
     mp_texts materials; /* Leave out to check every material with bumps. Required with turn. */
     mp_flag turn; /* Turn the bumps of these materials around, whatever their pictures show. */
 } mp_tool_material_relief_settings;

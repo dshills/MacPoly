@@ -827,6 +827,12 @@ public enum GLBExporter {
                 message: "The anime look stays in MacPoly. The file has the plain material, so set up clean tones and ink lines in the game engine.",
                 affectedEntities: drawn.compactMap { source.materials[$0]?.name }.sorted()))
         }
+        let varied = checkedMaterialIDs.filter { source.materials[$0]?.copyVariety?.isVisible == true }
+        if !varied.isEmpty {
+            losses.append(ExchangeLossItem(code: .materials,
+                message: "The small differences between copies stay in MacPoly. In the file all copies share one look, so they also keep sharing one mesh and material.",
+                affectedEntities: varied.compactMap { source.materials[$0]?.name }.sorted()))
+        }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",

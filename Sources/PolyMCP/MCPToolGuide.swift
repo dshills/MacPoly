@@ -114,6 +114,7 @@ enum MCPToolGuide {
         "object_rule_set": ["constraint", "foot", "feet", "ground", "floor", "piston", "rod", "rope", "bumper", "hinge", "latch", "lid", "driver", "driven", "stick", "terrain", "shrinkwrap", "limit", "between", "average", "gear", "wheel"],
         "constraint_add": ["aim", "at", "copy", "location", "child", "orbit", "look", "track", "match", "place", "turn", "size", "follow"],
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
+        "material_vary_copies": ["vary", "variation", "variety", "random", "randomize", "bricks", "planks", "tiles", "stones", "crates", "stamped", "repeated", "identical", "different"],
         "material_relief": ["normal", "map", "bump", "bumps", "dents", "inverted", "inside", "out", "green", "directx", "opengl", "flip"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],

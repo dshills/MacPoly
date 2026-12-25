@@ -250,6 +250,10 @@ A project with a [linked MacCad assembly](MCP.md#maccad-live-link) has the requi
 
 A project with a material that is drawn as [anime look](ANIME_LOOK.md) has the required feature `anime-look.v1`. One with a character whose anime face can still be shaped has `face-shapes.v1`. Earlier versions of MacPoly refuse to open either. Other projects are written as before.
 
+### 2.23 Copies that differ need reader 1.17.0
+
+A project with a material that [varies its copies](REAL_MATERIALS.md#copies-that-differ) has the required feature `varied-copies.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

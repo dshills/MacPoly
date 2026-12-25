@@ -44,6 +44,19 @@ To draw the library by hand:
 macpoly make-materials --output ~/Desktop/Materials --family Wood
 ```
 
+## Copies that differ
+
+Bricks, planks, crates and stones often share one shape and one material, and then a wall looks stamped. Open **Vary the Copies** in the Material tab and turn on *Make each copy a little different*. It starts with a gentle setting.
+
+- **Tone** makes copies lighter, darker, warmer or cooler.
+- **Shine** makes them smoother or rougher. Mirrors stay mirrors.
+- **Show another part of the pictures** moves pictures and patterns, so that no two planks have the same knot. It needs an opaque material whose pictures repeat.
+
+Each object and each scattered piece keeps its look when you move it, save it or play an animation. The working view and final pictures show the same. A wall that is a single mesh counts as one copy. Files for games and for Blender do not carry the differences: all copies look alike there, and MacPoly says so when you export.
+
 ## For agents and scripts
+
+`material_vary_copies` has the actions `set`, `remove` and `inspect`, with `materials`, `tone`, `shine` and `shift`.
+
 
 `material_real_size` has the actions `set`, `remove` and `inspect`. `set` starts from the present values and changes only what is passed: `meters`, `spread` (`repeat`, `scatter`, `boards` or `rows`) with `count` and `along`, `followsLength`, `turn`, and `movesWithShape` with `uvMeters` for shapes that bend.

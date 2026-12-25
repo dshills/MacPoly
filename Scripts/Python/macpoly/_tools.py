@@ -407,6 +407,17 @@ class Tools:
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
+    def material_vary_copies(self, *, action: Literal["set", "remove", "inspect"], materials: Sequence[str], shift: bool | None = None, shine: float | None = None, tone: float | None = None) -> Any:
+        """Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy.
+
+        action: Operation
+        materials: The materials to change or look at.
+        shift: Show another part of the pictures or of the pattern on each copy. Needs an opaque material with pictures that repeat.
+        shine: How far copies differ in roughness, 0 to 1. 0.35 is gentle.
+        tone: How far copies differ in brightness, and a little in warmth, 0 to 1. 0.35 is gentle.
+        """
+        return self._run('material_vary_copies', {"action": action, "materials": materials, "shift": shift, "shine": shine, "tone": tone})
+
     def material_relief(self, *, materials: Sequence[str] | None = None, turn: bool | None = None) -> Any:
         """Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
 

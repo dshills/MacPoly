@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyEvaluation
+import simd
 
 /// What the shaders need to give each copy a look of its own. See `CopyVariety` and `copyLook` in the shaders.
 enum CopyLooks {
@@ -19,5 +20,30 @@ enum CopyLooks {
         guard let variety = material.copyVariety else { return 0 }
         func part(_ value: Double) -> UInt32 { UInt32((min(max(value, 0), 1) * 255).rounded()) }
         return part(variety.tone) | part(variety.shine) << 8 | (variety.shift && material.canShiftCopies ? 1 << 16 : 0)
+    }
+}
+
+/// The same calculation as `copyLook` in the shaders, for the renderer that runs on the processor.
+struct CopyLook: Equatable {
+    static let slide: Float = 16
+    var color = SIMD3<Float>.one
+    var roughness: Float = 1
+    var slide = SIMD3<Float>.zero
+
+    init(copy: UInt32, settings: UInt32) {
+        guard copy != 0, settings != 0 else { return }
+        var a = copy &* 747_796_405 &+ 2_891_336_453
+        a = ((a >> ((a >> 28) + 4)) ^ a) &* 277_803_737
+        a ^= a >> 22
+        func parts(_ bits: UInt32) -> SIMD3<Float> { SIMD3(Float(bits & 1023), Float((bits >> 10) & 1023), Float((bits >> 20) & 1023)) }
+        let r = parts(a) / 511.5 - 1
+        let tone = Float(settings & 255) / 255, shine = Float((settings >> 8) & 255) / 255
+        color = exp2(0.9 * tone * r.x) * SIMD3(1 + 0.10 * tone * r.y, 1, 1 - 0.10 * tone * r.y)
+        roughness = exp2(1.2 * shine * r.z)
+        if settings & 65_536 != 0 {
+            var b = (a ^ 0x9E37_79B9) &* 2_654_435_769
+            b ^= b >> 15
+            slide = parts(b) / 1024
+        }
     }
 }

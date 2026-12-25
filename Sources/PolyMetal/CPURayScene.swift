@@ -16,6 +16,8 @@ struct CPURayHit: Sendable {
     let mesh: Int
     let corners: SIMD3<UInt32>
     let weights: SIMD3<Float>
+    /// The fixed number of the copy, see `CopyLooks.number`.
+    let copy: UInt32
 }
 
 private typealias Point = SIMD3<Float>
@@ -206,6 +208,7 @@ private struct RayInstance: Sendable {
     let slots: [MaterialID?]
     let pickID: UInt32
     let tint: SIMD4<Float>
+    let copy: UInt32
 }
 
 /// Two-level acceleration in world space. A nested placement shares the display
@@ -258,7 +261,8 @@ struct CPURayScene: Sendable {
                     throw PolyCoreError.invalidOperation("Singular CPU render placement for '\(host.name)'.")
                 }
                 instances.append(RayInstance(inverse: basis.inverse, translation: translation, mesh: meshIndex,
-                    slots: host.materialSlots, pickID: placement?.pickID ?? host.pickID, tint: placement?.color ?? .one))
+                    slots: host.materialSlots, pickID: placement?.pickID ?? host.pickID, tint: placement?.color ?? .one,
+                    copy: CopyLooks.number(host.objectID, piece: placement?.stableID)))
                 boxes.append(bounds.transformed(basis, translation))
             }
             if let placements {
@@ -323,7 +327,7 @@ struct CPURayScene: Sendable {
                 result = CPURayHit(distance: d, normal: normal, geometric: geometric, uv: uv,
                     materialID: slot < instance.slots.count ? instance.slots[slot] : nil,
                     pickID: instance.pickID, tint: tint, mesh: instance.mesh,
-                    corners: SIMD3(indices[offset], indices[offset + 1], indices[offset + 2]), weights: Point(w, u, v))
+                    corners: SIMD3(indices[offset], indices[offset + 1], indices[offset + 2]), weights: Point(w, u, v), copy: instance.copy)
             }
         }
         return result
