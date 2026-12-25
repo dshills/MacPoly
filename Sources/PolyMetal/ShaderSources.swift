@@ -59,7 +59,7 @@ struct FrameUniforms {
     float4 envGroundColor;
     float4 viewportParams;
     float4 shadowParams;
-    float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground, w = ambientIntensity
+    float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground (0, or 1 + number of its stars), w = ambientIntensity
     float4 fogColorAndDensity; // rgb = linear fog color, w = extinction density (m^-1)
     float4 fogHeightParams;    // x = heightFalloff, y = camera-relative baseHeight, z = startDist, w = maxOpacity
     uint lightCount;
@@ -2897,6 +2897,65 @@ static inline float3 applyProceduralSurfaceBump(
     return (dot(bumped, geomN) > 0.05f) ? bumped : N;
 }
 
+// ---- Night stars ----
+// Computed for each pixel instead of painted into the sky's picture, so that they stay small and sharp at any size. The live view
+// and final pictures hold the same lines, and a test compares them. A star depends only on its direction, so it is the same in
+// every tile of a large picture.
+inline uint3 starDice(uint3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+
+// `sky` is the number NightStars gives a sky, `pixel` the angle one pixel covers, and `turn` the turn of the sky.
+inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
+    if (sky == 0u) return float3(0.0f);
+    float c = cos(turn), s = sin(turn);
+    float3 way = normalize(float3(toward.x * c - toward.z * s, toward.y, toward.x * s + toward.z * c));
+    // How many cells have a star, and how bright the sky lets them be.
+    float amount = 0.42f, clear = smoothstep(0.01f, 0.16f, way.y);
+    if (sky == 2u) {
+        float band = abs(way.y * 0.82f - way.x * 0.42f + way.z * 0.38f);
+        amount = 0.34f + 0.5f * exp(-band * band * 7.5f);
+        clear = 1.0f;
+    } else if (sky == 3u) {
+        amount = 0.2f;
+        clear = 0.5f * smoothstep(0.42f, 0.72f, way.y);
+    } else if (sky == 4u) {
+        amount = 0.3f;
+        clear = 0.8f * smoothstep(0.22f, 0.52f, way.y);
+    } else if (sky == 5u) {
+        // Not in front of the giant moon.
+        clear = smoothstep(0.02f, 0.3f, way.y) * (1.0f - smoothstep(0.985f, 0.988f, dot(way, float3(-0.24f, 0.34f, -0.91f) / 1.0007f)));
+    }
+    if (clear <= 0.0f) return float3(0.0f);
+    float3 size = abs(way);
+    uint axis = size.x > size.y ? (size.x > size.z ? 0u : 2u) : (size.y > size.z ? 1u : 2u);
+    float3 turned = axis == 0u ? way.yzx : axis == 1u ? way.zxy : way;
+    const float cells = 72.0f, eighth = 0.785398163f;
+    // Equal angles, so that stars crowd nowhere.
+    float2 at = (atan2(turned.xy, float2(abs(turned.z))) / eighth * 0.5f + 0.5f) * cells;
+    float2 cell = clamp(floor(at), 0.0f, cells - 1.0f);
+    uint3 dice = starDice(uint3(uint2(cell), axis * 2u + (turned.z < 0.0f ? 1u : 0u)));
+    if (float(dice.x >> 8u) / 16777216.0f >= amount) return float3(0.0f);
+    float3 r = float3(dice.y & 0xffffu, dice.y >> 16u, dice.z & 0xffffu) / 65536.0f;
+    float warmth = float(dice.z >> 16u) / 65536.0f;
+    float3 star = normalize(float3(tan(((cell + 0.2f + 0.6f * r.xy) / cells * 2.0f - 1.0f) * eighth), 1.0f));
+    float away = length(float3(turned.xy, abs(turned.z)) - star);
+    // Most are faint and a few are bright, as in a real sky.
+    float faint = (1.0f - r.z) * (1.0f - r.z), bright = pow(1.0f - r.z, 9.0f);
+    float radius = max(pixel * 0.62f, 0.00028f) * (1.0f + 0.55f * bright);
+    float light = exp(-away * away / (radius * radius)) * (0.07f + 0.35f * faint + 5.0f * bright)
+        + 0.125f * bright * bright * exp(-away / (radius * 3.0f));
+    float3 color = warmth < 0.5f ? mix(float3(0.62f, 0.76f, 1.0f), float3(1.0f), warmth * 2.0f)
+                                 : mix(float3(1.0f), float3(1.0f, 0.78f, 0.52f), warmth * 2.0f - 1.0f);
+    // The glow ends before the cell does, also in very small pictures.
+    return color * (light * clear * (1.0f - smoothstep(0.0030f, 0.0043f, away)));
+}
+// ---- End of night stars ----
+
 fragment float4 skybox_fragment(
     SkyboxVaryings in [[stage_in]],
     constant FrameUniforms& frame [[buffer(1)]],
@@ -2915,6 +2974,9 @@ fragment float4 skybox_fragment(
     float3 skyColor = (blur > 0.01f)
         ? sampleHDRISpecular(hdriTex, hdriSampler, rayDir, blur * 0.72f, rotRad)
         : sample_hdri_equirect(hdriTex, hdriSampler, rayDir, rotRad);
+    float3 up = float3(frame.viewProjMatrix[0][1], frame.viewProjMatrix[1][1], frame.viewProjMatrix[2][1]);
+    float pixel = 2.0f / (max(frame.viewportParams.y, 1.0f) * max(length(up), 1e-6f));
+    skyColor += nightStars(rayDir, rotRad, pixel, uint(max(frame.hdriParams.z - 0.5f, 0.0f))) * (1.0f - smoothstep(0.2f, 0.5f, blur));
 
     float skyFog = computeHeightFogFactor(float3(0.0f), rayDir, 60.0f, frame.fogColorAndDensity, frame.fogHeightParams);
     skyColor = mix(skyColor, frame.fogColorAndDensity.rgb, skyFog);

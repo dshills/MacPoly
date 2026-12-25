@@ -146,7 +146,10 @@ final class StageRenderer {
                 center: SIMD4(SIMD3<Float>(center - eye), Float(max(bounds.isValid ? bounds.diagonal * 0.5 : 2, 1))),
                 cameraWorld: SIMD4(wrapped(eye.x), turn, wrapped(eye.z), depthRange),
                 gridColor: SIMD4(grid, 1 / Float(ShaderConstants.shadowMapSize)),
-                dome: SIMD4(light.dome == nil ? 0 : 1, 0, 0, 0)))
+                dome: light.dome.map {
+                    SIMD4(1, Float(NightStars.number(of: $0.preset)), Float($0.rotation * .pi / 180),
+                          NightStars.pixel(setup.frame.viewProjMatrix, height: setup.frame.viewportParams.y))
+                } ?? .zero))
     }
 
     private func light(for stage: ViewStage) -> StageLight {

@@ -1819,7 +1819,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             ? SIMD3<Float>.zero
             : SIMD3<Float>(Float(env.backgroundColor.x), Float(env.backgroundColor.y), Float(env.backgroundColor.z))
         let hdriRot = Float(env.hdriRotationDegrees * .pi / 180.0)
-        let hdriVisible: Float = (!transparentBackground && env.hdriVisibleInBackground) ? 1.0 : 0.0
+        let hdriVisible = NightStars.visible(!transparentBackground && env.hdriVisibleInBackground, env, images: packet.images)
         let ambientIntensity = Float(max(0.0, env.ambientIntensity))
         let exposureLinear = Float(exp2(env.exposureStops))
         let atmo = env.atmosphere
