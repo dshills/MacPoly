@@ -355,17 +355,11 @@ extension Garment {
         // The cuff of a wide glove opens toward the elbow.
         if isGlove {
             for i in points.indices {
-                let side = simd_distance(skin[i], body.arms[0][2]) < simd_distance(skin[i], body.arms[1][2]) ? 0 : 1, limb = body.arms[side], t = FittingBody.along(limb, skin[i])
+                let limb = body.arms[simd_distance(skin[i], body.arms[0][2]) < simd_distance(skin[i], body.arms[1][2]) ? 0 : 1], t = FittingBody.along(limb, skin[i])
                 let open = min(max((1.94 - t) / max(0.30 * length - 0.06, 0.02), 0), 1)
                 // Around the wrist the leather stands off a little, so that the hand does not look pinched.
                 let ease = max(0, 1 - abs(t - 1.97) / 0.14)
-                // The skin between thumb and index finger folds when the thumb closes, and pushes outward there.
-                var web = 0.0
-                if body.fingers[side].count > 1 {
-                    let a = body.fingers[side][0][1], b = body.fingers[side][1][0]
-                    web = max(0, 1 - simd_distance(skin[i], (a + b) / 2) / simd_distance(a, b))
-                }
-                let more = u * looseness * (0.0055 * open + 0.0030 * ease * ease * (3 - 2 * ease) + 0.0045 * web * web * (3 - 2 * web))
+                let more = u * looseness * (0.0055 * open + 0.0030 * ease * ease * (3 - 2 * ease))
                 below[i] += more
                 points[i] += normals[i] * more
             }
@@ -702,7 +696,9 @@ struct CoveredBody {
         let long = body.faces.flatMap { f in f.indices.map { simd_distance(body.points[f[$0]], body.points[f[($0 + 1) % f.count]]) } }.sorted()
         // Small faces can simply go. A long one may reach from the knee to the ankle, and has to be cut.
         guard !long.isEmpty, long[long.count / 2] > u * 0.022 else {
-            points = Set(all.filter { side[$0] < -u * 0.028 }.map { body.ids[$0] })
+            // A glove is tight and ends close to every joint, so only a narrow strip of skin stays below its edges.
+            let strips = pieces.map { u * ($0.kind == .gloves ? 0.007 : 0.028) }
+            points = Set(all.filter { i in sides.indices.contains { sides[$0][i] < -strips[$0] } }.map { body.ids[$0] })
             return
         }
         let tuck = u * 0.012

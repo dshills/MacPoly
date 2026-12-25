@@ -174,4 +174,18 @@ final class GarmentTests: XCTestCase {
             for degrees in [20.0, 40, -20, -40] { XCTAssertGreaterThan(stiff.holes(bent(degrees)).count, 0, "\(side) \(degrees)") }
         }
     }
+
+    /// Small, large, close and wide: a glove can always be made, and nothing comes through it at rest.
+    func testGlovesFitEveryHandSize() throws {
+        for size in [0.6, 0.8, 0.95, 1.08, 1.3, 1.6] {
+            for looseness in [0.0, 0.5, 0.75, 1] {
+                var look = HandModel.Look.ordinary
+                look.size = size
+                let (scene, id, made) = try dressed(CharacterBody(.realistic, detail: .medium, hand: look), [Garment(.gloves, looseness: looseness, length: 1.2, sleeves: 0)])
+                XCTAssertEqual(made.count, 1, "\(size) \(looseness)")
+                let count = try XCTUnwrap(scene.skeletons.values.first).joints.count
+                XCTAssertEqual(try XCTUnwrap(OutfitProbe(id, in: scene)).holes([simd_double4x4](repeating: matrix_identity_double4x4, count: count)).count, 0, "\(size) \(looseness)")
+            }
+        }
+    }
 }
