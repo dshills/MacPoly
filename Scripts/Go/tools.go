@@ -1805,7 +1805,7 @@ type CharacterHairLayers struct {
 	Length *float64 `json:"length,omitempty"`
 	// For a new layer: the layer it starts as.
 	Like *string `json:"like,omitempty"`
-	// How many bands of drawn lines lie side by side on each strand of a braid. 1 to 4.
+	// How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.
 	Lines *int `json:"lines,omitempty"`
 	// How many locks follow each guide. 1 to 24.
 	Locks *int `json:"locks,omitempty"`
