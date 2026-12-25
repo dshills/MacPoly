@@ -7,12 +7,14 @@ import math
 import shutil
 import subprocess
 import uuid
+from pathlib import Path
 from core import BINARY, b64
 from kit import *
 
 
 # ---- Sky -------------------------------------------------------------------
 SUN_TURN, SUN_UP = 17.0, 3.6                # degrees right of the view, and above the horizon
+SUN_SIZE = math.radians(.82)
 
 
 def toward(turn, up):
@@ -45,9 +47,12 @@ def sky_light(d, sun):
         glow = smoothstep(-.1, 1, along)
         c = mix(c, mix((.74, .62, .76), (1.30, .82, .50), glow), .42 * veil)
     a = max(0.0, along)
-    halo = .32 * a ** 10 + .75 * a ** 70 + 1.9 * a ** 700
+    halo = .32 * a ** 10 + .75 * a ** 70 + 1.3 * a ** 500
     c = add(c, mul((1.0, .62, .30), halo))
-    return add(c, mul((14, 9.5, 5.2), smoothstep(.99968, .99984, along)))
+    # The sun is a soft round swell, wide enough for the places of the picture (a third of a degree each).
+    # A sharp disc of that size turns into a square with round corners as soon as it is brighter than white.
+    away = 2 * (1 - along) / SUN_SIZE ** 2
+    return add(c, mul((19, 12.5, 6.6), exp(-away))) if away < 30 else c
 
 
 def sky_file(path, width=1024):
@@ -93,7 +98,11 @@ def open_with_sky(s, folder, name):
     s.calls = []
     requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "clientInfo": {"name": "MacPolyExamples", "version": "3.0"}}}]
     requests += [{"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": t, "arguments": a}} for i, (t, a) in enumerate(calls, 2)]
-    subprocess.run([BINARY, "mcp"], input="\n".join(map(json.dumps, requests)) + "\n", text=True, capture_output=True, timeout=900, check=True)
+    done = subprocess.run([BINARY, "mcp"], input="\n".join(map(json.dumps, requests)) + "\n", text=True, capture_output=True, timeout=900, check=True)
+    for line in done.stdout.splitlines():
+        if line.startswith("{"):
+            reply = json.loads(line)
+            if "error" in reply or reply.get("result", {}).get("isError"): raise RuntimeError(f"{calls[reply['id'] - 2][0]}: {line[:600]}")
     if not package.exists(): raise RuntimeError("The first part of the scene could not be saved.")
     picture = sky_file(folder / "sky.hdr").read_bytes()
     digest = hashlib.sha256(picture).hexdigest()
@@ -136,30 +145,17 @@ def _pick(i, j, seed):
     return ((h ^ (h >> 16)) & 0xFFFF) / 32767.5 - 1
 
 
-def layer(width, depth, top, thick, nx, nz):
-    """A closed slab whose upper side follows top(x, z)."""
-    m = Mesh()
-    ids = []
-    for j in range(nz + 1):
-        z = depth * (j / nz - .5)
-        ids.append([m.point((x, top(x, z), z)) for x in (width * (i / nx - .5) for i in range(nx + 1))])
-    for a, b in zip(ids, ids[1:]):
-        for i in range(nx): m.face((a[i], b[i], b[i + 1], a[i + 1]))
-    edge = ids[0] + [r[-1] for r in ids[1:]] + ids[-1][-2::-1] + [r[0] for r in ids[-2:0:-1]]
-    low = [m.point((m.points[i][0], -thick, m.points[i][2])) for i in edge]
-    for i in range(len(edge)):
-        j = (i + 1) % len(edge)
-        m.face((edge[i], edge[j], low[j], low[i]))
-    middle = m.point((0, -thick, 0))
-    for i in range(len(low)): m.face((low[i], low[(i + 1) % len(low)], middle))
-    return m
-
-
-def puffs(spots, sides=10, rings=7, seed=1):
-    """Many balls in one mesh. Where they overlap they count once."""
-    ball, m = sphere(1, sides, rings), Mesh()
-    for i, (p, r) in enumerate(spots):
-        m.join(ball, p, (17 * i % 90, 41 * i % 360, 0), r)
+def sheet(width, depth, top, nx, nz, keep):
+    """A surface that follows top(x, z), without the cells for which keep(x, z) is false."""
+    m, ids = Mesh(), {}
+    def at(i, j):
+        if (i, j) not in ids:
+            x, z = width * (i / nx - .5), depth * (j / nz - .5)
+            ids[i, j] = m.point((x, top(x, z), z))
+        return ids[i, j]
+    for j in range(nz):
+        for i in range(nx):
+            if keep(width * ((i + .5) / nx - .5), depth * ((j + .5) / nz - .5)): m.face((at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)))
     return m
 
 
@@ -294,9 +290,10 @@ class Flesh(Mesh):
         super().__init__()
         self.uv, self.kind = [], []
 
-    def strip(self, a, b, ua, ub, flip, closed=False):
+    def strip(self, a, b, ua, ub, flip, closed=False, leave=()):
         n = len(a)
         for i in range(n if closed else n - 1):
+            if i in leave: continue
             j = (i + 1) % n
             q, w = (a[i], a[j], b[j], b[i]), (ua[i], ua[i + 1], ub[i + 1], ub[i])
             self.face(q[::-1] if flip else q, 0, True)
@@ -334,14 +331,15 @@ def whale():
             ring.append(m.point(to_space(t, y, z * side))); m.kind.append(("body", t, r, side))
             uv.append((t, 1 - ATLAS * r / whole))
         rows.append(ring); uvs.append(uv + [uv[0]])
-    for a, b, ua, ub in zip(rows, rows[1:], uvs, uvs[1:]): m.strip(a, b, ua, ub, False, True)
+    opening = [*range(DOOR[2], DOOR[3]), *(2 * whole - 1 - r for r in range(DOOR[2], DOOR[3]))]
+    for i, (a, b, ua, ub) in enumerate(zip(rows, rows[1:], uvs, uvs[1:])): m.strip(a, b, ua, ub, False, True, opening if DOOR[0] <= i < DOOR[1] else ())
     for ring, uv, t, y, flip in ((rows[0], uvs[0], 0, -.014, True), (rows[-1], uvs[-1], .985, .002, False)):
         tip = m.point(to_space(t, y, 0)); m.kind.append(("body", t, 0, 1))
         for i in range(len(ring)):
             j = (i + 1) % len(ring)
             f, u = (ring[i], ring[j], tip), (uv[i], uv[i + 1], (t, uv[i][1]))
             m.face(f[::-1] if flip else f, 0, True); m.uv.append(u[::-1] if flip else u)
-    for side in (1, -1): wing(m, fin_station, [(i / 24, side) for i in range(25)], "fin")
+    for side in (1, -1): flipper(m, rows, side)
     wing(m, fluke_station, [(abs(i) / 15, 1 if i >= 0 else -1) for i in range(-15, 16)], "fluke")
     return m
 
@@ -353,7 +351,7 @@ def wing(m, station, places, kind):
     """A closed fin from sections. station(s) gives the front and back edge, the up direction and the thickness.
     Negative places are the same fin on the other side."""
     rings, uvs, n = [], [], len(SECTION)
-    low = .015 if kind == "fin" else .145
+    low = .145
     for s, side in places:
         front, back, up, thick = station(s)
         ring = []
@@ -361,7 +359,7 @@ def wing(m, station, places, kind):
             p = add(add(front, mul(sub(back, front), c)), mul(up, thick * h))
             ring.append(m.point((p[0], p[1], p[2] * side))); m.kind.append((kind, s, c, side))
         rings.append(ring)
-        uvs.append([(.02 + .46 * s + (.5 if side < 0 and kind == "fin" else 0), low + .115 * k / n) for k in range(n + 1)])
+        uvs.append([(.02 + .46 * s, low + .115 * k / n) for k in range(n + 1)])
     flip = places[-1][1] < 0
     for a, b, ua, ub in zip(rings, rings[1:], uvs, uvs[1:]): m.strip(a, b, ua, ub, flip, True)
     for ring, uv, out in ((rings[0], uvs[0], flip), (rings[-1], uvs[-1], not flip)):
@@ -371,25 +369,87 @@ def wing(m, station, places, kind):
             m.face(f if out else f[::-1], 0, True); m.uv.append(u if out else u[::-1])
 
 
-ROOT_T, ROOT_ROW = .300, LOW + 1.2
+# The place on the side of the body where a flipper grows out: stations from, to, and rows from, to.
+DOOR = (17, 23, 19, 23)
+ROUND = 2 * (DOOR[1] - DOOR[0] + DOOR[3] - DOOR[2])            # points around a flipper
+SHOULDER = .24                                                 # the share of the flipper that belongs to the shoulder
+KNUCKLES = [(.255, .17), (.335, .27), (.425, .15), (.505, .24), (.585, .13), (.655, .20), (.725, .11), (.79, .16), (.85, .09), (.905, .11), (.95, .06)]
 
 
-def fin_station(s):
-    y, z = body_at(ROOT_T, ROOT_ROW, True)
-    root = add(to_space(ROOT_T, y, z), (0, .10, -1.35))
+def door(k):
+    """Station and row of a place on the edge of the opening. k runs from 0 to ROUND: front, upper side, back, lower side."""
+    i0, i1, r0, r1 = DOOR
+    long_, tall = i1 - i0, r1 - r0
+    k = k % ROUND
+    if k <= tall / 2: return i0, (r0 + r1) / 2 + k
+    k -= tall / 2
+    if k <= long_: return i0 + k, r1
+    k -= long_
+    if k <= tall: return i1, r1 - k
+    k -= tall
+    if k <= long_: return i1 - k, r0
+    return i0, r0 + k - long_
+
+
+def fin_station(s, side=1):
+    root = add(to_space(.300, *body_at(.300, LOW + 1.2, True)), (0, .10, -1.35))
     reach = 10.2
-    # It leaves the body sideways, hangs down and sweeps back in a long curve.
-    p = add(root, (reach * (-.10 * s - .40 * s ** 1.8), reach * (-.50 * s - .12 * sin(pi * s)), reach * (.62 * s + .10 * sin(pi * s))))
-    chord = lerp(2.5, 2.25, smoothstep(0, .12, s)) * (1 - .62 * s ** 1.7) * sqrt(max(.03, 1 - s ** 9))
-    chord += .45 * (1 - smoothstep(0, .13, s))
-    knob = .25 * (max(0, sin(s * 34 + 1.2)) ** 1.4) * smoothstep(.12, .25, s) * (1 + .5 * s)
-    scallop = .05 * sin(s * 41) * smoothstep(.2, .4, s)
+    # It leaves the body sideways, hangs down and sweeps back in a long curve. The far one hangs a little steeper.
+    out, down = (.62, .50) if side > 0 else (.50, .60)
+    p = add(root, (reach * (-.10 * s - .40 * s ** 1.8), reach * (-down * s - .12 * sin(pi * s)), reach * (out * s + .10 * sin(pi * s))))
+    chord = 2.36 * (1 - .60 * s ** 1.7) * sqrt(max(.05, 1 - s ** 9))
+    knob = sum(h * exp(-((s - a) / .019) ** 2) for a, h in KNUCKLES)
+    scallop = .05 * sin(s * 41) * smoothstep(.3, .5, s)
     along = unit((1, -.10 - .25 * s, -.30 - .10 * s))
     front, back = add(p, mul(along, chord * .42 + knob)), add(p, mul(along, -chord * .58 + scallop))
-    out = unit((-.35 * s, -.55, .75))
-    up = unit(cross(out, along))
+    up = unit(cross(unit((-.35 * s, -.55, .75)), along))
     if up[1] < 0: up = mul(up, -1)
-    return front, back, up, lerp(.26, .06, s ** .7) + .34 * (1 - smoothstep(.04, .24, s))
+    return front, back, up, lerp(.34, .075, s ** .62)
+
+
+def fin_point(s, k, side):
+    a = tau * k / ROUND
+    c, h = (1 - cos(a)) / 2, 0
+    h = (2.969 * sqrt(c) - 1.26 * c - 3.516 * c * c + 2.843 * c ** 3 - 1.036 * c ** 4 + .10 * c) * (1 if sin(a) >= 0 else -1) if 0 < k < ROUND and k != ROUND / 2 else 0
+    front, back, up, thick = fin_station(s, side)
+    p = add(add(front, mul(sub(back, front), c)), mul(up, thick * h))
+    return p[0], p[1], p[2] * side
+
+
+def flipper(m, rows, side):
+    """One flipper, sewn to the edge of its opening in the body, so that both are a single skin."""
+    whole = LOW + HIGH
+    first = []
+    for k in range(ROUND):
+        i, row = door(k)
+        first.append(rows[int(i)][int(row) if side > 0 else 2 * whole - int(row)])
+    edge = [m.points[i] for i in first]
+    middle = mul(tuple(map(sum, zip(*edge))), 1 / ROUND)
+    away = on_skin(.296, LOW - .8, side)[1]
+    rings, shares = [first], [0.0]
+    for u in (.10, .22, .36, .52, .70, .86, 1.0):
+        s, ring = SHOULDER * u, []
+        for k, p in enumerate(edge):
+            q = fin_point(SHOULDER, k, side)
+            go = mul(sub(fin_point(SHOULDER + .01, k, side), fin_point(SHOULDER - .01, k, side)), 50 * SHOULDER)
+            inward = sub(middle, p)
+            along = smoothstep(-.4, .6, dot(unit(inward), unit(go)))      # above, the skin runs on smoothly into the flipper; below, it folds
+            start = add(mul(inward, lerp(.5, 2.1, along)), mul(go, lerp(.45, .22, along)))
+            a, b, c, d = 1 - 3 * u * u + 2 * u ** 3, u - 2 * u * u + u ** 3, 3 * u * u - 2 * u ** 3, u ** 3 - u * u
+            ring.append(m.point(tuple(a * p[n] + b * start[n] + c * q[n] + d * go[n] for n in range(3)))); m.kind.append(("fin", s, k, side))
+        rings.append(ring); shares.append(s)
+    count = 30
+    for j in range(1, count + 1):
+        s = lerp(SHOULDER, .99, j / count)
+        rings.append([m.point(fin_point(s, k, side)) for k in range(ROUND)]); shares.append(s)
+        m.kind += [("fin", s, k, side) for k in range(ROUND)]
+    uvs = [[(.02 + .46 * s + (.5 if side < 0 else 0), .015 + .115 * k / ROUND) for k in range(ROUND + 1)] for s in shares]
+    for a, b, ua, ub in zip(rings, rings[1:], uvs, uvs[1:]): m.strip(a, b, ua, ub, side < 0, True)
+    last, uv = rings[-1], uvs[-1]
+    tip = m.point(add(mul(tuple(map(sum, zip(*(m.points[i] for i in last)))), 1 / ROUND), mul(sub(fin_point(.99, 0, side), fin_point(.97, 0, side)), .25))); m.kind.append(("fin", .995, 0, side))
+    for k in range(ROUND):
+        f, u = (last[k], last[(k + 1) % ROUND], tip), (uv[k], uv[k + 1], (uv[0][0] + .003, uv[k][1]))
+        m.face(f if side > 0 else f[::-1], 0, True); m.uv.append(u if side > 0 else u[::-1])
 
 
 def fluke_station(s):
@@ -401,6 +461,27 @@ def fluke_station(s):
     y = .002 * LONG + .35 * k ** 2 - .10 * sin(pi * k)
     a, b = to_space(front, 0, 0), to_space(back, 0, 0)
     return (a[0], y, z), (b[0], y + .10 * k, z), (0, 1, 0), lerp(.33, .04, k ** .5)
+
+
+def _knobs():
+    """Station, row, size, sides where it grows (1 near, 2 far, 3 both), and whether a barnacle sits on it."""
+    rng, out = random.Random(12), []
+    def line(count, t0, t1, row, size, loose):
+        for i in range(count):
+            t = lerp(t0, t1, (i + rng.uniform(-.28, .28)) / max(1, count - 1))
+            k = size * rng.uniform(.62, 1.35) * smoothstep(-.03, .075, t)
+            place = (t * LONG, row(t) * .33)
+            if t > .012 and all(hypot(place[0] - a * LONG, place[1] - b * .33) > 1.75 * (k + c) for a, b, c, _, _ in out): out.append((t, row(t) + rng.uniform(-loose, loose), k, rng.choice((3, 3, 3, 1, 2)), rng.random() < .22))
+    line(7, .026, .150, lambda t: LOW + HIGH, .15, 0)                        # the ridge of the snout
+    line(9, .020, .176, lambda t: LOW + 8.4 - 6 * t, .125, 1.0)              # beside it
+    line(10, .014, .188, lambda t: LOW + 3.6 + 2 * t, .150, .75)             # above the lip
+    line(4, .050, .150, lambda t: LOW + 6.0, .085, .9)
+    line(6, .016, .075, lambda t: LOW - 3.0, .125, 1.3)                      # the chin
+    line(5, .070, .180, lambda t: LOW - 2.3, .105, .7)                       # along the lower jaw
+    return out
+
+
+KNOBS = _knobs()
 
 
 # ---- The whale: its skin ------------------------------------------------------
@@ -422,7 +503,13 @@ def skin_color(u, v):
     """Linear color, height and roughness of the skin at a place in the picture."""
     if v < 1 - ATLAS:
         return _fin_color(u, v)
-    t, row = u, (1 - v) / ATLAS * (LOW + HIGH)
+    return body_color(u, (1 - v) / ATLAS * (LOW + HIGH))
+
+
+EYE = (.2235, LOW + 1.9)
+
+
+def body_color(t, row):
     girth = row * .020
     x, y = t * 9, girth * 9
     big = fbm(x * .8, y * .8, 2, 4, 31)
@@ -453,17 +540,40 @@ def skin_color(u, v):
         p, q = dt * cos(turn) + dr * sin(turn), -dt * sin(turn) + dr * cos(turn)
         if abs(p) > size: continue
         d = abs(q - bend * p * p) * 1500
-        w = max(0, 1 - d / 1.1) * (1 - (p / size) ** 2) * strong
+        w = max(0, 1 - d / 2.0) * .8 * (1 - (p / size) ** 2) * strong
         c = mix(c, mix(c, (.42, .47, .50), .6), w); height -= .25 * w
     for a, r, size in rings:
         d = hypot(t - a, (row - r) * .020) / size
         if d < 1.4:
             w = exp(-((d - .85) / .22) ** 2) * .6 + .25 * smoothstep(.8, .2, d)
             c = mix(c, (.45, .47, .46), .65 * w); height += .25 * w
+    # The knobs are the same skin, a little worn and lighter on top.
+    if t < .26:
+        for a, b, size, _, _ in KNOBS:
+            d = hypot((t - a) * LONG, (row - b) * .33) / size
+            if d < 1.6: c = mix(c, add(mul(c, 1.25), (.060, .068, .072)), .62 * exp(-(d / .62) ** 2)); height += .10 * exp(-(d / .3) ** 2)
+        d = hypot((t - EYE[0]) * LONG / .62, (row - EYE[1]) * .33 / .42)
+        c = mix(c, mul(c, .55), .55 * smoothstep(1.25, .35, d))
+    # Creases before the shoulder, where the skin folds as the flipper moves.
+    d = hypot((t - .296) * LONG / 1.55, (row - 21.3) * .25 / .80)
+    if d < 2: height += .55 * sin(d * 17 + 1.2 * fine) * smoothstep(1.0, 1.12, d) * smoothstep(1.75, 1.2, d) * smoothstep(.02, -.03, t - .296)
+    # Moss and earth run out from the land over the skin.
+    if row > LOW + 5.5 and .06 < t < .68:
+        x, z = (.5 - t) * LONG, body_at(t, row, True)[1] * LONG
+        e = shore(x, z)
+        if e < 1.9:
+            n = fbm(x * 2.0, row * .7, 6, 4, 13)
+            k = smoothstep(1.50, .98, e + .36 * n + .045 * max(0, LOW + 12 - row))
+            c = mix(c, mix((.040, .058, .034), mix((.050, .095, .026), (.115, .165, .040), smoothstep(-.2, .5, n + fine)), k), .94 * smoothstep(.05, .75, k))
+            height += .14 * k * (fine + noise(x * 7, z * 7, 2, 9))
+            big = lerp(big, 2.6, .8 * k)
     up = LOW + HIGH - row
     slit = exp(-((up - 1.0 - 9 * (t - .182)) / .20) ** 2) * smoothstep(.180, .184, t) * smoothstep(.202, .197, t)
-    c = mix(c, (.006, .008, .010), .95 * slit); height -= 1.5 * slit
+    c = mix(c, (.006, .008, .010), .95 * slit); height -= .25 * slit
     return c, height, clamp(.30 + .10 * big + .16 * fine + .10 * pale)
+
+
+STATIONS = stations()
 
 
 def _fin_color(u, v):
@@ -475,10 +585,45 @@ def _fin_color(u, v):
     chord = 2 * k if not under else 2 * (1 - k)          # 0 at the front edge, 1 at the back
     n = fbm(x, chord * 3 + (9 if under else 0), 5, 5, 17)
     if fluke: pale = (smoothstep(-.10, .30, n + .55 * chord * (1 - s) - .12) * .85 if under else .16 * smoothstep(.1, .5, n))
-    else: pale = smoothstep(-.42, .10, n + .1) if under else smoothstep(-.12, .22, n + .62 * s - .30)
+    else:
+        n += .35 * fbm(u * 95, chord * 9 + (31 if under else 0), 2, 4, 23)
+        pale = smoothstep(-.45, .20, n + .1) if under else smoothstep(-.16, .34, n + .62 * s - .34)
     c = mix(mul(mix(BACK, FLANK, .4), 1 + .5 * n), mul(PALE, .92 + .2 * n), pale)
     c = mix(c, BACK, .6 * smoothstep(.86, 1, chord) * (1 if fluke else .4))
-    return c, .12 * n, clamp(.34 + .16 * n)
+    height, rough = .12 * n, clamp(.34 + .16 * n)
+    if not fluke:
+        c = mix(c, mul(PALE, .80 + .2 * n), .55 * smoothstep(.16, .02, chord) * smoothstep(-.35, .3, n + .25) * smoothstep(.22, .4, s))      # worn front edge
+        i, row = door(k * ROUND)
+        t = lerp(STATIONS[int(i)], STATIONS[min(len(STATIONS) - 1, int(i) + 1)], i % 1)
+        away = clamp(s / .36)
+        body = body_color(lerp(t, .296, .55 * away), lerp(row, 21, .55 * away))
+        keep = smoothstep(.36, .10, s + .10 * n)                      # the color of the body flows out over the shoulder
+        if s < .005: keep = 1.0
+        c, height, rough = mix(c, body[0], keep), lerp(height, body[1], keep), lerp(rough, body[2], keep)
+    return c, height, rough
+
+
+def picture(path, width, height, pixel):
+    """A PNG whose rows are stored as differences, which makes it smaller. pixel gives sRGB, or sRGB and alpha."""
+    import struct, zlib
+    n, before, data = 0, None, bytearray()
+    for y in range(height):
+        row = bytes(int(clamp(c) * 255 + .5) for x in range(width) for c in pixel(x, y))
+        n = len(row) // width
+        before = before or bytes(len(row))
+        kinds = [row, bytes((row[i] - (row[i - n] if i >= n else 0)) & 255 for i in range(len(row))), bytes((a - b) & 255 for a, b in zip(row, before))]
+        best = min(range(3), key=lambda k: sum(min(v, 256 - v) for v in kinds[k]))
+        data += bytes((best,)) + kinds[best]
+        before = row
+    def chunk(kind, body): return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6 if n == 4 else 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(data), 9)) + chunk(b"IEND", b""))
+    return str(path)
+
+
+def jpeg(path, quality=88):
+    small = Path(path).with_suffix(".jpg")
+    subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), str(path), "--out", str(small)], check=True, capture_output=True)
+    return str(small)
 
 
 def _skin_rows(job):
@@ -486,20 +631,20 @@ def _skin_rows(job):
     return [[skin_color((x + .5) / width, (y + .5) / height) for x in range(width)] for y in range(first, last)]
 
 
-def skin_pictures(folder, width=1024):
+def skin_pictures(folder, width=1280):
     """Color, bumps, and roughness. Worked out on several processor cores."""
     from multiprocessing import get_context
-    from scenes.parts_snowfox import srgb, write_png
-    height, cut = width * 5 // 8, 16
+    from scenes.parts_snowfox import srgb
+    height = width * 5 // 8
     jobs = [(width, height, height * i // 40, height * (i + 1) // 40) for i in range(40)]
-    with get_context("fork").Pool(8) as pool: rows = [r for part in pool.map(_skin_rows, jobs, 1) for r in part]
+    with get_context("fork").Pool(4) as pool: rows = [r for part in pool.map(_skin_rows, jobs, 1) for r in part]
     def flat(x, y):
         dx = rows[y][min(width - 1, x + 1)][1] - rows[y][max(0, x - 1)][1]
         dy = rows[min(height - 1, y + 1)][x][1] - rows[max(0, y - 1)][x][1]
         return tuple(.5 + .5 * a for a in unit((-dx * 1.0, dy * 1.0, 1)))
-    return (write_png(folder / "skin.png", width, height, lambda x, y: srgb(tuple(clamp(a) for a in rows[y][x][0]))),
-            write_png(folder / "bumps.png", width, height, flat),
-            write_png(folder / "wet.png", width // 2, height // 2, lambda x, y: (1, rows[y * 2][x * 2][2], 0)))
+    return (jpeg(picture(folder / "skin.png", width, height, lambda x, y: srgb(tuple(clamp(a) for a in rows[y][x][0])))),
+            jpeg(picture(folder / "bumps.png", width, height, flat), 92),
+            jpeg(picture(folder / "wet.png", width // 2, height // 2, lambda x, y: (1, rows[y * 2][x * 2][2], 0))))
 
 
 def swim(m, wave):
@@ -549,12 +694,12 @@ def lift(x, z):
     y += .95 * exp(-((x - 2.9) / 1.7) ** 2 - ((z + .75) / 1.15) ** 2)              # the hill of the village
     y += .62 * exp(-((x + 1.75) / 1.0) ** 2 - ((z + .1) / 1.1) ** 2)               # the grove behind the stream
     y += .10 * noise(x * 1.3, z * 1.3, 2, 6)
-    y *= smoothstep(1.02, .80, e)
+    y *= smoothstep(1.04, .72, e)
     level = floor(y / STEPS) * STEPS                                              # terraces
     part = (y - level) / STEPS
     y = lerp(y, level + STEPS * smoothstep(.62, .98, part), .82 * smoothstep(.2, .5, y))
     y = lerp(y, min(y, .16), gorge(x, z))
-    return y - .55 * smoothstep(.96, 1.10, e)
+    return y - .30 * smoothstep(.97, 1.12, e)
 
 
 def ground(x, z):
@@ -616,7 +761,7 @@ def land_color(u, v):
     c = mix(c, (.50, .30, .10), .35 * smoothstep(.35, .8, noise(x * 3.1, z * 3.1, 8, 2)))
     stone = mix((.30, .25, .22), (.48, .41, .35), .5 + .5 * noise(x * 14, h * 22, z * 14, 5))
     c = mix(c, stone, smoothstep(.55, 1.15, steep + .25 * f))
-    c = mix(c, (.040, .072, .028), .85 * smoothstep(.90, 1.02, e + .08 * f))
+    c = mix(c, mix((.050, .095, .026), (.115, .165, .040), smoothstep(-.2, .5, n * .6 + f)), smoothstep(.80, .97, e + .10 * f))
     p = off_path(x, z)
     c = mix(c, mul((.60, .46, .31), 1 + .25 * f), smoothstep(.105, .07, p + .02 * f) * smoothstep(1.0, .9, e))
     b = bed_at(x, z)
@@ -636,11 +781,11 @@ def _land_rows(job):
 
 def land_picture(folder, width=768):
     from multiprocessing import get_context
-    from scenes.parts_snowfox import srgb, write_png
+    from scenes.parts_snowfox import srgb
     height = 336
-    with get_context("fork").Pool(8) as pool:
+    with get_context("fork").Pool(4) as pool:
         rows = [r for part in pool.map(_land_rows, [(width, height, i, i + 8) for i in range(0, height, 8)], 1) for r in part]
-    return write_png(folder / "land.png", width, height, lambda x, y: srgb(rows[y][x]))
+    return jpeg(picture(folder / "land.png", width, height, lambda x, y: srgb(rows[y][x])))
 
 
 # ---- The village ------------------------------------------------------------------
@@ -802,25 +947,54 @@ def settle(m, part, place, out, turn=0.0, slot=None):
     return m.join(copy, slot=slot)
 
 
+def dome(m, t, row, side, size, high, sides=8):
+    """A soft swelling that follows the skin and takes its color from the same picture."""
+    whole = LOW + HIGH
+    p0, n = on_skin(t, row, side)
+    fore = unit(sub((1, 0, 0), mul(n, n[0])))
+    up = cross(n, fore)
+    if up[1] < 0: up = mul(up, -1)
+    y0, z0 = body_at(t, row - .5, True); y1, z1 = body_at(t, row + (.5 if row < whole - .5 else 0), True)
+    wide = max(.05, hypot(y1 - y0, z1 - z0) * LONG / (1 if row < whole - .5 else .5))
+    lean = 1.7 * t + row
+    rings, uvs = [], []
+    for far, h in ((1.75, -.040), (1.30, .08 * high), (.84, .58 * high), (.44, .95 * high)):
+        ring, uv = [], []
+        for i in range(sides + 1):
+            a = tau * i / sides + lean
+            d = size * far * (1 + .10 * sin(2 * a + 5 * lean))
+            x, y = d * cos(a), d * sin(a)
+            tt, rr = max(.004, t - x / LONG), row + y / wide if row < whole - .5 else whole - abs(y) / wide
+            rr = min(rr, whole)
+            q = on_skin(tt, rr, side if row < whole - .5 or y * up[2] * side >= 0 else -side)[0]
+            sink = clamp(dot(sub(q, p0), n), -.55 * d, .25 * d)          # how the skin falls away from the flat plane of the knob
+            if i < sides: ring.append(m.point(add(p0, add(add(mul(fore, x), mul(up, y)), mul(n, sink + h)))))
+            uv.append((tt, 1 - ATLAS * rr / whole))
+        rings.append(ring); uvs.append(uv)
+    top = m.point(add(p0, mul(n, high)))
+    first = len(m.faces)
+    for a, b, ua, ub in zip(rings, rings[1:], uvs, uvs[1:]): m.strip(a, b, ua, ub, False, True)
+    for i in range(sides): m.face((rings[-1][i], rings[-1][(i + 1) % sides], top), 0, True); m.uv.append((uvs[-1][i], uvs[-1][i + 1], (t, 1 - ATLAS * row / whole)))
+    out = on_skin(t, row, side)[1]
+    if dot(m.normal(m.faces[-1]), out) < 0:
+        for k in range(first, len(m.faces)): m.faces[k], m.uv[k] = m.faces[k][::-1], m.uv[k][::-1]
+
+
 def bumps():
-    """The knobs on the head: a row on the middle of the snout, one along each lip, and some on the chin."""
-    m, knob = Mesh(), sphere(1, 7, 4)
-    spots = [(.022 + i * .0175, LOW + HIGH, .15, 1) for i in range(8)]
-    for side in (1, -1):
-        spots += [(.018 + i * .0168, LOW + 3.0 + .25 * sin(i * 2.1), .15 + .025 * sin(i * 1.7), side) for i in range(11)]
-        spots += [(.040 + i * .022, LOW + 6.6 + .4 * sin(i * 2.9), .115, side) for i in range(6)]
-        spots += [(.022 + i * .020, LOW - 3.4 + .5 * sin(i * 2.3), .13 + .02 * sin(i), side) for i in range(8)]
-    for t, row, size, side in spots:
-        p, n = on_skin(t, row, side)
-        settle(m, Mesh().join(knob, scale=(size * 1.25, size * .60, size * 1.1)), add(p, mul(n, -size * .16)), n)
+    """The knobs on the head, as soft swellings of the skin."""
+    m = Flesh()
+    for t, row, size, where, _ in KNOBS:
+        middle = row >= LOW + HIGH
+        for side, bit in ((1, 1), (-1, 2)):
+            if where & bit and not (middle and side < 0) or middle and side > 0: dome(m, t, row, side, size * (1 if side > 0 else .9), size * .60)
     return m
 
 
-def barnacles(seed=1, count=13, spread=.42):
+def barnacles(seed=1, count=12, spread=.27):
     """A patch of small cones with open tops, on Y = 0. Slots: 0 shell, 1 dark inside."""
     rng, m, places = random.Random(seed), Mesh(), []
     while len(places) < count:
-        a, r, size = rng.uniform(0, tau), spread * rng.random() ** .7, rng.uniform(.05, .115)
+        a, r, size = rng.uniform(0, tau), spread * rng.random() ** .7, rng.uniform(.045, .095)
         p = (cos(a) * r * 1.4, sin(a) * r)
         if all(hypot(p[0] - q[0], p[1] - q[1]) > (size + k) * .8 for q, k in places): places.append((p, size))
     for (x, z), r in places:
@@ -829,23 +1003,58 @@ def barnacles(seed=1, count=13, spread=.42):
     return m
 
 
-EYE = (.2235, LOW + 1.9)
-
-
-def eye():
-    """Calm and half open, looking a little forward and down. Slots: 0 lid, 1 eye, 2 iris, 3 light in the eye."""
-    m = Mesh()
-    r = .225
-    m.join(sphere(r, 14, 8, 1), (0, -.10, 0))
-    m.join(sphere(r * .62, 14, 6, 2), (.045, -.10 + r * .45, .02), scale=(1, .92, 1))
-    m.join(sphere(r * .36, 14, 8, 1), (.052, -.10 + r * .81, .024), scale=(1, .72, 1))
-    m.join(sphere(r * .10, 8, 6, 3), (.10, -.10 + r * 1.055, -.055))
-    for k, (rise, wide, deep, thick) in enumerate(((.115, .36, .02, .060), (.215, .47, -.03, .055), (.31, .54, -.10, .045), (-.135, .34, .0, .050), (-.215, .43, -.05, .040))):
-        path = []
-        for i in range(13):
-            q = -1 + i / 6
-            path.append((q * wide, deep + (.165 if k in (0, 3) else .12) * (1 - q * q) ** .7 - .05, -rise * (1 - q * q) + .03 * q))
-        m.join(tube(path, [thick * (.25 + .75 * (1 - abs(-1 + i / 6) ** 3)) for i in range(13)], 6, 0))
+def eye(side):
+    """A calm eye, half closed, in a soft swelling with folds. Slots: 0 skin, 1 eye, 2 iris, 3 pupil, 4 light in the eye."""
+    m, whole = Flesh(), LOW + HIGH
+    p0, n = on_skin(*EYE, side)
+    fore = unit(sub((1, .02, 0), mul(n, dot((1, .02, 0), n))))
+    up = cross(n, fore) if side > 0 else cross(fore, n)
+    if up[1] < 0: up = mul(up, -1)
+    y0, z0 = body_at(EYE[0], EYE[1] - .5, True); y1, z1 = body_at(EYE[0], EYE[1] + .5, True)
+    wide = hypot(y1 - y0, z1 - z0) * LONG
+    R, deep = .27, .135
+    def ball(x, y, r=R): return sqrt(max(0.0, r * r - x * x - y * y)) - deep
+    def rim(a):                                   # the opening between the lids: an almond, flatter above
+        c, s = cos(a), sin(a)
+        return .215 * c, (.075 if s > 0 else .070) * s * (1 - .25 * c * c) - .018 * c
+    def skin(a, far):
+        """Out from the opening: the thick edge of the lid, folds that die away, and at last the skin of the body."""
+        x, y = rim(a)
+        d = lerp(0, .40, far)
+        s = sin(a)
+        x, y = x + cos(a) * d * 1.05, y + s * d * (.92 if s > 0 else .80)
+        tt, rr = EYE[0] - x / LONG, EYE[1] + y / wide
+        q, nn = on_skin(tt, rr, side)
+        near = ball(*rim(a)) + .020
+        swell = .105 * (1 - far) ** 1.9 * (1 - .35 * abs(cos(a)))
+        folds = .022 * sin(far * 21 - 1.0) * smoothstep(.04, .2, far) * smoothstep(.85, .35, far) * abs(s) ** .5
+        h = lerp(near, swell + folds, smoothstep(0, .16, far)) - .02 * smoothstep(.80, 1, far)
+        return add(q, mul(nn, h)), (tt, 1 - ATLAS * rr / whole)
+    around, rings, uvs = 24, [], []
+    inner = [add(p0, add(add(mul(fore, rim(tau * i / around)[0]), mul(up, rim(tau * i / around)[1])), mul(n, ball(*rim(tau * i / around)) - .03))) for i in range(around)]
+    rings.append([m.point(p) for p in inner]); uvs.append([skin(tau * i / around, 0)[1] for i in range(around + 1)])
+    for far in (0, .06, .13, .21, .29, .37, .45, .54, .66, .82, 1):
+        made = [skin(tau * i / around, far) for i in range(around + 1)]
+        rings.append([m.point(p) for p, _ in made[:-1]]); uvs.append([u for _, u in made])
+    for a, b, ua, ub in zip(rings, rings[1:], uvs, uvs[1:]): m.strip(a, b, ua, ub, False, True)
+    if dot(m.normal(m.faces[around * 9]), n) < 0: m.faces, m.uv = [f[::-1] for f in m.faces], [u[::-1] for u in m.uv]
+    def cap(x, y, wide_, tall, r, slot, sides=20, rings_=4):
+        def at(a, k): 
+            px, py = x + wide_ * k * cos(a), y + tall * k * sin(a)
+            return m.point(add(p0, add(add(mul(fore, px), mul(up, py)), mul(n, ball(px, py, r)))))
+        first, middle = len(m.faces), at(0, 0)
+        loops = [[at(tau * i / sides, k / rings_) for i in range(sides)] for k in range(1, rings_ + 1)]
+        for i in range(sides): m.face((middle, loops[0][i], loops[0][(i + 1) % sides]), slot, True)
+        for a, b in zip(loops, loops[1:]):
+            for i in range(sides): m.face((a[i], b[i], b[(i + 1) % sides], a[(i + 1) % sides]), slot, True)
+        for k in range(first, len(m.faces)):
+            if dot(m.normal(m.faces[first]), n) < 0: m.faces[k] = m.faces[k][::-1] if k > first else m.faces[k]
+        if dot(m.normal(m.faces[first]), n) < 0: m.faces[first] = m.faces[first][::-1]
+        m.uv += [[(.3, .9)] * len(f) for f in m.faces[first:]]
+    cap(0, 0, .224, .086, R, 1)
+    cap(.012, .000, .094, .079, R + .002, 2)
+    cap(.014, -.006, .052, .034, R + .004, 3, 16, 3)
+    cap(.048, .030, .017, .017, R + .007, 4, 10, 2)
     return m
 
 
@@ -855,31 +1064,71 @@ def fall_path(q, t, lag, tall=9.0, wide=.40):
     return (q * wide * (.5 + .95 * t) - (1.7 + lag) * t ** 2.1, y, .10 + .75 * sqrt(t) + .15 * lag * t)
 
 
-def waterfall(seed=2):
-    """Falling water that breaks into strands and drops. It leaves the land at the origin toward +Z and drifts toward -X."""
-    rng, m = random.Random(seed), Mesh()
-    path = fall_path
-    for k in range(46):
-        q, lag = rng.uniform(-1, 1), rng.gauss(0, .50)
-        a = 0 if k < 26 else rng.uniform(.03, .5)
-        b = min(rng.uniform(.60, .82), a + rng.uniform(.25, .60) if k > 10 else rng.uniform(.55, .78))   # below that it is mist
-        n, w = 11, rng.uniform(.030, .085)
-        spin = rng.uniform(-.7, .7)
-        left, right = [], []
-        for i in range(n + 1):
-            u = i / n
-            t = lerp(a, b, u)
-            p = path(q * (1 - .45 * sin(t * 7 + k)), t, lag)
-            k_ = w * (sin(pi * min(1, u * .93 + (.5 if a == 0 else .04))) ** .6) * (1 + .3 * sin(u * 17 + k)) * (1 - .35 * t)
-            d = (cos(spin) * k_, 0, sin(spin) * k_)
-            left.append(sub(p, d)); right.append(add(p, d))
-        m.grid([[l, r] for l, r in zip(left, right)], flip=False)
-    drop = sphere(1, 4, 2)
-    for _ in range(170):
-        t = rng.uniform(.18, 1.08)
-        p = path(rng.uniform(-1.3, 1.3), t, rng.gauss(0, .55))
-        r = rng.uniform(.008, .022)
-        m.join(drop, add(p, (rng.gauss(0, .10) * t, rng.uniform(-.2, .2), rng.gauss(0, .14) * t)), scale=(r, r * rng.uniform(1.2, 3), r))
+def veil_color(u, v):
+    """Falling water, 0 at the lip to 1 far below: a closed sheet that tears into strands and then into wisps. Gives sRGB and alpha."""
+    pull = .38 * noise(u * 3, v * 3.0, 3, 5) * v
+    strand = fbm((u + pull) * 5, v * 4.5, 2, 4, 14) + .24 * noise((u + pull) * 17, v * 8, 7, 3)
+    wisp = fbm(u * 5 + pull * 6, v * 7, 9, 5, 6)
+    body = strand * lerp(1, .5, v) + .95 * v * wisp
+    edge = min(u, 1 - u) + .07 * noise(v * 7, u * 2, 1, 8)
+    a = smoothstep(lerp(-1.3, .10, v ** .55), lerp(-.4, 1.0, v ** .55), body) * smoothstep(0, lerp(.07, .30, v), edge) * smoothstep(1.0, .42, v + .16 * wisp)
+    k = .5 + .5 * smoothstep(-.6, .6, strand)
+    return (*mix((.72, .82, .90), (1, 1, 1), k), clamp(a * lerp(.94, .70, v)))
+
+
+def _veil_rows(job):
+    width, height, first, last = job
+    return [[veil_color((x + .5) / width, (y + .5) / height) for x in range(width)] for y in range(first, last)]
+
+
+def veil_picture(folder, width=224, height=512):
+    from multiprocessing import get_context
+    with get_context("fork").Pool(4) as pool: rows = [r for part in pool.map(_veil_rows, [(width, height, i, i + 16) for i in range(0, height, 16)], 1) for r in part]
+    return picture(folder / "veil.png", width, height, lambda x, y: rows[y][x])
+
+
+def waterfall():
+    """Three veils of falling water behind each other. They leave the land at the origin toward +Z in one curved sheet and drift toward -X."""
+    m = Flesh()
+    for k, (wide, lag, deep, tall, mirror) in enumerate(((.80, 0, 0, .92, False), (.66, .22, -.10, .80, True), (.50, -.25, .09, .68, False))):
+        rows, uvs = [], []
+        for j in range(23):
+            v = (j / 22) ** 1.25
+            t = v * tall
+            row, uv = [], []
+            for i in range(9):
+                q = i / 4 - 1
+                p = fall_path(q * wide * 1.9 / (1 + .5 * t), t, lag)
+                fold = (.05 + .16 * t) * sin(q * 4.2 + k * 2 + t * 3.1) + .05 * t * sin(q * 9 + k)
+                row.append(m.point((p[0] + .10 * t * sin(t * 6 + k + q), p[1] - .03 * (1 - q * q) * (t < .02), p[2] + deep * smoothstep(0, .15, t) + fold * smoothstep(0, .25, t) + .10 * (1 - q * q) * smoothstep(0, .1, t)))); m.kind.append(None)
+                uv.append(((1 - i / 8) if mirror else i / 8, v))
+            rows.append(row); uvs.append(uv)
+        for a, b, ua, ub in zip(rows, rows[1:], uvs, uvs[1:]): m.strip(a, b, ua, ub, False)
+    return m
+
+
+def roots():
+    """Roots that leave the edge of the land, fork, and creep down over the skin."""
+    rng, m = random.Random(21), Mesh()
+    def creep(t, row, side, reach, lean, thick, depth, seed):
+        path, steps = [], 9
+        for j in range(steps):
+            q = j / (steps - 1)
+            tt = t + (lean * q + .0065 * sin(q * 5.5 + seed) * q + .0022 * sin(q * 14 + 2 * seed)) * reach / 4
+            p, n = on_skin(tt, row - reach * q, side)
+            path.append((tt, row - reach * q, add(p, mul(n, .35 * thick * (1 - q) - .006))))
+        m.join(tube([p for _, _, p in path], [thick * (1 - .86 * (j / (steps - 1)) ** .8) for j in range(steps)], 5))
+        if depth:
+            for k in range(rng.choice((1, 2))):
+                a = path[rng.choice((2, 3, 4))]
+                creep(a[0], a[1], side, reach * rng.uniform(.35, .6), (1 if k else -1) * rng.uniform(.012, .026), thick * .58, depth - 1, seed + k + 1.7)
+    for i in range(17):
+        side = 1 if i < 13 else -1
+        x = lerp(LAND[0] - LAND[1] * .9, LAND[0] + LAND[1] * .95, ((i + rng.uniform(0, 1)) / 13) if i < 13 else rng.random())
+        if side > 0 and abs(x - stream(2.0)) < .6: continue
+        t = .5 - x / LONG
+        row = next((r / 5 for r in range(5 * (LOW + HIGH) - 1, 5 * (LOW + 4), -1) if shore(x, body_at(t, r / 5, True)[1] * LONG * side) > .97), None)
+        if row is not None: creep(t, row + .3, side, rng.choice((1.2, 1.8, 2.6, 3.6)) * rng.uniform(.8, 1.2), rng.uniform(-.014, .014), rng.uniform(.030, .062), 1, i * 2.3)
     return m
 
 

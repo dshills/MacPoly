@@ -26,9 +26,13 @@ def cloud_sea(s):
         big = heaps(wx, wz, 23, 3)
         mid = heaps(wx, wz, 9.5, 8)
         return -3.5 + y + 9.0 * big + 5.0 * mid * (.4 + .6 * big)
-    s.mesh("Cloud Sea Shape", layer(150, 150, top, 6, 44, 44), "Cloud", (0, -21, -34))
+    def seen(x, z):                              # what the camera sees, and a margin, wider on the side of the sun
+        wide = .43 * (CAMERA[2] + 34 - z)
+        return -wide - 10 < x < wide + 20
+    s.mesh("Cloud Sea Shape", sheet(150, 150, top, 44, 44, seen), "Cloud", (0, -21, -34))
     s.modifier("Cloud Sea Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Cloud Sea Shape", "displace", strength=1.5, noiseScale=.35, octaves=4, seed=4)
+    s.modifier("Cloud Sea Shape", "solidify", thickness=5, solidifyOffset=-1)
     smoke(s, "Cloud Sea", ["Cloud Sea Shape"], [0, -19, -34], [100, 17.4, 100], 1.5, 166)
 
 
@@ -51,7 +55,7 @@ def towers(s):
         at, rot, size = (x, -33, z - 190), (0, turn, 0), (wide, tall, wide)
         if i: s.instance("Cloud Tower 1", names[-1], at, rot, size)
         else: s.place(names[0], at, rot, size)
-    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 240)
+    smoke(s, "Cloud Towers", names, [0, 8, -190], [100, 20.7, 44], 3, 240)      # their feet stand behind the sea
 
 
 # ---- The whale ------------------------------------------------------------------
@@ -67,10 +71,10 @@ def whale_body(s, folder):
     s.material("Whale Skin", (1, 1, 1), 1.0, clearcoat=.55, clearcoatRoughness=.22)
     s.tool("build_steps", label="Whale skin", steps=[{"op": "material.texture", "materialID": "Whale Skin", "channel": c, "imageID": i}
            for c, i in (("baseColor", "Whale Skin"), ("normal", "Whale Skin Bumps"), ("metallicRoughness", "Whale Skin Wetness"))])
-    s.material("Dark Skin", (.034, .056, .080), .32, clearcoat=.5, clearcoatRoughness=.2)
-    s.material("Eye", (.010, .008, .007), .05, clearcoat=1, clearcoatRoughness=.02)
-    s.material("Iris", (.090, .045, .018), .10, clearcoat=1, clearcoatRoughness=.02)
-    s.material("Eye Light", (1, .95, .85), .2, emissive=[1.6, 1.35, 1.05])
+    s.material("Eye", (.030, .024, .022), .08, clearcoat=1, clearcoatRoughness=.02)
+    s.material("Iris", (.190, .095, .036), .12, clearcoat=1, clearcoatRoughness=.02)
+    s.material("Pupil", (.006, .005, .005), .05, clearcoat=1, clearcoatRoughness=.02)
+    s.material("Eye Light", (1, .97, .92), .2, emissive=[1.5, 1.35, 1.15])
     s.material("Barnacle", (.34, .32, .29), .8)
     s.material("Barnacle Inside", (.07, .055, .05), .9)
     s.tool("object_add_empty", name=FLIGHT)
@@ -81,18 +85,10 @@ def whale_body(s, folder):
         s.tool("shape_key_add", object="Whale", name=name, vertexDeltas=swim(body, wave), weight=0)
         s.tool("shape_key_edit", object="Whale", shapeKey=name, action="range", minimum=-1, maximum=1)
     s.modifier("Whale", "subdivide", levels=2, viewportLevels=2)
-    ride(s, s.mesh("Knobs on the Head", bumps(), "Dark Skin"))
+    ride(s, s.mesh("Knobs on the Head", bumps(), "Whale Skin"))
+    s.modifier("Knobs on the Head", "subdivide", levels=1, viewportLevels=1)
     for side, name in ((1, "Left"), (-1, "Right")):
-        p, n = on_skin(*EYE, side)
-        m = Mesh()
-        part = eye()
-        u = unit(sub((1, -.06, 0), mul(n, dot((1, -.06, 0), n))))
-        v = cross(u, n) if side < 0 else cross(u, n)
-        if v[1] > 0: v = mul(v, -1)                      # the +Z of the eye points down the cheek
-        flip = dot(cross(u, n), v) < 0
-        part.points = [add(p, add(add(mul(u, a), mul(n, b)), mul(v, c))) for a, b, c in part.points]
-        if flip: part.faces = [f[::-1] for f in part.faces]
-        ride(s, s.mesh(f"{name} Eye", part, ["Dark Skin", "Eye", "Iris", "Eye Light"]))
+        ride(s, s.mesh(f"{name} Eye", eye(side), ["Whale Skin", "Eye", "Iris", "Pupil", "Eye Light"]))
     spots = [(.030, LOW - 6, 1, 1.0), (.045, LOW - 9.5, 1, .8), (.10, LOW - 2.0, 1, .8), (.075, LOW + 7, 1, .7), (.03, LOW - 6, -1, 1), (.16, LOW + 4.6, 1, .75), (.40, LOW - 1, 1, .9), (.80, LOW + 5, 1, .7), (.60, LOW + 3, -1, .9)]
     for i, (t, row, side, k) in enumerate(spots):
         p, n = on_skin(t, row, side)
@@ -102,8 +98,19 @@ def whale_body(s, folder):
         if i < 1: first = s.mesh("Barnacles 1", barnacles(), ["Barnacle", "Barnacle Inside"])
         else: s.instance(first, f"Barnacles {i + 1}")
         q = _euler(n, i * 50)
-        s.place(f"Barnacles {i + 1}", add(p, mul(n, -.02)), q, k)
+        s.place(f"Barnacles {i + 1}", add(p, mul(n, -.035)), q, k)
         ride(s, f"Barnacles {i + 1}")
+    # Some knobs carry barnacles of their own.
+    count = 0
+    for t, row, size, where, crowned in KNOBS:
+        if not crowned or not where & 1: continue
+        count += 1
+        name = f"Small Barnacles {count}"
+        if count == 1: s.mesh(name, barnacles(4, 3, .10), ["Barnacle", "Barnacle Inside"])
+        else: s.instance("Small Barnacles 1", name)
+        p, n = on_skin(t, row, 1)
+        s.place(name, add(p, mul(n, size * .52)), _euler(n, count * 70), size / .15)
+        ride(s, name)
 
 
 def _euler(n, spin=0.0):
@@ -122,6 +129,7 @@ def village(s, folder):
                                ("Timber", (.18, .095, .05), .8), ("Stone", (.40, .35, .31), .9), ("Teal Door", (.05, .26, .29), .6), ("White Paint", (.88, .84, .78), .55),
                                ("Coral Paint", (.78, .17, .10), .55), ("Dark Metal", (.05, .055, .065), .4), ("Rope", (.46, .33, .19), .9), ("Planks", (.40, .24, .13), .8), ("Bark", (.15, .09, .055), .9)):
         s.material(name, color, rough)
+    s.material("Mossy Root", (.085, .072, .036), .9)
     s.material("Warm Window", (1, .72, .34), .4, emissive=[2.6, 1.25, .38])
     s.material("Lighthouse Lamp", (1, .85, .5), .3, emissive=[9, 5.6, 2.2])
     s.material("Leaf Shade", (.030, .070, .020), .9)
@@ -144,8 +152,9 @@ def village(s, folder):
     ride(s, s.mesh("Lighthouse", lighthouse(), ["White Paint", "Coral Paint", "Dark Metal", "Lighthouse Lamp", "Stone"], (x, ground(x, z) + .02, z), LEVEL, 1.12))
     bridge = ground(GORGE + .70, .86), ground(GORGE - .70, .86)
     ride(s, s.mesh("Rope Bridge", rope_bridge(1.3), ["Planks", "Rope", "Timber"], (stream(.86), sum(bridge) / 2 + .05, .86), (0, 0, math.degrees(math.atan2(bridge[0] - bridge[1], 1.4))), 1.15))
+    ride(s, s.mesh("Roots", roots(), "Mossy Root"))
     trees(s)
-    water_(s)
+    water_(s, folder)
 
 
 def trees(s):
@@ -165,6 +174,10 @@ def trees(s):
         k = rng.uniform(.80, .95)
         x, z = LAND[0] + cos(a) * LAND[1] * k * .98, sin(a) * LAND[2] * k
         if shore(x, z) < 1.0 and gorge(x, z) < .2: places.append(("Bush", x, z, rng.uniform(.6, 1.5)))
+    for i in range(22):                          # low growth where the land runs out
+        x = LAND[0] + LAND[1] * lerp(-.95, .98, (i + rng.random()) / 22)
+        z = next((k / 50 for k in range(150, 20, -1) if back_height(x, k / 50) is not None and shore(x, k / 50) < rng.uniform(.90, 1.0)), None)
+        if z and gorge(x, z) < .2 and abs(x - stream(2)) > .5: places.append(("Bush", x, z, rng.uniform(.35, .75)))
     count, first = {}, {}
     for kind, x, z, k in places:
         n = count[kind] = count.get(kind, 0) + 1
@@ -180,8 +193,11 @@ def upright(points):
     return [(dot(p, a), dot(p, b), dot(p, c)) for p in points]
 
 
-def water_(s):
-    s.material("Falling Water", (.93, .95, .97), .35, emissive=[.09, .08, .08], doubleSided=True)
+def water_(s, folder):
+    s.tool("image_add", name="Falling Water", path=veil_picture(folder))
+    s.material("Falling Water", (1, 1, 1), .6, emissive=[.10, .09, .09], doubleSided=True)
+    s.tool("build_steps", label="Falling water", steps=[{"op": "material.set", "materialID": "Falling Water", "settings": {"alphaMode": "blend"}},
+           {"op": "material.texture", "materialID": "Falling Water", "channel": "baseColor", "imageID": "Falling Water", "settings": {"wrap": "clampToEdge"}}])
     s.material("Stream", (.10, .24, .30), .06, clearcoat=1, clearcoatRoughness=.03)
     m = Mesh()
     rows = []
@@ -203,16 +219,16 @@ def mist(s):
     rng, spots = random.Random(6), []
     z = FALL - .05
     foot = add(PLACE, rotate((stream(z), (back_height(stream(z), z) or 0) + .16, z), TURN))
-    for i in range(46):
-        t = .56 + .52 * (i / 45)
-        r = lerp(.16, .62, (i / 45) ** 1.2) * rng.uniform(.7, 1.2)
-        wide = lerp(.15, .85, i / 45)
+    for i in range(60):
+        t = .44 + .62 * (i / 59)
+        r = lerp(.13, .70, (i / 59) ** 1.1) * rng.uniform(.6, 1.25)
+        wide = lerp(.30, 1.0, i / 59)
         spots.append((add(foot, add(fall_path(0, t, 0), (rng.gauss(-.1, .55) * wide, rng.uniform(-.2, .2), rng.gauss(0, .45) * wide))), r))
     low, high = ([f(p[k] + side * (r + .55) for p, r in spots) for k in range(3)] for f, side in ((min, -1), (max, 1)))
     s.mesh("Waterfall Mist Shape", cube_puffs(spots), "Cloud")
     s.modifier("Waterfall Mist Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Waterfall Mist Shape", "displace", strength=.16, noiseScale=2.2, octaves=4, seed=3)
-    smoke(s, "Waterfall Mist", ["Waterfall Mist Shape"], mul(add(low, high), .5), list(sub(high, low)), 1, 72, density=1.5)
+    smoke(s, "Waterfall Mist", ["Waterfall Mist Shape"], mul(add(low, high), .5), list(sub(high, low)), 1, 72, density=1.7)
 
 
 def visitors(s):
