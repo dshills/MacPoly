@@ -188,4 +188,56 @@ final class OverlappingSurfacesTests: XCTestCase {
             }
         }
     }
+
+    func testOnlyShapesWithoutAnInsideAreOpen() throws {
+        func open(_ mesh: MeshHandle, dropping count: Int = 0) throws -> Bool {
+            let shown = try mesh.triangulateDisplay().get().displayMesh
+            let vertices = shown.vertices.map { PTVertex(positionAndU: SIMD4($0.position.x, $0.position.y, $0.position.z, 0), normalAndV: .zero) }
+            let indices = Array(shown.indices.dropLast(count * 3))
+            return OpenSurfaces.slots(vertices: vertices, indices: indices, submeshes: [.init(materialSlot: 0, indexOffset: 0, indexCount: indices.count)]) == [0]
+        }
+        XCTAssertTrue(try open(.plane(width: 1, depth: 2, segX: 40, segZ: 40)))
+        XCTAssertFalse(try open(.cube(size: [1, 1, 0.01])))
+        let ball = MeshHandle.uvSphere(id: MeshID(), radius: 1, segments: 48, rings: 24)
+        XCTAssertFalse(try open(ball))
+        XCTAssertFalse(try open(ball, dropping: 6), "a small hole")
+        XCTAssertTrue(try open(ball, dropping: ball.triangulateDisplay().get().displayMesh.indices.count / 6), "half a ball")
+    }
+
+    /// The back of a petal is lit by what is in front of it. How far away the camera stands does not matter.
+    func testTheBackOfAPetalLooksTheSameFromFarAway() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        for (name, units, glass) in [("petal", false, false), ("petal in real light units", true, false), ("pane", false, true)] {
+            var doc = DocumentSnapshot.makeDefault()
+            for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
+            doc.calibratedLighting = units
+            var material = MaterialResource(name: name, baseColorFactor: [0.8, 0.3, 0.4, 1], roughnessFactor: 0.6)
+            material.metallicFactor = 0
+            material.doubleSided = true
+            if glass { material.transmissionFactor = 0.5 } else { material.subsurfaceFactor = 0.6; material.subsurfaceColor = [0.9, 0.2, 0.1] }
+            let mesh = MeshHandle.plane(width: 0.2, depth: 0.2)
+            let sheet = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: .identity,
+                                    kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+            // Below the sheet and beside the camera's way.
+            let lamp = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0.6, -0.8, 0]),
+                                   kind: .light(LightData(kind: .point, intensity: 30)))
+            doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: sheet, mesh: mesh), .addObject(object: lamp, mesh: nil)], label: name),
+                                            to: doc, selection: SelectionState()).get().snapshot
+            func color(_ distance: Double) throws -> SIMD3<Double> {
+                let eye = simd_normalize(SIMD3<Double>(0, -1, 0.4)) * distance
+                let packet = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+                    .lookAt(eye: eye, target: .zero, projection: .perspective(focalLengthMM: 200 * distance), aspectRatio: 1))
+                var sum = SIMD3<Double>.zero, count = 0.0
+                _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 4, enableDenoiser: false, enableAOVExport: true),
+                                                                    plan: PathTraceTilePlan(width: 48, height: 48, transparentBackground: true)) { tile in
+                    for pixel in tile.beauty { sum += SIMD3(Double(pixel.x), Double(pixel.y), Double(pixel.z)); count += 1 }
+                }
+                return sum / count
+            }
+            let near = try color(1), far = try color(50)
+            print("PETAL \(name): \(near) from 1 m, \(far) from 50 m")
+            XCTAssertGreaterThan(near.max(), 1e-3, name)
+            XCTAssertLessThan(simd_reduce_max(abs(far - near) / near), 0.08, "\(name): \(near) from 1 m, \(far) from 50 m")
+        }
+    }
 }

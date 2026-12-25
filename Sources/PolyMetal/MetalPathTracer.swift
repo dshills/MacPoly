@@ -175,6 +175,8 @@ internal struct PTMaterial: Sendable {
 
     static let flagDoubleSided: UInt32 = 1 << 0
     static let flagAlphaMask: UInt32 = 1 << 1
+    /// The surface has no inside. See `OpenSurfaces`.
+    static let flagOpen: UInt32 = 1 << 4
 }
 
 internal struct PTFrameUniforms: Sendable {
@@ -261,7 +263,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         let submeshes: [GPUSubmeshRange]
         let vertices: [PTVertex]
         let indices: [UInt32]
+        let open = OpenSurfaces.Slots()
         var lastAccess: UInt64
+
+        func isOpen(_ slot: UInt32) -> Bool {
+            open.contains(slot) { OpenSurfaces.slots(vertices: vertices, indices: indices, submeshes: submeshes) }
+        }
     }
 
     private struct BLASCacheState: @unchecked Sendable {
@@ -1315,7 +1322,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         var hasAnyAlphaMask: UInt32 = 0
 
         let portals = try packet.materials.compactMapValues { try $0.shaderGraph?.program?.rayPortal() }
-        func materialIndex(for instance: RenderInstance, slot: UInt32) -> UInt32 {
+        func materialIndex(for instance: RenderInstance, slot: UInt32, mesh: CachedBLASEntry) -> UInt32 {
             let slotIdx = Int(slot)
             if slotIdx >= 0 && slotIdx < instance.materialSlots.count,
                let matID = instance.materialSlots[slotIdx],
@@ -1335,6 +1342,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     metallicRoughnessTexIndex: mat.metallicRoughnessTexture == nil ? -1 : 0,
                     emissiveTexIndex: mat.emissiveTexture == nil || mat.realSize?.covered == true ? -1 : 0
                 )
+                if mat.subsurfaceFactor > 1e-3 || mat.transmissionFactor > 1e-3, mesh.isOpen(slot) { packed.materialFlags |= PTMaterial.flagOpen }
                 if let portal = portals[matID] {
                     // Portal materials never enter PBR evaluation. Reuse the
                     // unused fields of that record to preserve the same GPU ABI.
@@ -1398,7 +1406,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
             let submeshBaseIndex = UInt32(flatSubmeshes.count)
             for sm in meshOffsets.submeshes {
-                let matIdx = materialIndex(for: instance, slot: sm.materialSlot)
+                let matIdx = materialIndex(for: instance, slot: sm.materialSlot, mesh: blasEntry)
                 flatSubmeshes.append(PTSubmeshMeta(
                     vertexOffset: meshOffsets.vertexOffset,
                     indexOffset: meshOffsets.indexOffset + UInt32(sm.indexOffset),

@@ -349,6 +349,7 @@ inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent
 
 constant uint kPTBlend = 1u << 2;
 constant uint kPTRayPortal = 1u << 3;
+constant uint kPTOpenSurface = 1u << 4; // Has no inside, like a petal or a single pane
 constant uint kPTMaxPortalCrossings = 8u;
 // Light inside a clear object may go on this far past the chosen number of bounces. Cut short, thick glass and water turn black.
 constant uint kPTMaxClearBounces = 16u;
@@ -3844,11 +3845,13 @@ kernel void pathtrace_rows_kernel(
         if (smokeIndex >= 0) PT_SCATTER_IN_SMOKE
 
 #endif
-        // Beer-Lambert absorption when traveling inside a transmissive dielectric or SSS medium
-        if (!calibrated && !frontFace && transmission > 1e-3f) {
+        // Beer-Lambert absorption when traveling inside a transmissive dielectric or SSS medium.
+        // Behind the back of an open surface lies only air, even if the camera looks at it from there.
+        const bool traveledInside = !frontFace && (mat.materialFlags & kPTOpenSurface) == 0u;
+        if (!calibrated && traveledInside && transmission > 1e-3f) {
             float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
             throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
-        } else if (!frontFace && sssFactor > 1e-3f) {
+        } else if (traveledInside && sssFactor > 1e-3f) {
             float3 sigmaS = -log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f));
             throughput *= exp(-sigmaS * max(hit.distance, 0.0f));
         }
