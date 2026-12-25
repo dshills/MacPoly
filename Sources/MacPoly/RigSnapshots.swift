@@ -765,6 +765,25 @@ extension InterfacePicture {
         }
         try expect(state.commit(.batch(commands: [.createClip(clip: clip)] + keys, label: "Key Pose")), "three poses")
         state.currentFrame = 12
+        state.reevaluateScene()
+
+        // One drag back and forth: live on the way, one undo step at the end, and nothing at all when it ends in the middle.
+        func shown() -> KeyframeValue? { state.snapshot.clips[clip.id]?.tracks.first?.keyframes.first { $0.tick == clip.tick(atFrame: 12) }?.value }
+        let start = shown(), revision = state.committedSnapshot.semanticHash()
+        state.rig.shape(0.8, editor: state)
+        let pushed = shown()
+        state.rig.shape(-0.8, editor: state)
+        try expect(pushed != start && shown() != start && shown() != pushed && state.committedSnapshot.semanticHash() == revision, "the slider shows the result before it is stored")
+        state.rig.shape(0.8, editor: state)
+        try expect(shown() == pushed, "every step starts from the pose at the start of the drag")
+        state.rig.endLive(editor: state)
+        try expect(state.committedSnapshot.semanticHash() != revision, "the end of the drag is stored")
+        state.performUndo()
+        try expect(state.committedSnapshot.semanticHash() == revision, "one undo step for the whole drag")
+        state.rig.shape(0.5, editor: state)
+        state.rig.shape(0, editor: state)
+        state.rig.endLive(editor: state)
+        try expect(state.committedSnapshot.semanticHash() == revision && !state.hasActivePreview, "the middle changes nothing")
     }
 
     private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
