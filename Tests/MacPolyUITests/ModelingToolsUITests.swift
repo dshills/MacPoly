@@ -85,6 +85,17 @@ final class ModelingToolsUITests: XCTestCase {
         search.typeKey(.delete, modifierFlags: [])
     }
 
+    /// Scrolls until the item is well inside the window. A panel also calls items below its visible part hittable, and clicks on them go nowhere.
+    @MainActor
+    private func scroll(_ panel: XCUICoordinate, to item: XCUIElement) {
+        let window = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 90)
+        for _ in 0..<20 {
+            if item.exists, !item.frame.isEmpty, window.contains(CGPoint(x: item.frame.midX, y: item.frame.midY)) { return }
+            panel.scroll(byDeltaX: 0, deltaY: -120)
+        }
+        XCTFail("Scrolling must bring the item into view.")
+    }
+
     @MainActor
     private func value(_ name: String) -> Double {
         let field = app.textFields["macpoly.meshTool.\(name).value"].firstMatch
@@ -348,7 +359,7 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertTrue(position.waitForExistence(timeout: 5))
         let inspector = position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 200))
         // The headings are below the visible part of the inspector.
-        for _ in 0..<12 where !(heading.exists && heading.isHittable) { inspector.scroll(byDeltaX: 0, deltaY: -120) }
+        scroll(inspector, to: heading)
         XCTAssertTrue(heading.waitForExistence(timeout: 5), "The inspector must show the headings of the group.")
         XCTAssertTrue(width.exists)
         heading.click()
@@ -397,7 +408,7 @@ final class ModelingToolsUITests: XCTestCase {
         let floors = element("macpoly.inspector.geometryNodes.input.floors"), walls = element("macpoly.inspector.geometryNodes.palette.wallColor")
         XCTAssertTrue(floors.waitForExistence(timeout: 8))
         let inspector = floors.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        for _ in 0..<15 where !(walls.exists && walls.isHittable) { inspector.scroll(byDeltaX: 0, deltaY: -120) }
+        scroll(inspector, to: walls)
         XCTAssertTrue(walls.waitForExistence(timeout: 5), "A color setting must have the palette button.")
         waitForLabel(walls, "follows")
         walls.click()
