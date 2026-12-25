@@ -94,6 +94,8 @@ The entries below describe each scene as first released. On 2026-12-22 every sce
 - `Examples/PerfumeBottle.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A glass perfume bottle on a wet stone with a pink rose and a silk ribbon, like a photo in a magazine.
 - `Examples/MarbleRun.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Glass marbles roll down a wooden track, through a brass funnel and past small bells. Press Play to watch.
 - `Examples/EmberDragon.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A green dragon with red wings sits on a broken tower and breathes fire over a town at dusk.
+- `Examples/GoldenHourStreet.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A cobbled Italian street after the rain, with a small cafe, flowers, laundry and a bicycle in low evening sun.
+- `Examples/SnowFox.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A red fox with thick fur walks through fresh snow between birch trees in warm winter light.
 - `Examples/Windmill.macpoly` — Built deterministically from empty via normal editor commands (`WindmillBuilder`), relocated and verified offline with embedded 4-quadrant blade texture and 4 linked blades.
 - `Examples/StarterProp.macpoly` — Guided 5-minute crate prop with inset, extrude, bevel, Mirror modifier, and LSCM UVs.
 - `Examples/MechanicalShowcase.macpoly` (+ `.usdz` + 64-spp Path-Traced `.png`) — Parametric Rounded Titanium Chassis, 18-Tooth Machined Gold Spur Gear, Clearcoat Crimson Helical Coil Spring, Twisted Sapphire Crystal (`Subdivide` + `SimpleDeform` Twist), `Auto Studio Stage (darkDramatic)`, and 360° Gear Drive Turntable clip.
