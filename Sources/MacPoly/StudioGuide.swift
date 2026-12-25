@@ -45,6 +45,8 @@ struct StudioGuide: Equatable {
         var hasFaceSliders = false
         /// What a click on a bone will do, while a bone is chosen for an object.
         var boneFor: String?
+        /// Objects that wait for a click on what they should follow.
+        var followerNames: String?
         /// The selected object can be put on a bone of a character in the scene.
         var canAttach = false
         /// The selected object is on a bone: true while the bone holds it at this frame.
@@ -92,6 +94,8 @@ struct StudioGuide: Equatable {
                 + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
         } else if let result = now.sculptOutline {
             steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
+        } else if let names = now.followerNames {
+            steps = [Step("Click what \(names) should follow"), Step("Cancel", key: "⎋")]
         } else if let names = now.boneFor {
             steps = [Step("Click the bone that should hold \(names)"), Step("Cancel", key: "⎋")]
         } else if let rig = now.rig {

@@ -162,7 +162,7 @@ public struct InspectorView: View {
                                 if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume).onlyActive(in: editorState) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj).onlyActive(in: editorState) }
-                            objectConstraintsSection(obj).onlyActive(in: editorState)
+                            objectConstraintsSection(obj).onlyActive(in: editorState).id("macpoly.rules")
                             PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id).onlyActive(in: editorState)
                             measurementsSection
                         } else if let picture = editorState.references.selected(in: editorState) {
@@ -226,6 +226,15 @@ public struct InspectorView: View {
             .task(id: editorState.selectedPhysicsJointID) {
                 guard let joint = editorState.selectedPhysicsJointID, (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(PhysicsJointList.place(of: joint)) }
+            }
+            // So do the settings of a rule that was just made, wherever it was made.
+            .task(id: editorState.boneAttach.newRule) {
+                guard editorState.boneAttach.newRule != nil else { return }
+                activeTab = .object
+                StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
+                guard (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
+                reader.scrollTo("macpoly.rules", anchor: .top)
+                editorState.boneAttach.newRule = nil
             } }
         }
         .background(colors.sidebar)

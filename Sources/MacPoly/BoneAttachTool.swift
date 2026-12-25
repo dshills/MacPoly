@@ -27,6 +27,8 @@ final class BoneAttachTool {
     var place = BoneAttachmentMotion.Place.keep
     private(set) var hovered: JointID?
     private(set) var hoveredObject: ObjectID?
+    /// A rule that was just made. The side panel brings its settings into view and then forgets it.
+    var newRule: UUID?
     @ObservationIgnored private var held: (key: HeldKey, links: [ObjectID: BoneLink])?
     @ObservationIgnored private var frames = [ObjectID: (key: HeldKey, frame: simd_double4x4?)]()
     @ObservationIgnored private var shownNames: (revision: UInt64, rigs: [SkeletonID: [JointID: String]]) = (.max, [:])
@@ -206,6 +208,7 @@ final class BoneAttachTool {
         do {
             let rule = try ObjectRuleSetup.make(choice, for: owner, following: leader, in: editor.snapshot, at: Self.moment(editor))
             guard editor.commit(.addConstraint(objectID: owner, constraint: rule)) else { return }
+            newRule = rule.id
             if purpose != nil { cancel(editor: editor) }
         } catch { editor.statusBannerMessage = error.localizedDescription }
     }

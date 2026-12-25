@@ -71,6 +71,20 @@ extension InterfacePicture {
         print("OBJECT RULE CHECK passed")
     }
 
+    /// Shows the settings of the new rule. Off screen no animation runs, so the panel is moved here if it has not done so by itself.
+    private static func showCard(_ controller: StudioWindowController) async throws {
+        func all(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(all) }
+        try await Task.sleep(for: .milliseconds(600))
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        guard let root = controller.window?.contentView,
+              let panel = all(root).max(by: { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }), let page = panel.documentView
+        else { throw CheckFailure(description: "No panel") }
+        print("PANEL \(panel.frame.size) page \(page.frame.height) at \(panel.contentView.bounds.minY) newRule \(String(describing: controller.macPolyDocument.editorState.boneAttach.newRule))")
+        guard panel.contentView.bounds.minY == 0 else { return }
+        panel.contentView.scroll(to: NSPoint(x: 0, y: max(0, page.frame.height - panel.contentView.bounds.height)))
+        panel.reflectScrolledClipView(panel.contentView)
+    }
+
     static var objectRules: [InterfacePicture] {
         [InterfacePicture("object-rule-check", size: NSSize(width: 1280, height: 800), prepare: objectRuleCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
             [NSSize(width: 1024, height: 700), NSSize(width: 1680, height: 1050)].flatMap { size -> [InterfacePicture] in
@@ -81,6 +95,7 @@ extension InterfacePicture {
                         shop.state.boneAttach.add(choice, to: shop.piston, editor: shop.state)
                         if let target { shop.state.boneAttach.choose(shop[keyPath: target], editor: shop.state) }
                         try expect(shop.state.snapshot.objects[shop.piston]?.constraints.count == 1, "the rule is there")
+                        try await showCard(controller)
                     }
                 }
                 return [
