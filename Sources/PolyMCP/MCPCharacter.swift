@@ -22,6 +22,11 @@ extension MCPToolRegistry {
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
                     "faceStyle": S.string("natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.", enumValues: FaceShape.Style.allCases.map(\.rawValue)),
+                    "hands": S.object(properties: [
+                        "kind": S.string("full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full.", enumValues: ["full", "simple"]),
+                        "size": S.number("The whole hand, 0.6 to 1.6. Default 1."), "fingerLength": S.number("0.7 to 1.4. Default 1."), "fingerThickness": S.number("0.7 to 1.4. Lower is more slender. Default 1."),
+                        "knuckles": S.number("How clearly knuckles and sinews show, 0 to 2. Default 1."), "nailLength": S.number("0 without nails, 1 short, up to 3 long.")
+                    ]),
                     "height": S.number("Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero."),
                     "head": S.number("Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build."),
                     "legs": S.number("Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build."),
@@ -123,10 +128,10 @@ extension MCPToolRegistry {
         guard made.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.gun == nil && $0.motion.move.isBow == isBow }), let grip = try scene.weaponGrip(skeletonID: skeletonID, isBow: isBow) else { return nil }
         if isBow {
             return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "arrow": .from(grip.fingers),
-                            "note": .string("World space at rest. Put the middle of the bow at position, with its upper limb along direction and its string on the side away from arrow, the way the arrow flies. An object that follows this bone from there stays in the fist. The arrow leaves at hitFrame.")])
+                            "note": .string("To hold a bow whose origin is the middle of its grip, call object_attach_to_bone with this bone and place hand: that works in any pose. These numbers are for the pose at rest, not for a frame of a move: upper limb along direction, string on the side away from arrow, the way the arrow flies. The arrow leaves at hitFrame.")])
         }
         return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "palm": .from(grip.palm),
-                        "note": .string("World space at rest. Put the middle of the handle at position, with the blade along direction. An object that follows this bone from there stays in the fist.")])
+                        "note": .string("To hold a weapon whose origin is the middle of its handle, call object_attach_to_bone with this bone and place hand: that works in any pose. These numbers are for the pose at rest, not for a frame of a move: handle at position, blade along direction.")])
     }
 
     /// Where a gun goes, how large it has to be, and where the left hand reaches for its parts.
@@ -145,6 +150,19 @@ extension MCPToolRegistry {
 
     private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 
+    private static func hands(_ args: [String: JSONValue]) throws -> HandModel.Look? {
+        let isDetailed = (args["detail"]?.stringValue ?? "lowPoly") != "lowPoly"
+        guard let given = args["hands"]?.objectValue else { return isDetailed ? .ordinary : nil }
+        let known: Set = ["kind", "size", "fingerLength", "fingerThickness", "knuckles", "nailLength"]
+        if let stray = given.keys.sorted().first(where: { !known.contains($0) }) { throw refused("hands has no setting '\(stray)'. Use \(known.sorted().joined(separator: ", ")).") }
+        let kind = given["kind"]?.stringValue ?? "full"
+        guard ["full", "simple"].contains(kind) else { throw refused("'\(kind)' is no kind of hands. Use full or simple.") }
+        if kind == "simple" { return nil }
+        guard isDetailed else { throw refused("A lowPoly character has simple hands. Use detail medium or more for full hands.") }
+        return .init(size: given["size"]?.doubleValue ?? 1, fingerLength: given["fingerLength"]?.doubleValue ?? 1, fingerThickness: given["fingerThickness"]?.doubleValue ?? 1,
+                     knuckles: given["knuckles"]?.doubleValue ?? 1, nails: given["nailLength"]?.doubleValue ?? 1)
+    }
+
     private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot), build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? .hero
         var colors = [CharacterBody.Part: SIMD3<Double>]()
@@ -154,7 +172,7 @@ extension MCPToolRegistry {
         }
         let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? .natural)
         let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
-                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (face.style == .anime ? .high : .lowPoly), face: face, colors: colors)
+                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (face.style == .anime ? .high : .lowPoly), face: face, hand: try Self.hands(args), colors: colors)
         let objectID = ObjectID()
         let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
                                                  expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,

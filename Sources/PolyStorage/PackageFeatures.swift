@@ -86,9 +86,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
+    case straps = "straps.v1"
     case importSources = "import-sources.v1"
     case importFigures = "import-figures.v1"
     case faceShapes = "face-shapes.v1"
+    case ruffles = "ruffles.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
     case hairLayers = "hair-layers.v1"
@@ -104,7 +106,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .objectRules, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -143,12 +145,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles: return "Keep hairstyles adjustable."
         case .objectRules: return "Keep rules between objects, such as distances, ground to stand on and movements that drive others."
         case .outfits: return "Keep clothes adjustable."
+        case .straps: return "Keep straps and lacing adjustable."
         case .importSources: return "Remember which file an object came from."
         case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
         case .haze: return "Keep the haze and fog of the scene."
         case .starryNight: return "Show stars and a moon in a calculated night sky."
         case .softAurora: return "Keep the northern lights gentle."
         case .faceShapes: return "Keep faces adjustable."
+        case .ruffles: return "Keep ruffles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .hairLayers: return "Keep hair drawn in layers of locks and braids, and its tones."
         case .viewLight: return "Keep whether pictures use the light of the view."
@@ -281,9 +285,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         // A tone lighter than its source came with drawn hair, and can outlast it.
         if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil || $0.hair?.swing != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
+        if snapshot.objects.values.contains(where: { $0.strap != nil }) { features.append(.straps) }
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
         if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil || $0.importSource?.shapes != nil }) { features.append(.importFigures) }
         if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
+        if snapshot.objects.values.contains(where: { $0.ruffle != nil }) { features.append(.ruffles) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }

@@ -30,12 +30,16 @@ public struct AutomationServices: Sendable {
     public var images: [ImageID: ImageResource]
     /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
     /// Adds the swing of a figure's hair to a change of its hair or clips.
+    /// The same edits with hair and skirts settled in the poses and keys that they changed, or nil when there is nothing to settle.
+    public var settlePoses: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand?)?
     public var swingHair: (@Sendable (DocumentCommand, SkeletonID, DocumentSnapshot) throws -> DocumentCommand)?
     public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
 
     /// Puts objects on bones and takes them off. The notes say what a person should know.
     public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
     public var attachments: Attachments?
+    /// Poses fingers, and closes hands around objects.
+    public var poseHands: (@Sendable (HandRequest, DocumentSnapshot) throws -> HandResult)?
 
     /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
     public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?

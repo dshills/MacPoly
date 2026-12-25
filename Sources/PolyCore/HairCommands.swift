@@ -9,7 +9,7 @@ public extension DocumentSnapshot {
     }
 
     func wearer(following rig: SkeletonID) -> ObjectID? {
-        objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.garment == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+        objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.garment == nil && objects[$0]?.strap == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
             .map { id in (id, Set((objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values).map { $0.flatMap { w in (0..<4).filter { w.weights[$0] > 0 }.map { w.jointIndices[$0] } } } ?? []).count) }
             .max { $0.1 < $1.1 }?.0
     }
@@ -71,12 +71,15 @@ public extension DocumentSnapshot {
     /// `isShort` takes shorter hair as well, for a head that changed itself.
     func layingHair(_ id: ObjectID, from before: HairHead, to after: HairHead, isShort: Bool = false) throws -> [DocumentCommand] {
         guard let object = objects[id], let style = object.hair, let data = object.kind.meshData, let old = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else { return [] }
-        guard isShort || style.reachesShoulders, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
+        guard isShort || style.reachesShoulders, style.layers == nil, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
         let made = try style.make(on: after, meshID: data.meshID)
         guard made.mesh.contentHashHex != old.contentHashHex || made.groom != nil else { return [] }
+        // Clothes move no bones, so locks go on following the ones they have.
+        let place = matrix(of: wearer(following: rig.id) ?? id, asSeenBy: rig) * made.place
+        let chains = try layingHairBones(for: style, instead: style, hair: id, on: rig, place: place).chains.filter { chain in chain.bones.allSatisfy { bone in rig.joints.contains { $0.id == bone.id } } }
         var commands: [DocumentCommand] = grooms[id] != nil ? [.setGroom(objectID: id, groom: nil)] : []
         commands += [.replaceMesh(meshID: data.meshID, newMesh: made.mesh, label: "Lay Hair"),
-                     .bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: try Self.hairPulls(made, on: rig, [], []), useDualQuaternion: binding.useDualQuaternion))]
+                     .bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: try Self.hairPulls(made, on: rig, chains, style.layers ?? []), useDualQuaternion: binding.useDualQuaternion))]
         if let groom = made.groom { commands.append(.setGroom(objectID: id, groom: groom)) }
         return commands
     }

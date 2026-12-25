@@ -22,29 +22,33 @@ extension DocumentSnapshot {
         let isTaken = objects.values.contains { $0.id != hair && !bones(of: $0.id, $0.hair).isEmpty }
         let chains = style.moving == nil || isTaken ? [] : HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig, lying: skull)
         let fresh = chains.flatMap(\.bones), gone = bones(of: hair, old).subtracting(fresh.map(\.id))
-        guard !gone.isEmpty || fresh.contains(where: { bone in !rig.joints.contains(bone) }) else { return (self, chains) }
+        return (try laying(fresh, insteadOf: gone, under: body.head, for: hair, on: rig), chains)
+    }
 
+    /// Gives an armature new bones that hang from `parent`, and takes others away with their keys. The skin of `owner` is made anew by the caller.
+    func laying(_ fresh: [JointNode], insteadOf gone: Set<JointID>, under parent: JointID, for owner: ObjectID, on rig: SkeletonResource) throws -> DocumentSnapshot {
+        guard !gone.isEmpty || fresh.contains(where: { bone in !rig.joints.contains(bone) }) else { return self }
         var next = self, new = rig
-        let worlds = rig.restWorldMatrices(), top = worlds[body.head] ?? matrix_identity_double4x4
+        let worlds = rig.restWorldMatrices(), top = worlds[parent] ?? matrix_identity_double4x4
         // Bones that stay keep their numbers, so that nothing else that follows the armature has to change.
         let laid = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), known = Set(rig.joints.map(\.id))
         new.joints = rig.joints.filter { !gone.contains($0.id) }.map { laid[$0.id] ?? $0 } + fresh.filter { !known.contains($0.id) }
         for i in new.joints.indices where new.joints[i].parentJointID.map(gone.contains) == true {
-            // A bone that someone hung on the hair goes over to the head, and stays where it is.
-            new.joints[i].parentJointID = body.head
+            // A bone that someone hung on them goes over to the parent, and stays where it is.
+            new.joints[i].parentJointID = parent
             new.joints[i].restLocalTransform = Self.parts(top.inverse * (worlds[new.joints[i].id] ?? top))
         }
         new.forget(gone, moved: Set(rig.joints.filter { $0.parentJointID.map(gone.contains) == true }.map(\.id)))
         try new.validateRig()
         next.skeletons[rig.id] = new
-        guard !gone.isEmpty else { return (next, chains) }
+        guard !gone.isEmpty else { return next }
 
         for id in next.clips.keys { next.clips[id]?.tracks.removeAll { $0.target.moves(gone, of: rig.id) } }
-        let number = Dictionary(uniqueKeysWithValues: new.joints.enumerated().map { ($1.id, UInt16($0)) }), head = number[body.head] ?? 0
-        let numbers = rig.joints.map { number[$0.id] ?? head }, isShifted = numbers.enumerated().contains { Int($1) != $0 }
+        let number = Dictionary(uniqueKeysWithValues: new.joints.enumerated().map { ($1.id, UInt16($0)) }), above = number[parent] ?? 0
+        let numbers = rig.joints.map { number[$0.id] ?? above }, isShifted = numbers.enumerated().contains { Int($1) != $0 }
         for id in objectOrder {
             guard var object = next.objects[id] else { continue }
-            if isShifted, id != hair, case .mesh(var data) = object.kind, var binding = data.skinBinding, binding.skeletonID == rig.id {
+            if isShifted, id != owner, case .mesh(var data) = object.kind, var binding = data.skinBinding, binding.skeletonID == rig.id {
                 for (vertex, pull) in binding.vertexWeights {
                     var pull = pull
                     for k in 0..<4 where Int(pull.jointIndices[k]) < numbers.count { pull.jointIndices[k] = numbers[Int(pull.jointIndices[k])] }
@@ -56,12 +60,12 @@ extension DocumentSnapshot {
             for i in object.constraints.indices {
                 guard case .attachToBone(var link) = object.constraints[i].kind, link.bone.skeletonID == rig.id, gone.contains(link.bone.jointID), let was = worlds[link.bone.jointID] else { continue }
                 link.offset = try ChildOfInverse(affine: top.inverse * was * link.offset.matrix)
-                link.bone.jointID = body.head
+                link.bone.jointID = parent
                 object.constraints[i].kind = .attachToBone(link)
             }
             if object != next.objects[id] { next.objects[id] = object }
         }
-        return (next, chains)
+        return next
     }
 
     private static func parts(_ m: simd_double4x4) -> Transform {

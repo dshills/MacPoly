@@ -1843,6 +1843,8 @@ type CharacterAddColors struct {
 	Lips *string `json:"lips,omitempty"`
 	// Color of the mouth, such as #c98a5e.
 	Mouth *string `json:"mouth,omitempty"`
+	// Color of the nails, such as #c98a5e. Not for lowPoly.
+	Nails *string `json:"nails,omitempty"`
 	// Color of the pupils, such as #c98a5e. Not for lowPoly.
 	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
@@ -1851,6 +1853,22 @@ type CharacterAddColors struct {
 	Skin *string `json:"skin,omitempty"`
 	// Color of the top, such as #c98a5e.
 	Top *string `json:"top,omitempty"`
+}
+
+// CharacterAddHands is one part of CharacterAddHands.
+type CharacterAddHands struct {
+	// 0.7 to 1.4. Default 1.
+	FingerLength *float64 `json:"fingerLength,omitempty"`
+	// 0.7 to 1.4. Lower is more slender. Default 1.
+	FingerThickness *float64 `json:"fingerThickness,omitempty"`
+	// full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full. One of: full, simple.
+	Kind *string `json:"kind,omitempty"`
+	// How clearly knuckles and sinews show, 0 to 2. Default 1.
+	Knuckles *float64 `json:"knuckles,omitempty"`
+	// 0 without nails, 1 short, up to 3 long.
+	NailLength *float64 `json:"nailLength,omitempty"`
+	// The whole hand, 0.6 to 1.6. Default 1.
+	Size *float64 `json:"size,omitempty"`
 }
 
 // CharacterAddTool holds the settings of Tools.CharacterAdd.
@@ -1869,7 +1887,8 @@ type CharacterAddTool struct {
 	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
 	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
-	Fps *int `json:"fps,omitempty"`
+	Fps   *int               `json:"fps,omitempty"`
+	Hands *CharacterAddHands `json:"hands,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
 	Head *float64 `json:"head,omitempty"`
 	// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -2080,17 +2099,17 @@ type CharacterDressTool struct {
 	Character string `json:"character"`
 	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
 	Color *string `json:"color,omitempty"`
-	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
 	Length *float64 `json:"length,omitempty"`
 	// 0 close to the body to 1 wide.
 	Looseness *float64 `json:"looseness,omitempty"`
-	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
 	Outfit *string `json:"outfit,omitempty"`
 	// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
 	Pieces []string `json:"pieces,omitempty"`
 	// True takes off everything that is not named here. Default false.
 	Replace *bool `json:"replace,omitempty"`
-	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
 	Sleeves *float64 `json:"sleeves,omitempty"`
 	// Pieces to take off.
 	TakeOff []string `json:"takeOff,omitempty"`
@@ -3343,7 +3362,7 @@ type ObjectAttachToBoneTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// Name or ID of the object to attach. Required except for list.
 	Object *string `json:"object,omitempty"`
-	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand.
 	Place *string `json:"place,omitempty"`
 }
 
@@ -4071,6 +4090,205 @@ type MeshBudgetTool struct {
 // MeshBudget: Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
 func (t Tools) MeshBudget(settings MeshBudgetTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_budget", settings)
+}
+
+// CharacterHandsTool holds the settings of Tools.CharacterHands.
+type CharacterHandsTool struct {
+	// Name or UUID of the character or its armature.
+	Character string `json:"character"`
+	// How far to go toward it, 0 to 1. Default 0.5.
+	Amount *float64 `json:"amount,omitempty"`
+	// Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+	Clip *string `json:"clip,omitempty"`
+	// On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+	Curl *float64 `json:"curl,omitempty"`
+	// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+	Frame *int `json:"frame,omitempty"`
+	// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+	Grip *string `json:"grip,omitempty"`
+	// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+	Pose *string `json:"pose,omitempty"`
+	// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
+	Side *string `json:"side,omitempty"`
+	// -1 presses the fingers together, 1 fans them out. Default 0.
+	Spread *float64 `json:"spread,omitempty"`
+	// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+	Thumb *float64 `json:"thumb,omitempty"`
+	// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+	Toward *string `json:"toward,omitempty"`
+	// With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+	Wrist *bool `json:"wrist,omitempty"`
+}
+
+// CharacterHands: Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+func (t Tools) CharacterHands(settings CharacterHandsTool) (*ToolReply, error) {
+	return t.scene.Tool("character_hands", settings)
+}
+
+// CharacterRuffleTool holds the settings of Tools.CharacterRuffle.
+type CharacterRuffleTool struct {
+	// add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list.
+	Action string `json:"action"`
+	// Name or UUID of the character, its armature or something it wears.
+	Character string `json:"character"`
+	// Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
+	Bloomers *bool `json:"bloomers,omitempty"`
+	// The cloth, such as #f0e6d2.
+	Color *string `json:"color,omitempty"`
+	// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+	Depth *float64 `json:"depth,omitempty"`
+	// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
+	Edge *string `json:"edge,omitempty"`
+	// 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+	Evenness *float64 `json:"evenness,omitempty"`
+	// Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+	Facing *float64 `json:"facing,omitempty"`
+	// 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
+	Flare *float64 `json:"flare,omitempty"`
+	// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+	Fullness *float64 `json:"fullness,omitempty"`
+	// Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
+	Gathers *float64 `json:"gathers,omitempty"`
+	// Tiers above each other, 1 to 8.
+	Layers *int `json:"layers,omitempty"`
+	// How long it is, where 1 is usual for the place. 0.3 to 2.0.
+	Length *float64 `json:"length,omitempty"`
+	// Lets the hems fly up, as in a turn. 0.0 to 1.0.
+	Lift *float64 `json:"lift,omitempty"`
+	// How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
+	Opening *float64 `json:"opening,omitempty"`
+	// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
+	Over *float64 `json:"over,omitempty"`
+	// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
+	Place *string `json:"place,omitempty"`
+	// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+	Points *float64 `json:"points,omitempty"`
+	// A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks.
+	Print *string `json:"print,omitempty"`
+	// How much shorter it is in front than behind. 0.0 to 0.8.
+	Rise *float64 `json:"rise,omitempty"`
+	// Name or UUID of the ruffle to change or remove.
+	Ruffle *string `json:"ruffle,omitempty"`
+	// Another number gives other folds, 0 to 1000000.
+	Seed *int `json:"seed,omitempty"`
+	// Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+	Slit *float64 `json:"slit,omitempty"`
+	// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+	Spread *float64 `json:"spread,omitempty"`
+	// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
+	Start *float64 `json:"start,omitempty"`
+	// For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
+	Stiffness *float64 `json:"stiffness,omitempty"`
+	// A line of stitches above the edge.
+	Stitches *bool `json:"stitches,omitempty"`
+	// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs.
+	Style *string `json:"style,omitempty"`
+	// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
+	Swing *float64 `json:"swing,omitempty"`
+	// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+	Swirl *float64 `json:"swirl,omitempty"`
+	// 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
+	SymbolRows *float64 `json:"symbolRows,omitempty"`
+	// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
+	SymbolSize *float64 `json:"symbolSize,omitempty"`
+	// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+	Symbols []string `json:"symbols,omitempty"`
+	// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+	Top *float64 `json:"top,omitempty"`
+	// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+	Triangles *int `json:"triangles,omitempty"`
+	// Lace and stitches, such as #fff8e8.
+	Trim *string `json:"trim,omitempty"`
+	// Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
+	Waves *float64 `json:"waves,omitempty"`
+}
+
+// CharacterRuffle: Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+func (t Tools) CharacterRuffle(settings CharacterRuffleTool) (*ToolReply, error) {
+	return t.scene.Tool("character_ruffle", settings)
+}
+
+// CharacterStrapFittings is one part of CharacterStrapFittings.
+type CharacterStrapFittings struct {
+	// buckle, loop and rivet lie on the strap. The others hang from it, each on a bone of its own. One of: buckle, loop, rivet, ring, pouch, vial, key, watch, tail.
+	Kind string `json:"kind"`
+	// How many. Default 1.
+	Count *int `json:"count,omitempty"`
+	// Its place along the strap: 0 at the buckle end, 1 at the other end. Default 0.
+	Place *float64 `json:"place,omitempty"`
+	// 0.2 to 5, where 1 suits the width of the strap.
+	Size *float64 `json:"size,omitempty"`
+	// From one to the next, as a share of the strap. Default 0.05.
+	Spacing *float64 `json:"spacing,omitempty"`
+}
+
+// CharacterStrapTool holds the settings of Tools.CharacterStrap.
+type CharacterStrapTool struct {
+	// Name or UUID of the character, its armature or something it wears. Dress it first.
+	Character string `json:"character"`
+	// For a lacing: ends in a bow.
+	Bow *bool `json:"bow,omitempty"`
+	// For points: true goes back to the first point.
+	Closed *bool `json:"closed,omitempty"`
+	// 0.5 is light for games, 1 is usual, 2 is for close-ups.
+	Detail *float64 `json:"detail,omitempty"`
+	// For a corset: how far its lower edge comes to a point in front, in meters.
+	Dip *float64 `json:"dip,omitempty"`
+	// 0 square to 1 round.
+	Edge *float64 `json:"edge,omitempty"`
+	// For a lacing: 2 to 40 pairs.
+	Eyelets *int `json:"eyelets,omitempty"`
+	// Everything on the strap. This list takes the place of the old one.
+	Fittings []CharacterStrapFittings `json:"fittings,omitempty"`
+	// Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole.
+	Form *string `json:"form,omitempty"`
+	// How far up the part: 0 at its lower end to 1 at its upper end.
+	Height *float64 `json:"height,omitempty"`
+	// 0 to 24.
+	Holes *int `json:"holes,omitempty"`
+	// Degrees that it leans to the front, -60 to 60.
+	Lean *float64 `json:"lean,omitempty"`
+	// Such as #6b4a2f.
+	Leather *string `json:"leather,omitempty"`
+	// The color of buckles and hooks.
+	Metal *string `json:"metal,omitempty"`
+	// Name of a new strap.
+	Name *string `json:"name,omitempty"`
+	// How far the end goes on beyond the buckle, in meters.
+	Overlap *float64 `json:"overlap,omitempty"`
+	// For a corset: 4 to 32.
+	Panels *int `json:"panels,omitempty"`
+	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+	Part *string `json:"part,omitempty"`
+	// Instead of a part: places on the surface that it runs along, in the space of the character.
+	Points [][]float64 `json:"points,omitempty"`
+	// True takes off the named strap, or all of them when none is named.
+	Remove *bool `json:"remove,omitempty"`
+	// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+	Set *string `json:"set,omitempty"`
+	// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+	Span *float64 `json:"span,omitempty"`
+	// A line of stitches along both edges.
+	Stitched *bool `json:"stitched,omitempty"`
+	// Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+	Strap *string `json:"strap,omitempty"`
+	// Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+	Sweep *float64 `json:"sweep,omitempty"`
+	// Meters. For a lacing, of the cord.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// The color of stitches and cords.
+	Thread *string `json:"thread,omitempty"`
+	// Degrees that it leans to the side, -60 to 60.
+	Tilt *float64 `json:"tilt,omitempty"`
+	// Where it closes: degrees from the front of the body toward its left. 0 is the front.
+	Turn *float64 `json:"turn,omitempty"`
+	// Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterStrap: Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+func (t Tools) CharacterStrap(settings CharacterStrapTool) (*ToolReply, error) {
+	return t.scene.Tool("character_strap", settings)
 }
 
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.

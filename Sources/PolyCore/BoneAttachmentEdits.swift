@@ -12,6 +12,8 @@ public struct BoneAttachmentRequest: Sendable {
     public var jointID: JointID?
     /// Moves the object onto the bone instead of leaving it where it is.
     public var movesOntoBone: Bool
+    /// Lays the handle of the object into the closed hand.
+    public var movesIntoHand = false
     public var clipID: ClipID?
     public var frame: Int
 }

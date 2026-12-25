@@ -26,7 +26,7 @@ public struct OutfitProbe: Sendable {
     /// A point or the middle of a face that is out of sight at rest.
     private struct Spot: Sendable { let layer: Int, face: Int, point: Int?, over: Int, normal: SIMD3<Double> }
 
-    private var layers = [Layer](), spots = [Spot]()
+    private var layers = [Layer](), spots = [Spot](), gloves = Set<Int>()
     /// The faces of the body that clothes leave out.
     private var left = [[Int]]()
     private let height: Double
@@ -44,7 +44,7 @@ public struct OutfitProbe: Sendable {
         var skin = [[Int]]()
         for object in [wearer] + worn {
             guard let data = scene.objects[object]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding else { continue }
-            let world = scene.matrix(of: object, asSeenBy: rig), hidden = data.covered
+            let world = scene.matrix(of: object, asSeenBy: rig), hidden = [data.covered, data.covered(under: MeshObjectData.bloomersTitle)].filter { !$0.isEmpty }
             var layer = Layer(id: object), place = [UInt64: Int]()
             for vertex in mesh.vertices {
                 guard let pull = binding.vertexWeights[vertex.id] else { continue }
@@ -58,7 +58,7 @@ public struct OutfitProbe: Sendable {
             for face in mesh.faces {
                 let ids = (0..<Int(face.cornerCount)).map { corners[Int(face.cornerStart) + $0].vertexID }
                 if layers.isEmpty { skin.append(ids.compactMap { place[$0] }) }
-                guard hidden.isEmpty || ids.reduce(Float(0), { $0 + (hidden[$1] ?? 0) }) / Float(ids.count) < 0.5 else {
+                guard !hidden.contains(where: { part in ids.reduce(Float(0)) { $0 + (part[$1] ?? 0) } / Float(ids.count) >= 0.5 }) else {
                     if layers.isEmpty { left.append(ids.compactMap { place[$0] }) }
                     continue
                 }
@@ -72,11 +72,14 @@ public struct OutfitProbe: Sendable {
         let body = ClothSearch([(points[0], skin)], cell: height * 0.025)
         for over in 1..<layers.count {
             let cloth = search(over, points), isHat = scene.objects[layers[over].id]?.garment?.kind == .hat
+            // Leather lies close to a finger. What is further away covers the finger beside it.
+            let isGlove = scene.objects[layers[over].id]?.garment?.kind == .gloves
+            if isGlove { gloves.insert(over) }
             for (l, layer) in layers[..<over].enumerated() {
                 /// Whether a place is covered at rest. The side of a cuff or collar that looks at the skin is never seen.
                 func isUnder(_ p: SIMD3<Double>, _ way: SIMD3<Double>, _ i: Int) -> Bool {
                     if l == 0 { if !isHat, layer.bones[i][0] == head { return false } } else if body.reach(from: p, along: way, within: height * 0.012) > 0 { return false }
-                    return cloth.reach(from: p, along: way, within: height * 0.05) > 0
+                    return cloth.reach(from: p, along: way, within: height * (isGlove ? 0.003 : 0.05)) > 0
                 }
                 let normals = FittingBody.normals(points[l], layer.faces)
                 var seen = Set<Int>()
@@ -140,11 +143,12 @@ public struct OutfitProbe: Sendable {
         let points = layers.map { $0.posed(skin) }, normals = zip(layers, points).map { FittingBody.normals($1, $0.faces) }
         var found = [Hole]()
         for over in 1..<layers.count {
-            let cloth = search(over, points)
+            // Behind a finger is the glove of the next one, so gloves are looked for less deep than a finger is thick.
+            let cloth = search(over, points), deepest = height * (gloves.contains(over) ? 0.005 : 0.02)
             for spot in spots where spot.over == over {
                 let (middle, flat) = Self.middle(layers[spot.layer].faces[spot.face], points[spot.layer])
                 let p = spot.point.map { points[spot.layer][$0] } ?? middle, way = spot.point.map { normals[spot.layer][$0] } ?? flat
-                guard cloth.reach(from: p, along: way, within: height * 0.05) == 0, let deep = cloth.nearest(from: p, along: -way, within: height * 0.02, where: { isNear($0, spot, over) }), deep > height * least else { continue }
+                guard cloth.reach(from: p, along: way, within: height * 0.05) == 0, let deep = cloth.nearest(from: p, along: -way, within: deepest, where: { isNear($0, spot, over) }), deep > height * least else { continue }
                 let i = spot.point ?? layers[spot.layer].faces[spot.face][0]
                 found.append(Hole(piece: layers[over].id, under: layers[spot.layer].id, bone: layers[spot.layer].bones[i][0], depth: deep, point: p))
             }
@@ -155,21 +159,34 @@ public struct OutfitProbe: Sendable {
 
 extension MeshObjectData {
     static let coveredTitle = "Under Clothes"
+    /// Skin below the bloomers of a skirt has a part of its own, so that clothes and skirts come and go without each other.
+    static let bloomersTitle = "Under Bloomers"
+    /// The points of a skirt that are its bloomers.
+    static let bloomersGroup = "Bloomers"
+    var hasBloomers: Bool { vertexGroups.contains { $0.name == Self.bloomersGroup && !$0.weights.ids.isEmpty } }
+
+    /// Everything that is left out below clothes and bloomers.
+    var hiddenBelowClothes: Set<UInt64> { coveredPoints.union(coveredPoints(under: Self.bloomersTitle)) }
 
     /// The points that clothes leave out, by how much each counts. A face goes when its corners reach one half on average.
-    var covered: [UInt64: Float] {
-        guard case .group(let id)? = coveredBy?.reach?.source else { return [:] }
+    var covered: [UInt64: Float] { covered(under: Self.coveredTitle) }
+
+    func covered(under title: String) -> [UInt64: Float] {
+        guard case .group(let id)? = coveredBy(title)?.reach?.source else { return [:] }
         return vertexGroups.first { $0.id == id }?.weights.dictionary ?? [:]
     }
 
     /// Those that clothes cover themselves, without the ones beside them.
-    var coveredPoints: Set<UInt64> { Set(covered.filter { $0.value >= 0.5 }.keys) }
+    var coveredPoints: Set<UInt64> { coveredPoints(under: Self.coveredTitle) }
+    func coveredPoints(under title: String) -> Set<UInt64> { Set(covered(under: title).filter { $0.value >= 0.5 }.keys) }
 
     /// The modifier that leaves them out.
-    var coveredBy: ModifierSpec? {
+    var coveredBy: ModifierSpec? { coveredBy(Self.coveredTitle) }
+
+    func coveredBy(_ title: String) -> ModifierSpec? {
         modifiers.first { modifier in
             guard case .hide? = modifier.kind.shaping, case .group(let group)? = modifier.reach?.source else { return false }
-            return vertexGroups.contains { $0.id == group && $0.name == Self.coveredTitle }
+            return vertexGroups.contains { $0.id == group && $0.name == title }
         }
     }
 }

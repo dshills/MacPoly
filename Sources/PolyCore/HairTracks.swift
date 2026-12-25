@@ -10,6 +10,8 @@ public struct HangingHair: Sendable {
     public let chains: [HairSwing.Chain]
     public let head: JointID
     public let obstacles: [HairSwing.Obstacle]
+    /// For skirts: the legs that they give way to.
+    public var legs: [HairSwing.Leg] = []
     public var bones: Set<JointID> { Set(chains.flatMap { $0.bones.map(\.id) }) }
 }
 
