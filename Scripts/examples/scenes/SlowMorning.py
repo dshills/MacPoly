@@ -5,6 +5,7 @@ from scenes.parts_slowmorning import *
 from kit import box
 
 SUN = unit((.82, .37, -.44))  # toward the sun
+HONEY_DEPTH = {"tintDepth": .5}  # light has traveled 5 cm when it has the honey's full color
 
 
 def build(s):
@@ -28,10 +29,10 @@ def build(s):
     sheer_linen(folder / "curtain.png"); picture("Sheer Folds", "curtain.png")
     half = half_fig(1)
     wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder); butter_maps(folder)
-    honey_look = honey_maps(folder, "honey", cloudiness=.22); label(folder / "label.png"); picture("Honey Label", "label.png")
+    honey_maps(folder, "honey", cloudiness=.22); label(folder / "label.png"); picture("Honey Label", "label.png")
     worn(folder / "plate-shine.png", 640, 5, .34, 130, 26); worn(folder / "cup-shine.png", 512, 6, .30, 50, 18)
     for name, file, kinds in (("Table Boards", "boards", "cbs"), ("Baked Dough", "crust", "cbs"), ("Fig Skin", "figskin", "cbs"), ("Fig Threads", "figflesh", "cbs"),
-                              ("Berry Bloom", "berry", "cs"), ("Swirled Honey", "honey", "cbs"), ("Petal Veins", "petals", "cb"), ("Cut Butter", "butter", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
+                              ("Berry Bloom", "berry", "cs"), ("Swirled Honey", "honey", "bs"), ("Petal Veins", "petals", "cb"), ("Cut Butter", "butter", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
         for k in kinds: picture(name + {"c": "", "b": " Relief", "s": " Shine"}[k], file + {"c": "", "b": "-bumps", "s": "-shine"}[k] + ".jpg")
 
     # ---- Materials ------------------------------------------------------
@@ -76,8 +77,8 @@ def build(s):
     mat("Water", rough=.01, image="Vase Tint", transmission=1.0, ior=1.33, emissive=[1, 1, 1], extra=glass)
     steps(*({"op": "material.texture", "materialID": name, "channel": "emissive", "imageID": "Vase Glints"} for name in ("Vase Glass", "Water")))
     mat("Water Surface", (.92, .98, .96, .50), .01, transmission=1.0, ior=1.33, extra=glass)
-    # A MacPoly that tints by depth: color (.86, .40, .03), tintDepth .5, transmission .92, ior 1.49. The picture multiplies the color, so make it paler or leave it out then.
-    mat("Honey", (.82, .52, .25, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .12}, **honey_look)
+    # The way through the honey gives its color: pale in the thread, amber in the jar (needs tint-depth.v1).
+    mat("Honey", (.86, .40, .03), bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .12, **HONEY_DEPTH}, transmission=.92, ior=1.49)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
     mat("Twine", (.50, .34, .17), .9)
     mat("Brushed Steel", rough=.27, metal=.72, image=C, emissive=[.045, .048, .052])
