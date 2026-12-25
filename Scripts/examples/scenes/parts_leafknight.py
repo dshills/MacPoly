@@ -630,7 +630,23 @@ def swing(p):
     return pose(t, hips, legs(STAND[0][0], STAND[1][0]), hands)
 
 
-CLIPS = {"Idle": (120, idle), "Walk": (28, walk), "Run": (16, lambda p: walk(p, "run")), "Sword Swing": (36, swing)}
+def settle(a, b, w):
+    """Pose a, turned toward pose b by the share w."""
+    out = {}
+    for n in a:
+        axis, angle = axis_angle(join3(b[n][0], back(a[n][0]))); k = angle * w * pi / 180
+        spin = lambda v: v if not axis else add(add(mul(v, cos(k)), mul(cross(axis, v), sin(k))), mul(axis, dot(axis, v) * (1 - cos(k))))
+        out[n] = ([spin(v) for v in a[n][0]], mix(a[n][1], b[n][1], w))
+    return out
+
+
+def blow(p):
+    """The blow, from the ready pose of the idle back into it."""
+    return settle(swing(p), idle(0), max(smoothstep(.16, 0, p), smoothstep(.80, 1, p)))
+
+
+CLIPS = {"Idle": (120, idle), "Walk": (28, walk), "Run": (16, lambda p: walk(p, "run")), "Sword Swing": (36, blow)}
+ONCE = ("Sword Swing",)  # played once, the others start again
 
 
 # ---- The pose he is bound in ---------------------------------------------------
@@ -681,11 +697,11 @@ def move_bound(m, shares, bones, rest):
 # ---- One set of pictures for everything ---------------------------------------
 SIZE = 1024
 LEAVES = {"leaf crest": (212, 330), "leaf emblem": (132, 160), "leaf hem": (168, 196), "leaf middle": (132, 164), "leaf small": (104, 128), "leaf collar": (116, 140), "leaf skirt": (124, 156)}  # points wide and high
-TINT = {"leaf crest": ((.33, .60, .10), (.66, .90, .20), (.90, 1.0, .46)), "leaf emblem": ((.24, .46, .10), (.48, .72, .18), (.78, .92, .40)), "leaf hem": ((.17, .32, .09), (.36, .53, .15), (.60, .74, .28)),
+TINT = {"leaf crest": ((.33, .60, .10), (.63, .86, .19), (.76, .90, .34)), "leaf emblem": ((.24, .46, .10), (.48, .72, .18), (.78, .92, .40)), "leaf hem": ((.17, .32, .09), (.36, .53, .15), (.60, .74, .28)),
         "leaf middle": ((.13, .27, .08), (.28, .45, .13), (.51, .67, .24)), "leaf small": ((.10, .22, .08), (.22, .38, .12), (.44, .60, .23)), "leaf collar": ((.20, .38, .09), (.43, .63, .16), (.69, .84, .32)), "leaf skirt": ((.20, .31, .08), (.40, .51, .14), (.66, .74, .28))}
 #        dark hollow          main tone           worn edge          gloss (rough), metal
 STUFF = {"bronze": ((.27, .145, .10), (.63, .385, .205), (1.0, .80, .48), .46, .62), "gold": ((.40, .22, .09), (.86, .58, .22), (1.0, .90, .58), .36, .66),
-         "chest": ((.36, .19, .08), (.82, .54, .21), (1.0, .88, .54), .38, .66), "steel": ((.25, .31, .36), (.66, .73, .76), (.96, 1.0, 1.0), .30, .50), "leather": ((.13, .075, .052), (.36, .215, .13), (.60, .41, .26), .62, 0), "glove": ((.15, .085, .055), (.40, .245, .145), (.70, .50, .32), .64, 0),
+         "chest": ((.36, .19, .08), (.82, .54, .21), (1.0, .88, .54), .38, .66), "steel": ((.13, .175, .21), (.25, .32, .37), (.90, .96, .98), .50, .10), "leather": ((.13, .075, .052), (.36, .215, .13), (.60, .41, .26), .62, 0), "glove": ((.15, .085, .055), (.40, .245, .145), (.70, .50, .32), .64, 0),
          "sole": ((.07, .045, .035), (.19, .12, .085), (.44, .31, .21), .74, 0), "cloth": ((.075, .085, .055), (.20, .215, .135), (.36, .38, .25), .92, 0), "lining": ((.045, .075, .035), (.115, .175, .075), (.22, .31, .13), .92, 0),
          "wood": ((.20, .11, .065), (.53, .345, .195), (.84, .64, .42), .68, 0), "stem": ((.24, .26, .08), (.50, .56, .16), (.80, .86, .36), .60, 0), "dark": ((.010, .008, .008), (.026, .018, .016), (.05, .035, .03), .9, 0), "eye": ((1, 1, 1),) * 3 + (.4, 0)}
 
@@ -738,13 +754,15 @@ def surface(kind, p, n, shade, worn, hollow, a, whole):
     up = .5 + .5 * n[1] if whole else .62
     h = 0.0
     if kind in ("bronze", "gold", "chest"):
-        dent = noise(x * 38, y * 38, z * 38, 6); h = .35 * dent
-        tone = .24 + .62 * up + .15 * big + .10 * brush + .08 * dent
+        if kind == "bronze":  # quiet and even, lighter toward the light above
+            dent = big = 0.0; brush *= .5; shade = 1 - .55 * (1 - shade); tone = .36 + .50 * up + .05 * brush
+        else: dent = noise(x * 38, y * 38, z * 38, 6); h = .35 * dent; tone = .24 + .62 * up + .15 * big + .10 * brush + .08 * dent
         if kind == "chest":  # veins of the leaf on his breast
             q = (y - .44) / .034 - abs(x) * 17; d = abs(q - floor(q) - .5) * 2; line = max(smoothstep(.72, .96, d) * smoothstep(.006, .016, abs(x)), smoothstep(.0055, .002, abs(x)))
             h -= 1.1 * line; hollow = max(hollow, .55 * line); worn = max(worn, .5 * smoothstep(.45, .66, d) * (1 - line))
     elif kind == "steel":
-        brush = noise(x * 60, y * 60, z * 9, 4); h = .06 * brush; bevel = smoothstep(.60, .66, abs(y) / lerp(.045, .056, clamp((z - .06) / .2)) if z < .37 else 1); tone = .50 + .35 * (z - .1) + .10 * big + .14 * brush + (.42 * bevel if z > .055 else 0) + .16 * smoothstep(.006, .002, abs(y))
+        brush = 0.0; h = 0.0; wide = max(.004, outline(((.06, .045), (.15, .042), (.28, .056), (.37, .052), (.44, .029), (.50, 0)), z)); across = abs(y) / wide; edge = smoothstep(.70, .78, across) if z > .055 else 0
+        tone = .42 + .55 * (z - .1) * (1 - across) + .04 * big + (1.25 if y > 0 else .45) * edge + .16 * smoothstep(.07, .02, across); worn *= .25
     elif kind == "wood":
         plank = (z + .2) / .0715; q = abs(plank - floor(plank) - .5) * 2; seed = floor(plank)
         grain = noise(y * 7 + seed * 3.7, z * 95 + 2 * noise(y * 9, seed * 5.0, 0, 8), 1, 9); fine = noise(y * 30, z * 260, seed, 5)
@@ -757,7 +775,7 @@ def surface(kind, p, n, shade, worn, hollow, a, whole):
         skin = noise(x * 85, y * 85, z * 85, 5); crease = noise(x * 20, y * 46, z * 20, 7); h = .22 * skin + .38 * crease; tone = .34 + .42 * up + .14 * crease + .13 * big + .06 * skin
     tone = tone * (.45 + .55 * shade) - .55 * hollow
     c = blend3(dark, main, clamp(tone * 1.25)); c = blend3(c, light, clamp((tone - .74) * .9))
-    if kind == "bronze": c = blend3(c, (.27, .40, .30), .42 * clamp(1.25 - 1.6 * shade + .5 * big))  # a little green in the hollows
+    if kind == "bronze": c = blend3(c, (.27, .40, .30), .5 * smoothstep(.72, .50, shade))  # a little green in the hollows
     worn *= .62 + .38 * brush
     c = blend3(c, light, clamp(worn * (.88 if metal else .62)))
     return c, h, clamp(rough + .10 * big - .12 * worn + .22 * (1 - shade)), metal, (0, 0, 0), .55 + .45 * shade
@@ -1006,7 +1024,8 @@ def weigh(s, mesh_name, rig, weights):
 def animate(s, rig, clip, frames, move, rest):
     """Every frame is a key, so planted feet stay exactly where they are."""
     keys = []
-    for f in range(frames):
+    once = clip in ONCE
+    for f in range(frames + once):
         out, moves = from_bind(move(f / frames), rest), []
         for b, (parent, _) in BONES.items():
             # Moves apply in order and a turned bone takes its children along, so only what the parent has not done is left.
@@ -1014,7 +1033,7 @@ def animate(s, rig, clip, frames, move, rest):
             axis, angle = axis_angle(join3(out[b][0], back(out[parent][0])) if parent else out[b][0])
             if axis and abs(angle) > .002: moves.append({"bone": bone_name(b), "axis": [round(q, 7) for q in axis], "degrees": round(angle, 5)})
         keys.append({"frame": f, "moves": moves})
-    s.tool("rig_animate", skeleton=rig, clip=clip, fps=FPS, keys=keys, loopFrame=frames, smooth=False)
+    s.tool("rig_animate", skeleton=rig, clip=clip, fps=FPS, keys=keys, smooth=False, **({} if once else {"loopFrame": frames}))
 
 
 def held(side, rest):
