@@ -104,6 +104,7 @@ final class HairShapeTool {
             try change(&style)
             let made = try scene.hairCommand(style, on: wearer, replacing: hair), command = try HairMotion.adding(to: made.command, of: rig, in: scene)
             _ = editor.commit(.batch(commands: [command, .selectObjects(ids: [editor.selection.activeObjectID ?? wearer])], label: label))
+            if let message = made.newBones.message { editor.reportTransientError(message) }
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 

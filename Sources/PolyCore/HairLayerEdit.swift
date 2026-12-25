@@ -130,12 +130,12 @@ public extension DocumentSnapshot {
     }
 
     /// Gives a figure drawn hair, or exchanges the hair it has, in one undo step.
-    func drawnHairCommand(_ cut: LayeredCut, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
+    func drawnHairCommand(_ cut: LayeredCut, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int, newBones: NewHairBones) {
         try hairCommand(drawnStyle(cut, on: wearer, from: old.flatMap { objects[$0]?.hair }), on: wearer, replacing: old, objectID: objectID)
     }
 
     /// Changes, adds or removes layers of drawn hair, in one undo step.
-    func hairLayerCommand(_ hair: ObjectID, _ edits: [HairLayerEdit]) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
+    func hairLayerCommand(_ hair: ObjectID, _ edits: [HairLayerEdit]) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int, newBones: NewHairBones) {
         guard let style = objects[hair]?.hair, let wearer = wearer(ofHair: hair) else { throw PolyCoreError.invalidOperation("Choose hair that a character wears.") }
         return try hairCommand(style.applying(edits), on: wearer, replacing: hair)
     }
