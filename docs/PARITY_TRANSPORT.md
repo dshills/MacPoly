@@ -22,6 +22,15 @@ The first sum separates visible primary lighting from later bounces. The second 
 
 Position is in world meters. Single-hit ObjectID and MaterialID retain the first sample's unsigned bits through float-buffer transport. Background and absent material are zero. The film writer emits integer channels. Object IDs refer to the evaluated pick table, and material IDs follow the one-based sorted material UUIDs. These IDs are local to the frame.
 
+## Bright skies
+
+A sun in a sky picture covers a few points and gives a large part of the light. A ray that leaves a surface at random seldom meets it, and each meeting leaves a bright speck. So the Metal path tracer looks through the sky picture once and notes where it is brighter than its average (`SkyAim.swift`). Matte and shiny bounces then aim a part of their rays there. Each ray is weighed by the chance of both ways of choosing it, so the expected brightness is the same. No extra shadow rays are sent.
+
+* It works for drawn skies and for loaded HDR pictures, wherever at least 5 percent of the light comes from parts more than four times as bright as the average. Other skies use the kernel without this code and give the same pixels as before.
+* The grain of a picture under a bright sky is a different one than before, in older projects too.
+* Clear coats, glass, skin below its surface, and smoke still meet the sun by chance. So does the processor tracer.
+* Light that comes in by a bounce is still limited per ray, as before. Where that limit cut off a hit on the sun, a picture can become slightly brighter, closer to the true value.
+
 ## Tiled rendering
 
 ```sh
