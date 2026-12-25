@@ -664,6 +664,34 @@ export interface RigLockBoneFields {
   locked: boolean;
 }
 
+/** The fields of rig.getWeights. */
+export interface RigGetWeightsFields {
+  id: string;
+}
+
+/** What rig.getWeights returns. */
+export interface RigGetWeightsResult {
+  skeletonID: string;
+  bones: string[];
+  joints: Uint32Array;
+  weights: Float32Array;
+}
+
+/** The fields of rig.setWeights. */
+export interface RigSetWeightsFields {
+  id: string;
+  skeletonID: string;
+  bones: readonly string[];
+  joints: Uint32Array;
+  weights: Float32Array;
+  indices?: Uint32Array;
+}
+
+/** What rig.setWeights returns. */
+export interface RigSetWeightsResult {
+  changed: number;
+}
+
 /** The fields of rig.parentBone. */
 export interface RigParentBoneFields {
   skeletonID: string;
@@ -806,6 +834,20 @@ export interface CharacterBlinkFields {
 export interface CharacterBlinkResult {
   id: string;
   enabled: boolean;
+}
+
+/** The fields of character.ruffle. */
+export interface CharacterRuffleFields {
+  id: string;
+  skeletonID: string;
+  place?: "waist" | "neck" | "wrists";
+  settings?: object;
+}
+
+/** What character.ruffle returns. */
+export interface CharacterRuffleResult {
+  id: string;
+  triangles: number;
 }
 
 /** The fields of character.dress. */
@@ -2077,6 +2119,21 @@ export class Commands extends Session {
     await this.command("rig.lockBone", fields);
   }
 
+  /** Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. */
+  async rigGetWeights(fields: RigGetWeightsFields): Promise<RigGetWeightsResult> {
+    const result = await this.command("rig.getWeights", fields);
+    return {
+      ...result,
+      joints: decode(result.joints, "u32"),
+      weights: decode(result.weights, "f32"),
+    } as unknown as RigGetWeightsResult;
+  }
+
+  /** Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
+  async rigSetWeights(fields: RigSetWeightsFields): Promise<RigSetWeightsResult> {
+    return (await this.command("rig.setWeights", fields)) as unknown as RigSetWeightsResult;
+  }
+
   /** Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */
   async rigParentBone(fields: RigParentBoneFields): Promise<void> {
     await this.command("rig.parentBone", fields);
@@ -2125,6 +2182,11 @@ export class Commands extends Session {
   /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
   async characterBlink(fields: CharacterBlinkFields): Promise<CharacterBlinkResult> {
     return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
+  }
+
+  /** Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. */
+  async characterRuffle(fields: CharacterRuffleFields): Promise<CharacterRuffleResult> {
+    return (await this.command("character.ruffle", fields)) as unknown as CharacterRuffleResult;
   }
 
   /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */

@@ -140,6 +140,10 @@ public:
     void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
     /// Protects the weights of a bone from changes, or frees them.
     void rig_lock_bone(mp_rig_lock_bone_fields fields) const { mp_cmd_rig_lock_bone(raw, fields); check(raw); }
+    /// Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+    mp_rig_get_weights_result rig_get_weights(mp_rig_get_weights_fields fields) const { auto result = mp_cmd_rig_get_weights(raw, fields); check(raw); return result; }
+    /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+    mp_rig_set_weights_result rig_set_weights(mp_rig_set_weights_fields fields) const { auto result = mp_cmd_rig_set_weights(raw, fields); check(raw); return result; }
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
     void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
     /// Copies a bone and those below it to the other side.
@@ -160,6 +164,8 @@ public:
     mp_character_face_result character_face(mp_character_face_fields fields) const { auto result = mp_cmd_character_face(raw, fields); check(raw); return result; }
     /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
     mp_character_blink_result character_blink(mp_character_blink_fields fields) const { auto result = mp_cmd_character_blink(raw, fields); check(raw); return result; }
+    /// Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones.
+    mp_character_ruffle_result character_ruffle(mp_character_ruffle_fields fields) const { auto result = mp_cmd_character_ruffle(raw, fields); check(raw); return result; }
     /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
     mp_character_dress_result character_dress(mp_character_dress_fields fields) const { auto result = mp_cmd_character_dress(raw, fields); check(raw); return result; }
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.

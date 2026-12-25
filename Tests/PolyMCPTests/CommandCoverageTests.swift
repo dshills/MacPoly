@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment, setFigure
+        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment, setFigure, setRuffle
         case setParticles, setForceField, shatter, setShatterStrength, setShatterMass
         case changeAttachments
         case requireRevision, batch
@@ -89,6 +89,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setHairStyle: .setHairStyle
             case .setGarment: .setGarment
             case .setFigure: .setFigure
+            case .setRuffle: .setRuffle
             case .reparentCollection: .reparentCollection
             case .renameCollection: .renameCollection
             case .setCollectionFlags: .setCollectionFlags
@@ -190,6 +191,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setHairStyle: .shared("character.hair")
             case .setGarment: .shared("character.dress")
             case .setFigure: .shared("character.face")
+            case .setRuffle: .shared("character.ruffle")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")
@@ -244,7 +246,7 @@ final class CommandCoverageTests: XCTestCase {
             case .updateSkeleton: .shared("rig.lockBone")
             case .deleteSkeleton: .shared("rig.remove")
             case .removeIKConstraint: .shared("rig.removeIK")
-            case .bindMeshToSkeleton: .toolOnly("rig_shape_weights")
+            case .bindMeshToSkeleton: .shared("rig.setWeights")
             case .poseJoint: .toolOnly("rig_pose_joint")
             case .setIKConstraint: .toolOnly("rig_add_ik")
             case .addShapeKey: .toolOnly("shape_key_add")
@@ -280,7 +282,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Vertex groups add one, 41: `group_edit` makes them and sets their weights.
     /// Shape keys add three: `shape_key_edit` manages, mirrors, blends and removes them, which closes a gap, and `face_slider_edit` sets the sliders.
     /// Realistic surfaces add one, 45: `configure_post_process` turns them on and off, one setting for the whole scene.
-    private let mayNeedATool = 45
+    /// Exact weights take one away, 44: `rig.setWeights` lets scripts bind a mesh.
+    private let mayNeedATool = 44
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

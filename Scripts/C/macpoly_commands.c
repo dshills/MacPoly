@@ -758,6 +758,36 @@ void mp_cmd_rig_lock_bone(mp_scene *scene, mp_rig_lock_bone_fields fields) {
     mp_command(scene, "rig.lockBone", mp_end(&w));
 }
 
+mp_rig_get_weights_result mp_cmd_rig_get_weights(mp_scene *scene, mp_rig_get_weights_fields fields) {
+    mp_rig_get_weights_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    const mp_json *reply = mp_command(scene, "rig.getWeights", mp_end(&w));
+    if (!reply) return result;
+    result.skeleton_id = mp_text(mp_get(reply, "skeletonID"));
+    result.bones = mp_take_texts(scene, mp_get(reply, "bones"));
+    result.joints.items = mp_take_buffer(scene, mp_get(reply, "joints"), sizeof(uint32_t), &result.joints.count);
+    result.weights.items = mp_take_buffer(scene, mp_get(reply, "weights"), sizeof(float), &result.weights.count);
+    return result;
+}
+
+mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_weights_fields fields) {
+    mp_rig_set_weights_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_texts(&w, "bones", fields.bones, true);
+    mp_put_buffer(&w, "joints", fields.joints.items, fields.joints.count * sizeof(uint32_t), true);
+    mp_put_buffer(&w, "weights", fields.weights.items, fields.weights.count * sizeof(float), true);
+    mp_put_buffer(&w, "indices", fields.indices.items, fields.indices.count * sizeof(uint32_t), false);
+    const mp_json *reply = mp_command(scene, "rig.setWeights", mp_end(&w));
+    if (!reply) return result;
+    result.changed = (long)mp_value(mp_get(reply, "changed"));
+    return result;
+}
+
 void mp_cmd_rig_parent_bone(mp_scene *scene, mp_rig_parent_bone_fields fields) {
     if (mp_failed(scene)) return;
     mp_writer w = mp_begin(scene);
@@ -914,6 +944,21 @@ mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_b
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
     result.enabled = mp_get(reply, "enabled") && mp_get(reply, "enabled")->flag;
+    return result;
+}
+
+mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields) {
+    mp_character_ruffle_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "character.ruffle", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
     return result;
 }
 

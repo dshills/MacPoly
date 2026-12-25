@@ -1267,6 +1267,32 @@ typedef struct {
 void mp_cmd_rig_lock_bone(mp_scene *scene, mp_rig_lock_bone_fields fields);
 
 typedef struct {
+    const char *id;
+} mp_rig_get_weights_fields;
+typedef struct {
+    const char *skeleton_id;
+    mp_texts bones;
+    mp_uints joints;
+    mp_floats weights;
+} mp_rig_get_weights_result;
+/* Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. */
+mp_rig_get_weights_result mp_cmd_rig_get_weights(mp_scene *scene, mp_rig_get_weights_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    mp_texts bones;
+    mp_uints joints;
+    mp_floats weights;
+    mp_uints indices; /* optional */
+} mp_rig_set_weights_fields;
+typedef struct {
+    long changed;
+} mp_rig_set_weights_result;
+/* Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
+mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_weights_fields fields);
+
+typedef struct {
     const char *skeleton_id;
     const char *bone_id;
     const char *parent_bone_id; /* optional */
@@ -1409,6 +1435,19 @@ typedef struct {
 } mp_character_blink_result;
 /* Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
 mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *place; /* waist, neck, wrists, optional */
+    const char *settings; /* JSON, optional */
+} mp_character_ruffle_fields;
+typedef struct {
+    const char *id;
+    long triangles;
+} mp_character_ruffle_result;
+/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. */
+mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields);
 
 typedef struct {
     const char *skeleton_id;

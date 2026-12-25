@@ -224,6 +224,10 @@ public enum ScriptingAPI {
               returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
         .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
         .init("rig.lockBone", .edit, "Protects the weights of a bone from changes, or frees them.", "skeletonID:id! boneID:id! locked:flag!"),
+        .init("rig.getWeights", .read, "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.", "id:id!",
+              returns: "skeletonID:id! bones:ids! joints:u32! weights:f32x4!"),
+        .init("rig.setWeights", .edit, "Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.",
+              "id:id! skeletonID:id! bones:ids! joints:u32! weights:f32x4! indices:u32", returns: "changed:integer!"),
         .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
               "skeletonID:id! boneID:id! parentBoneID:id"),
         .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
@@ -250,6 +254,8 @@ public enum ScriptingAPI {
               "id:id! preset:" + choice(FaceShape.Preset.self) + " settings:settings look:" + choice(FaceLook.self) + " amount:number reset:flag", returns: "id:id! look:text! settings:record!"),
         .init("character.blink", .edit, "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.",
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
+        .init("character.ruffle", .edit, "Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones.",
+              "id:id! skeletonID:id! place:" + choice(Ruffle.Place.self) + " settings:settings", returns: "id:id! triangles:integer!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
                   + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.",
               "skeletonID:id! outfit:" + choice(Outfit.self) + " pieces:texts takeOff:texts looseness:number length:number sleeves:number color:color trim:color triangles:integer replace:flag",
@@ -475,7 +481,7 @@ public enum ScriptingAPI {
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
-        "f32x4": "Base64 of little-endian 32-bit floats, four for each corner.",
+        "f32x4": "Base64 of little-endian 32-bit floats, four for each corner, or for each point in weights.",
         "u32": "Base64 of little-endian 32-bit unsigned integers.",
         "u32x2": "Base64 of little-endian 32-bit unsigned integers, two for each edge."
     ]

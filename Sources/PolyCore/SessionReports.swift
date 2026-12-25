@@ -329,6 +329,7 @@ private extension DocumentCommand {
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle: return "Edit Hair"
+        case .setRuffle: return "Edit Ruffle"
         case .setGarment: return "Edit Clothes"
         case .setFigure: return "Shape Face"
         case .setSurfaceWear: return "Wear and Dirt"
