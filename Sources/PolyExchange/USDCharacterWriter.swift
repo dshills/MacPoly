@@ -15,12 +15,14 @@ struct USDCharacters {
         let points: [SIMD3<Double>]
         /// The point of the mesh behind each of `points`.
         let sources: [UInt64]
-        /// Three per triangle, as places in `points`.
-        let triangles: [Int]
-        /// One per triangle corner.
+        /// Corners of each face. All have three, unless the program that opens the file smooths the mesh.
+        let sizes: [Int]
+        /// The corners of all faces, as places in `points`.
+        let corners: [Int]
+        /// One per corner, or none for a mesh that is smoothed later.
         let normals: [SIMD3<Float>]
         let maps: [SIMD2<Float>]
-        /// First triangle, number of triangles and the material of each part.
+        /// First face, number of faces and the material of each part.
         let parts: [(first: Int, count: Int, material: MaterialID?)]
         /// `influences` per point.
         let joints: [Int]
@@ -29,6 +31,9 @@ struct USDCharacters {
         let bind: simd_double4x4
         let isDual: Bool
         let isDoubleSided: Bool
+        let smoothing: USDSmoothing?
+        /// Pairs of `points`.
+        let creases: [Int]
         var shapes: [Shape]
     }
 
@@ -106,8 +111,15 @@ struct USDCharacters {
         guard !figureIDs.isEmpty || !faces.isEmpty else { return }
         let faces = faces.subtracting(figureIDs), ids = figureIDs.union(faces)
         let scene = source.deliveringShapeKeys().bakingRiggedSculpts()
+        // Subdivision comes after the bones here and in USD, so the file can hold the coarse mesh with its bones.
+        var smoothings = [ObjectID: USDSmoothing](), coarse = scene
+        for id in ids {
+            guard let data = scene.objects[id]?.kind.meshData, let taken = USDSmoothing.taken(from: data) else { continue }
+            smoothings[id] = taken.smoothing
+            coarse.objects[id]?.kind = .mesh(taken.coarse)
+        }
         // The undeformed meshes. Modifiers work on them, as in glTF.
-        var still = scene
+        var still = coarse
         still.renderSettings.activeClipID = nil
         still.propertyAnimation = nil
         for id in ids {
@@ -134,7 +146,7 @@ struct USDCharacters {
         var tokens = [SkeletonID: Set<String>](), reworked = [String]()
         for id in scene.objectOrder where ids.contains(id) && refused[id] == nil {
             try Task.checkCancellation()
-            guard let object = scene.objects[id], let data = object.kind.meshData else { continue }
+            guard let object = coarse.objects[id], let data = object.kind.meshData else { continue }
             let isFace = faces.contains(id), rigID = isFace ? SkeletonID(rawValue: id.rawValue) : data.skinBinding?.skeletonID
             if isFace, let rigID { rigs[rigID] = Rig(id: rigID, name: object.name, paths: ["Root"], joints: [], bind: [matrix_identity_double4x4], isStandIn: true) }
             guard let rig = rigID.flatMap({ rigs[$0] }) else { continue }
@@ -147,7 +159,7 @@ struct USDCharacters {
                 continue
             }
             do {
-                figures[id] = try figure(object, data, rig: rig, mesh: mesh, instance: instance, base: scene.meshes[data.meshID], world: world, scene: scene, tokens: &tokens[rig.id, default: []])
+                figures[id] = try figure(object, data, rig: rig, mesh: mesh, instance: instance, base: scene.meshes[data.meshID], world: world, smoothing: smoothings[id], scene: scene, tokens: &tokens[rig.id, default: []])
                 if data.modifiers.contains(where: \.enabled) { reworked.append(object.name) }
             } catch let error as Obstacle { refused[id] = error }
         }
@@ -157,11 +169,16 @@ struct USDCharacters {
         for id in stuck where !moving.contains(id) { refused[id] = nil }
         for id in faces where figures[id]?.shapes.allSatisfy({ shape in shape.values.allSatisfy { $0 == shape.values.first } }) == true { figures[id] = nil }
         rigs = rigs.filter { rig in figures.values.contains { $0.rig == rig.key } }
-        if live == nil { try keepOnlyExact(scene, worlds: start.worlds, evaluator: evaluator) }
+        if live == nil { try keepOnlyExact(coarse, worlds: start.worlds, evaluator: evaluator) }
         reworked.removeAll { name in !figures.keys.contains { scene.objects[$0]?.name == name } }
         if live != nil, !reworked.isEmpty {
             losses.append(.init(code: .animation, message: "Modifiers on characters are worked out on the undeformed mesh, as in glTF, and then follow the bones. Bends may differ a little.",
                                 affectedEntities: reworked.sorted()))
+        }
+        let smoothed = figures.values.filter { $0.smoothing != nil }.compactMap { scene.objects[$0.object]?.name }.sorted()
+        if !smoothed.isEmpty {
+            losses.append(.init(code: .animation, message: "These are written as coarse meshes that keep their bones and shape keys. The program that opens the file smooths them, by the same rules as MacPoly (Catmull-Clark). Some programs show only the coarse mesh. If yours does, apply the Subdivide modifier before you bind the mesh.",
+                                affectedEntities: smoothed))
         }
         let talking = faces.filter { figures[$0] != nil }
         if !talking.isEmpty { notes.append("Moving shape keys are written for \(talking.compactMap { scene.objects[$0]?.name }.sorted().joined(separator: ", ")).") }
@@ -203,12 +220,13 @@ struct USDCharacters {
         }
     }
 
-    private func figure(_ object: SceneObject, _ whole: MeshObjectData, rig: Rig, mesh: EvaluatedRenderMesh, instance: RenderInstance, base: MeshHandle?, world: simd_double4x4,
+    private func figure(_ object: SceneObject, _ whole: MeshObjectData, rig: Rig, mesh: EvaluatedRenderMesh, instance: RenderInstance, base: MeshHandle?, world: simd_double4x4, smoothing: USDSmoothing?,
                         scene: DocumentSnapshot, tokens: inout Set<String>) throws -> Figure {
         // Nothing is lost when the shape is written frame by frame, so nothing needs to be worked out on the undeformed mesh.
         if rig.isStandIn, whole.geometryGraph != nil || whole.modifiers.contains(where: \.enabled) {
             throw Obstacle(cause: "modifiers or nodes work on its finished shape", remedy: "apply them")
         }
+        if smoothing != nil, let obstacle = USDSmoothing.obstacle(mesh.meshHandle) { throw obstacle }
         let handle = mesh.meshHandle, display = mesh.displayMesh, data = whole.leavingOutHiddenPoints(of: base, shown: handle)
         var skin: (binding: MeshSkinBinding, skeleton: SkeletonResource)?
         if !rig.isStandIn {
@@ -221,27 +239,51 @@ struct USDCharacters {
             skin = (binding, skeleton)
         }
         var place = [UInt64: Int](), points = [SIMD3<Double>](), ids = [UInt64]()
-        for vertex in display.vertices where place[vertex.vertexID] == nil {
-            place[vertex.vertexID] = points.count
-            ids.append(vertex.vertexID)
-            points.append(SIMD3(Double(vertex.position.x), Double(vertex.position.y), Double(vertex.position.z)))
+        var sizes = [Int](), corners = [Int](), normals = [SIMD3<Float>](), maps = [SIMD2<Float>](), parts = [(first: Int, count: Int, material: MaterialID?)](), creases = [Int]()
+        func material(_ slot: Int) -> MaterialID? { instance.materialSlots.indices.contains(slot) ? instance.materialSlots[slot] : nil }
+        if smoothing != nil {
+            // Smoothing needs the faces as they are. Triangles would give another surface.
+            withExtendedLifetime(handle) {
+                let own = Dictionary(uniqueKeysWithValues: handle.vertices.map { ($0.id, SIMD3(pgVec3d: $0.position)) }), loops = handle.corners
+                for (slot, faces) in Dictionary(grouping: handle.faces, by: \.materialSlot).sorted(by: { $0.key < $1.key }) {
+                    parts.append((sizes.count, faces.count, material(Int(slot))))
+                    for face in faces {
+                        sizes.append(Int(face.cornerCount))
+                        for corner in loops[Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount)] {
+                            if place[corner.vertexID] == nil {
+                                place[corner.vertexID] = points.count
+                                ids.append(corner.vertexID)
+                                points.append(own[corner.vertexID] ?? SIMD3(repeating: .nan))
+                            }
+                            corners.append(place[corner.vertexID] ?? 0)
+                            maps.append(SIMD2(corner.uv.x, 1 - corner.uv.y))
+                        }
+                    }
+                }
+            }
+            creases = USDSmoothing.creases(handle, place: place)
+        } else {
+            let vertices = display.vertices, indices = display.indices
+            for vertex in vertices where place[vertex.vertexID] == nil {
+                place[vertex.vertexID] = points.count
+                ids.append(vertex.vertexID)
+                points.append(SIMD3(Double(vertex.position.x), Double(vertex.position.y), Double(vertex.position.z)))
+            }
+            var ranges = display.submeshes.filter { $0.indexCount > 0 }.map { (slot: Int($0.materialSlot), start: Int($0.indexOffset), count: Int($0.indexCount)) }
+            if ranges.isEmpty { ranges = [(0, 0, display.indexCount)] }
+            corners.reserveCapacity(display.indexCount)
+            for range in ranges {
+                parts.append((corners.count / 3, range.count / 3, material(range.slot)))
+                for i in range.start..<range.start + range.count {
+                    let corner = vertices[Int(indices[i])]
+                    corners.append(place[corner.vertexID] ?? 0)
+                    normals.append(SIMD3(corner.normal.x, corner.normal.y, corner.normal.z))
+                    maps.append(SIMD2(corner.uv.x, 1 - corner.uv.y))
+                }
+            }
+            sizes = .init(repeating: 3, count: corners.count / 3)
         }
         guard points.allSatisfy(\.isFinite) else { throw Obstacle(cause: "it has points without a place", remedy: "repair the mesh") }
-
-        let vertices = display.vertices, indices = display.indices
-        var ranges = display.submeshes.filter { $0.indexCount > 0 }.map { (slot: Int($0.materialSlot), start: Int($0.indexOffset), count: Int($0.indexCount)) }
-        if ranges.isEmpty { ranges = [(0, 0, display.indexCount)] }
-        var triangles = [Int](), normals = [SIMD3<Float>](), maps = [SIMD2<Float>](), parts = [(first: Int, count: Int, material: MaterialID?)]()
-        triangles.reserveCapacity(display.indexCount)
-        for range in ranges {
-            parts.append((triangles.count / 3, range.count / 3, instance.materialSlots.indices.contains(range.slot) ? instance.materialSlots[range.slot] : nil))
-            for i in range.start..<range.start + range.count {
-                let corner = vertices[Int(indices[i])]
-                triangles.append(place[corner.vertexID] ?? 0)
-                normals.append(SIMD3(corner.normal.x, corner.normal.y, corner.normal.z))
-                maps.append(SIMD2(corner.uv.x, 1 - corner.uv.y))
-            }
-        }
 
         let slots = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, $0) })
         var joints = [Int](), weights = [Float]()
@@ -269,9 +311,9 @@ struct USDCharacters {
             let name = key.name.hasPrefix("Subset_") ? "Shape_" + key.name : key.name
             shapes.append(Shape(key: key.id, token: USDExporter.uniqueUSDIdentifier(name, used: &tokens, fallback: "Shape"), points: moved.map(\.0), offsets: moved.map(\.1)))
         }
-        return Figure(object: object.id, rig: rig.id, points: points, sources: ids, triangles: triangles, normals: normals, maps: maps, parts: parts, joints: joints, weights: weights,
+        return Figure(object: object.id, rig: rig.id, points: points, sources: ids, sizes: sizes, corners: corners, normals: normals, maps: maps, parts: parts, joints: joints, weights: weights,
                       influences: skin == nil ? 1 : 4, bind: rig.isStandIn ? matrix_identity_double4x4 : world, isDual: skin?.binding.useDualQuaternion ?? false,
-                      isDoubleSided: instance.materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0]?.doubleSided } ?? false, shapes: shapes)
+                      isDoubleSided: instance.materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0]?.doubleSided } ?? false, smoothing: smoothing, creases: creases, shapes: shapes)
     }
 
     /// Solves every frame the way FBX and glTF do, so that goals, held feet, followed bones and carried armatures become plain motion of the bones.
@@ -468,14 +510,19 @@ struct USDCharacters {
         lines.append("\(inner)prepend apiSchemas = [\"MaterialBindingAPI\", \"SkelBindingAPI\"]")
         lines.append("\(indent))")
         lines.append("\(indent){")
-        lines.append("\(inner)uniform token subdivisionScheme = \"none\"")
+        if let smoothing = figure.smoothing { smoothing.write(creases: figure.creases, indent: inner, into: &lines) } else {
+            lines.append("\(inner)uniform token subdivisionScheme = \"none\"")
+        }
         lines.append("\(inner)uniform bool doubleSided = \(figure.isDoubleSided ? "1" : "0")")
-        lines.append("\(inner)int[] faceVertexCounts = [\(USDText.list(count: figure.triangles.count / 3) { _, text in text.integer(3) })]")
-        lines.append("\(inner)int[] faceVertexIndices = [\(USDText.list(count: figure.triangles.count) { i, text in text.integer(figure.triangles[i]) })]")
+        lines.append("\(inner)int[] faceVertexCounts = [\(USDText.list(count: figure.sizes.count) { i, text in text.integer(figure.sizes[i]) })]")
+        lines.append("\(inner)int[] faceVertexIndices = [\(USDText.list(count: figure.corners.count) { i, text in text.integer(figure.corners[i]) })]")
         lines.append("\(inner)point3f[] points = [\(figure.points.map(Self.triple).joined(separator: ", "))]")
-        lines.append("\(inner)normal3f[] normals = [\(USDText.list(count: figure.normals.count) { i, text in let n = figure.normals[i]; text.tuple(n.x, n.y, n.z) })] (")
-        lines.append("\(inner)    interpolation = \"faceVarying\"")
-        lines.append("\(inner))")
+        // A mesh that is smoothed later must not have normals, or its shading stays coarse.
+        if figure.smoothing == nil {
+            lines.append("\(inner)normal3f[] normals = [\(USDText.list(count: figure.normals.count) { i, text in let n = figure.normals[i]; text.tuple(n.x, n.y, n.z) })] (")
+            lines.append("\(inner)    interpolation = \"faceVarying\"")
+            lines.append("\(inner))")
+        }
         lines.append("\(inner)texCoord2f[] primvars:st = [\(USDText.list(count: figure.maps.count) { i, text in text.tuple(figure.maps[i].x, figure.maps[i].y) })] (")
         lines.append("\(inner)    interpolation = \"faceVarying\"")
         lines.append("\(inner))")

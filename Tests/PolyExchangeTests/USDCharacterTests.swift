@@ -336,12 +336,24 @@ final class USDCharacterTests: XCTestCase {
 
     // MARK: - What a skeleton cannot carry
 
-    /// Subdividing makes points that follow no bone, so the finished shape is written for each frame.
-    func testSubdividedCharactersMoveWithoutASkeleton() throws {
+    /// The chain with other modifiers on its mesh.
+    private func chain(_ kinds: [ModifierKind], creased: Float? = nil) throws -> (doc: DocumentSnapshot, id: ObjectID) {
         var (doc, id) = try chain(sizes: [(0, [1, 1, 1])])
-        doc.objects[id]?.kind = try { guard case .mesh(var data)? = doc.objects[id]?.kind else { throw XCTSkip("No mesh") }
-            data.modifiers = [ModifierSpec(name: "Smooth", kind: .subdivide(levels: 1, viewportLevels: 1, preserveBoundaries: true))]
-            return .mesh(data) }()
+        guard case .mesh(var data)? = doc.objects[id]?.kind else { throw ExchangeError.invalidInput("No mesh") }
+        data.modifiers = kinds.map { ModifierSpec(kind: $0) }
+        doc.objects[id]?.kind = .mesh(data)
+        if let creased, let mesh = doc.meshes[data.meshID] {
+            let edges = mesh.edges.prefix(4).map(\.id)
+            doc.meshes[data.meshID] = try mesh.settingCreases(edgeIDs: edges, weights: edges.map { _ in creased })
+        }
+        return (doc, id)
+    }
+
+    private func smooth(_ levels: Int = 2, pins: Bool = false) -> ModifierKind { .subdivide(levels: levels, viewportLevels: 1, preserveBoundaries: true, pinBoundaryCorners: pins) }
+
+    /// Solidify makes points that follow no bone, so the finished shape is written for each frame.
+    func testCharactersWithNewPointsMoveWithoutASkeleton() throws {
+        let made = try chain([.solidify(thickness: 0.02, offset: 1, createRim: true)]), doc = made.doc, id = made.id
         for selected in [nil, Set([id])] {
             let report = USDExporter.preflightUSDExport(snapshot: doc, options: .init(selectedObjectIDs: selected))
             XCTAssertEqual(report.errors.map(\.message), [])
@@ -351,18 +363,132 @@ final class USDCharacterTests: XCTestCase {
         }
         // The same words reach the app, tools and scripts, which all ask here.
         XCTAssertTrue(ExchangeRegistry.preflight(.usdz, snapshot: doc).losses.contains { $0.message.contains("‘Tower’") && $0.message.contains("follow no bone") })
-        let made = try text(doc)
-        XCTAssertTrue(made.contains("points.timeSamples"))
+        try assertFinishedShapes(doc, "solidify")
+    }
+
+    private func assertFinishedShapes(_ doc: DocumentSnapshot, _ note: String, line: UInt = #line) throws {
+        let made = try text(doc, line: line)
+        XCTAssertTrue(made.contains("points.timeSamples"), note, line: line)
+        XCTAssertFalse(made.contains("catmullClark"), note, line: line)
         let file = try USDImporter.importUSD(data: Data(made.utf8)).snapshot, clip = try XCTUnwrap(doc.clips.values.first), copy = try XCTUnwrap(file.clips.values.first)
-        for frame in [0, 6, 13, 24] { same(try points(doc, "Tower", clip: clip, frame: frame, isRead: false), try points(file, "Tower", clip: copy, frame: frame, isRead: true), close, "subdivided at \(frame)") }
+        for frame in [0, 6, 13, 24] { same(try points(doc, "Tower", clip: clip, frame: frame, isRead: false), try points(file, "Tower", clip: copy, frame: frame, isRead: true), close, "\(note) at \(frame)", line: line) }
+    }
+
+    // MARK: - Smoothing by the other program
+
+    func testSubdividedCharactersKeepTheirBones() throws {
+        for pins in [false, true] { for creased in [nil, Float(1)] {
+            let (doc, id) = try chain([smooth(pins: pins)], creased: creased), made = try text(doc), note = "corners \(pins), creases \(creased ?? 0)"
+            XCTAssertTrue(made.contains("subdivisionScheme = \"catmullClark\"") && made.contains("interpolateBoundary = \"\(pins ? "edgeAndCorner" : "edgeOnly")\""), note)
+            XCTAssertTrue(made.contains("def Skeleton ") && !made.contains("points.timeSamples") && !made.contains("normal3f[]"), note)
+            XCTAssertTrue(made.contains("faceVertexCounts = [4, 4, 4, 4, 4, 4]"), "The faces stay as they are. \(note)")
+            XCTAssertEqual(made.contains("creaseSharpnesses = [10, 10, 10, 10]"), creased != nil, note)
+            let loss = try XCTUnwrap(USDExporter.preflightUSDExport(snapshot: doc).losses.first { $0.message.contains("Catmull-Clark") }, note)
+            XCTAssertEqual(loss.affectedEntities, ["Tower"])
+            XCTAssertTrue(loss.message.contains("Some programs show only the coarse mesh"), loss.message)
+
+            // Smoothed here by the same number of levels, the file gives the same points in every frame.
+            var file = try USDImporter.importUSD(data: Data(made.utf8)).snapshot
+            let copy = try XCTUnwrap(file.objects.values.first { $0.kind.meshData?.skinBinding != nil })
+            guard case .mesh(var data) = copy.kind else { return XCTFail(note) }
+            XCTAssertEqual(data.modifiers.count, 1, note)
+            data.modifiers = [ModifierSpec(kind: smooth(pins: pins))]
+            file.objects[copy.id]?.kind = .mesh(data)
+            // The importer leaves creases out and says so, so they are set again for this comparison.
+            if creased != nil, let mesh = file.meshes[data.meshID], let own = doc.objects[id]?.kind.meshData.flatMap({ doc.meshes[$0.meshID] }) {
+                func place(_ mesh: MeshHandle, _ id: UInt64) -> V { mesh.vertices.first { $0.id == id }.map { V($0.position.x, $0.position.y, $0.position.z) } ?? V(repeating: .nan) }
+                let sharp = own.edges.prefix(4).map { [place(own, $0.v0), place(own, $0.v1)] }
+                let world = file.worldMatrix(objectID: copy.id), home = doc.worldMatrix(objectID: id)
+                let edges = mesh.edges.filter { edge in
+                    let ends = [place(mesh, edge.v0), place(mesh, edge.v1)].map(world.transformPoint)
+                    return sharp.contains { pair in let there = pair.map(home.transformPoint); return (0..<2).allSatisfy { i in ends.contains { simd_distance($0, there[i]) < 1e-3 } } }
+                }.map(\.id)
+                XCTAssertEqual(edges.count, 4, note)
+                file.meshes[data.meshID] = try mesh.settingCreases(edgeIDs: edges, weights: edges.map { _ in 1 })
+            }
+            let clip = try XCTUnwrap(doc.clips.values.first), motion = try XCTUnwrap(file.clips.values.first)
+            for frame in [0, 6, 13, 24] { same(try points(doc, "Tower", clip: clip, frame: frame, isRead: false), try points(file, copy.name, clip: motion, frame: frame, isRead: true), close, "\(note) at \(frame)") }
+            try withFile("usda") { url in
+                try Data(made.utf8).write(to: url)
+                let check = try tool("usdchecker", [url.path])
+                XCTAssertEqual(check.code, 0, "\(note): \(check.text.prefix(800))")
+            }
+        } }
+    }
+
+    /// The same smoothing written down by hand: the rules of Catmull and Clark for a cube, with and without a sharp ring.
+    func testOurSmoothingFollowsThePublishedRules() throws {
+        let cube = MeshHandle.cube(size: [2, 2, 2]), soft = try cube.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+        func has(_ mesh: MeshHandle, _ p: V) -> Bool { withExtendedLifetime(mesh) { mesh.vertices.contains { simd_distance(V($0.position.x, $0.position.y, $0.position.z), p) < 1e-9 } } }
+        // Face point: the middle. Edge point: the mean of two ends (1, 1) and two face points (1, 0), (0, 1). Corner: (F + 2R) / 3 with F = 1/3 and R = 2/3.
+        XCTAssertTrue(has(soft, [1, 0, 0]) && has(soft, [0.75, 0.75, 0]) && has(soft, V(repeating: 5.0 / 9)))
+        let top = cube.edges.filter { edge in [edge.v0, edge.v1].allSatisfy { id in cube.vertices.first { $0.id == id }!.position.y > 0 } }.map(\.id)
+        XCTAssertEqual(top.count, 4)
+        let ring = try cube.settingCreases(edgeIDs: top, weights: [1, 1, 1, 1]).applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+        // A sharp edge keeps its middle, and a point between two sharp edges becomes 3/4 of itself and 1/8 of each neighbor.
+        XCTAssertTrue(has(ring, [1, 1, 0]) && has(ring, [0.75, 1, 0.75]))
+    }
+
+    func testOtherSmoothingIsWrittenFrameByFrame() throws {
+        // A part crease gets softer with each level in USD. A twist after smoothing cannot be carried by the coarse mesh.
+        let part = try chain([smooth()], creased: 0.5).doc
+        XCTAssertTrue(USDExporter.preflightUSDExport(snapshot: part).losses.contains { $0.message.contains("part crease") && $0.message.contains("set these creases to 0 or 1") })
+        try assertFinishedShapes(part, "part crease")
+        let after = try chain([smooth(), .simpleDeform(mode: .twist, axis: .y, angleDegrees: 40, factor: 0)]).doc
+        try assertFinishedShapes(after, "twist after smoothing")
+    }
+
+    // MARK: - Characters without a clip
+
+    /// The points of the file as it opens, against the plain geometry of a single pose, which is what USD held before.
+    private func assertSamePose(_ doc: DocumentSnapshot, _ name: String, line: UInt = #line) throws {
+        XCTAssertTrue(doc.clips.isEmpty, line: line)
+        func shown(_ made: String) throws -> [V] {
+            let file = try USDImporter.importUSD(data: Data(made.utf8)).snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: file, clipID: file.renderSettings.activeClipID, frame: 0, quality: .full)
+            let instance = try XCTUnwrap(packet.instances.first { $0.name == name }), mesh = try XCTUnwrap(packet.meshes[instance.contentKey]).displayMesh
+            return withExtendedLifetime(mesh) { mesh.vertices.map { instance.worldMatrix.transformPoint(V(Double($0.position.x), Double($0.position.y), Double($0.position.z))) } }
+        }
+        let bones = try text(doc, line: line), plain = try USDExporter.exportUSDA(snapshot: doc, options: options(doc, frame: 0, line: line)).usdaString
+        XCTAssertTrue(bones.contains("def Skeleton ") && !bones.contains("timeSamples"), line: line)
+        XCTAssertFalse(plain.contains("Skel"), line: line)
+        same(try shown(bones), try shown(plain), close, name, line: line)
+    }
+
+    func testACharacterWithoutAClipKeepsItsBonesAndItsPose() throws {
+        var (doc, _, rigID, _) = try hero([.walk], at: [1, 0, 2], turn: 40)
+        doc.clips = [:]
+        doc.renderSettings.activeClipID = nil
+        doc.propertyAnimation = nil
+        try assertSamePose(doc, "Hero")
+        // An arm raised by hand is part of the pose that the app shows.
+        var rig = try XCTUnwrap(doc.skeletons[rigID])
+        let arm = try XCTUnwrap(rig.joints.first { $0.name.lowercased().contains("arm") }, "\(rig.joints.map(\.name))")
+        var raised = arm.restLocalTransform
+        raised.rotation = Quatd(axis: [0, 0, 1], angleDegrees: 50) * raised.rotation
+        let before = try text(doc)
+        rig.poseOverrides[arm.id] = raised
+        doc.skeletons[rigID] = rig
+        XCTAssertNotEqual(try text(doc), before, "The arm moved.")
+        try assertSamePose(doc, "Hero")
+    }
+
+    /// A twist after the bones depends on the bent shape. No skeleton gives the same, so the pose stays plain geometry.
+    func testAPoseThatNoSkeletonGivesStaysPlain() throws {
+        var (doc, _) = try chain([.simpleDeform(mode: .twist, axis: .y, angleDegrees: 70, factor: 0)])
+        for id in doc.skeletons.keys { for joint in doc.skeletons[id]!.joints.dropFirst() {
+            doc.skeletons[id]!.poseOverrides[joint.id] = Transform(translation: joint.restLocalTransform.translation, rotation: Quatd(axis: [0, 0, 1], angleDegrees: 20))
+        } }
+        doc.clips = [:]
+        doc.renderSettings.activeClipID = nil
+        let report = USDExporter.preflightUSDExport(snapshot: doc)
+        XCTAssertTrue(report.losses.contains { $0.message.contains("Skin weights") && $0.affectedEntities == ["Tower"] })
+        XCTAssertFalse(try text(doc).contains("Skel"))
     }
 
     /// One character that cannot be written is named, and the rest of the scene goes out.
     func testWhatCannotBeWrittenIsNamedAndTheRestGoesOut() throws {
-        var (doc, id) = try chain(sizes: [(0, [1, 1, 1])])
-        guard case .mesh(var data)? = doc.objects[id]?.kind else { return XCTFail("No mesh") }
-        data.modifiers = [ModifierSpec(name: "Smooth", kind: .subdivide(levels: 1, viewportLevels: 1, preserveBoundaries: true))]
-        doc.objects[id]?.kind = .mesh(data)
+        var (doc, id) = try chain([.solidify(thickness: 0.02, offset: 1, createRim: true)])
         let mesh = MeshHandle.cube(size: [1, 1, 1]), box = SceneObject(name: "Box", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
         try run(.addObject(object: box, mesh: mesh, meshName: "Box"), &doc)
         try MeshMotionExport.$maximumPoints.withValue(10) {

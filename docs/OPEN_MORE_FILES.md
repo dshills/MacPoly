@@ -93,13 +93,16 @@ A USD file holds the skeleton, the skin weights, the motion of the bones and the
 
 If a skeleton cannot carry a character, for example because a modifier makes points that follow no bone, the file gets its finished shape for each frame instead. It moves correctly, but without its skeleton. If that is too large for the file (12 million points over all frames), the object is left out. The export check names the object, the reason and what to do in every case.
 
+A character with a Subdivide modifier at the end of its stack keeps its bones. The file holds the coarse mesh, and the program that opens it smooths the mesh by the same rules (Catmull-Clark). Some programs show only the coarse mesh. The finished shape for each frame is written instead if edges have a part crease, because USD softens those with each level.
+
 How USD and glTF differ:
 
 | | USD | GLB and glTF |
 | --- | --- | --- |
 | Clips | One | All |
 | No clip | Bones, in the pose that the app shows | Bones, in their rest pose |
-| Points that follow no bone | Finished shape for each frame | Export stops |
+| Subdivide at the end of the stack | Coarse mesh with bones, smoothed on opening | Export stops |
+| Other points that follow no bone | Finished shape for each frame | Export stops |
 | Skinning that keeps volume (dual quaternion) | Kept, if the other program supports it | Becomes linear |
 | Sizes of bones | Half precision | Single precision |
 
