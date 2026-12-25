@@ -62,7 +62,12 @@ struct ExchangeStudioView: View {
         return engine
     }
     private var showsEngine: Bool {
-        direction == .write && !GameAssetConvention.supported(by: format).isEmpty && snapshot.objects.values.contains { $0.gameAsset != nil }
+        direction == .write && !GameAssetConvention.supported(by: format).isEmpty
+            && (snapshot.objects.values.contains { $0.gameAsset != nil } || format == .fbx && hasSurfacePictures)
+    }
+    /// FBX puts these beside the file, in another order for each engine.
+    private var hasSurfacePictures: Bool {
+        snapshot.materials.values.contains { $0.metallicRoughnessTexture != nil || $0.occlusionTexture != nil }
     }
     private var joinsColors: Bool { joins && canJoin }
     private var canJoin: Bool { direction == .write && !GameAssetConvention.supported(by: format).isEmpty }
@@ -118,12 +123,12 @@ struct ExchangeStudioView: View {
                         .accessibilityIdentifier("macpoly.exchange.profileBlinking")
                 }
                 if showsEngine {
-                    Picker("Detail levels and collision", selection: Binding(
+                    Picker("Game engine", selection: Binding(
                         get: { gameAssets ?? GameAssetConvention.standard(for: format) ?? .gltf }, set: { engine = $0 })) {
                         ForEach(GameAssetConvention.supported(by: format), id: \.self) { Text($0.displayName).tag($0) }
                     }
                     .frame(maxWidth: 340)
-                    .help("Each engine finds lower detail levels and collision by different names.")
+                    .help("Each engine reads detail levels, collision and surface pictures in its own way.")
                     .accessibilityIdentifier("macpoly.exchange.engine")
                 }
             } else {
@@ -149,6 +154,7 @@ struct ExchangeStudioView: View {
                         if direction == .read, let imported {
                             Text("Ready to import \(imported.snapshot.objects.count) objects and \(imported.snapshot.meshes.count) meshes.")
                         } else if check.losses.isEmpty && !check.isBlocked { Text("No approval required.") }
+                        if let step = check.engineStep { EngineStepNote(text: step) }
                         ForEach(Array(check.errors + check.warnings), id: \.id) { diagnostic in
                             Text(diagnostic.message).foregroundStyle(diagnostic.severity == .error ? Color.red : .orange)
                         }
@@ -161,7 +167,6 @@ struct ExchangeStudioView: View {
                                 }
                             }
                         }
-                        if let step = check.engineStep { EngineStepNote(text: step) }
                     } else if direction == .write { ProgressView("Reviewing scene…") }
                     if let failure { Text(failure).foregroundStyle(.red).textSelection(.enabled) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
