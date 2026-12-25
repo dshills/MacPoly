@@ -528,6 +528,7 @@ void mp_new_id(char id[37]) {
 mp_parts mp_faces(const int *numbers, size_t count) { return (mp_parts){.faces = {numbers, count}}; }
 mp_parts mp_edges(const int *numbers, size_t count) { return (mp_parts){.edges = {numbers, count}}; }
 mp_parts mp_vertices(const int *numbers, size_t count) { return (mp_parts){.vertices = {numbers, count}}; }
+mp_parts mp_part(const char *words) { return (mp_parts){.part = words}; }
 
 mp_object mp_add(mp_scene *scene, const char *name, const char *shape) {
     return mp_add_sized(scene, name, shape, (mp_vector){0});

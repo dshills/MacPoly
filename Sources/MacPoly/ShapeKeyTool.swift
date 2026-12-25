@@ -377,7 +377,7 @@ final class ShapeKeyTool {
     private func clip(_ editor: DocumentEditorState) -> (AnimationClip, [DocumentCommand]) {
         // A drag starts over from the stored scene at every step, so a clip that only its preview has is made again.
         if let clip = editor.activeClip { return (clip, editor.committedSnapshot.clips[clip.id] == nil ? [.createClip(clip: clip)] : []) }
-        let clip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+        let clip = editor.committedSnapshot.newClip()
         return (clip, [.createClip(clip: clip)])
     }
 

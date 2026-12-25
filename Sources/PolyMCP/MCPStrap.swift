@@ -14,7 +14,7 @@ extension MCPToolRegistry {
             description: "Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.",
             inputSchema: S.object(properties: [
                 "character": S.string("Name or UUID of the character, its armature or something it wears. Dress it first."),
-                "set": S.string("A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.", enumValues: StrapSet.allCases.map(\.rawValue)),
+                "set": S.string("A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps.", enumValues: StrapSet.allCases.map(\.rawValue)),
                 "strap": S.string("Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added."),
                 "remove": S.boolean("True takes off the named strap, or all of them when none is named."),
                 "name": S.string("Name of a new strap."),

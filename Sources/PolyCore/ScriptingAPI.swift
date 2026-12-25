@@ -44,7 +44,7 @@ public enum ScriptingAPI {
             case "flag": ["type": "boolean"]
             case "vector3": numbers(3)
             case "quaternion", "color": numbers(4)
-            case "points", "sizeCurve", "colorCurve": ["type": "array", "items": ["type": "number"]]
+            case "points", "numbers", "sizeCurve", "colorCurve": ["type": "array", "items": ["type": "number"]]
             case "settings", "record": ["type": "object"]
             case "records": ["type": "array", "items": ["type": "object"]]
             default: ["type": "string", "contentEncoding": "base64"]
@@ -170,8 +170,8 @@ public enum ScriptingAPI {
               returns: "id:id! meshID:id! name:text!"),
         .init("mesh.replace", .meshEdit, "Replaces the geometry of an object.", "id:id! " + buffers, returns: meshCounts),
         .init("mesh.positions", .meshEdit, "Moves the points of a mesh without changing its faces.", "id:id! positions:f64x3!"),
-        .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh.",
-              "id:id! operation:text! vertices:integers edges:integers faces:integers target:all|result settings:settings",
+        .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. " + PartWords.help,
+              "id:id! operation:text! part:text vertices:integers edges:integers faces:integers target:all|result settings:settings",
               returns: meshCounts + " resultCount:integer!"),
         .init("mesh.reduce", .meshEdit, "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.",
               "id:id! triangles:integer! protect:texts protection:number symmetric:flag",
@@ -266,7 +266,7 @@ public enum ScriptingAPI {
                   + "print (\(ClothPrint.allCases.map(\.rawValue).joined(separator: ", "))), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.",
               "id:id! skeletonID:id! place:" + choice(Ruffle.Place.self) + " settings:settings", returns: "id:id! triangles:integer!"),
         .init("character.hands", .edit, "Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. "
-                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.",
+                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers.",
               "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id wrist:flag clipID:id frame:integer",
               returns: "touching:records! clips:texts! notes:texts!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
@@ -312,6 +312,23 @@ public enum ScriptingAPI {
               "operation:add|update|remove! markerID:id! clipID:id name:text frame:number cameraID:id clearCamera:flag"),
         .init("clip.set", .edit, "Renames a clip or changes its first and last frame. A loop key right after the end moves along.",
               "clipID:id name:text startFrame:integer endFrame:integer"),
+        .init("composite.get", .read, "Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.",
+              returns: "usedInRenders:flag! nodes:records! links:records! outputID:id colors:" + choice(CompositeTone.self) + "!"),
+        .init("composite.look", .edit, "Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. "
+                  + "Looks with distance start that many meters from the camera, or 5.",
+              "look:" + choice(CompositeLook.self) + "! objectIDs:ids distance:number"),
+        .init("composite.add", .edit, "Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. "
+                  + "compositeOperations lists the operations and their settings.",
+              "nodeID:id! operation:" + AutomationCompositing.variants.map(\.name).joined(separator: "|") + "! name:text settings:settings objectIDs:ids materialIDs:ids afterID:id fromID:id x:number y:number",
+              returns: "nodeID:id!"),
+        .init("composite.set", .edit, "Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers.",
+              "nodeID:id! name:text settings:settings objectIDs:ids materialIDs:ids x:number y:number"),
+        .init("composite.source", .edit, "Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.",
+              "nodeID:id! name:text sceneID:id viewLayerID:id cameraID:id imageID:id"),
+        .init("composite.edit", .edit, "Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. "
+                  + "colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. "
+                  + "connect goes from fromID to nodeID, and disconnect without input frees every input.",
+              "operation:" + AutomationCompositing.operations.joined(separator: "|") + "! nodeID:id fromID:id input:text newNodeID:id"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,
               returns: "total:integer! materials:records!"),
         .init("images.list", .materialRead, "Lists the images in the project, one page at a time.", page,
@@ -319,7 +336,7 @@ public enum ScriptingAPI {
         .init("material.slots", .materialRead, "Lists the material in each slot of an object. An empty slot is null.", "id:id!",
               returns: "slots:ids!"),
         .init("material.add", .materialEdit, "Adds a material.", "materialID:id! name:text! settings:settings", returns: "materialID:id! name:text!"),
-        .init("material.set", .materialEdit, "Renames a material or changes its settings.", "materialID:id! name:text settings:settings"),
+        .init("material.set", .materialEdit, "Renames a material or changes its settings. materials.list shows the IDs.", "materialID:id! name:text settings:settings"),
         .init("material.copy", .materialEdit, "Makes a copy of a material.", "materialID:id! newMaterialID:id! name:text", returns: "materialID:id! name:text!"),
         .init("material.remove", .materialEdit, "Deletes a material that no object uses.", "materialID:id!"),
         .init("materials.removeUnused", .materialEdit, "Deletes every material that no object uses.", returns: "materialIDs:ids!"),
@@ -499,7 +516,8 @@ public enum ScriptingAPI {
         "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
         "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+        "numbers": "One flat list of numbers. A ramp has five for each color: position, red, green, blue, opacity. A curve has two for each point.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, compositeOperations, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
         "sizeCurve": "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
         "colorCurve": "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
@@ -525,6 +543,7 @@ public enum ScriptingAPI {
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "curveModifiers": curveModifiers.map(\.json),
+            "compositeOperations": AutomationCompositing.variants.map(\.json),
             "materialSettings": materialSettings.map(\.json),
             "textureSettings": textureSettings.map(\.json),
             "combineSettings": combineSettings.map(\.json),

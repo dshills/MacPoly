@@ -237,8 +237,15 @@ final class ArtistToolTests: XCTestCase {
             let fence = try XCTUnwrap(file.objects.values.first { $0.name == scene.objects[made.fence]?.name }), own = file.objects.values.filter { $0.id == fence.id || $0.parentID == fence.id }
             XCTAssertGreaterThan(own.compactMap { $0.kind.meshData.flatMap { file.meshes[$0.meshID]?.faceCount } }.reduce(0, +), 12, name)
         }
-        // USD holds one pose, Blender says what it cannot store.
-        XCTAssertTrue(USDExporter.preflightUSDExport(snapshot: scene).errors.contains { $0.message.contains("bones that follow") })
+        // USD carries the bones that follow others as plain motion, Blender says what it cannot store.
+        let moving = USDExporter.preflightUSDExport(snapshot: scene)
+        XCTAssertFalse(moving.isBlocked, "\(moving.errors)")
+        let usd = try USDImporter.importUSD(data: USDExporter.exportUSDZ(snapshot: scene, options: .init(approvedLosses: moving.requiredLossCodes)).0).snapshot
+        let copy = try XCTUnwrap(usd.objects.values.first { $0.kind.meshData?.skinBinding != nil }).id
+        for frame in [0, 6, 12] {
+            let a = try span(made.body, scene, frame), b = try span(copy, usd, frame)
+            XCTAssertLessThan(max(simd_distance(a.low, b.low), simd_distance(a.high, b.high)), 1e-3, "usd body at \(frame)")
+        }
         XCTAssertFalse(USDExporter.preflightUSDExport(snapshot: scene, options: .init(currentPoseFrame: 6)).isBlocked)
         let blend = BlendSave.preflight(snapshot: scene)
         XCTAssertTrue(blend.isBlocked)
@@ -465,7 +472,7 @@ final class ArtistToolTests: XCTestCase {
                 XCTAssertLessThan(try gap(scene, made.body, file(format, scene, made.body, frame: frame), frame: frame, fileFrame: 0), 1e-3, "\(format) at \(frame)")
             }
         }
-        // USD never writes a skin. With keyed bones it holds the shape of the first frame and says so.
+        // No skeleton can carry these nodes, so USD holds the finished shape of every frame and says so.
         var rig = try XCTUnwrap(scene.skeletons[made.rig])
         try rig.setRelations([])
         let clip = try XCTUnwrap(scene.clips[made.clip]), joint = rig.joints[2].id
@@ -473,8 +480,9 @@ final class ArtistToolTests: XCTestCase {
             .insertKeyframe(clipID: clip.id, target: .jointRotation(rig.id, joint), keyframe: .init(tick: clip.tick(atFrame: frame), value: .quat(Quatd(axis: [0, 0, 1], angleDegrees: angle))))
         }, scene)
         XCTAssertGreaterThan(far(try positions(made.body, keyed, frame: 0), try positions(made.body, keyed, frame: 12)), 0.05)
-        XCTAssertLessThan(try gap(keyed, made.body, file("USD", keyed, made.body, frame: nil), frame: 0, fileFrame: 0), 1e-3)
-        XCTAssertTrue(USDExporter.preflightUSDExport(snapshot: keyed).losses.contains { $0.code == .animation && $0.affectedEntities.contains("Body") })
+        let whole = try file("USD", keyed, made.body, frame: nil)
+        for frame in [0, 5, 12] { XCTAssertLessThan(try gap(keyed, made.body, whole, frame: frame, fileFrame: frame), 1e-3, "USD at \(frame)") }
+        XCTAssertTrue(USDExporter.preflightUSDExport(snapshot: keyed).losses.contains { $0.code == .animation && $0.affectedEntities == ["Body"] && $0.message.contains("change the posed shape") })
         XCTAssertTrue(GLBExporter.preflightGLBExport(snapshot: keyed).errors.contains { $0.message.contains("change the posed shape on 'Body'") })
     }
 

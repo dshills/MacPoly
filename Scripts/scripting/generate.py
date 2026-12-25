@@ -83,21 +83,21 @@ def python():
                 f'        """{command["summary"]}"""',
                 f"        return self.command({command['name']!r}, **{py_values(fields)})", ""]
     out += ["", "class MeshOperations:",
-            '    """Mesh operations. Name the part with faces, edges or vertices, or use target="result" for what the',
+            '    """Mesh operations. Say the part in words, such as part="top rim", name it with faces, edges or vertices, or use target="result" for what the',
             '    last operation made. Without any of these, the operation works on the whole mesh."""', "",
             "    def edit(self, operation: str, settings: Mapping[str, Any], faces: Sequence[int] | None, edges: Sequence[int] | None,",
-            "             vertices: Sequence[int] | None, target: str | None) -> dict:", "        raise NotImplementedError", ""]
+            "             vertices: Sequence[int] | None, target: str | None, part: str | None = None) -> dict:", "        raise NotImplementedError", ""]
     for operation in API["meshOperations"]:
         parts = {"face": ["faces"], "edge": ["edges"], "vertex": ["vertices"], "any": ["faces", "edges", "vertices"], "all": []}[operation["on"]]
         parameters = [p for p in py_parameters(operation["settings"])]
         required = [p for p in parameters if "= None" not in p]
         optional = [p for p in parameters if "= None" in p]
-        keywords = optional + [f"{p}: Sequence[int] | None = None" for p in parts] + ([] if operation["on"] == "all" else ['target: Literal["all", "result"] | None = None'])
+        keywords = optional + [f"{p}: Sequence[int] | None = None" for p in parts] + ([] if operation["on"] == "all" else ['target: Literal["all", "result"] | None = None', "part: str | None = None"])
         signature = "".join(", " + p for p in required) + (", *, " + ", ".join(keywords) if keywords else "")
         passed = ", ".join(p if p in parts else "None" for p in ("faces", "edges", "vertices"))
         target = "None" if operation["on"] == "all" else "target"
         out += [f"    def {snake(operation['name'])}(self{signature}) -> dict:", f'        """{operation["summary"]}"""',
-                f"        return self.edit({operation['name']!r}, {py_values(operation['settings'])}, {passed}, {target})", ""]
+                f"        return self.edit({operation['name']!r}, {py_values(operation['settings'])}, {passed}, {target}{'' if operation['on'] == 'all' else ', part'})", ""]
     out += ["", "class ModifierKinds:", '    """Adds modifiers. Settings that are left out use the values MacPoly starts with."""', "",
             "    def add(self, kind: str, settings: Mapping[str, Any], name: str | None) -> Any:", "        raise NotImplementedError", ""]
     for kind in API["modifiers"]:
@@ -458,7 +458,7 @@ def c_source():
 
     out += ["static void edit(mp_object object, mp_parts parts, const char *operation, const char *settings) {",
             "    mp_cmd_mesh_edit(object.scene, (mp_mesh_edit_fields){.id = object.id, .operation = operation, .vertices = parts.vertices, .edges = parts.edges,",
-            "        .faces = parts.faces, .target = parts.target, .settings = settings});", "}", ""]
+            "        .faces = parts.faces, .target = parts.target, .part = parts.part, .settings = settings});", "}", ""]
     for operation in API["meshOperations"]:
         signature, settings, whole = c_edit(operation)
         out += [signature + " {"]
@@ -541,7 +541,7 @@ def cpp():
 RUST = {"id": "&'a str", "ids": "&'a [&'a str]", "text": "&'a str", "texts": "&'a [&'a str]", "choice": "&'a str", "number": "f64", "integer": "i64",
         "integers": "&'a [usize]", "flag": "bool", "vector3": "Vector", "quaternion": "Quaternion", "color": "Color", "points": "&'a [f64]",
         "settings": "&'a dyn Fields", "records": "&'a [Json]", "f64x3": "Buffer<'a>", "f32x2": "&'a [f32]", "f32x4": "&'a [f32]", "u32": "&'a [u32]", "u32x2": "&'a [u32]"}
-RUST_RESULT = {"id": "String", "ids": "Vec<String>", "text": "String", "texts": "Vec<String>", "number": "f64", "integer": "i64", "flag": "bool",
+RUST_RESULT = {"id": "String", "ids": "Vec<String>", "text": "String", "choice": "String", "texts": "Vec<String>", "number": "f64", "integer": "i64", "flag": "bool",
                "vector3": "Vector", "quaternion": "Quaternion", "record": "Json", "records": "Vec<Json>", "f64x3": "Vec<f64>", "f32x2": "Vec<f32>",
                "f32x4": "Vec<f32>", "u32": "Vec<u32>", "u32x2": "Vec<u32>"}
 

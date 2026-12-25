@@ -22,6 +22,21 @@ final class ViewLightTests: XCTestCase {
         XCTAssertNil(ViewLight.lit(scene, named: "disco"))
     }
 
+    /// The wider sun of a new project is not the artist's choice. Its finished pictures stay in the light of the window.
+    func testANewProjectKeepsTheLightOfTheView() throws {
+        let scene = DocumentSnapshot.makeDefault().asNewScene()
+        XCTAssertTrue(ViewLight.suits(scene))
+        let lit = try XCTUnwrap(ViewLight.lit(scene, named: "goldenHour"))
+        XCTAssertEqual(lit.objects.values.filter(\.renderVisible).compactMap { $0.kind.lightData?.shaping.sunAngleDegrees }, [LightShaping.newSunAngle])
+        var shaped = scene
+        for (id, object) in shaped.objects {
+            guard var light = object.kind.lightData else { continue }
+            light.shaping.sunAngleDegrees = 6
+            shaped.objects[id]?.kind = .light(light)
+        }
+        XCTAssertFalse(ViewLight.suits(shaped))
+    }
+
     func testLeavesTheArtistsLightAlone() {
         var sky = DocumentSnapshot.makeDefault()
         sky.environment.hdriVisibleInBackground = true

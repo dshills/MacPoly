@@ -117,6 +117,34 @@ extension MetalPathTracer {
                                aovs: bundle, renderTimeMilliseconds: Date().timeIntervalSince(start) * 1000, usedHardwareRayTracing: true)
     }
 
+    /// The linear picture and surface layers of an ordinary render, before lens effects, for a compositing graph to work on.
+    /// It runs the same steps as `renderCleaned`, so a graph that changes nothing shows exactly the normal picture. `rows` cuts it into strips.
+    func cleanedPlanes(packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings, transparentBackground: Bool, rows: Int? = nil,
+                       isCancelled: @escaping @Sendable () -> Bool) throws -> TracedPlanes {
+        var layers = FilmHalf(empty: 0), linear = [SIMD4<Float>]()
+        linear.reserveCapacity(width * height)
+        do {
+            try traceStrips(packet: packet, plan: LargePicturePlan(width: width, height: height, rows: rows, transparentBackground: transparentBackground),
+                            settings: settings.focused(by: packet.activeCamera), nextCameraViewProjMatrix: nil, isCancelled: isCancelled,
+                            halves: { layers.appendLayers($0, $1, share: $2) }) { linear += $0.linear }
+        } catch let failure as TraceBatchFailure {
+            forgetUploads()
+            throw failure
+        }
+        guard !isCancelled() else { throw CancellationError() }
+        return TracedPlanes(width: width, height: height, beauty: linear, albedo: layers.albedo, normal: layers.normal, depth: layers.depth)
+    }
+
+    /// The measure that a normal render takes when it cannot measure the whole picture.
+    func smallScale(packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings, transparentBackground: Bool,
+                    isCancelled: @escaping @Sendable () -> Bool) throws -> FilmScale {
+        let recovery = TraceRecovery(wait: recoveryWait)
+        let prepared = try prepareScene(packet: packet, forRender: true, recovery: recovery, isCancelled: isCancelled)
+        return try HalfTracer(tracer: self, packet: packet, prepared: prepared, settings: settings.focused(by: packet.activeCamera),
+                              transparent: transparentBackground || packet.environment.preset == .transparent, nextCamera: nil, recovery: recovery)
+            .scale(of: SIMD2(width, height), isCancelled: isCancelled)
+    }
+
     /// Brightness and distance of a picture in tiles, from a small version of it.
     func filmScale(packet: RenderPacket, prepared: PreparedScene, settings: PathTracerSettings, plan: PathTraceTilePlan,
                    nextCameraViewProjMatrix: simd_float4x4?, recovery: TraceRecovery, isCancelled: @escaping @Sendable () -> Bool) throws -> FilmScale {
@@ -158,10 +186,7 @@ extension MetalPathTracer {
         if settings.enableDenoiser, plan.isMeasuredWhole {
             whole = (FilmHalf(empty: 0), FilmHalf(empty: 0))
         } else if settings.enableDenoiser {
-            let width = min(plan.width, 256), height = min(max(1, plan.height * width / plan.width), 1024)
-            let small = try tracer.trace(film: SIMD2(width, height), left: 0, top: 0, width: width, height: height,
-                                         samples: min(8, max(2, settings.samplesPerPixel)), isCancelled: isCancelled)
-            strips = try clean(FilmScale(small.0, small.1))
+            strips = try clean(tracer.scale(of: SIMD2(plan.width, plan.height), isCancelled: isCancelled))
         }
         let film = SIMD2(plan.width, plan.height)
         let samples = Self.halfSamples(settings)
@@ -249,6 +274,14 @@ private struct HalfTracer {
     let recovery: TraceRecovery
     /// The camera and light limit of a picture in tiles.
     var tiles: PathTraceTilePlan?
+
+    /// Brightness and distance of a picture of this size, from a small version of it.
+    func scale(of film: SIMD2<Int>, isCancelled: @escaping @Sendable () -> Bool) throws -> FilmScale {
+        let width = min(film.x, 256), height = min(max(1, film.y * width / film.x), 1024)
+        let small = try trace(film: SIMD2(width, height), left: 0, top: 0, width: width, height: height,
+                              samples: min(8, max(2, settings.samplesPerPixel)), isCancelled: isCancelled)
+        return FilmScale(small.0, small.1)
+    }
 
     func trace(film: SIMD2<Int>, left: Int, top: Int, width: Int, height: Int, samples: Int,
                isCancelled: @escaping @Sendable () -> Bool) throws -> (FilmHalf, FilmHalf) {

@@ -18,6 +18,10 @@ struct FittingBody {
     /// How much of each point follows an arm, a leg or the head.
     let arm: [Double], leg: [Double], head: [Double]
     private let armBones: Set<Int>, legBones: Set<Int>
+    /// The bones of each leg, left before right.
+    let legSides: [Set<Int>]
+    /// The head and everything that grows from it, such as the bones of long hair.
+    let headBones: Set<Int>
     /// Shoulder, elbow and wrist, then hip, knee and ankle, left before right.
     let arms: [[V]], legs: [[V]]
     let neck: V, up: V, forward: V, across: V
@@ -72,9 +76,11 @@ struct FittingBody {
         func share(_ set: Set<Int>) -> [Double] { pulls.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
         armBones = below([bones.left.upperArm, bones.right.upperArm])
         legBones = below([bones.left.thigh, bones.right.thigh])
+        legSides = [below([bones.left.thigh]), below([bones.right.thigh])]
         arm = share(armBones)
         leg = share(legBones)
-        head = share(below([bones.head]))
+        headBones = below([bones.head])
+        head = share(headBones)
         let tall = points.map { [up] in simd_dot($0, up) }
         height = (tall.max() ?? 1) - (tall.min() ?? 0)
         let side = simd_normalize(back.transformDirection(bones.side))
@@ -466,6 +472,7 @@ extension Garment {
             }
         }
 
+        if isGlove { showHand(in: &points, faces: faces, skin: skin, normals: normals, least: least, body: body) }
         var result = FittedGarment(points: points, pulls: pulls, faces: faces, slots: [UInt32](repeating: 0, count: faces.count))
         for (loop, way) in zip(loops, ways) { finish(loop, way, skin: skin, normals: normals, height: u, body: body, into: &result) }
         if kind == .boots { result.paint(result.points.map { simd_dot($0, body.up) - floor - u * 0.011 }) }
@@ -482,6 +489,41 @@ extension Garment {
         result.dropLoosePoints()
         result.splitBentFaces()
         return result
+    }
+
+    /// What leather shows of the hand in it: the knuckles with the dips between them, the ball of the thumb, and folds where the wrist bends.
+    /// Drawn tight, it would be a smooth bag.
+    private func showHand(in points: inout [V], faces: [[Int]], skin: [V], normals: [V], least: Double, body: FittingBody) {
+        let out = FittingBody.normals(points, faces)
+        for (side, fingers) in body.fingers.enumerated() where fingers.count == 5 {
+            let wrist = body.arms[side][2], roots = fingers.dropFirst().map { $0[0] }, wide = roots[0] - roots[3]
+            guard let along = ((roots[1] + roots[2]) / 2 - wrist).normalized(), let thumb = (wide - along * simd_dot(wide, along)).normalized() else { continue }
+            let back = simd_cross(thumb, along) * (side == 0 ? 1 : -1), s = simd_length(wide) / 1.35
+            func inHand(_ p: V) -> V { let d = p - wrist; return V(simd_dot(d, along), simd_dot(d, back), simd_dot(d, thumb)) / s }
+            let knuckles = roots.map(inHand)
+            func bump(_ x: Double, _ z: Double, _ long: Double, _ wide: Double) -> Double { exp(-x * x / (long * long) - z * z / (wide * wide)) }
+            for i in points.indices {
+                let q = inHand(skin[i])
+                guard simd_length(q) < 3.2, q.x > -1.2, simd_distance(skin[i], wrist) <= simd_distance(skin[i], body.arms[1 - side][2]) else { continue }
+                let up = simd_dot(out[i], back), top = min(max(up * 1.6, 0), 1), under = min(max(-up * 1.6, 0), 1)
+                var move = 0.0
+                for k in knuckles { move += 0.135 * top * bump(q.x - k.x, q.z - k.z, 0.21, 0.165) }
+                for (a, b) in zip(knuckles, knuckles.dropFirst()) { move -= 0.06 * top * bump(q.x - (a.x + b.x) / 2 - 0.04, q.z - (a.z + b.z) / 2, 0.24, 0.09) }
+                move += under * (0.11 * bump(q.x - 0.88, q.z - 0.52, 0.52, 0.34) + 0.055 * bump(q.x - 0.78, q.z + 0.56, 0.62, 0.26) - 0.05 * bump(q.x - 1.24, q.z + 0.06, 0.42, 0.30))
+                // The web beside the thumb stretches most, so the leather has more room there.
+                let web = (q - (inHand(fingers[0][1]) + knuckles[0]) / 2) / 0.42
+                move += 0.075 * exp(-simd_dot(web, web))
+                // No fold goes all the way around, and none is quite straight.
+                let turn = atan2(simd_dot(out[i], back), simd_dot(out[i], thumb))
+                for (n, fold) in [(-0.40, 0.10, 0.4), (-0.03, -0.12, 2.6), (0.34, 0.09, -0.9)].enumerated() {
+                    let x = q.x - fold.0 - fold.1 * sin(turn + Double(n)), share = 0.35 + 0.65 * (0.5 + 0.5 * cos(turn - fold.2))
+                    move += share * (0.115 * bump(x, 0, 0.125, 1) - 0.030 * bump(x - 0.185, 0, 0.09, 1))
+                }
+                points[i] += out[i] * (move * s)
+                let gap = simd_dot(points[i] - skin[i], normals[i])
+                if gap < least { points[i] += normals[i] * (least - gap) }
+            }
+        }
     }
 
     /// Whether an edge goes around the wrist or the arm, and not around a finger.
@@ -665,12 +707,20 @@ extension FittedGarment {
         slots = parts
     }
 
+    /// Whether opposite edges of a quad cross or nearly do, seen the way a mesh is checked. Its two triangles never can.
+    private static func crosses(_ p: [V]) -> Bool {
+        let n = simd_cross(p[2] - p[0], p[3] - p[1]), m = simd_abs(n), axis = m.x >= m.y && m.x >= m.z ? 0 : m.y >= m.z ? 1 : 2, u = (axis + 1) % 3, v = (axis + 2) % 3, least = 0.01 * m[axis]
+        func side(_ a: Int, _ b: Int, _ c: Int) -> Double { (p[b][u] - p[a][u]) * (p[c][v] - p[a][v]) - (p[b][v] - p[a][v]) * (p[c][u] - p[a][u]) }
+        func isClear(_ a: Int, _ b: Int, _ c: Int, _ d: Int) -> Bool { let one = side(a, b, c), two = side(a, b, d); return min(abs(one), abs(two)) > least && one * two > 0 }
+        return !(isClear(0, 1, 2, 3) || isClear(2, 3, 0, 1)) || !(isClear(1, 2, 3, 0) || isClear(3, 0, 1, 2))
+    }
+
     /// A four-sided face that folds over itself becomes two triangles.
     mutating func splitBentFaces() {
         var all = [[Int]](), parts = [UInt32]()
         for (face, slot) in zip(faces, slots) {
             func normal(_ a: Int, _ b: Int, _ c: Int) -> V { simd_cross(points[face[b]] - points[face[a]], points[face[c]] - points[face[a]]).normalized() ?? .zero }
-            guard face.count == 4, simd_dot(normal(0, 1, 2), normal(0, 2, 3)) < 0.3 || simd_dot(normal(1, 2, 3), normal(1, 3, 0)) < 0.3 else { all.append(face); parts.append(slot); continue }
+            guard face.count == 4, simd_dot(normal(0, 1, 2), normal(0, 2, 3)) < 0.3 || simd_dot(normal(1, 2, 3), normal(1, 3, 0)) < 0.3 || Self.crosses(face.map { points[$0] }) else { all.append(face); parts.append(slot); continue }
             let first = simd_dot(normal(0, 1, 2), normal(0, 2, 3)) >= simd_dot(normal(1, 2, 3), normal(1, 3, 0))
             all += (first ? [[0, 1, 2], [0, 2, 3]] : [[1, 2, 3], [1, 3, 0]]).map { $0.map { face[$0] } }
             parts += [slot, slot]

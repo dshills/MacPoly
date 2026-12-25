@@ -159,6 +159,8 @@ public struct RenderJobRequest: Sendable {
     public let collisionPolicy: RenderCollisionPolicy
     public let rendererBuild: String
     public let documentName: String
+    /// Only this part of a still is rendered. The rest of the picture is transparent.
+    public var region: FilmRegion?
 
     public init(
         snapshot: DocumentSnapshot,

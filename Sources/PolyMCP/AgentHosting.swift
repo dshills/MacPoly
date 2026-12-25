@@ -30,6 +30,10 @@ public protocol AgentAwareHost: MCPDocumentHost {
     func identify(_ name: String) async
     /// The agent closed its connection and will not hear an answer. A call it made before may still be running.
     func leave() async
+    /// The name the person sees.
+    func agentName() async -> String
+    /// The running call was cancelled before it changed anything.
+    func didStop() async
     /// Waits while the person has control. Throws when the call may not go ahead.
     func begin(_ call: AgentCall) async throws
     /// Returns what the person changed since the agent last looked.
@@ -66,7 +70,7 @@ extension MCPToolRegistry {
     static let sessionSchemas: [MCPToolSchema] = [
         MCPToolSchema(
             name: "session_status",
-            description: "Say which project you are working in, whether you may build now, and what the person changed since you last looked.",
+            description: "Tells your project, whether you may build now, and what the person changed since you last looked.",
             inputSchema: MCPSchemaBuilder.object(properties: [:])
         ),
         MCPToolSchema(
@@ -76,7 +80,7 @@ extension MCPToolRegistry {
         ),
         MCPToolSchema(
             name: "session_wait",
-            description: "Wait until the person lets you build again. Use it after PERSON_IN_CONTROL. Answers with what they changed. If mayBuild is still false, call it again.",
+            description: "After PERSON_IN_CONTROL, wait until you may build again. Answers with what the person changed. If mayBuild is still false, call it again.",
             inputSchema: MCPSchemaBuilder.object(properties: ["seconds": MCPSchemaBuilder.number("Longest wait (1-50, default 45).")])
         )
     ]
@@ -89,18 +93,40 @@ extension MCPToolRegistry {
             guard MCPToolGuide.byName[call.tool] != nil else { throw MCPToolGuide.unknownTool(call.tool) }
             try Self.checkSettings(of: call.tool, in: call.settings)
         } catch { return Self.refusal(error) }
-        guard let host = host as? any AgentAwareHost, call.tool != "tools_find", !["session_", "script_"].contains(where: call.tool.hasPrefix) else {
+        guard call.tool != "tools_find", !["session_", "script_"].contains(where: call.tool.hasPrefix) else {
             return await callTool(name: call.tool, arguments: call.settings)
         }
+        let changes = !MCPToolGuide.onlyLooks(call.tool, call.settings)
+        guard let host = host as? any AgentAwareHost else {
+            guard changes else { return await callTool(name: call.tool, arguments: call.settings) }
+            return await once(call.tool, call.settings, from: "") { $0 }
+        }
         do {
-            try await host.begin(AgentCall(tool: call.tool, changesProject: !MCPToolGuide.onlyLooks(call.tool, call.settings),
+            try await host.begin(AgentCall(tool: call.tool, changesProject: changes,
                                            text: MCPToolGuide.doing(call.tool, call.settings)))
         } catch { return Self.refusal(error) }
-        let result = await callTool(name: call.tool, arguments: call.settings)
-        let news = await host.end(failed: result.isError)
-        guard !news.isEmpty else { return result }
-        let note = "The person changed the project since you last looked: \(news.joined(separator: ". ")). Keep their changes unless they ask otherwise."
-        return MCPToolCallResult(content: result.content + [.text(note)], isError: result.isError)
+        let finish: @Sendable (MCPToolCallResult) async -> MCPToolCallResult = { result in
+            if ServedCall.current?.isStopped == true { await host.didStop() }
+            let news = await host.end(failed: result.isError)
+            guard !news.isEmpty else { return result }
+            let note = "The person changed the project since you last looked: \(news.joined(separator: ". ")). Keep their changes unless they ask otherwise."
+            return MCPToolCallResult(content: result.content + [.text(note)], isError: result.isError)
+        }
+        guard changes else { return await finish(await callTool(name: call.tool, arguments: call.settings)) }
+        return await once(call.tool, call.settings, from: await host.agentName(), finish)
+    }
+
+    /// Makes a change, or hands on the answer when the same agent asked for the same thing before and never heard that it was done.
+    private func once(_ tool: String, _ settings: [String: JSONValue], from agent: String,
+                      _ finish: @Sendable (MCPToolCallResult) async -> MCPToolCallResult) async -> MCPToolCallResult {
+        guard let served = ServedCall.current else { return await finish(await callTool(name: tool, arguments: settings)) }
+        let request = tool + JSONValue.object(settings).toCompactJSONString(), host = host
+        if let known = await kept.answer(to: request, from: agent, for: served, scene: { await host.sceneMark() }) { return await finish(known) }
+        let before = await host.sceneMark()
+        let work = kept.begin(request, from: agent, by: served, in: before?.project)
+        let result = await finish(await callTool(name: tool, arguments: settings))
+        if served.hasApplied, let after = await host.sceneMark(), after != before { work.ended(result, scene: after) }
+        return result
     }
 
     private static func refusal(_ error: any Error) -> MCPToolCallResult {

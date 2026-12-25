@@ -95,13 +95,39 @@ public final class CompositeProcessor: @unchecked Sendable {
         }
     }
 
+    /// Films have the size of the graph's canvas. For another size, resolve the graph for it first.
+    /// `identities` names films whose contents the caller knows. Those are not read again to recognize them.
     public func render(graph: CompositeGraph, frame: Int, inputs: [CompositeInput: LinearFilm],
-                       tileSize: Int = 128, region: FilmRegion? = nil,
+                       tileSize: Int = 128, region: FilmRegion? = nil, identities: [CompositeInput: String] = [:],
                        cancelled: () -> Bool = { false }) throws -> [String: LinearFilm] {
+        let graph = graph.needsResolving ? try graph.resolved(for: graph.canvas) : graph
+        let crop = region ?? FilmRegion(x: 0, y: 0, width: graph.canvas.width, height: graph.canvas.height)
+        var films = [NodeID: LinearFilm]()
+        for (id, image) in try pixels(graph: graph, frame: frame, inputs: inputs, tileSize: tileSize, crop: crop, identities: identities, cancelled: cancelled) {
+            var film = CompositeIO.film(width: crop.width, height: crop.height, pixels: image)
+            film.metadata["macpoly/pixelAspect"] = String(graph.canvas.pixelAspect)
+            film.metadata["macpoly/frame"] = String(frame)
+            films[id] = film
+        }
+        return Dictionary(uniqueKeysWithValues: graph.outputs.map { ($0.name, films[$0.node]!) })
+    }
+
+    /// The result of any operation of a graph as it is stored, in colors one can look at. Masks are gray, distances fade with depth
+    /// and directions are tinted. Films have the size of `canvas`, or of the graph's own canvas.
+    public func render(graph: CompositeGraph, frame: Int, inputs: [CompositeInput: LinearFilm], showing node: NodeID,
+                       canvas: CompositeCanvas? = nil, tileSize: Int = 128, region: FilmRegion? = nil,
+                       identities: [CompositeInput: String] = [:], cancelled: () -> Bool = { false }) throws -> CompositeTile {
+        let ready = try graph.resolution(for: canvas ?? graph.canvas, showing: node).graph
+        let crop = region ?? FilmRegion(x: 0, y: 0, width: ready.canvas.width, height: ready.canvas.height)
+        let made = try pixels(graph: ready, frame: frame, inputs: inputs, tileSize: tileSize, crop: crop, identities: identities, cancelled: cancelled)
+        return CompositeTile(region: crop, pixels: made[ready.outputs[0].node]!)
+    }
+
+    private func pixels(graph: CompositeGraph, frame: Int, inputs: [CompositeInput: LinearFilm], tileSize: Int, crop: FilmRegion,
+                        identities: [CompositeInput: String], cancelled: () -> Bool) throws -> [NodeID: [SIMD4<Float>]] {
         let plan = try graph.schedule()
         let canvas = graph.canvas
         let whole = FilmRegion(x: 0, y: 0, width: canvas.width, height: canvas.height)
-        let crop = region ?? whole
         guard crop.fits(canvas.width, canvas.height), (1...16384).contains(tileSize) else {
             throw CompositeError("Invalid compositor tile or preview region.")
         }
@@ -144,7 +170,9 @@ public final class CompositeProcessor: @unchecked Sendable {
                 }
                 let planes = try CompositePlanes(film, ref)
                 source[node.id] = planes
-                if capacity > 0 {
+                if capacity > 0, let identity = identities[CompositeInput(ref.source, frameOffset: ref.frameOffset)] {
+                    hasher.update(data: Data("identity:\(identity)".utf8))
+                } else if capacity > 0 {
                     hasher.update(data: Data([planes.straight ? 1 : 0]))
                     for plane in planes.planes {
                         try check()
@@ -152,7 +180,7 @@ public final class CompositeProcessor: @unchecked Sendable {
                         plane.bytes { hasher.update(bufferPointer: $0) }
                     }
                 }
-            case .ellipse, .track, .group:
+            case let operation where operation.dependsOnFrame:
                 withUnsafeBytes(of: frame) { hasher.update(bufferPointer: $0) }
             default: break
             }
@@ -238,15 +266,7 @@ public final class CompositeProcessor: @unchecked Sendable {
             }
         }
         try check()
-        var films = [NodeID: LinearFilm]()
-        for id in outputs {
-            let image = buffers.removeValue(forKey: id)!
-            var film = CompositeIO.film(width: crop.width, height: crop.height, pixels: image)
-            film.metadata["macpoly/pixelAspect"] = String(canvas.pixelAspect)
-            film.metadata["macpoly/frame"] = String(frame)
-            films[id] = film
-        }
         lock.withLock { stats.cachedBytes = bytes; last = stats }
-        return Dictionary(uniqueKeysWithValues: graph.outputs.map { ($0.name, films[$0.node]!) })
+        return buffers
     }
 }

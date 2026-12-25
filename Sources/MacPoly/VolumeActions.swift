@@ -49,6 +49,14 @@ extension DocumentEditorState: VolumeHost {
         showInspector = true
         frameSelection()
         statusBannerMessage = addition.message
+        statusBannerOffer = addition.fullLength.map { full in
+            StatusOffer(message: addition.message, title: "Use Full Length", help: full.message + " Your keys stay where they are.") { editor in
+                guard editor.committedSnapshot.objects[addition.id]?.volume == addition.fittedVolume else {
+                    return editor.reportTransientError("The \(kind.title.lowercased()) has changed since. Set its last frame in the inspector.")
+                }
+                if editor.commit(full.command) { editor.statusBannerMessage = full.message }
+            }
+        }
     }
 
     func clearVolumeBake(_ id: ObjectID) { _ = commit(.setVolumeBake(objectID: id, nil)) }
@@ -113,11 +121,18 @@ extension DocumentEditorState: VolumeHost {
     }
 
     /// Selects the volume whose outline is under a point.
-    func pickVolume(at point: SIMD2<Double>, _ view: VolumeView, toggle: Bool) -> Bool {
+    func pickVolume(at point: SIMD2<Double>, _ view: VolumeView, toggle: Bool, solid: () -> SIMD3<Double>?) -> Bool {
         guard !hasActivePreview else { return false }
-        let near = volumeBoxes.map { ($0.id, $0.box.distance(to: point, view)) }.min { $0.1 < $1.1 }
-        guard let near, near.1 <= VolumeBox.outlineReach else { return false }
-        let id = near.0
+        // Boxes that share an outline there ask for the same object, so one search is enough.
+        var wall: SIMD3<Double>??
+        func found() -> SIMD3<Double>? {
+            if let wall { return wall }
+            let place = solid()
+            wall = .some(place)
+            return place
+        }
+        let near = volumeBoxes.compactMap { item in item.box.click(at: point, view, solid: found).map { (id: item.id, away: $0) } }
+        guard let id = near.min(by: { $0.away < $1.away })?.id else { return false }
         updateSelection {
             guard toggle else { return $0.selectSingleObject(id) }
             if $0.selectedObjectIDs.contains(id) { $0.selectedObjectIDs.removeAll { $0 == id } } else { $0.selectedObjectIDs.append(id) }

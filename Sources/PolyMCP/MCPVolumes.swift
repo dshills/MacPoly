@@ -86,6 +86,9 @@ extension MCPToolRegistry {
     private func sceneVolume(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let input = try PhysicsArguments(args, tool: "scene_volume", schemas: Self.volumeSchemas, code: "INVALID_VOLUME"), snapshot = await host.readSnapshot()
         let command: DocumentCommand, focus: ObjectID
+        var timing: VolumeTiming?
+        /// Someone who names frames gets exactly those.
+        func fitted(_ volume: SceneVolume) -> VolumeTiming { snapshot.timing(of: volume, keepsFrames: input.has("startFrame") || input.has("endFrame")) }
         switch try requireString("action", in: args) {
         case "inspect":
             let ids = try input.text("object").map { [try resolveVolume($0, in: snapshot).object.id] } ?? snapshot.objectOrder.filter { snapshot.objects[$0]?.volume != nil }
@@ -103,14 +106,17 @@ extension MCPToolRegistry {
                 let addition = try fittedVolume(kind, input, in: snapshot)
                 var volume = addition.object.volume ?? SceneVolume(kind: kind)
                 volume = try input.volume(from: volume, in: snapshot, resolve: resolveSource)
-                command = .batch(commands: addition.commands(with: volume), label: "Add \(kind.title)")
+                let fit = fitted(volume)
+                command = .batch(commands: addition.commands(with: fit.volume) + fit.commands, label: "Add \(kind.title)")
+                timing = fit
                 focus = addition.id
                 break
             }
-            let volume = try input.volume(from: SceneVolume(kind: kind), in: snapshot, resolve: resolveSource)
+            let fit = fitted(try input.volume(from: SceneVolume(kind: kind), in: snapshot, resolve: resolveSource)), volume = fit.volume
+            timing = fit
             let name = try input.text("name") ?? Self.freeVolumeName(kind.rawValue.capitalized, in: snapshot)
             let object = volume.object(name: name, at: try input.vector("position"), in: snapshot)
-            command = .batch(commands: [.addObject(object: object, mesh: nil)], label: "Add \(kind.rawValue.capitalized)")
+            command = .batch(commands: [.addObject(object: object, mesh: nil)] + fit.commands, label: "Add \(kind.rawValue.capitalized)")
             focus = object.id
         case "update":
             let (object, old) = try resolveVolume(try requireString("object", in: args), in: snapshot)
@@ -123,7 +129,7 @@ extension MCPToolRegistry {
             focus = object.id
         default: throw Self.volumeError("Use add, update, remove or inspect.", code: "INVALID_ACTION")
         }
-        return .json(volumeReport([focus], in: try await host.applyCommand(command, label: nil).snapshot))
+        return .json(volumeReport([focus], in: try await host.applyCommand(command, label: nil).snapshot, note: timing?.message))
     }
 
     private func resolveSource(_ name: String, _ snapshot: DocumentSnapshot) throws -> ObjectID { try resolveMeshObject(name, in: snapshot).0.id }
@@ -153,9 +159,11 @@ extension MCPToolRegistry {
         return "\(base) \(number)"
     }
 
-    private func volumeReport(_ ids: [ObjectID], in snapshot: DocumentSnapshot, activity: VolumeBakeActivity? = nil) -> JSONValue {
+    private func volumeReport(_ ids: [ObjectID], in snapshot: DocumentSnapshot, activity: VolumeBakeActivity? = nil, note: String? = nil) -> JSONValue {
         func vector(_ v: SIMD3<Double>) -> JSONValue { .from(v) }
-        return .object([
+        let shown = snapshot.shownFrames
+        return .object((note.map { ["note": .string($0)] } ?? [:]).merging([
+            "timeline": .object(["startFrame": .int(Int64(shown.lowerBound)), "endFrame": .int(Int64(shown.upperBound))]),
             "revision": .int(Int64(snapshot.revision)), "bakedBytes": .int(Int64(snapshot.volumeBytes)), "maximumBakedBytes": .int(Int64(VolumeBake.maximumBytes)),
             "maximumBytesPerBake": .int(Int64(VolumeBake.maximumBytesPerBake)),
             "volumes": .array(ids.compactMap { id in
@@ -208,7 +216,7 @@ extension MCPToolRegistry {
                 }
                 return .object(entry)
             })
-        ])
+        ]) { $1 })
     }
 
     // MARK: Bake
@@ -246,6 +254,7 @@ extension MCPToolRegistry {
             guard wait else { return await report() }
             do {
                 try await withTaskCancellationHandler { try await work.value } onCancel: { Task { try? await bakes.cancel(id, in: snapshot) } }
+                ServedCall.current?.didApply()
             } catch let error as PhysicsRefusal { throw Self.volumeProblem(error, in: snapshot)
             } catch let error as SimulationCacheError { throw Self.volumeError(error.localizedDescription, code: "BAKE_FAILED") }
             return .json(volumeReport([id], in: await host.readSnapshot()))

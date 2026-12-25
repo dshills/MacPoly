@@ -49,6 +49,12 @@ public struct LightShaping: Sendable, Hashable, Codable {
     public static let groupLengthLimit = 64
     /// The width of the real sun in the sky, in degrees.
     public static let realSunAngle = 0.53
+    /// The width that a new sun starts with, in degrees. About three real suns, so that soft edges show on small things too.
+    public static let newSunAngle = 1.5
+    /// Whether nobody has shaped this sun: it is as old projects have it, or as new ones start.
+    public var isUntouchedSun: Bool { self == .standard || self == LightShaping(sunAngleDegrees: Self.newSunAngle) }
+    /// The radius that a new bulb or spot starts with, in meters.
+    public static let newLampRadius = 0.05
     /// The temperature that leaves the color of a light as it is.
     public static let neutralKelvin = 6500.0
     /// Lights exactly like a light from before these settings were stored.

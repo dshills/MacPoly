@@ -7,7 +7,9 @@ public struct HandGrip: Sendable {
     let hand: HandModel
     /// How far a place in the hand's space is from the surface of the thing. Negative inside.
     let distance: @Sendable (V) -> Double
-    public init(_ hand: HandModel, distance: @escaping @Sendable (V) -> Double) { self.hand = hand; self.distance = distance }
+    /// The thumb comes around to the other fingers. A hand that only rests on something leaves it at the side.
+    let opposes: Bool
+    public init(_ hand: HandModel, opposes: Bool = true, distance: @escaping @Sendable (V) -> Double) { self.hand = hand; self.opposes = opposes; self.distance = distance }
 
     private static let fingerLimits: [ClosedRange<Double>] = [-10...95, 0...110, 0...75, -12...12]
     private static let thumbLimits: [ClosedRange<Double>] = [0...100, -35...30, -10...60, -10...75]
@@ -35,12 +37,13 @@ public struct HandGrip: Sendable {
             }
             let now = f == 0 ? pose.thumb : pose.fingers[f - 1], own = f == 0 ? start.thumb : start.fingers[f - 1], d = (now - own) / 90
             // The tip bends along with the middle joint, as sinews make it.
-            let coupled = f == 0 ? pow((now.w - 40) / 90, 2) * 0.10 : pow((now.z - now.y * 0.55) / 90, 2) * 0.10
+            let coupled = f == 0 ? opposes ? pow((now.w - 40) / 90, 2) * 0.10 : 0 : pow((now.z - now.y * 0.55) / 90, 2) * 0.10
             // A thumb closes from the other side. Beside the palm it would touch a thick handle as well, but hold nothing.
-            if f == 0 { sum += 1.5 * pow(max(0, start.thumb.x - now.x - 30) / 45, 2) }
+            if f == 0, opposes { sum += 1.5 * pow(max(0, start.thumb.x - now.x - 30) / 45, 2) }
             // The tip of the thumb looks for the tips of the first two fingers, as in a closed hand.
-            if f == 0, let near = tips.map({ simd_distance($0, at[3]) / s - 0.42 }).min(), near > 0 { sum += 0.5 * near * near / (1 + near * near) }
-            return sum + (f == 0 ? 0.06 : 0.012) * simd_dot(d, d) + (f == 0 ? 0 : 0.6 * pow(d.w, 2)) + coupled
+            if f == 0, opposes, let near = tips.map({ simd_distance($0, at[3]) / s - 0.42 }).min(), near > 0 { sum += 0.5 * near * near / (1 + near * near) }
+            // At rest the fingers keep their soft curve and stay beside each other.
+            return sum + (f == 0 ? opposes ? 0.06 : 0.4 : opposes ? 0.012 : 0.2) * simd_dot(d, d) + (f == 0 ? 0 : (opposes ? 0.6 : 30) * pow(d.w, 2)) + coupled
         }
         func settle(_ f: Int, _ way: (V) -> Double) {
             let limits = f == 0 ? Self.thumbLimits : Self.fingerLimits

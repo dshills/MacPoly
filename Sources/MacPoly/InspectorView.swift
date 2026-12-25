@@ -143,6 +143,7 @@ public struct InspectorView: View {
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
                                 FaceSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                StrapSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 RuffleSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 HandSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
@@ -2400,6 +2401,20 @@ public struct InspectorView: View {
                     .controlSize(.small)
                     .help("Rich colors and a dark night. Off gives brighter lights that also light the scene more.")
                     .accessibilityIdentifier("macpoly.inspector.env.softAurora")
+                }
+
+                if editorState.snapshot.materials.values.contains(where: \.isWater) {
+                    Toggle("Sunlight Patterns Under Water", isOn: Binding(
+                        get: { env.waterLight > 0 },
+                        set: { on in
+                            var copy = env
+                            copy.waterLight = on ? 1 : 0
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ))
+                    .controlSize(.small)
+                    .help("Ripples draw bright lines on what lies below the water. They need a sun and move while the animation plays.")
+                    .accessibilityIdentifier("macpoly.inspector.env.waterLight")
                 }
 
                 HStack {

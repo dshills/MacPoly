@@ -21,6 +21,8 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
     private let queue: any MTLCommandQueue
     private let pipeline: any MTLComputePipelineState
     private let broker: ResourceBroker
+    /// Compiled when a graph first uses one of the newer effects.
+    private let effects = OSAllocatedUnfairLock<CompositeEffectsMetal?>(uncheckedState: nil)
     private let counters = OSAllocatedUnfairLock(initialState: CompositeGPUStatistics())
     public var statistics: CompositeGPUStatistics { counters.withLock { $0 } }
 
@@ -132,7 +134,7 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
                         guidance.usesNormal ? (guidance.usesAlbedo ? 2 : 1) : 0]
                 a.x = strength
                 a.y = guidance == .suppressOutliers ? 1 : 0
-            case .input, .group, .toDisplay8, .fromDisplay8, .legacyGrade: return nil
+            case .input, .group, .toDisplay8, .fromDisplay8, .legacyGrade, .effect: return nil
             }
             guard (0..<4).allSatisfy({ a[$0].isFinite && b[$0].isFinite && c[$0].isFinite && d[$0].isFinite }) else {
                 throw CompositeError("Non-finite Metal compositor settings.")
@@ -142,6 +144,20 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
 
     public func process(operation: CompositeOperation, inputs: [CompositeTile], region: FilmRegion,
                         canvas: CompositeCanvas, frame: Int) throws -> [SIMD4<Float>]? {
+        if case .effect(let effect) = operation {
+            try operation.validate()
+            guard !Task.isCancelled else { throw CancellationError() }
+            let started = ProcessInfo.processInfo.systemUptime
+            let made = try autoreleasepool { try readyEffects().render(effect, inputs: inputs, region: region, canvas: canvas, frame: frame) }
+            counters.withLock {
+                $0.operations += 1
+                $0.dispatches += made.dispatches
+                $0.pixels += made.pixels.count
+                $0.maximumResidentBytes = max($0.maximumResidentBytes, made.bytes)
+                $0.milliseconds += (ProcessInfo.processInfo.systemUptime - started) * 1000
+            }
+            return made.pixels
+        }
         guard let params = try Parameters(operation, frame: frame) else {
             counters.withLock { $0.fallbacks += 1 }
             return nil
@@ -170,6 +186,15 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
         }
     }
 
+    private func readyEffects() throws -> CompositeEffectsMetal {
+        try effects.withLockUnchecked { ready in
+            if let ready { return ready }
+            let made = try CompositeEffectsMetal(device: device, queue: queue, broker: broker)
+            ready = made
+            return made
+        }
+    }
+
     private func processTile(_ parameters: Parameters, inputs: [CompositeTile], region: FilmRegion,
                              support: FilmRegion, canvas: CompositeCanvas) throws -> [SIMD4<Float>] {
         let started = ProcessInfo.processInfo.systemUptime
@@ -188,7 +213,7 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
         defer { lease.release() }
         guard let source = device.makeBuffer(length: inputCount * stride, options: .storageModeShared),
               let destination = device.makeBuffer(length: pixels * stride, options: .storageModeShared),
-              let command = queue.makeCommandBuffer() else { throw CompositeError("Unable to allocate compositor tile.") }
+              var command = queue.makeCommandBuffer() else { throw CompositeError("Unable to allocate compositor tile.") }
         let intermediate = separable ? device.makeBuffer(length: scratch * stride, options: .storageModePrivate) : nil
         if separable && intermediate == nil { throw CompositeError("Unable to allocate separable blur scratch.") }
         command.label = "MacPoly.Composite"
@@ -213,14 +238,22 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
             offset += input.pixels.count
         }
 
-        func encode(_ from: any MTLBuffer, _ to: any MTLBuffer, _ region: FilmRegion) throws {
+        func finish() throws {
+            command.commit()
+            command.waitUntilCompleted()
+            guard command.status == .completed else {
+                throw CompositeError(command.error?.localizedDescription ?? "Metal compositor command failed.")
+            }
+            guard !Task.isCancelled else { throw CancellationError() }
+        }
+        func encode(_ from: any MTLBuffer, _ to: any MTLBuffer, _ region: FilmRegion, first row: Int = 0) throws {
             guard let encoder = command.makeComputeCommandEncoder() else { throw CompositeError("Cannot encode compositor tile.") }
             defer { encoder.endEncoding() }
             params.output = window(region)
             encoder.setComputePipelineState(pipeline)
             encoder.setBytes(&params, length: MemoryLayout<Parameters>.stride, index: 0)
             encoder.setBuffer(from, offset: 0, index: 1)
-            encoder.setBuffer(to, offset: 0, index: 2)
+            encoder.setBuffer(to, offset: row * region.width * stride, index: 2)
             encoder.setBuffer(source, offset: 0, index: 3)
             let width = pipeline.threadExecutionWidth
             let height = max(1,min(8,pipeline.maxTotalThreadsPerThreadgroup / width))
@@ -228,21 +261,40 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
                 height: (region.height + height - 1) / height, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: width, height: height, depth: 1))
         }
+        // Work goes out in portions, so that a wide filter never holds the graphics processor for long.
+        var begun = false
+        func portions(_ from: any MTLBuffer, _ to: any MTLBuffer, _ area: FilmRegion) throws {
+            let side = Int(parameters.mode.y) * 2 + 1
+            // One step of the denoiser or of the motion blur costs as much as several plain reads.
+            let reads = switch parameters.mode.x {
+            case 15, 18: side
+            case 19: side * side
+            case 20: Int(parameters.mode.z) * 4
+            case 25: side * side * 8
+            default: 1
+            }
+            let rows = max(8, min(area.height, 200_000_000 / (area.width * reads)))
+            for row in Swift.stride(from: 0, to: area.height, by: rows) {
+                if begun {
+                    try finish()
+                    guard let next = queue.makeCommandBuffer() else { throw CompositeError("Unable to start the compositor.") }
+                    command = next
+                    command.label = "MacPoly.Composite"
+                }
+                begun = true
+                try encode(from, to, FilmRegion(x: area.x, y: area.y + row, width: area.width, height: min(rows, area.height - row)), first: row)
+            }
+        }
         if let intermediate {
-            try encode(source, intermediate, temporary)
+            try portions(source, intermediate, temporary)
             params.windows1 = params.windows0
             params.windows0 = window(temporary)
             params.mode.w = 1
-            try encode(intermediate, destination, region)
+            try portions(intermediate, destination, region)
         } else {
-            try encode(source, destination, region)
+            try portions(source, destination, region)
         }
-        command.commit()
-        command.waitUntilCompleted()
-        guard command.status == .completed else {
-            throw CompositeError(command.error?.localizedDescription ?? "Metal compositor command failed.")
-        }
-        guard !Task.isCancelled else { throw CancellationError() }
+        try finish()
         let ptr = destination.contents().assumingMemoryBound(to: SIMD4<Float>.self)
         let result = Array(UnsafeBufferPointer(start: ptr, count: pixels))
         let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1000

@@ -47,6 +47,39 @@ final class RuffleToolTests: XCTestCase {
         XCTAssertEqual(left["ruffles"]?.arrayValue?.count, 1)
     }
 
+    /// Bones that were taken out for a game stay out when a skirt gets another color, symbols or fewer triangles. A new shape brings them back and says so.
+    func testBonesThatWereTakenOutStayOut() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
+        try await call("character_ruffle", #"{"character":"Hero","action":"add","place":"waist","swing":0.7}"#)
+        try await call("character_ruffle", ##"{"character":"Hero","action":"add","place":"waist","layers":1,"opening":0.3,"length":0.8}"##)
+        func state() async throws -> (rig: SkeletonResource, cloth: Int, pulls: [ObjectID: [VertexSkinInfluence]]) {
+            let scene = await host.readSnapshot(), rig = try XCTUnwrap(scene.skeletons.values.first)
+            let pulls = scene.objects.values.filter { $0.ruffle != nil }.map { object -> (ObjectID, [VertexSkinInfluence]) in
+                let data = object.kind.meshData!
+                return (object.id, scene.meshes[data.meshID]!.vertices.compactMap { data.skinBinding!.vertexWeights[$0.id] })
+            }
+            for (_, list) in pulls { XCTAssertTrue(list.allSatisfy { pull in abs((0..<4).reduce(Float(0)) { $0 + pull.weights[$1] } - 1) < 0.01 && (0..<4).allSatisfy { pull.weights[$0] == 0 || Int(pull.jointIndices[$0]) < rig.joints.count } }) }
+            return (rig, rig.joints.count { $0.name.hasPrefix("Cloth ") }, Dictionary(uniqueKeysWithValues: pulls))
+        }
+        let whole = try await state()
+        try await call("rig_reduce_bones", #"{"skeleton":"Hero Rig","limits":[{"bones":["Cloth *"],"atMost":6}]}"#)
+        let light = try await state()
+        XCTAssertGreaterThan(whole.cloth, 6)
+        XCTAssertEqual(light.cloth, 6)
+        for change in [##""color":"#aa3344""##, #""symbols":["heart 1 0 0.5 1"]"#, #""swing":0.5"#, #""print":"stripes""#, #""triangles":5000"#, #""edge":"plain""#] {
+            let answer = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt",\#(change)}"#), now = try await state()
+            XCTAssertNil(answer["note"], change)
+            XCTAssertEqual(now.rig.joints, light.rig.joints, change)
+            if change.contains("color") { XCTAssertEqual(now.pulls, light.pulls, "a color leaves every weight alone, also on what lies over the skirt") }
+        }
+        let longer = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","length":1.3}"#), back = try await state()
+        XCTAssertGreaterThan(back.cloth, 6)
+        XCTAssertTrue(longer["note"]?.stringValue?.contains("not there before") == true, "\(longer)")
+        _ = try await host.undo()
+        let undone = try await state()
+        XCTAssertEqual(undone.rig.joints, light.rig.joints, "one undo takes them out again")
+    }
+
     /// A skirt lies over the legs whichever tool poses them: the goal of a foot can also be moved like any object.
     func testASkirtFollowsAGoalThatIsMovedAsAnObject() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)

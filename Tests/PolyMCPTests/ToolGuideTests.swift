@@ -30,7 +30,7 @@ final class ToolGuideTests: XCTestCase {
 
     /// Nobody should be asked for permission when an agent only wants to look.
     func testToolsThatOnlyReadSaySo() {
-        for tool in ["geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails"] {
+        for tool in ["geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points"] {
             XCTAssertEqual(MCPToolGuide.annotations(for: tool)["readOnlyHint"], .bool(true), tool)
         }
         for tool in ["geo_nodes_edit_graph", "geo_group_edit", "rig_set_weights"] {
