@@ -11,7 +11,7 @@ public enum FaceLook: String, Sendable, CaseIterable, Codable, Identifiable {
     var amounts: [(FaceExpression, Double)] {
         switch self {
         case .calm: []
-        case .smirk: [(.mouthSmileLeft, 1), (.mouthFrownRight, 0.15), (.eyeSquintLeft, 0.6), (.eyeSquintRight, 0.85), (.browOuterUpLeft, 1), (.browInnerUp, 0.15), (.browDownRight, 0.45)]
+        case .smirk: [(.mouthSmileLeft, 0.55), (.eyeSquintLeft, 0.45), (.eyeSquintRight, 0.60), (.browOuterUpLeft, 0.50), (.browDownRight, 0.20)]
         case .fierce: [(.browDownLeft, 1), (.browDownRight, 1), (.eyeSquintLeft, 0.9), (.eyeSquintRight, 0.9), (.mouthFrownLeft, 0.9), (.mouthFrownRight, 0.9)]
         }
     }
@@ -176,7 +176,7 @@ struct FaceExpressions {
         case .jawOpen: return region == .skin ? drawnJaw(q) : .zero
         case .mouthSmileLeft, .mouthSmileRight, .mouthFrownLeft, .mouthFrownRight:
             guard region == .skin, q.z > 0.08 else { return .zero }
-            let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.02, 0.02, q.x * side)
+            let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.004, 0.030, q.x * side)
             let corner = bump(q.x * side - face.mouth.x - 0.004, q.y - face.mouth.y, 0.034, 0.036), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
             let way = smiles ? V(side * 0.016, 0.031, -0.008) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
             return way * own

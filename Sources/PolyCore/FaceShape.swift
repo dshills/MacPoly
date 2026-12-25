@@ -82,8 +82,8 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.eyeTilt: 0.60, .eyeWidth: 0.40, .eyeHeight: 0.40, .upperLid: 0.55, .lashes: 0.45, .iris: 0.35, .highlight: 0.2, .browTilt: 0.70, .browThickness: 0.45, .browHeight: -0.25,
-                                              .lips: 0.40, .mouthWidth: 0.10, .noseSize: -0.2, .jaw: 0.15])
+            case .fighter: FaceShape(.anime, [.eyeTilt: 0.65, .eyeWidth: 0.40, .eyeHeight: 0.40, .upperLid: 0.70, .lashes: 0.45, .iris: 0.35, .browTilt: 0.32, .browThickness: 0.10, .browHeight: -0.20,
+                                              .lips: -0.25, .mouthWidth: 0.50, .noseSize: -0.2])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
         }
@@ -143,10 +143,13 @@ extension DetailedBody {
             var tilt: Double
             /// Where along the lids they are farthest from that line, from -1 at the nose to 1.
             var topPeak, lowPeak: Double
+            /// How pointed the corner at the nose is.
+            var corner = 0.0
 
             private func arch(_ s: Double, _ peak: Double, _ round: Double, _ full: Double) -> Double {
                 let t = min(1, max(-1, (s - peak) / (1 - peak * s)))
-                return pow(max(0, 1 - pow(abs(t), full)), round)
+                // The corner at the nose runs into a point, the outer one stays rounder.
+                return pow(max(0, 1 - pow(abs(t), full)), t < 0 ? max(round, corner) : round)
             }
             func top(_ s: Double) -> Double { tilt * s + high * arch(s, topPeak, 0.72, 2.3) }
             func bottom(_ s: Double) -> Double { tilt * s - low * arch(s, lowPeak, 0.85, 2.2) }
@@ -195,20 +198,20 @@ extension DetailedBody {
             jaw = go(.jaw, -1, 0, 1)
             chin = go(.chin, -1, 0, 1)
             cheeks = go(.cheeks, -1, 0, 1)
-            let y = 0.408 + long * 0.8 + go(.eyeLevel, -0.030, 0, 0.030), x = go(.eyeSpacing, 0.130, 0.139, 0.156) + wide * 0.4
-            eye = Eye(x: x, y: y, ball: [x - 0.040, y, 0.143], radius: 0.166, wide: go(.eyeWidth, 0.080, 0.101, 0.112), high: go(.eyeHeight, 0.024, 0.054, 0.080) * go(.upperLid, 1.18, 1, 0.68),
-                      low: go(.eyeHeight, 0.016, 0.0310, 0.048), tilt: go(.eyeTilt, -0.008, 0.012, 0.036), topPeak: go(.upperLid, -0.05, -0.12, -0.30), lowPeak: 0.22)
+            let y = 0.405 + long * 0.8 + go(.eyeLevel, -0.030, 0, 0.030), x = go(.eyeSpacing, 0.138, 0.150, 0.164) + wide * 0.4
+            eye = Eye(x: x, y: y, ball: [x - 0.040, y, 0.143], radius: 0.166, wide: go(.eyeWidth, 0.080, 0.099, 0.111), high: go(.eyeHeight, 0.024, 0.054, 0.080) * go(.upperLid, 1.18, 0.90, 0.50),
+                      low: go(.eyeHeight, 0.016, 0.0345, 0.050) * go(.upperLid, 0.92, 1, 1.15), tilt: go(.eyeTilt, -0.008, 0.012, 0.036), topPeak: go(.upperLid, -0.05, -0.12, -0.30), lowPeak: 0.22, corner: 1.25)
             iris = go(.iris, 0.040, 0.053, 0.066)
             irisTall = 1.28
             // The parts stay there at the lowest setting, too small to see, so that a face keeps its points while it is shaped.
             lash = go(.lashes, 0.05, 1, 2.1)
             glint = go(.highlight, 0.05, 1, 1.7)
-            let my = 0.150 + long * 0.35 + go(.mouthLevel, -0.018, 0, 0.018)
-            mouth = [go(.mouthWidth, 0.036, 0.052, 0.066), my]
+            let my = 0.164 + long * 0.35 + go(.mouthLevel, -0.018, 0, 0.018)
+            mouth = [go(.mouthWidth, 0.038, 0.055, 0.074), my]
             lipHigh = go(.lips, 0.0032, 0.0052, 0.016)
             lipLow = go(.lips, 0.0036, 0.0085, 0.021)
             noseSize = go(.noseSize, -1, 0, 1)
-            noseY = 0.248 + long * 0.55 + go(.noseLevel, -0.020, 0, 0.020)
+            noseY = 0.260 + long * 0.55 + go(.noseLevel, -0.020, 0, 0.020)
             // The loops leave room for full lips and for eyes that are wide open.
             let under = my - 0.050 - max(0, lipLow - 0.0085) * 1.3
             rows = (min(0.046, under - 0.036), under, my, my + 0.052, noseY + 0.012, y - max(0.080, eye.low + 0.048), y, y + max(0.098, eye.high + 0.048))
@@ -217,8 +220,9 @@ extension DetailedBody {
         }
 
         /// The outline at rest: height, half the width, front and back.
-        private static let outline: [(Double, Double, Double, Double)] = [(0, 0.050, 0.272, 0.188), (0.03, 0.088, 0.285, 0.132), (0.07, 0.133, 0.290, 0.068), (0.12, 0.176, 0.291, 0.005), (0.18, 0.215, 0.294, -0.060),
-                                                                          (0.25, 0.243, 0.303, -0.100), (0.33, 0.266, 0.316, -0.140), (0.42, 0.279, 0.326, -0.160), (0.52, 0.288, 0.338, -0.180), (0.72, 0.270, 0.335, -0.180)]
+        private static let outline: [(Double, Double, Double, Double)] = [
+            (0, 0.036, 0.268, 0.188), (0.03, 0.070, 0.281, 0.132), (0.07, 0.120, 0.286, 0.068), (0.12, 0.174, 0.288, 0.005), (0.18, 0.224, 0.291, -0.060),
+            (0.25, 0.267, 0.298, -0.100), (0.33, 0.298, 0.306, -0.140), (0.42, 0.311, 0.312, -0.160), (0.52, 0.312, 0.330, -0.180), (0.72, 0.270, 0.335, -0.180)]
         /// A smooth curve through one column of the outline.
         private static func along(_ y: Double, _ column: Int) -> Double {
             let o = outline, last = o.count - 1, i = min(max((o.lastIndex { $0.0 <= y } ?? 0), 0), last - 1)
@@ -240,9 +244,9 @@ extension DetailedBody {
             face = smax(face, 0.006 - 0.012 * chin - p.y, 0.045)
             face = smax(face, p.y - 0.70, 0.10)
             d = smin(d, face, 0.07)
-            d = smin(d, Egg(c: [0.138 + 0.010 * cheeks, mixd(noseY, e.y, 0.36), 0.186], r: [0.088, 0.085, 0.112 + 0.012 * cheeks]).d(p), 0.105)
+            d = smin(d, Egg(c: [0.168 + 0.010 * cheeks, mixd(noseY, e.y, 0.36), 0.186], r: [0.088, 0.085, 0.112 + 0.012 * cheeks]).d(p), 0.105)
             // Room around the eyes, and a soft surface that carries the lids.
-            d = smax(d, -Egg(c: [e.x + 0.005, e.y + 0.012, 0.425], r: [0.112, 0.074, 0.112]).d(p), 0.07)
+            d = smax(d, -Egg(c: [e.x, e.y + 0.012, 0.425], r: [0.124, 0.078, 0.122]).d(p), 0.07)
             d = smin(d, simd_length(p - e.ball) - e.radius * 1.045, 0.028)
             // The bridge starts softly between the eyes and ends in a small tip.
             let big = 1 + 0.45 * noseSize
@@ -270,15 +274,39 @@ extension DetailedBody {
     /// The parts of an anime eye, each closed on its own. Iris and pupil turn with the look, and the lights stay where they are.
     struct EyeParts { var white = Piece(), iris = Piece(), glint = Piece(), upperLash = Piece(), lowerLash = Piece() }
 
-    /// The small line under the tip of the nose, which is all that a drawing shows of it.
-    static func noseLine(_ shape: Shape, _ levels: Int) -> Piece {
-        let u = shape.s.hh, f = shape.face, steps = [4, 6, 10, 16][levels]
+    /// What a drawing shows of nose and mouth: a shaded side and a touch of light on the nose, a line under its tip, the line between the lips, and a light on the lower one.
+    static func faceMarks(_ shape: Shape, _ levels: Int) -> Piece {
+        let u = shape.s.hh, f = shape.face, steps = [4, 8, 14, 22][levels], inside = V(0, shape.s.chin + f.noseY * u, 0)
         var piece = Piece()
-        ribbon(&piece, (0...steps).map { i in
-            let t = Double(i) / Double(steps), x = (t - 0.5) * 0.026, y = f.noseY - 0.018 + 0.004 * pow(2 * t - 1, 2), half = 0.0020 * pow(sin(.pi * min(max(t, 0.03), 0.97)), 0.7)
-            let on = hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u)
-            return (on + V(0, -half * u, 0.0022 * u), on + V(0, half * u, 0.0022 * u))
-        }, .lines, from: [0, shape.s.chin + f.noseY * u, 0], thick: u * 0.004)
+        func on(_ x: Double, _ y: Double, _ lift: Double) -> V { hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u) + V(0, 0, lift * u) }
+        func mark(_ part: Part, _ lift: Double, tone: V? = nil, _ row: (Double) -> (SIMD2<Double>, SIMD2<Double>)) {
+            let first = piece.points.count
+            ribbon(&piece, (0...steps).map { let (a, b) = row(Double($0) / Double(steps)); return (on(a.x, a.y, lift), on(b.x, b.y, lift)) }, part, from: inside, thick: u * 0.003)
+            if let tone { for i in first..<piece.points.count { piece.tones[i] = tone } }
+        }
+        func lens(_ t: Double) -> Double { max(0.04, (1 - pow(2 * t - 1, 2)).squareRoot()) }
+        let big = 1 + 0.35 * f.noseSize, tip = f.noseY
+        // The side of the nose away from the light, from the bridge down to the wing.
+        mark(.lines, 0.0012, tone: [0.93, 0.84, 0.82]) { t in
+            let y = mixd(f.eye.y - 0.010, tip - 0.010, t), x = mixd(0.013, 0.005, ease(0, 1, t)), wide = (0.0125 + 0.008 * t * t) * big * ease(0, 0.45, t) * (1 - 0.75 * ease(0.86, 1, t)) + 0.0002
+            return (SIMD2(x, y), SIMD2(x + wide, y))
+        }
+        mark(.lines, 0.0022, tone: [0.45, 0.24, 0.27]) { t in
+            let x = mixd(-0.007, 0.021, t) * big, y = tip - 0.019 + 0.012 * pow(t, 3), half = 0.0017 * lens(t)
+            return (SIMD2(x, y - half), SIMD2(x, y + half))
+        }
+        mark(.glints, 0.0022) { t in
+            let y = tip + mixd(0.004, 0.022, t), half = 0.0040 * lens(t) * big
+            return (SIMD2(-0.004 - half, y), SIMD2(-0.004 + half, y))
+        }
+        mark(.mouth, 0.0030) { t in
+            let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0024 * lens(t) * (1 + 0.45 * exp(-pow(s / 0.25, 2)))
+            return (SIMD2(s * f.mouth.x * 1.08, y - half), SIMD2(s * f.mouth.x * 1.08, y + half))
+        }
+        mark(.glints, 0.0034) { t in
+            let x = mixd(-0.34, 0.16, t) * f.mouth.x, half = f.lipLow * 0.10 * lens(t)
+            return (SIMD2(x, f.mouth.y - f.lipLow * 0.52 - half), SIMD2(x, f.mouth.y - f.lipLow * 0.52 + half))
+        }
         return piece
     }
 
@@ -286,37 +314,50 @@ extension DetailedBody {
         let u = shape.s.hh, f = shape.face, e = f.eye, around = [12, 24, 36, 56][levels], steps = [8, 14, 24, 36][levels]
         func world(_ q: V) -> V { V(sign * q.x * u, shape.s.chin + q.y * u, q.z * u) }
         var parts = EyeParts()
-        /// A disc on the ball, from rings of points around a middle.
-        func disc(_ piece: inout Piece, _ middle: SIMD2<Double>, _ rings: [(size: SIMD2<Double>, part: Part)], _ grow: Double, shade: (Int, Int) -> Part? = { _, _ in nil }) {
+        /// A disc on the ball, from rings of points around a middle. `tone` goes by the place in shares of the disc.
+        func disc(_ piece: inout Piece, _ middle: SIMD2<Double>, _ size: SIMD2<Double>, _ rings: [(share: Double, part: Part)], _ grow: Double, around: Int = around, tone: ((SIMD2<Double>) -> V)? = nil) {
             let first = piece.points.count
-            piece.points.append(world(e.onBall(middle.x, middle.y, grow)))
-            for ring in rings { for i in 0..<around { let t = Double(i) / Double(around) * 2 * .pi; piece.points.append(world(e.onBall(middle.x + ring.size.x * cos(t), middle.y + ring.size.y * sin(t), grow))) } }
-            let rim = rings.last!
+            func add(_ share: Double, _ i: Int, _ grow: Double) {
+                let t = Double(i) / Double(around) * 2 * .pi, at = SIMD2(cos(t), sin(t)) * share
+                if let tone { piece.tones[piece.points.count] = tone(at) }
+                piece.points.append(world(e.onBall(middle.x + size.x * at.x, middle.y + size.y * at.y, grow)))
+            }
+            add(0, 0, grow)
+            for ring in rings { for i in 0..<around { add(ring.share, i, grow) } }
             // A back, so that the disc is closed.
-            for i in 0..<around { let t = Double(i) / Double(around) * 2 * .pi; piece.points.append(world(e.onBall(middle.x + rim.size.x * cos(t), middle.y + rim.size.y * sin(t), grow - 0.004))) }
-            piece.points.append(world(e.onBall(middle.x, middle.y, grow - 0.004)))
+            for i in 0..<around { add(rings.last!.share, i, grow - 0.004) }
+            add(0, 0, grow - 0.004)
             func at(_ j: Int, _ i: Int) -> Int { first + 1 + j * around + i % around }
             for i in 0..<around {
                 piece.faces.append([first, at(0, i), at(0, i + 1)]); piece.parts.append(rings[0].part)
-                for j in 1...rings.count { piece.faces.append([at(j - 1, i), at(j, i), at(j, i + 1), at(j - 1, i + 1)]); piece.parts.append(shade(j, i) ?? rings[min(j, rings.count - 1)].part) }
-                piece.faces.append([first + 1 + (rings.count + 1) * around, at(rings.count, i + 1), at(rings.count, i)]); piece.parts.append(rim.part)
+                for j in 1...rings.count { piece.faces.append([at(j - 1, i), at(j, i), at(j, i + 1), at(j - 1, i + 1)]); piece.parts.append(rings[min(j, rings.count - 1)].part) }
+                piece.faces.append([first + 1 + (rings.count + 1) * around, at(rings.count, i + 1), at(rings.count, i)]); piece.parts.append(rings.last!.part)
             }
         }
-        disc(&parts.white, .zero, [0.4, 0.8, 1.12].map { ([e.wide * $0, (max(e.high, e.low) + abs(e.tilt)) * 1.25 * $0], .eyeWhites) }, 1)
-        let iris = SIMD2(f.iris, f.iris * f.irisTall), at = SIMD2(0.002, (e.high - e.low) * 0.30)
-        disc(&parts.iris, at, [(iris * 0.45, .eyes), (iris * 0.86, .eyes), (iris, .irisRims)], 1.004)
-        // The lid throws a shadow on the upper part, and the pupil lies over it.
+        // The lid throws a cool shadow on the white.
+        let tall = (max(e.high, e.low) + abs(e.tilt)) * 1.25, whites = [3, 6, 12, 16][levels]
+        disc(&parts.white, .zero, [e.wide, tall], (1...whites).map { (1.12 * Double($0) / Double(whites), .eyeWhites) }, 1) { q in
+            let s = min(1, max(-1, q.x)), up = e.top(s), low = e.bottom(s), t = up > low ? (q.y * tall - low) / (up - low) : 1
+            return V(1, 1, 1) + (V(0.47, 0.42, 0.66) - 1) * ease(0.64, 0.74, t)
+        }
+        // The iris is deep above and glows below, with fine rays. Its color is the glow, and the tones make the rest from it.
+        let iris = SIMD2(f.iris, f.iris * f.irisTall), at = SIMD2(0.002, (e.high - e.low) * 0.30), fan = [12, 28, 60, 84][levels], inner = [2, 5, 12, 18][levels]
+        disc(&parts.iris, at, iris, (1...inner).map { (0.92 * Double($0) / Double(inner), .eyes) } + [(1, .irisRims)], 1.004, around: fan) { q in
+            let d = simd_length(q), h = q.y, sky = V(0.42, 0.66, 0.90), blue = V(0.10, 0.24, 0.66), deep = V(0.030, 0.045, 0.24)
+            if d > 0.96 { return .one }
+            var c = sky + (blue - sky) * ease(-0.75, -0.05, h)
+            c += (deep - c) * ease(0, 0.50, h)
+            c += (V.one - c) * (0.95 * ease(0.40, 0.56, d) * (1 - ease(0.76, 0.90, d)) * ease(0.15, 0.42, -h))
+            if fan >= 60 { c += (blue - c) * (0.45 * ease(0.1, 0.9, sin(atan2(q.y, q.x) * Double(fan / 4))) * ease(0.40, 0.55, d) * (1 - ease(0.80, 0.95, d))) }
+            return c + (V(0.05, 0.07, 0.22) - c) * (ease(0.84, 0.93, d) * (0.65 + 0.35 * ease(-0.6, 0.3, h)))
+        }
         let middle = world(e.ball)
-        ribbon(&parts.iris, (0...steps).map { i in
-            let x = mixd(-0.915, 0.915, Double(i) / Double(steps)), low = 0.36 + 0.10 * x * x
-            return (world(e.onBall(at.x + iris.x * x, at.y + iris.y * min(low, (1 - x * x).squareRoot() * 0.98), 1.015)), world(e.onBall(at.x + iris.x * x, at.y + iris.y * (1 - x * x).squareRoot() * 0.99, 1.015)))
-        }, .irisRims, from: middle, thick: u * 0.001)
-        disc(&parts.iris, at, [(iris * 0.20, .pupils), (iris * 0.40, .pupils)], 1.019)
+        disc(&parts.iris, at, iris, [(0.20, .pupils), (0.40, .pupils)], 1.012)
         do {
             // Seen from the front, the lights lie on the same side in both eyes.
             let g = f.iris * f.glint
-            disc(&parts.glint, at + SIMD2(-sign * f.iris * 0.40, iris.y * 0.42), [([g * 0.13, g * 0.17], .glints), ([g * 0.26, g * 0.34], .glints)], 1.024)
-            disc(&parts.glint, at + SIMD2(sign * f.iris * 0.42, -iris.y * 0.46), [([g * 0.12, g * 0.14], .glints)], 1.024)
+            disc(&parts.glint, at + SIMD2(-sign * f.iris * 0.38, iris.y * 0.20), [g * 0.25, g * 0.28], [(0.5, .glints), (1, .glints)], 1.018)
+            disc(&parts.glint, at + SIMD2(sign * f.iris * 0.40, -iris.y * 0.38), [g * 0.12, g * 0.14], [(1, .glints)], 1.018)
         }
         /// On the ball, or on the skin where the ball has already sunk into the head.
         func skin(_ x: Double, _ y: Double, _ grow: Double) -> V {
@@ -329,7 +370,7 @@ extension DetailedBody {
         }
         // Above: a line that grows toward the outer corner and runs out in a wing.
         let above = (0...steps * 2).map { i -> (low: V, high: V) in
-            let s = mixd(-0.98, 1.28, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
+            let s = mixd(-1.06, 1.28, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
             let base = SIMD2(s * e.wide, e.top(on) + out * e.wide * (0.50 + 0.12 * f.lash))
             let thick = f.lash * (mixd(0.0060, 0.0180, ease(-0.95, 0.62, s)) * (1 - ease(0.55, 1.30, s)) + 0.0002)
             return (skin(base.x, base.y - 0.0012, 1.056), skin(base.x + thick * 0.25 * ease(0.2, 1, s), base.y + thick, 1.090))
@@ -340,7 +381,7 @@ extension DetailedBody {
         for (s, long, lean) in [(0.62, 0.015, 0.90), (0.80, 0.020, 1.08), (0.94, 0.023, 1.26)] {
             let root = SIMD2(s * e.wide, e.top(s) + f.lash * 0.010), way = SIMD2(sin(lean), cos(lean)), across = SIMD2(way.y, -way.x)
             ribbon(&parts.upperLash, (0...4).map { i in
-                let t = Double(i) / 4, on = root + way * (long * 1.6 * single * t) + across * (-0.006 * single * t * t), half = across * (0.0040 * single * (1 - t) + 0.0002)
+                let t = Double(i) / 4, on = root + way * (long * 1.25 * single * t) + across * (-0.006 * single * t * t), half = across * (0.0085 * single * pow(1 - t, 0.8) + 0.0002)
                 return (skin(on.x + half.x, on.y + half.y, 1.062 + 0.02 * t), skin(on.x - half.x, on.y - half.y, 1.063 + 0.02 * t))
             }, .lashes, from: middle, thick: u * 0.003)
         }
@@ -349,13 +390,22 @@ extension DetailedBody {
             let t = Double(i) / Double(steps), s = mixd(-0.62, 0.90, t), y = e.top(s) + 0.0070 + max(0.010, f.lash * mixd(0.0060, 0.0180, ease(-0.95, 0.62, s)) * (1 - ease(0.55, 1.30, s))) + 0.0040 * ease(-0.6, 0.9, s), half = 0.0014 * pow(sin(.pi * min(max(t, 0.02), 0.98)), 0.6)
             return (skin(s * e.wide, y - half, 1.076), skin(s * e.wide, y + half, 1.077))
         }
+        let creased = parts.upperLash.points.count
         ribbon(&parts.upperLash, fold, .lines, from: middle, thick: u * 0.004)
+        for i in creased..<parts.upperLash.points.count { parts.upperLash.tones[i] = [0.55, 0.32, 0.33] }
         // Below: a thin line at the outer half.
         let below = (0...steps).map { i -> (low: V, high: V) in
             let t = Double(i) / Double(steps), s = mixd(-0.45, 0.99, t), y = e.bottom(s), thick = f.lash * (0.0042 * ease(0, 0.85, t) + 0.0002)
             return (world(e.onBall(s * e.wide, y - thick, 1.054)), world(e.onBall(s * e.wide, y + 0.0004, 1.046)))
         }
         ribbon(&parts.lowerLash, below, .lashes, from: middle, thick: u * 0.004)
+        for (s, way) in [(0.60, SIMD2(0.009, -0.014)), (0.82, SIMD2(0.015, -0.012))] {
+            let root = SIMD2(s * e.wide, e.bottom(s) - 0.001), across = simd_normalize(SIMD2(-way.y, way.x))
+            ribbon(&parts.lowerLash, (0...3).map { i in
+                let t = Double(i) / 3, on = root + way * (t * min(1, f.lash)), half = across * (0.0024 * min(1, f.lash) * (1 - t) + 0.0002)
+                return (skin(on.x - half.x, on.y - half.y, 1.074), skin(on.x + half.x, on.y + half.y, 1.075))
+            }, .lashes, from: middle, thick: u * 0.003)
+        }
         return parts
     }
 }
