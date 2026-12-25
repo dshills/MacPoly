@@ -353,6 +353,14 @@ class Tools:
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
+    def material_relief(self, *, materials: Sequence[str] | None = None, turn: bool | None = None) -> Any:
+        """Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+
+        materials: Leave out to check every material with bumps. Required with turn.
+        turn: Turn the bumps of these materials around, whatever their pictures show.
+        """
+        return self._run('material_relief', {"materials": materials, "turn": turn})
+
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
 

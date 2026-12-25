@@ -460,6 +460,13 @@ export interface MaterialRealSizeTool {
   readonly uvMeters?: number;
 }
 
+export interface MaterialReliefTool {
+  /** Leave out to check every material with bumps. Required with turn. */
+  readonly materials?: readonly string[];
+  /** Turn the bumps of these materials around, whatever their pictures show. */
+  readonly turn?: boolean;
+}
+
 export interface MaterialNodesCatalogTool {
   /** Words that the node's name, purpose or group must contain. */
   readonly search?: string;
@@ -7450,6 +7457,11 @@ export class Tools {
   /** Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
   materialRealSize(settings: MaterialRealSizeTool): Promise<ToolReply> {
     return this.session.tool("material_real_size", settings);
+  }
+
+  /** Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit. */
+  materialRelief(settings: MaterialReliefTool = {}): Promise<ToolReply> {
+    return this.session.tool("material_relief", settings);
   }
 
   /** List every material node with its purpose, sockets, settings, ranges and choices. */

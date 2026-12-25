@@ -1518,6 +1518,28 @@
       "summary" : "Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures."
     },
     {
+      "changes" : true,
+      "name" : "material_relief",
+      "settings" : {
+        "properties" : {
+          "materials" : {
+            "description" : "Leave out to check every material with bumps. Required with turn.",
+            "items" : {
+              "description" : "Material name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "turn" : {
+            "description" : "Turn the bumps of these materials around, whatever their pictures show.",
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit."
+    },
+    {
       "changes" : false,
       "name" : "material_nodes_catalog",
       "settings" : {

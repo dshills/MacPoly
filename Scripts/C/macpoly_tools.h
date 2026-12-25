@@ -591,6 +591,18 @@ static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_
 }
 
 typedef struct {
+    mp_texts materials; /* Leave out to check every material with bumps. Required with turn. */
+    mp_flag turn; /* Turn the bumps of these materials around, whatever their pictures show. */
+} mp_tool_material_relief_settings;
+/* Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit. */
+static inline mp_tool_reply mp_tool_material_relief(mp_scene *scene, mp_tool_material_relief_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_flag(&w, "turn", settings.turn);
+    return mp_tool(scene, "material_relief", mp_end(&w));
+}
+
+typedef struct {
     const char *search; /* Words that the node's name, purpose or group must contain. */
 } mp_tool_material_nodes_catalog_settings;
 /* List every material node with its purpose, sockets, settings, ranges and choices. */

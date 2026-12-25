@@ -109,6 +109,7 @@ enum MCPToolGuide {
         "project_palette": ["palette", "colors", "theme", "season", "summer", "winter", "night", "look", "looks", "recolor", "swap", "scheme"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
+        "material_relief": ["normal", "map", "bump", "bumps", "dents", "inverted", "inside", "out", "green", "directx", "opengl", "flip"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
         "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
@@ -217,6 +218,7 @@ enum MCPToolGuide {
         case "detail_bake": return "Drawing fine detail onto light models"
         case "game_asset_palette": return "Sharing one color palette"
         case "project_palette": return "Choosing the colors of the project"
+        case "material_relief": return "Checking which way the bumps point"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")
