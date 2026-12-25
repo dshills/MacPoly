@@ -58,8 +58,9 @@ struct HairLayerMesh {
     /// The front of a lock from its left edge over the ridge to its right edge: across, out, and the way it faces.
     private static let front: [(Double, Double, SIMD2<Double>)] = [(-1, -0.25, [-0.8, 0.35]), (-0.70, 0.34, [-0.62, 0.75]), (-0.36, 0.78, [-0.34, 0.92]), (0.04, 1, [0.04, 1]),
                                                                    (0.38, 0.76, [0.36, 0.92]), (0.72, 0.32, [0.64, 0.74]), (1, -0.25, [0.8, 0.35])]
-    /// Where the band of light begins and ends on each of those lines, as shares of its height: teeth of different length.
-    private static let glint: [(Double, Double)] = [(0.0, 0.03), (-0.75, 0.30), (-0.10, 1.0), (-1.1, 0.20), (-0.25, 0.80), (-0.60, 0.25), (0.05, 0.08)]
+    /// Where the light begins and ends on each of those lines, as shares of its height: two slim leaves that lie along the lock.
+    private static let glint: [(Double, Double)] = [(0.28, 0.32), (0.18, 0.22), (-1.30, 1.45), (-0.32, -0.28), (-1.10, 0.55), (-0.62, -0.58), (-0.62, -0.58)]
+    private static func isPeak(_ line: Int) -> Bool { glint[line].1 - glint[line].0 > 0.5 }
     /// The same for the darker root.
     private static let rootTeeth = [0.02, 0.5, 0.05, 0.65, 0.1, 0.45, 0.0]
 
@@ -85,9 +86,9 @@ struct HairLayerMesh {
         // Rings, closer together toward the tip. Those of the band of light do not run straight across.
         var rings: [[Double]] = (0..<steps).map { Array(repeating: pow(Double($0) / Double(steps), 0.9), count: count) }
         var lit = -1
-        if let glow, glow.at - glow.half > 0.03, glow.at + glow.half < 0.93 {
+        if let glow, glow.at - glow.half * 1.3 > 0.03, glow.at + glow.half * 1.45 < 0.93 {
             let reach = 0.35 / Double(steps)
-            rings.removeAll { $0[0] > glow.at - glow.half - reach && $0[0] < glow.at + glow.half + reach }
+            rings.removeAll { $0[0] > glow.at - glow.half * 1.3 - reach && $0[0] < glow.at + glow.half * 1.45 + reach }
             lit = rings.firstIndex { $0[0] > glow.at } ?? rings.count
             rings.insert(contentsOf: [lines.map { glow.at + glow.half * Self.glint[$0].0 }, lines.map { glow.at + glow.half * Self.glint[$0].1 }], at: lit)
         }
@@ -106,7 +107,7 @@ struct HairLayerMesh {
                 let back = -curve.way(0)
                 face(row.reversed().map { ($0.0, back, $0.2) }, slot)
             } else {
-                for j in 0..<(count - 1) { face([before[j], before[j + 1], row[j + 1], row[j]], i == lit + 1 && lit >= 0 ? Self.shine : i <= deep ? Self.shade : slot) }
+                for j in 0..<(count - 1) { face([before[j], before[j + 1], row[j + 1], row[j]], i == lit + 1 && lit >= 0 && Self.isPeak(lines[j]) ? Self.shine : i <= deep ? Self.shade : slot) }
                 let inner = -Self.round(curve.at(ring[0]))
                 face([before[count - 1], before[0], row[0], row[count - 1]].map { ($0.0, inner, $0.2) }, slot == Self.hair ? Self.shade : slot)
             }
@@ -185,7 +186,7 @@ struct HairLayerGrowth {
         var last = 1.0
         for i in 0...40 {
             let t = Double(i) / 40, p = curve.at(t), high = simd_normalize(p).y
-            if i > 0, last >= ring, high < ring { return (t, layer.shine * 0.085 * tall / curve.length) }
+            if i > 0, last >= ring, high < ring { return (t, layer.shine * 0.115 * tall / curve.length) }
             last = high
         }
         return nil
@@ -228,7 +229,7 @@ struct HairLayerGrowth {
         let curve = HairCurve(line)
         if !isFree { (mesh.span.start, mesh.span.end) = (from * share, share) }
         mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 && wide > 0.03 ? 0.7 : 1), taper: layer.taper, steps: steps, slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair,
-                 glow: isFree || isUnder ? nil : glow(curve, layer), twist: hand * layer.twist, dark: isFree || isUnder ? 0 : layer.depth * next(0.12...0.42), isFine: wide < layer.width * 0.6 || wide < 0.03)
+                 glow: isFree || isUnder ? nil : glow(curve, layer), twist: hand * layer.twist, dark: isFree || isUnder ? 0 : layer.depth * next(0.05...0.16), isFine: wide < layer.width * 0.6 || wide < 0.03)
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {

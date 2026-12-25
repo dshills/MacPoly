@@ -49,6 +49,9 @@ struct HairSection: View {
 
     @ViewBuilder private func settings(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) -> some View {
         if let layers = style.layers {
+            let swing = style.swing ?? HairSwing()
+            slider("Swing", swing.swing, 0...1) { $0.swing = HairSwing(swing: $1, stiffness: swing.stiffness) }.help("How far braids and long locks swing behind the head")
+            slider("Stiffness", swing.stiffness, 0...1) { $0.swing = HairSwing(swing: swing.swing, stiffness: $1) }.help("From loose and slow to springy and quick")
             HairLayerList(layers: layers, dragging: { editor.sharing.drag($0, in: editor) }) { edit in change { edit(&$0.layers) } }
         } else { plainSettings(style) }
         colorsAndCount(style, pair)

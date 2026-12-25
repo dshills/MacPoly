@@ -72,6 +72,9 @@ final class HairLayerTests: XCTestCase {
         var gone = HairLayerEdit("Second")
         gone.remove = true
         XCTAssertEqual(try style.applying([thinner, second, gone]).layers?.count, layers.count)
+        XCTAssertEqual(try style.swinging(0.2, nil).swing, HairSwing(swing: 0.2))
+        XCTAssertThrowsError(try style.swinging(1.5, nil))
+        XCTAssertThrowsError(try HairStyle(.bob).swinging(0.5, nil))
         func refused(_ change: (inout HairLayerEdit) -> Void, _ name: String? = nil, line: UInt = #line) {
             var edit = HairLayerEdit(name ?? first)
             change(&edit)
@@ -120,10 +123,75 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(after.objects[made.objectID]?.hair, plain)
     }
 
+    func testBonesComeAndGoWithTheHair() throws {
+        let (start, id) = try hero(CharacterBody(.realistic, detail: .medium)), rigID = try XCTUnwrap(start.objects[id]?.kind.meshData?.skinBinding?.skeletonID), body = try XCTUnwrap(start.skeletons[rigID])
+        let made = try start.drawnHairCommand(.twinBraids, on: id), hair = made.objectID
+        var scene = try run(made.command, start)
+        let rig = try XCTUnwrap(scene.skeletons[rigID]), extra = rig.joints.dropFirst(body.joints.count)
+        XCTAssertEqual(Array(rig.joints.prefix(body.joints.count)), body.joints, "The body keeps its bones and their numbers")
+        XCTAssertGreaterThanOrEqual(extra.count, 6)
+        XCTAssertEqual(try HumanBones(rig).head, try HumanBones(body).head)
+        // Every hair bone moves something, and every weight adds up.
+        let pulls = try XCTUnwrap(scene.objects[hair]?.kind.meshData?.skinBinding?.vertexWeights)
+        var used = Set<Int>()
+        for pull in pulls.values {
+            XCTAssertEqual(pull.weights.sum(), 1, accuracy: 1e-4)
+            for k in 0..<4 where pull.weights[k] > 0 { used.insert(Int(pull.jointIndices[k])) }
+        }
+        XCTAssertTrue(used.isSuperset(of: body.joints.count..<rig.joints.count))
+        // At rest a bone lies within its own hair: the vertices that follow it alone are near it.
+        let mesh = try XCTUnwrap(scene.objects[hair]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), worlds = rig.restWorldMatrices(), place = scene.matrix(of: hair, asSeenBy: rig)
+        for vertex in mesh.vertices {
+            guard let pull = pulls[vertex.id], pull.weights.x > 0.999, Int(pull.jointIndices.x) >= body.joints.count else { continue }
+            let bone = rig.joints[Int(pull.jointIndices.x)], at = try XCTUnwrap(worlds[bone.id]).inverse.transformPoint(place.transformPoint(SIMD3(pgVec3d: vertex.position)))
+            XCTAssertLessThan(simd_length(at - [0, min(bone.boneLength, max(0, at.y)), 0]), 0.12, bone.name)
+        }
+
+        // Someone hangs a bone on a braid, keys it, and paints the body with a bone that comes after.
+        var edited = rig
+        let braid = try XCTUnwrap(extra.last), charm = JointNode(id: JointID(), name: "Charm", parentJointID: braid.id, restLocalTransform: .identity, inverseBindMatrix: braid.inverseBindMatrix, boneLength: 0.05)
+        edited.joints.append(charm)
+        edited.poseOverrides[braid.id] = braid.restLocalTransform
+        scene = try run(.updateSkeleton(skeleton: edited), scene)
+        var bodySkin = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
+        let vertex = try XCTUnwrap(bodySkin.vertexWeights.keys.min())
+        bodySkin.vertexWeights[vertex] = VertexSkinInfluence(jointIndices: [UInt16(edited.joints.count - 1), 0, 0, 0], weights: [1, 0, 0, 0])
+        scene = try run(.bindMeshToSkeleton(objectID: id, binding: bodySkin), scene)
+        let clip = try XCTUnwrap(scene.clips.values.first)
+        scene = try run(.insertKeyframe(clipID: clip.id, target: .jointRotation(rigID, braid.id), keyframe: Keyframe(tick: 0, value: .quat(.identity))), scene)
+        let charmAt = try XCTUnwrap(edited.restWorldMatrices()[charm.id])
+
+        // A change keeps the bones, and an ordinary style takes them away with their keys.
+        let again = try XCTUnwrap(scene.objects[hair]?.hair).applying([])
+        let same = try run(scene.hairCommand(again, on: id, replacing: hair).command, scene)
+        XCTAssertEqual(same.skeletons[rigID]?.joints.map(\.id), edited.joints.map(\.id))
+        let bob = try run(scene.hairCommand(HairStyle(.bob), on: id, replacing: hair).command, scene), left = try XCTUnwrap(bob.skeletons[rigID])
+        XCTAssertEqual(left.joints.map(\.id), body.joints.map(\.id) + [charm.id])
+        XCTAssertNil(left.poseOverrides[braid.id])
+        XCTAssertFalse(bob.clips.values.contains { $0.tracks.contains { $0.target == .jointRotation(rigID, braid.id) } })
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(left.restWorldMatrices()[charm.id]).columns.3, charmAt.columns.3), 1e-6)
+        XCTAssertEqual(bob.objects[id]?.kind.meshData?.skinBinding?.vertexWeights[vertex]?.jointIndices.x, UInt16(left.joints.count - 1))
+        // Without swing there are no bones either.
+        let still = try run(scene.hairCommand(again.swinging(0, nil), on: id, replacing: hair).command, scene)
+        XCTAssertEqual(still.skeletons[rigID]?.joints.count, body.joints.count + 1)
+        // A second piece of drawn hair leaves the bones of the first alone.
+        let second = try start.drawnHairCommand(.twinBraids, on: id), one = try run(second.command, start), two = try run(one.drawnHairCommand(.flowing, on: id).command, one)
+        XCTAssertEqual(two.skeletons[rigID], one.skeletons[rigID])
+    }
+
+    func testBonesOfEveryStyle() throws {
+        let (start, id) = try hero(CharacterBody(.realistic, detail: .medium)), count = start.skeletons.values.first?.joints.count ?? 0
+        for cut in LayeredCut.allCases {
+            let made = try start.drawnHairCommand(cut, on: id), scene = try run(made.command, start)
+            print("HAIR \(cut.toolName): \(made.triangles) triangles, \((scene.skeletons.values.first?.joints.count ?? 0) - count) bones")
+        }
+    }
+
     func testAStyleWithoutLayersIsWrittenAsBefore() throws {
         let text = String(decoding: try JSONEncoder().encode(HairStyle(.bob)), as: UTF8.self)
         XCTAssertFalse(text.contains("layers"))
         XCTAssertFalse(text.contains("drawn"))
+        XCTAssertFalse(text.contains("swing"))
     }
 
     func testScriptsDrawListAndChangeLayers() throws {
