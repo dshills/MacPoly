@@ -12,15 +12,17 @@ public extension DocumentSnapshot {
     /// The other meshes on the same bones, such as a jacket or a head, hang below that mesh from now on, as our own clothes do.
     /// A figure is left as it is where that could change something: when keys, constraints or a lock hold one of its meshes,
     /// or when several meshes do not clearly belong together.
-    /// - Parameter fromFile: The whole scene comes from one file, so meshes that share a skeleton are one figure.
-    func carryingFigures(fromFile: Bool = false) -> DocumentSnapshot {
-        guard !isReadOnly, skeletons.values.contains(where: { $0.carrier == nil }) else { return self }
+    /// - Parameters:
+    ///   - fromFile: The whole scene comes from one file, so meshes that share a skeleton are one figure.
+    ///   - known: Armatures that stay as they are.
+    func carryingFigures(fromFile: Bool = false, except known: Set<SkeletonID> = []) -> DocumentSnapshot {
+        guard !isReadOnly, skeletons.values.contains(where: { $0.carrier == nil && !known.contains($0.id) }) else { return self }
         var result = self, wearers = [SkeletonID: [ObjectID]]()
         for id in objectOrder {
             guard let binding = objects[id]?.kind.meshData?.skinBinding, !binding.vertexWeights.isEmpty else { continue }
             wearers[binding.skeletonID, default: []].append(id)
         }
-        for rig in skeletons.values.filter({ $0.carrier == nil }).sorted(by: { $0.id < $1.id }) {
+        for rig in skeletons.values.filter({ $0.carrier == nil && !known.contains($0.id) }).sorted(by: { $0.id < $1.id }) {
             guard let skins = wearers[rig.id], let next = try? result.carrying(rig, by: skins, fromFile: fromFile) else { continue }
             result = next
         }
@@ -74,5 +76,55 @@ public extension DocumentSnapshot {
         result.skeletons[rig.id]?.carrier = RigCarrier(objectID: main, inverse: try ChildOfInverse(targetWorld: world))
         if !others.isEmpty { try result.validateBoneAttachments() }
         return result
+    }
+}
+
+// MARK: - Linked figures
+
+extension LibraryLink {
+    private static func none() throws -> String { try LibraryCoding.digest(LibraryCoding.data(RigCarrier?.none)) }
+
+    /// Armatures that this link brought in when figures did not carry them yet. Their library is compared as it is.
+    /// The project repairs its own copy when it is opened, which may stand elsewhere by now.
+    func figuresWithoutCarrier() throws -> Set<SkeletonID> {
+        let none = try Self.none()
+        return Set(records.filter { $0.kind == .rig && $0.fields["carrier"] == none }.map { SkeletonID($0.remoteID) })
+    }
+
+    /// The baselines, as they would be if the figures had carried their armatures from the start.
+    ///
+    /// Such a figure is repaired on both sides, here and in its library, each where it stands. Neither is a change that
+    /// somebody made, so what is here stays. Where the parts of a figure were moved apart by hand, the usual question comes.
+    func recordsKnowingCarriers(of source: DocumentSnapshot, in destination: DocumentSnapshot, through ns: LibraryNamespace) throws -> [LibraryRecord] {
+        let old = try figuresWithoutCarrier().filter { source.skeletons[$0]?.carrier != nil && destination.skeletons[ns.map($0)] != nil }
+        guard !old.isEmpty else { return records }
+        func digest<T: Encodable>(_ value: T) throws -> String { try LibraryCoding.digest(LibraryCoding.data(value)) }
+        func isNear(_ a: Transform, _ b: Transform) -> Bool {
+            let a = a.matrix, b = b.matrix
+            return (0..<4).allSatisfy { simd_reduce_max(simd_abs(a[$0] - b[$0])) <= 1e-6 * max(1, simd_reduce_max(simd_abs(b[$0]))) }
+        }
+        return try records.map { record in
+            var fields = record.fields
+            if record.kind == .rig, old.contains(SkeletonID(record.remoteID)), let rig = source.skeletons[SkeletonID(record.remoteID)] {
+                fields["carrier"] = try digest(ns.remap(rig).carrier)
+            } else if record.kind == .object, let there = source.objects[ObjectID(record.remoteID)], let here = destination.objects[ObjectID(record.localID)],
+                      let rig = there.kind.meshData?.skinBinding?.skeletonID, old.contains(rig),
+                      let main = source.skeletons[rig]?.carrier?.objectID, there.parentID == main {
+                let next = try ns.remap(there), parent = try digest(next.parentID)
+                guard fields["parent"] != parent else { return record }
+                let isRepaired = here.parentID == next.parentID
+                if !isRepaired || isNear(here.transform, next.transform) {
+                    fields["translation"] = try digest(next.transform.translation)
+                    fields["rotation"] = try digest(next.transform.rotation)
+                    fields["scale"] = try digest(next.transform.scale)
+                    var note = here.importSource
+                    if let place = next.importSource?.transform { note?.transform = place }
+                    if fields["imported file"] != nil, !isRepaired || note == next.importSource { fields["imported file"] = try next.importSource.map(digest) }
+                }
+                fields["parent"] = parent
+                fields["order"] = try digest(next.childOrder)
+            }
+            return LibraryRecord(remoteID: record.remoteID, kind: record.kind, localID: record.localID, fields: fields)
+        }
     }
 }

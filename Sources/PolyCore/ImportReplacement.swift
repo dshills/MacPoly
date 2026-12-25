@@ -328,7 +328,7 @@ public extension DocumentSnapshot {
             data.materialSlots = data.materialSlots.map { slot in slot.flatMap { before.materials[$0] == nil ? nil : $0 } }
             objects[id]?.kind = .mesh(data)
         }
-        let plan = try LibraryService.prepare(.append, source: part, path: file.name, destination: self), ns = plan.namespace
+        let plan = try LibraryService.prepare(.append, source: part, path: file.name, destination: self, isFile: true), ns = plan.namespace
         self = plan.transition.after
         environment = before.environment
         renderSettings = before.renderSettings
