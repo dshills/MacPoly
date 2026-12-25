@@ -1720,6 +1720,8 @@
           }
         },
         "cullCoverage": { "description": "Fraction of screen height below which nothing is drawn. Zero never culls.", "type": "number", "minimum": 0, "exclusiveMaximum": 1 },
+        "hullsFittedTo": { "description": "Fingerprint of the mesh that the fitted hulls belong to. A different one marks them as out of date.", "type": "string" },
+        "screenPixels": { "description": "How many pixels the longest side of the object covers on screen at its closest, which decides how large its images need to be. Omitted for 1080. Requires the screen-size.v1 package feature.", "type": "integer", "minimum": 16, "maximum": 8192 },
         "collisions": {
           "type": "array", "maxItems": 64,
           "items": {
@@ -1729,6 +1731,7 @@
               "id": { "$ref": "#/$defs/uuid" },
               "translation": { "$ref": "#/$defs/vec3" },
               "rotation": { "$ref": "#/$defs/quaternionXYZW" },
+              "followsMesh": { "description": "A box, sphere or capsule that is fitted to the mesh again whenever it is used, so the stored size and place are those of the last fit. Requires the following-collision.v1 package feature. Omitted when false.", "type": "boolean" },
               "geometry": { "oneOf": [
                 { "type": "object", "required": ["type", "size"], "properties": { "type": { "const": "box" }, "size": { "$ref": "#/$defs/vec3" } } },
                 { "type": "object", "required": ["type", "radius"], "properties": { "type": { "const": "sphere" }, "radius": { "type": "number", "exclusiveMinimum": 0 } } },

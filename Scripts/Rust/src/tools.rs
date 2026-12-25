@@ -1512,6 +1512,8 @@ impl Fields for TextureSetTool<'_> {
 /// The settings of `Tools::detail_bake`.
 #[derive(Clone, Copy, Default)]
 pub struct DetailBakeTool<'a> {
+    /// Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.
+    pub again: Option<&'a str>,
     /// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
     pub cut: Option<bool>,
     /// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
@@ -1524,7 +1526,7 @@ pub struct DetailBakeTool<'a> {
     pub name: Option<&'a str>,
     /// Rays for each occlusion pixel, 4 to 256 (default 32).
     pub occlusion_samples: Option<i64>,
-    /// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+    /// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names.
     pub pack: Option<bool>,
     /// Pixels kept free around each piece, 1 to 64 (default 8).
     pub padding: Option<i64>,
@@ -1537,6 +1539,7 @@ pub struct DetailBakeTool<'a> {
 }
 impl Fields for DetailBakeTool<'_> {
     fn write(&self, out: &mut Writer) {
+        out.optional("again", &self.again);
         out.optional("cut", &self.cut);
         out.optional("distance", &self.distance);
         out.optional("maps", &self.maps);
@@ -1556,6 +1559,8 @@ impl Fields for DetailBakeTool<'_> {
 pub struct LightBakeTool<'a> {
     /// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
     pub objects: &'a [&'a str],
+    /// Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).
+    pub again: Option<bool>,
     /// How often light passes on from surface to surface, 0 to 16 (default 3).
     pub bounces: Option<i64>,
     /// Name of the image and the UV map (default Light).
@@ -1574,6 +1579,7 @@ pub struct LightBakeTool<'a> {
 impl Fields for LightBakeTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("objects", &self.objects);
+        out.optional("again", &self.again);
         out.optional("bounces", &self.bounces);
         out.optional("name", &self.name);
         out.optional("padding", &self.padding);
@@ -3489,12 +3495,14 @@ impl Fields for ObjectAttachToBoneTool<'_> {
 pub struct GameAssetSetTool<'a> {
     /// Mesh objects to set up alike.
     pub objects: &'a [&'a str],
-    /// Collision shapes, up to 64. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
+    /// Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
     pub collision: Option<&'a Json>,
     /// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
     pub hide_below: Option<f64>,
     /// LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and \[\] removes them. A good start is \[{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}\].
     pub levels: Option<&'a Json>,
+    /// How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.
+    pub screen_pixels: Option<i64>,
 }
 impl Fields for GameAssetSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -3502,6 +3510,19 @@ impl Fields for GameAssetSetTool<'_> {
         out.optional("collision", &self.collision);
         out.optional("hideBelow", &self.hide_below);
         out.optional("levels", &self.levels);
+        out.optional("screenPixels", &self.screen_pixels);
+    }
+}
+
+/// The settings of `Tools::game_asset_textures`.
+#[derive(Clone, Copy, Default)]
+pub struct GameAssetTexturesTool<'a> {
+    /// Mesh objects whose images to bring down, each with everything below it.
+    pub objects: &'a [&'a str],
+}
+impl Fields for GameAssetTexturesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
     }
 }
 
@@ -3514,7 +3535,7 @@ pub struct GameAssetCheckTool<'a> {
     pub engine: Option<&'a str>,
     /// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
     pub format: Option<&'a str>,
-    /// Objects to check, each with everything below it. By default all objects with detail levels or collision.
+    /// Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.
     pub objects: Option<&'a [&'a str]>,
 }
 impl Fields for GameAssetCheckTool<'_> {
@@ -4952,7 +4973,7 @@ impl Fields for UVProjectTool<'_> {
 pub struct UVUnwrapAndPackTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Automatically mark UV seams if none exist (default true).
+    /// Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap.
     pub auto_mark_seams: Option<bool>,
     /// Island gutter padding in pixels (default 4).
     pub padding_pixels: Option<i64>,
@@ -12887,12 +12908,12 @@ impl Tools<'_> {
         self.0.tool("uv_layout_image", &settings)
     }
 
-    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step.
     pub fn texture_set(&self, settings: TextureSetTool) -> Result<ToolReply> {
         self.0.tool("texture_set", &settings)
     }
 
-    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.
     pub fn detail_bake(&self, settings: DetailBakeTool) -> Result<ToolReply> {
         self.0.tool("detail_bake", &settings)
     }
@@ -13117,7 +13138,12 @@ impl Tools<'_> {
         self.0.tool("game_asset_set", &settings)
     }
 
-    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+    /// Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.
+    pub fn game_asset_textures(&self, settings: GameAssetTexturesTool) -> Result<ToolReply> {
+        self.0.tool("game_asset_textures", &settings)
+    }
+
+    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
     pub fn game_asset_check(&self, settings: GameAssetCheckTool) -> Result<ToolReply> {
         self.0.tool("game_asset_check", &settings)
     }
@@ -13127,7 +13153,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_export", &settings)
     }
 
-    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
     pub fn game_asset_hollow(&self, settings: GameAssetHollowTool) -> Result<ToolReply> {
         self.0.tool("game_asset_hollow", &settings)
     }
@@ -13327,7 +13353,7 @@ impl Tools<'_> {
         self.0.tool("uv_project", &settings)
     }
 
-    /// Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+    /// Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.
     pub fn uv_unwrap_and_pack(&self, settings: UVUnwrapAndPackTool) -> Result<ToolReply> {
         self.0.tool("uv_unwrap_and_pack", &settings)
     }
@@ -13587,7 +13613,7 @@ impl Tools<'_> {
         self.0.tool("animation_create_turntable", &settings)
     }
 
-    /// One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+    /// One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.
     pub fn uv_smart_unwrap(&self, settings: UVSmartUnwrapTool) -> Result<ToolReply> {
         self.0.tool("uv_smart_unwrap", &settings)
     }

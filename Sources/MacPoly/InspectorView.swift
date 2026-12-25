@@ -1785,7 +1785,7 @@ public struct InspectorView: View {
                         Text("Smart UV Auto-Seam & Equalize")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text("Automatically marks sharp-angle seams (45°), runs LSCM unwrap, equalizes texel density, and packs UV islands cleanly.")
+                        Text("Cuts at sharp corners, and wherever a piece would fold over itself. Then gives every piece the same detail and packs them.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         Button {

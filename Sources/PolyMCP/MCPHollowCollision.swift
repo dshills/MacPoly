@@ -9,7 +9,7 @@ extension MCPToolRegistry {
             name: "game_asset_hollow",
             description: "Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. "
                 + "Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. "
-                + "Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.",
+                + "The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.",
             inputSchema: S.object(properties: [
                 "objects": S.array(items: S.string("Object name or UUID."), description: "Mesh objects, each fitted on its own."),
                 "limit": S.integer("Most hulls per object, 1 to \(GameAssetSpec.maximumCollisions). Default \(GameAssetRealization.hollowHullLimit). Fewer are used when they are enough."),
@@ -40,6 +40,7 @@ extension MCPToolRegistry {
             guard room > 0 else { throw invalid("‘\(object.name)’ has no room for another collision shape.", "Leave out keepOthers.") }
             let made = try GameAssetRealization.hollowCollision(of: id, in: scene, limit: min(limit, room), evaluator: evaluator)
             spec.collisions += made.shapes
+            spec.hullsFittedTo = made.mesh
             commands.append(.setGameAsset(objectID: id, spec: spec))
             report.append(.object([
                 "object": .string(object.name), "id": .string(id.uuidString), "hulls": .int(Int64(made.shapes.count)),

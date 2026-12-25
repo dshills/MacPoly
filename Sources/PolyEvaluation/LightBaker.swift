@@ -71,13 +71,27 @@ public enum LightBaker {
         progress(0.95)
 
         let made = try commands(layout.parts, image: image, strength: strength, in: snapshot)
-        let command = DocumentCommand.batch(commands: made.commands, label: "Bake Light")
-        _ = try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get()
+        let after = try DocumentReducer.apply(command: .batch(commands: made.commands, label: "Bake Light"), to: snapshot, selection: SelectionState()).get().snapshot
+        let command = DocumentCommand.batch(commands: made.commands + record(layout.parts, made.materials, settings: settings, in: after, evaluator: evaluator), label: "Bake Light")
         if made.copied { notes.append("Objects with the same mesh got meshes of their own, because the light differs from place to place.") }
         if light.allSatisfy({ $0.x + $0.y + $0.z <= 0 }) { notes.append("No light reaches these objects. Add a lamp, or raise the light of the sky.") }
         progress(1)
         return LightBakeResult(command: command, imageID: image.id, objectIDs: parts.flatMap(\.ids), materialIDs: made.materials, width: settings.size, height: rows,
                                coverage: Double(sheet.points.count) / Double(settings.size * rows), pointsPerMeter: layout.density, notes: notes)
+    }
+
+    /// Lets the lit materials remember what they were lit for.
+    private static func record(_ parts: [TextureSetPart], _ materials: [MaterialID], settings: LightBakeSettings, in after: DocumentSnapshot,
+                               evaluator: SceneEvaluator) -> [DocumentCommand] {
+        var marks = BakeMarks(after, evaluator: evaluator)
+        let made = parts.flatMap { part in part.ids.compactMap { marks.light($0, layer: part.newLayer) } }.map { BakeRecord.Part(low: $0) }
+        guard made.count == parts.reduce(0, { $0 + $1.ids.count }) else { return [] }
+        let record = BakeRecord(parts: made, lamps: after.lampMark, recipe: .light(settings))
+        return materials.compactMap { id in
+            guard var material = after.materials[id] else { return nil }
+            material.bakedLight?.record = record
+            return .updateMaterial(material: material)
+        }
     }
 
     /// Takes the light and its UV map off again.

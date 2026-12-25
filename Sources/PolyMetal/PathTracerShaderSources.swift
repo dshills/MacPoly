@@ -2881,13 +2881,19 @@ static inline float3 ptApplyProceduralSurfaceBump(
 // finds the triangles.
 constant bool kSettleTies [[function_constant(0)]];
 
+// The most light that a material lets through anywhere. An image can hold the metal, and then the number alone would call
+// glass solid.
+inline float ptMostClear(device const PTMaterial& mat) {
+    return saturate(mat.coatTransParams.z) * (mat.metallicRoughnessTexIndex >= 0 ? 1.0f : 1.0f - saturate(mat.pbrParams.x));
+}
+
 // A surface's turn among those in the same place. Glass comes after everything else, because light can't leave it through
 // a solid surface. The rest follows scene order.
 inline uint4 ptTurn(uint instance, uint geometry, uint primitive, device const PTInstanceMeta* instances,
                     device const PTSubmeshMeta* submeshes, device const PTMaterial* materials) {
     uint part = instances[instance].submeshBaseIndex + min(geometry, max(instances[instance].submeshCount, 1u) - 1u);
     device const PTMaterial& mat = materials[submeshes[part].materialIndex];
-    return uint4(mat.coatTransParams.z * (1.0f - mat.pbrParams.x) > 0.05f ? 1u : 0u, instance, geometry, primitive);
+    return uint4(ptMostClear(mat) > 0.05f ? 1u : 0u, instance, geometry, primitive);
 }
 
 inline bool ptBefore(uint4 a, uint4 b) {
@@ -2934,7 +2940,7 @@ inline bool ptSettleTie(ray r, float at, bool passed, instance_acceleration_stru
 
 inline bool ptSolid(device const PTMaterial& mat, bool calibrated) {
     return (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u &&
-        (calibrated || saturate(mat.coatTransParams.z) * (1.0f - saturate(mat.pbrParams.x)) <= 0.05f);
+        (calibrated || ptMostClear(mat) <= 0.05f);
 }
 
 // The other surfaces in the place of a shadow ray's hit. Each one takes its share of the light and the order doesn't
@@ -3175,7 +3181,8 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                            device const PTVertex* vertices, device const uint* indices, device const PTSubmeshMeta* submeshes,
                            device const PTInstanceMeta* instances, device const PTMaterial* materials, device const PTLightUniform* lights,
                            device const float2* coordinates, device const uint2* tiles,
-                           texture2d_array<float, access::sample> baseColorArray, sampler texSampler, thread uint& random) {
+                           texture2d_array<float, access::sample> baseColorArray,
+                           texture2d_array<float, access::sample> metallicRoughnessArray, sampler texSampler, thread uint& random) {
     intersector<triangle_data, instancing> inter;
     inter.assume_geometry_type(geometry_type::triangle);
     inter.force_opacity(forced_opacity::opaque);
@@ -3237,7 +3244,12 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                         base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
                             hit.triangle_barycentric_coord, vertices, indices), mat.maps.base, tiles);
                     }
-                    float clear = saturate(mat.coatTransParams.z) * (1.0f - saturate(mat.pbrParams.x));
+                    float metal = saturate(mat.pbrParams.x);
+                    if (!units && mat.coatTransParams.z > 0.05f && mat.metallicRoughnessTexIndex >= 0) {
+                        metal *= sampleSurfaceMap(metallicRoughnessArray, texSampler, ptInterpolateHitUV(mat.maps.combined, coordinates, sm,
+                            hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices), mat.maps.combined, tiles).b;
+                    }
+                    float clear = saturate(mat.coatTransParams.z) * (1.0f - saturate(metal));
                     if ((mat.materialFlags & kPTBlend) != 0u) through *= 1.0f - saturate(base.a);
                     else if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u && base.a < mat.emissiveAndCutoff.w) {}
                     else if (!units && clear > 0.05f) {
@@ -3612,7 +3624,7 @@ kernel void pathtrace_rows_kernel(
                 survival = min(survival, sqrt(survival * peak * rouletteEta)); \
             } \
             float3 lit = throughput * ptLightSmoke(smokes, smokeDensities, uint(smokeIndex), smokePlace, smokeWay, units, nearRay, params, tlas, \
-                vertices, indices, submeshes, instances, materials, lights, coordinates, tiles, baseColorArray, texSampler, smokeState); \
+                vertices, indices, submeshes, instances, materials, lights, coordinates, tiles, baseColorArray, metallicRoughnessArray, texSampler, smokeState); \
             radiance += ptIndirect(lit, limit, survival); \
             if (bounce == 0u) layers.volume += lit; \
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta; \
@@ -4146,7 +4158,13 @@ kernel void pathtrace_rows_kernel(
                                 }
                             }
                             // V5.9 Physical Colored Transparent & Procedural Stained-Glass Caustic Shadow Filtering
-                            float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMat.pbrParams.x));
+                            float sMetal = saturate(sMat.pbrParams.x);
+                            if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {
+                                sMetal *= sampleSurfaceMap(metallicRoughnessArray, texSampler,
+                                    ptInterpolateHitUV(sMat.maps.combined, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices),
+                                    sMat.maps.combined, tiles).b;
+                            }
+                            float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMetal));
                             if (!units && sTrans > 0.05f) {
                                 float3 sCol = sMat.baseColor.rgb;
                                 float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);

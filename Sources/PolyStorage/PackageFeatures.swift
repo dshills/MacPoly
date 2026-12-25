@@ -11,6 +11,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case gameAssets = "game-assets.v1"
     case surfaceWear = "surface-wear.v1"
     case bakedLight = "baked-light.v1"
+    case bakeRecords = "bake-records.v1"
     case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
@@ -73,6 +74,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
     case hollowCollision = "hollow-collision.v1"
+    case followingCollision = "following-collision.v1"
+    case screenSize = "screen-size.v1"
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
@@ -84,11 +87,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .haze, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .haze, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -156,9 +159,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .hollowCollision: return "Keep the hulls that follow hollow collision shapes."
+        case .followingCollision: return "Keep collision shapes that change with their mesh."
+        case .screenSize: return "Keep the largest size on screen of game assets."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .bakedLight: return "Keep light and shadow baked for games."
+        case .bakeRecords: return "Notice when a model changed after its textures or light were baked."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
@@ -231,6 +237,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
+        if snapshot.objects.values.contains(where: { $0.gameAsset?.collisions.contains(where: \.followsMesh) == true }) { features.append(.followingCollision) }
+        if snapshot.objects.values.contains(where: { $0.gameAsset?.screenPixels != nil }) { features.append(.screenSize) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
@@ -369,6 +377,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if layers { features.append(.surfaceLayers) }
         if snapshot.materials.values.contains(where: { $0.bakedLight != nil }) { features.append(.bakedLight) }
+        if snapshot.materials.values.contains(where: { $0.detailBake != nil || $0.bakedLight?.record != nil }) { features.append(.bakeRecords) }
         for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
         if snapshot.usesCameraOptics {
             for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }

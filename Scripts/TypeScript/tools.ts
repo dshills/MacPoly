@@ -869,6 +869,8 @@ export interface TextureSetTool {
 }
 
 export interface DetailBakeTool {
+  /** Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings. */
+  readonly again?: string;
   /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
   readonly cut?: boolean;
   /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
@@ -881,7 +883,7 @@ export interface DetailBakeTool {
   readonly name?: string;
   /** Rays for each occlusion pixel, 4 to 256 (default 32). */
   readonly occlusionSamples?: number;
-  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names. */
   readonly pack?: boolean;
   /** Pixels kept free around each piece, 1 to 64 (default 8). */
   readonly padding?: number;
@@ -896,6 +898,8 @@ export interface DetailBakeTool {
 export interface LightBakeTool {
   /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
   readonly objects: readonly string[];
+  /** Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false). */
+  readonly again?: boolean;
   /** How often light passes on from surface to surface, 0 to 16 (default 3). */
   readonly bounces?: number;
   /** Name of the image and the UV map (default Light). */
@@ -2055,12 +2059,19 @@ export interface ObjectAttachToBoneTool {
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
-  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
+  /** Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
   readonly collision?: readonly ({ readonly shape: "box" | "sphere" | "capsule" | "convex" | "mesh"; readonly center?: Vector; readonly height?: number; readonly object?: string; readonly radius?: number; readonly rotationDegrees?: Vector; readonly size?: Vector; })[];
   /** Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
   readonly hideBelow?: number;
   /** LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
   readonly levels?: readonly ({ readonly below?: number; readonly keepBorders?: boolean; readonly object?: string; readonly triangles?: number; })[];
+  /** How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080. */
+  readonly screenPixels?: number;
+}
+
+export interface GameAssetTexturesTool {
+  /** Mesh objects whose images to bring down, each with everything below it. */
+  readonly objects: readonly string[];
 }
 
 export interface GameAssetCheckTool {
@@ -2070,7 +2081,7 @@ export interface GameAssetCheckTool {
   readonly engine?: "gltf" | "unreal" | "unity" | "godot";
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
   readonly format?: "fbx" | "glb" | "gltf";
-  /** Objects to check, each with everything below it. By default all objects with detail levels or collision. */
+  /** Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked. */
   readonly objects?: readonly string[];
 }
 
@@ -2904,7 +2915,7 @@ export interface UVProjectTool {
 export interface UVUnwrapAndPackTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Automatically mark UV seams if none exist (default true). */
+  /** Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap. */
   readonly autoMarkSeams?: boolean;
   /** Island gutter padding in pixels (default 4). */
   readonly paddingPixels?: number;
@@ -7546,12 +7557,12 @@ export class Tools {
     return this.session.tool("uv_layout_image", settings);
   }
 
-  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step. */
   textureSet(settings: TextureSetTool): Promise<ToolReply> {
     return this.session.tool("texture_set", settings);
   }
 
-  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step. */
   detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
     return this.session.tool("detail_bake", settings);
   }
@@ -7776,7 +7787,12 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
+  /** Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step. */
+  gameAssetTextures(settings: GameAssetTexturesTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_textures", settings);
+  }
+
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }
@@ -7786,7 +7802,7 @@ export class Tools {
     return this.session.tool("game_asset_export", settings);
   }
 
-  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step. */
+  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step. */
   gameAssetHollow(settings: GameAssetHollowTool): Promise<ToolReply> {
     return this.session.tool("game_asset_hollow", settings);
   }
@@ -7986,7 +8002,7 @@ export class Tools {
     return this.session.tool("uv_project", settings);
   }
 
-  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts. */
   uvUnwrapAndPack(settings: UVUnwrapAndPackTool): Promise<ToolReply> {
     return this.session.tool("uv_unwrap_and_pack", settings);
   }
@@ -8246,7 +8262,7 @@ export class Tools {
     return this.session.tool("animation_create_turntable", settings);
   }
 
-  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding. */
   uvSmartUnwrap(settings: UVSmartUnwrapTool): Promise<ToolReply> {
     return this.session.tool("uv_smart_unwrap", settings);
   }

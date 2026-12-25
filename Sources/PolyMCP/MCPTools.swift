@@ -521,11 +521,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "uv_unwrap_and_pack",
-            description: "Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.",
+            description: "Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "autoMarkSeams": MCPSchemaBuilder.boolean("Automatically mark UV seams if none exist (default true)."),
+                    "autoMarkSeams": MCPSchemaBuilder.boolean("Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap."),
                     "textureSize": MCPSchemaBuilder.integer("Target texture resolution for packing padding (default 2048)."),
                     "paddingPixels": MCPSchemaBuilder.integer("Island gutter padding in pixels (default 4).")
                 ],
@@ -1352,7 +1352,7 @@ internal struct MCPToolRegistry: Sendable {
         // V2.4 Smart UV Auto-Seam & Texel Density Equalizer
         MCPToolSchema(
             name: "uv_smart_unwrap",
-            description: "One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.",
+            description: "One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID to unwrap."),
@@ -4708,6 +4708,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_paint_colors": return try await handleColorPaint(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
+            case "game_asset_textures": return try await handleGameAssetTextures(arguments)
             case "game_asset_hollow": return try await handleHollowCollision(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
@@ -6480,47 +6481,21 @@ internal struct MCPToolRegistry: Sendable {
         let textureSize = UInt32(max(64, min(8192, args["textureSize"]?.intValue ?? 2048)))
         let paddingPixels = UInt32(max(0, min(64, args["paddingPixels"]?.intValue ?? 4)))
 
-        var workingMesh = baseMesh
         var markedSeamCount = 0
-
+        let packed: MeshHandle
         if autoMarkSeams {
-            let seamFlag = UInt32(PG_EDGE_SEAM.rawValue)
-            let hasSeams = workingMesh.edges.contains { ($0.flags & seamFlag) != 0 }
-            if !hasSeams {
-                let candidateSeams = computeAutoSeamEdgeIDs(for: workingMesh)
-                if !candidateSeams.isEmpty {
-                    workingMesh = try workingMesh.setEdgeFlags(edgeIDs: candidateSeams, setFlags: seamFlag, clearFlags: 0).get().mesh
-                    markedSeamCount = candidateSeams.count
-                }
-            }
+            let hasSeams = baseMesh.edges.contains { ($0.flags & UInt32(PG_EDGE_SEAM.rawValue)) != 0 }
+            let marks = hasSeams ? [] : computeAutoSeamEdgeIDs(for: baseMesh)
+            // Pieces that would fold over themselves get further cuts.
+            let flat = try baseMesh.uvUnfolded(cutting: marks, textureSize: textureSize, paddingPixels: paddingPixels, texelsPerMeter: nil)
+            (packed, markedSeamCount) = (flat.mesh, flat.cuts.count)
+        } else {
+            packed = try baseMesh.uvUnwrapLSCM(faceIDs: nil).get().mesh.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels).get().mesh
         }
-
-        let unwrappedMesh: MeshHandle
-        switch workingMesh.uvUnwrapLSCM(faceIDs: nil) {
-        case .success(let res):
-            unwrappedMesh = res.mesh
-        case .failure(let err):
-            if autoMarkSeams {
-                // Fallback for closed smooth topologies: mark all edges as chart seams or box-project before pack
-                let allEdges = workingMesh.edges.map(\.id)
-                let seamFlag = UInt32(PG_EDGE_SEAM.rawValue)
-                let withAllSeams = try workingMesh.setEdgeFlags(edgeIDs: allEdges, setFlags: seamFlag, clearFlags: 0).get().mesh
-                if case .success(let retryRes) = withAllSeams.uvUnwrapLSCM(faceIDs: nil) {
-                    unwrappedMesh = retryRes.mesh
-                    markedSeamCount = allEdges.count
-                } else {
-                    unwrappedMesh = try workingMesh.uvProjectBox(faceIDs: nil, scale: 1.0).get().mesh
-                }
-            } else {
-                throw err
-            }
-        }
-
-        let packed = try unwrappedMesh.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels).get()
-        let analysis = try? packed.mesh.uvAnalyze().get()
+        let analysis = try? packed.uvAnalyze().get()
 
         _ = try await host.applyCommand(
-            .replaceMesh(meshID: meshID, newMesh: packed.mesh, label: "UV Unwrap & Pack"),
+            .replaceMesh(meshID: meshID, newMesh: packed, label: "UV Unwrap & Pack"),
             label: "UV Unwrap & Pack"
         )
 
@@ -6532,7 +6507,7 @@ internal struct MCPToolRegistry: Sendable {
             "islandCount": .int(Int64(analysis?.islandCount ?? 0)),
             "coverage": .double(analysis?.coverage ?? 0.0),
             "overlappingFaceCount": .int(Int64(analysis?.overlappingFaces.count ?? 0))
-        ].merging(paintWarnings(packed.mesh, in: snapshot)) { a, _ in a }))
+        ].merging(paintWarnings(packed, in: snapshot)) { a, _ in a }))
     }
 
     private func handleMaterialCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -9351,7 +9326,7 @@ internal struct MCPToolRegistry: Sendable {
             }
         }
 
-        // 1. Mark dihedral angle edges > 45° (cleanly cuts cubes, boxes, extruded props)
+        // Edges that turn by more than 45°. Smooth shapes have none and are cut where they would fold.
         let cosSharp = cos(45.0 * .pi / 180.0)
         var sharpEdges: [UInt64] = []
         for (edgeID, fIDs) in edgeFaces where fIDs.count == 2 {
@@ -9361,22 +9336,7 @@ internal struct MCPToolRegistry: Sendable {
                 sharpEdges.append(edgeID)
             }
         }
-        if !sharpEdges.isEmpty {
-            return sharpEdges.sorted()
-        }
-
-        // 2. Smooth closed mesh fallback: mark meridian edges along -Z where x crosses 0
-        let center = mesh.bounds.center
-        var meridianEdges: [UInt64] = []
-        for edge in mesh.edges {
-            guard let v0 = mesh.findVertex(id: edge.v0), let v1 = mesh.findVertex(id: edge.v1) else { continue }
-            let midX = ((v0.position.x + v1.position.x) * 0.5) - center.x
-            let midZ = ((v0.position.z + v1.position.z) * 0.5) - center.z
-            if midZ <= 0.0 && abs(midX) <= max(0.05, mesh.bounds.extents.x * 0.15) {
-                meridianEdges.append(edge.id)
-            }
-        }
-        return meridianEdges.sorted()
+        return sharpEdges.sorted()
     }
 
     private func makeMaterialPreset(_ rawPreset: String) throws -> MaterialResource {

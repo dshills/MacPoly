@@ -36,12 +36,17 @@ extension MCPToolRegistry {
                     "objects": names("Mesh objects to set up alike."),
                     "levels": S.array(items: level, description: "LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{\"triangles\":0.5},{\"triangles\":0.25},{\"triangles\":0.125}]."),
                     "hideBelow": S.number("Share of the screen height below which nothing is drawn. 0 never hides. Needs a level."),
-                    "collision": S.array(items: shape, description: "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.")
+                    "screenPixels": S.integer("How many pixels the longest side of the object covers on screen when it is closest, \(GameAssetSpec.screenPixelRange.lowerBound) to \(GameAssetSpec.screenPixelRange.upperBound). Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of \(GameAssetSpec.usualScreenPixels)."),
+                    "collision": S.array(items: shape, description: "Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.")
                 ], required: ["objects"])),
+            MCPToolSchema(name: "game_asset_textures",
+                description: "Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. "
+                    + "Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.",
+                inputSchema: S.object(properties: ["objects": names("Mesh objects whose images to bring down, each with everything below it.")], required: ["objects"])),
             MCPToolSchema(name: "game_asset_check",
-                description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.",
+                description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.",
                 inputSchema: S.object(properties: [
-                    "objects": names("Objects to check, each with everything below it. By default all objects with detail levels or collision."),
+                    "objects": names("Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked."),
                     "engine": engine, "format": format, "clips": clips
                 ])),
             MCPToolSchema(name: "game_asset_export",
@@ -73,8 +78,8 @@ extension MCPToolRegistry {
     func handleGameAssetSet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let scene = await host.readSnapshot(), ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one mesh object in 'objects'.") }
-        guard args["levels"] != nil || args["collision"] != nil || args["hideBelow"] != nil else {
-            throw Self.invalid("Give levels, collision or hideBelow.", "To look at the present settings, use game_asset_check.")
+        guard args["levels"] != nil || args["collision"] != nil || args["hideBelow"] != nil || args["screenPixels"] != nil else {
+            throw Self.invalid("Give levels, collision, hideBelow or screenPixels.", "To look at the present settings, use game_asset_check.")
         }
         let evaluator = SceneEvaluator()
         var commands = [DocumentCommand]()
@@ -92,7 +97,13 @@ extension MCPToolRegistry {
             if let given = args["collision"] {
                 spec.collisions = try assetShapes(given, in: scene) { try GameAssetRealization.restPoints(of: id, in: scene, evaluator: evaluator) }
             }
-            guard !spec.isEmpty || spec.cullCoverage == 0 else { throw Self.invalid("Add a detail level before setting hideBelow.") }
+            if let given = args["screenPixels"] {
+                guard let value = given.intValue, value == 0 || GameAssetSpec.screenPixelRange.contains(value) else {
+                    throw Self.invalid("'screenPixels' must be a whole number from \(GameAssetSpec.screenPixelRange.lowerBound) to \(GameAssetSpec.screenPixelRange.upperBound), or 0 for the default.")
+                }
+                spec.screenPixels = value == 0 ? nil : value
+            }
+            guard !spec.levels.isEmpty || spec.cullCoverage == 0 else { throw Self.invalid("Add a detail level before setting hideBelow.") }
             let next = spec.isEmpty ? nil : spec
             if next != object.gameAsset { commands.append(.setGameAsset(objectID: id, spec: next)) }
         }
@@ -142,6 +153,8 @@ extension MCPToolRegistry {
             }
             if cloud == nil { cloud = try points() }
             var shape = try CollisionShape.fitting(fit, to: cloud!)
+            // Any number given by hand stays as it is.
+            shape.followsMesh = given.count == 1
             switch shape.geometry {
             case .box: if let size = given["size"]?.vec3Value { shape.geometry = .box(size: size) }
             case .sphere(let radius): shape.geometry = .sphere(radius: given["radius"]?.doubleValue ?? radius)
@@ -161,12 +174,12 @@ extension MCPToolRegistry {
 
     func handleGameAssetCheck(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let scene = await host.readSnapshot()
-        let ids = try assetObjects(args, in: scene) ?? scene.objectOrder.filter { scene.objects[$0]?.gameAsset != nil }
+        let ids = try assetObjects(args, in: scene) ?? scene.objectOrder.filter { scene.objects[$0]?.gameAsset != nil || Self.isBaked($0, in: scene) }
         guard !ids.isEmpty else {
-            throw Self.invalid("No object has detail levels or collision yet.", "Set them up with game_asset_set, or name the objects to check.")
+            throw Self.invalid("No object has detail levels, collision or a bake yet.", "Set them up with game_asset_set, or name the objects to check.")
         }
         let owners = ids.flatMap { Self.family(of: $0, in: scene) }.filter { scene.objects[$0]?.kind.meshData != nil }
-        let found = try assetReport(owners, in: scene)
+        let found = try assetReport(owners, in: scene, textures: true)
         var reply: [String: JSONValue] = ["assets": .array(found.assets)]
         var warnings = found.warnings, errors = found.errors, levelNotes = [String]()
         if args["engine"] != nil || args["format"] != nil {
@@ -194,12 +207,36 @@ extension MCPToolRegistry {
         }
         reply["warnings"] = .array(Self.unique(warnings).map { .string($0) })
         reply["problems"] = .array(Self.unique(errors).map { .string($0) })
-        reply["ready"] = .bool(errors.isEmpty)
+        reply["ready"] = .bool(errors.isEmpty && !found.assets.contains { $0.objectValue?["outOfDate"] != nil })
         return .json(.object(reply))
     }
 
-    private func assetReport(_ ids: [ObjectID], in scene: DocumentSnapshot) throws -> (assets: [JSONValue], warnings: [String], errors: [String]) {
-        let made = GameAssetRealization(scene, owners: Set(ids))
+    // MARK: Textures
+
+    func handleGameAssetTextures(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let scene = await host.readSnapshot()
+        let named = try assetObjects(args, in: scene) ?? []
+        let ids = named.flatMap { Self.family(of: $0, in: scene) }.filter { scene.objects[$0]?.kind.meshData != nil }
+        guard !ids.isEmpty else { throw Self.invalid("Name at least one mesh object in 'objects'.") }
+        let evaluator = renderEngine.evaluator, before = TextureBudget.find(ids, in: scene, evaluator: evaluator)
+        let tooBig = Self.unique(ids.flatMap { before[$0]?.oversized ?? [] })
+        guard let command = try TextureBudget.fitting(ids, in: scene, evaluator: evaluator) else {
+            return .json(.object(["changed": .bool(false), "images": .array([]), "note": .string("No image can be brought down without a loss at the size on screen.")]))
+        }
+        _ = try await host.applyCommand(command, label: nil)
+        return .json(.object(["changed": .bool(true), "images": .array(tooBig.map(Self.describe)), "savedMB": Self.megabytes(tooBig.reduce(0) { $0 + $1.saving })]))
+    }
+
+    private static func describe(_ image: TextureBudget.Oversized) -> JSONValue {
+        .object(["image": .string(image.name), "id": .string(image.id.uuidString), "size": .array([.int(Int64(image.width)), .int(Int64(image.height))]),
+                 "enough": .array([.int(Int64(image.enoughWidth)), .int(Int64(image.enoughHeight))])])
+    }
+
+    private static func megabytes(_ bytes: Int) -> JSONValue { .double((Double(bytes) / 1_048_576 * 100).rounded() / 100) }
+
+    private func assetReport(_ ids: [ObjectID], in scene: DocumentSnapshot, textures: Bool = false) throws -> (assets: [JSONValue], warnings: [String], errors: [String]) {
+        let budgets = textures ? TextureBudget.find(ids, in: scene, evaluator: renderEngine.evaluator) : [:]
+        let made = GameAssetRealization(scene, owners: Set(ids)), old = OldBake.find(ids, in: scene, evaluator: renderEngine.evaluator)
         func triangles(_ id: ObjectID) -> JSONValue {
             guard let mesh = made.snapshot.objects[id]?.kind.meshData.flatMap({ made.snapshot.meshes[$0.meshID] }) else { return .null }
             return .int(Int64(mesh.cornerCount - 2 * mesh.faceCount))
@@ -218,13 +255,41 @@ extension MCPToolRegistry {
                     if let levels = built?.levels, levels.indices.contains(index) { entry["triangles"] = triangles(levels[index].objectID) }
                     return .object(entry)
                 }),
-                "collision": .array(spec.collisions.map { Self.describe($0, in: scene) })
+                "collision": .array(spec.collisions.map { shape in
+                    Self.describe(built?.collisions.first { $0.shape.id == shape.id }?.shape ?? shape, in: scene)
+                })
             ]
             item["triangles"] = triangles(id)
+            let bakes = old.filter { $0.objectIDs.contains(id) }
+            let late = (made.outdated.contains(id) ? ["collision"] : []) + (bakes.contains { !$0.isLight } ? ["textures"] : []) + (bakes.contains(where: \.isLight) ? ["light"] : [])
+            if !late.isEmpty { item["outOfDate"] = .array(late.map { .string($0) }) }
             if spec.cullCoverage > 0 { item["hideBelow"] = .double(spec.cullCoverage) }
+            if let pixels = spec.screenPixels { item["screenPixels"] = .int(Int64(pixels)) }
+            if let budget = budgets[id], !budget.images.isEmpty {
+                item["textureMB"] = Self.megabytes(budget.memory)
+                if !budget.oversized.isEmpty { item["tooBig"] = .array(budget.oversized.map(Self.describe)) }
+            }
             return .object(item)
         }
-        return (assets, made.warnings.map(Self.sentence), made.errors.map(Self.sentence))
+        let bakes = old.map { bake -> String in
+            let names = bake.objectIDs.prefix(8).map { "‘\(scene.objects[$0]?.name ?? "")’" }.joined(separator: ", ") + (bake.objectIDs.count > 8 ? " and \(bake.objectIDs.count - 8) more" : "")
+            guard bake.again != nil, let first = bake.objectIDs.first, let name = scene.objects[first]?.name else { return "\(names): \(bake.message)" }
+            return "\(names): \(bake.message) Bake again with \(bake.isLight ? "light_bake, objects [\"\(name)\"] and again true" : "detail_bake and again \"\(name)\""), which uses the same settings."
+        }
+        let heavy = ids.compactMap { id -> String? in
+            guard let budget = budgets[id], let name = scene.objects[id]?.name, !budget.oversized.isEmpty else { return nil }
+            let count = budget.oversized.count
+            return "‘\(name)’: \(count) image\(count == 1 ? " is" : "s are") too big for its size on screen. game_asset_textures with objects [\"\(name)\"] brings \(count == 1 ? "it" : "them") down."
+        }
+        return (assets, made.warnings.map(Self.sentence) + bakes + heavy, made.errors.map(Self.sentence))
+    }
+
+    private static func isBaked(_ id: ObjectID, in scene: DocumentSnapshot) -> Bool {
+        scene.objects[id]?.kind.meshData?.materialSlots.contains { slot in
+            slot.flatMap { scene.materials[$0] }.map { material in
+                [material.detailBake, material.bakedLight?.record].contains { $0?.parts.contains { $0.low.object == id } == true }
+            } == true
+        } == true
     }
 
     private static func describe(_ shape: CollisionShape, in scene: DocumentSnapshot) -> JSONValue {
@@ -237,6 +302,7 @@ extension MCPToolRegistry {
         case .fittedHull(let points): (item["shape"], item["corners"]) = (.string("hull"), .int(Int64(points.count)))
         case .mesh(let id): (item["shape"], item["object"]) = (.string("mesh"), id.flatMap { scene.objects[$0] }.map { .string($0.name) })
         }
+        if shape.followsMesh { item["followsMesh"] = .bool(true) }
         if shape.transform != .identity { item["center"] = .from(shape.transform.translation) }
         return .object(item)
     }

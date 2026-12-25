@@ -17,9 +17,15 @@ Large walls get fewer points for each meter than small objects, which people see
 
 Lamps, the sky and glowing surfaces give light. Glass lets it through. The scene is lit as it stands at its first frame, and objects that rendering leaves out cast no shadow. The sky counts with the strength set for the scene, as in the ordinary view. A path traced render lifts a dim sky to at least a quarter of its strength, so its shadows can be lighter.
 
-Baking again replaces the earlier light. Do that after you move lamps or objects. **Remove** takes the light and its UV map away.
+Baking again replaces the earlier light. **Remove** takes the light and its UV map away.
 
 Objects that share a mesh get meshes of their own, because the light differs from place to place. A material that other objects use too stays as it is, and the lit objects get a copy of it named *Lit*. Apply modifiers that do not keep UV maps first.
+
+## Out of date
+
+A bake remembers the models, lamps and sky it was made from. When a lit object changes its shape or place, or a lamp or the sky changes, the panel says **Out of date**. **Update** bakes again with the same settings, for all objects that share the image. **Keep** leaves the light as it is and stops comparing.
+
+An object that only casts a shadow, a changed color and motion in a clip are not compared, so bake again yourself after changing those. Light baked before this was added is never marked.
 
 ## See what the game shows
 
@@ -36,5 +42,5 @@ The image is sRGB. A point holds what a white, matte surface would send back the
 
 ## Tools and scripts
 
-* MCP: `light_bake` with `objects`, and `remove` to take light away.
+* MCP: `light_bake` with `objects`, and `remove` to take light away. `again` set to true renews old light with its earlier settings. `game_asset_check` lists `light` under `outOfDate` and answers `ready: false` when it is old.
 * Scripts and `build_steps`: `textures.bakeLight` with `ids`, `name` and `settings` (`size`, `samples`, `bounces`, `padding`, `smooth`), and `textures.removeLight` with `ids`.

@@ -91,7 +91,7 @@ struct FBXExporter {
             guard let object = scene.objects[id] else { return false }
             return scope.contains(id) && scene.effectiveRenderVisible(objectID: id) && !object.name.hasPrefix(StudioStageBuilder.objectNamePrefix)
         }
-        let owners = Set(source.objectOrder.filter { source.objects[$0]?.gameAsset != nil && exportable($0, source) })
+        let owners = Set(source.objectOrder.filter { source.objects[$0]?.gameAsset?.hasParts == true && exportable($0, source) })
         var assets = GameAssetRealization(source, owners: owners, collisionBesideOwner: options.convention.placesCollisionBesideOwner)
         report.errors += assets.errors
         if options.convention == .godot, !assets.assets.values.allSatisfy(\.levels.isEmpty) {
