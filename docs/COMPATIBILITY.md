@@ -135,9 +135,13 @@ A figure also remembers the clip that was last shown for it, and plays it by its
 
 Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
 
+A project can remember whether its pictures use the light of the view. It then has the required feature `view-light.v1`, and earlier versions of MacPoly refuse to open it. New projects that start with a look have it. Projects made before are written as before, and their pictures look the same. A scene with lights or a sky of its own always keeps them.
+
 Haze and fog of the air are saved with the project, which then has the required feature `haze.v1`. Earlier versions of MacPoly refuse to open such a project. They lost the haze on saving without a word, so it has to be set again in projects saved by them. Projects without haze are written as before.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
+
+Imported objects remember the name of their file and how they looked when they came in, so that a changed file can replace them. The project then has the required feature `import-sources.v1`, and earlier versions of MacPoly refuse to open it. The folder of the file is not saved. Projects without imports, and those with imports from earlier versions, are written as before. Imported characters also remember short digests of their bones, skin weights, shape keys and moves, and so do other imported objects with shape keys. The project then has the required feature `import-figures.v1` as well.
 
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
@@ -158,7 +162,7 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 
 ### 2.10 Vertex groups and newer modifiers need reader 1.17.0
 
-A project with [baked light](BAKED_LIGHT.md) needs reader 1.17 with `baked-light.v1`. One with light or textures from detailed models that were baked in this version also has `bake-records.v1`, which lets MacPoly notice that a model changed after its bake. Other projects are written as before.
+A project with [baked light](BAKED_LIGHT.md) needs reader 1.17 with `baked-light.v1`. One with light or textures from detailed models that were baked in this version also has `bake-records.v1`, which lets MacPoly notice that a model changed after its bake. Other projects are written as before. Light in the points of a mesh needs `point-light.v1`, also with reader 1.17.
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
@@ -215,6 +219,8 @@ A box, sphere or capsule that follows its mesh adds the required feature `follow
 
 A Game Asset with its own value for **Closest on screen** adds the required feature `screen-size.v1`, also with reader 1.17.0. The default of 1080 pixels is not written.
 
+A far-away picture adds the required feature `far-pictures.v1`, also with reader 1.17.0. It keeps how the cards were drawn. The cards themselves are an ordinary object that every version can show.
+
 ### 2.19 Color by depth needs reader 1.17.0
 
 A project with a clear material whose [color depends on depth](REAL_MATERIALS.md#color-that-depends-on-depth), such as honey, has the required feature `tint-depth.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before.
@@ -228,6 +234,14 @@ A light with a size, warmth, exposure, reach, group or pattern, and a sky set by
 - A lamp file (IES) is stored in the light itself as 181 rows of one degree. Its path is not kept.
 - The sky is stored as angles, or as a place, date and time. MacPoly works out the sun from them, so sun and sky always agree.
 
+### 2.21 A MacCad Live Link needs reader 1.17.0
+
+A project with a [linked MacCad assembly](MCP.md#maccad-live-link) has the required feature `cad-link.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before. The project keeps the whole assembly, so it opens without the `.cadlink` file, and it never holds the path of that file. The saved link may take up to 48 MiB. MacPoly refuses a larger assembly when you link it.
+
+### 2.22 Drawn materials and faces need reader 1.17.0
+
+A project with a material that is drawn as [anime look](ANIME_LOOK.md) has the required feature `anime-look.v1`. One with a character whose anime face can still be shaped has `face-shapes.v1`. Earlier versions of MacPoly refuse to open either. Other projects are written as before.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
@@ -239,7 +253,7 @@ MacPoly exchanges self-contained binary glTF 2.0 (`.glb`) conforming to the [Khr
 | **Container** | Self-contained `.glb` with embedded buffers and PNG/JPEG images. External `.gltf` with local assets via [Exchange Profiles](PARITY_EXCHANGE.md). | Unauthorized external references. |
 | **Scene & Hierarchy** | Active scene or selected subtrees (with ancestor empties), scene order, unique names, local TRS transforms, decomposable static matrices, compatible mesh sharing, meters, +Y up. | Shear matrices (rejected). |
 | **Geometry** | `TRIANGLES` mode (indexed or non-indexed on import; indexed on export), `POSITION`, `NORMAL`, `TANGENT` (parity-aware `w`), `TEXCOORD_0` (top-left origin), material-partitioned primitives, negative-scale winding preservation, [optional sequential Draco](PARITY_EXCHANGE.md#draco-mesh-compression). Where faces share a point or an edge in a way that cannot be edited, points are doubled on import, and faces without area are left out. | `POINTS`, `LINES`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`, Draco Edgebreaker and other compression profiles outside the [exchange matrix](PARITY_EXCHANGE.md). |
-| **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic, `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE`, `BLEND` and `MASK` (`alphaCutoff`), `doubleSided` (kept for export; MacPoly itself always shows the backs of open shapes, with it on or off), wrap/filter samplers, plus PBR 2.0 properties (`clearcoat`, `transmission`, `ior`, `sheen`) in native `.macpoly` & Metal rendering. | `KHR_texture_transform`. |
+| **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic (its red counts as occlusion only when the same image is also the `occlusionTexture`), `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE`, `BLEND` and `MASK` (`alphaCutoff`), `doubleSided` (kept for export; MacPoly itself always shows the backs of open shapes, with it on or off), wrap/filter samplers, plus PBR 2.0 properties (`clearcoat`, `transmission`, `ior`, `sheen`) in native `.macpoly` & Metal rendering. | `KHR_texture_transform`. |
 | **Animation & Rigging** | Named clips, node `translation`, `rotation` (XYZW quaternion), `scale` tracks; `STEP` and `LINEAR`; cubic vector import; bounded linear baking for cubic/mixed export (≤ 0.1 mm, ≤ 0.1°, ≤ 0.0001 scale error, max 12 subdivision levels); terminal loop key preservation; **V1.5 glTF 2.0 `skins` (joints, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`) and morph targets (`targets`, `weights`) import/export**. | Cubic quaternion (`CUBICSPLINE` rotation) import (rejected cleanly). |
 | **Cameras & Lights** | Perspective and orthographic static cameras. Directional, point and spot lights through `KHR_lights_punctual`, both directions. | Rectangular area lights, studio environments, animated camera focal length, animated light intensity (omitted with explicit `lighting` / `optics` loss codes). |
 | **Game Assets** | [Detail levels](PARITY_GAME_ASSETS.md) through `MSFT_lod` and collision through `OMI_physics_shape`/`OMI_physics_body` or engine names on export. | Reading either back (ignored on import). |
@@ -296,6 +310,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **412 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **422 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

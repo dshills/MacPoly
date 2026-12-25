@@ -38,12 +38,12 @@ public struct SceneImportSettings: Sendable, Equatable, Codable {
         case .glb: result = try GLBImporter.importGLB(from: file, options: GLBImportOptions(defaultFPS: framesPerSecond, allowPartialPreview: allowsPartialPreview, projectFPS: projectRate))
         case .obj where folder != nil: result = try OBJMaterials.read(from: file, authorizedRoot: folder!, profile: obj)
         case .obj: result = try importOBJ(from: file, axisProfile: obj)
-        default: return try ExchangeRegistry.read(format, from: file, authorizedRoot: folder, options: .init(staticOnly: staticOnly, scale: alembicUnit.metersPerUnit, variants: variants))
+        default: return try ExchangeRegistry.read(format, from: file, authorizedRoot: folder, options: .init(staticOnly: staticOnly, scale: alembicUnit.metersPerUnit, variants: variants)).remembering(file)
         }
         if staticOnly, !result.isPartialPreview {
             result = ExchangeImportResult(snapshot: result.snapshot.withoutMotion(), bounds: result.bounds, report: result.report, variants: result.variants)
         }
-        return result
+        return result.remembering(file)
     }
 }
 
@@ -65,12 +65,15 @@ public enum SceneImportPlan {
         public let objects: [ObjectID]
         /// The animation that now plays, if the scene had none of its own.
         public let clip: ClipID?
+        /// Files that took the place of their earlier import.
+        public let replacements: [ImportReplacement]
     }
 
     /// Files keep the places they have in themselves, so parts of one scene still fit together.
-    public static func add(_ results: [ExchangeImportResult], to scene: DocumentSnapshot) throws -> Outcome {
+    /// `replacing` has one entry for each file that takes the place of its earlier import, and nil for those that are added.
+    public static func add(_ results: [ExchangeImportResult], to scene: DocumentSnapshot, replacing: [SceneImportReplace?] = []) throws -> Outcome {
         guard !results.isEmpty else { throw ExchangeError.invalidInput("Choose a file first.") }
-        var commands = [DocumentCommand](), now = scene, clip: ClipID?
+        var commands = [DocumentCommand](), now = scene, clip: ClipID?, replacements = [ImportReplacement]()
         func apply(_ command: DocumentCommand) throws {
             now = try DocumentReducer.apply(command: command, to: now, selection: SelectionState()).get().snapshot
             // Inside one step the revision stays the same, and the next file is checked against it.
@@ -78,8 +81,16 @@ public enum SceneImportPlan {
             commands.append(command)
         }
         let isStill = scene.renderSettings.activeClipID.flatMap { scene.clips[$0] }.map { $0.tracks.isEmpty && $0.action == nil } ?? true
-        for result in results {
+        for (index, result) in results.enumerated() {
             try Task.checkCancellation()
+            if index < replacing.count, let choice = replacing[index] {
+                guard let replacement = try result.replacement(in: now, choice) else {
+                    throw ExchangeError.invalidInput("Nothing in your scene that can be replaced came from “\(result.snapshot.objects.values.lazy.compactMap(\.importSource?.file).first ?? result.snapshot.name)”. Add it instead.")
+                }
+                try apply(replacement.command())
+                replacements.append(replacement)
+                continue
+            }
             let before = Set(now.clips.keys)
             try apply(result.appendCommand(to: now))
             guard clip == nil, isStill, scene.meshMotions.isEmpty, let source = result.snapshot.renderSettings.activeClipID.flatMap({ result.snapshot.clips[$0] }) else { continue }
@@ -91,8 +102,8 @@ public enum SceneImportPlan {
             settings.activeClipID = clip
             try apply(.updateRenderSettings(settings))
         }
-        let known = Set(scene.objects.keys), label = "Import " + (results.count == 1 ? results[0].snapshot.name : "\(results.count) Files")
-        return Outcome(command: commands.count == 1 ? commands[0] : .batch(commands: commands, label: label), snapshot: now, objects: now.objectOrder.filter { !known.contains($0) }, clip: clip)
+        let known = Set(scene.objects.keys), label = (replacements.count == results.count ? "Replace " : "Import ") + (results.count == 1 ? results[0].snapshot.name : "\(results.count) Files")
+        return Outcome(command: commands.count == 1 ? commands[0] : .batch(commands: commands, label: label), snapshot: now, objects: now.objectOrder.filter { !known.contains($0) }, clip: clip, replacements: replacements)
     }
 
     /// A new scene with everything in it. A single file is taken as it is.

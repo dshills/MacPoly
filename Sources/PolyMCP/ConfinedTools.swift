@@ -3,17 +3,18 @@
 enum ConfinedTools {
     /// These work only on the project. Some can also save a file, and then the setting that names it is refused.
     static let allowed = Set("""
+        cad_link_finish cad_link_sculpt cad_link_status cad_link_studio
         add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_edit camera_frame_subject
-        building_add character_add character_dress character_gun character_hair character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
+        building_add character_add character_dress character_face character_gun character_hair character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit detail_bake environment_set face_slider_edit fcurve_apply_easing fcurve_set_extrapolation force_field
-        game_asset_check game_asset_hollow game_asset_palette game_asset_set game_asset_textures group_edit
+        game_asset_check game_asset_far_picture game_asset_hollow game_asset_palette game_asset_set game_asset_textures group_edit
         edge_set_values mesh_open mesh_paint_colors mesh_reshape mesh_simplify object_set_shape object_shatter project_palette surface_edit
         geo_group_create geo_group_edit geo_group_get geo_group_list geo_group_ungroup geo_group_use
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize
         geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert light_bake light_edit light_mix material_assign material_create
         material_list_patterns material_nodes_apply_ready material_nodes_catalog material_nodes_edit material_nodes_get
-        material_nodes_remove material_nodes_set material_nodes_update material_ray_portal material_real_size material_relief mesh_auto_repair mesh_bevel mesh_bisect
+        material_nodes_remove material_nodes_set material_nodes_update material_ray_portal material_real_size material_relief material_anime mesh_auto_repair mesh_bevel mesh_bisect
         mesh_boolean mesh_cut mesh_budget mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
         mesh_poke_faces mesh_proportional_transform mesh_quad_remesh mesh_sculpt_filter mesh_sculpt_mask mesh_sculpt_stroke
         mesh_sculpt_trim mesh_select_faces mesh_shrink_fatten mesh_smooth_vertices mesh_subdivide_faces mesh_symmetrize mesh_to_sphere
@@ -66,6 +67,7 @@ enum ConfinedTools {
     /// These always read or write a file. `asset_library` looks in the artist's other projects, even when it names none,
     /// and `clipboard_use` can bring in what was copied there.
     static let refused = Set("""
+        cad_link_load cad_link_refresh cad_link_return
         asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz
         scene_export_lookboard_contact_sheet scene_export_showcase_bundle scene_export_studio_portfolio_html

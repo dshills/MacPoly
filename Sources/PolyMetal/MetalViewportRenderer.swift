@@ -121,6 +121,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var physicsRenderer: PhysicsOverlayRenderer?
     private var stageRenderer: StageRenderer?
     private var selectionRim: SelectionRim?
+    private let inkRenderer = InkRenderer()
     private var stageRefiner: StageRefiner?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
@@ -411,6 +412,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// What the current shadow map shows, or nil when it must be drawn again.
     private var drawnShadow: ShadowScene?
+    private var closeShadow: CloseShadow?
+    private var drawnCloseShadow: ShadowScene?
     private(set) var shadowPassCount = 0
 
     /// Draws fewer pixels while the camera moves, if that is needed to keep up, and all of them when it stops.
@@ -418,6 +421,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         didSet { if adaptsToMotion != oldValue { requestRedraw() } }
     }
     var motion = MotionDetail()
+    private(set) var traceLook = TraceLook()
     /// Off only to compare with a sky that is read for every pixel.
     var preparesSkyLight = true
     private var motionTimes = MotionTimes()
@@ -769,7 +773,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in
                 self?.lastGPUDurationMs = seconds * 1000
                 // A discarded frame may have taken its shadow map with it.
-                if failed { self?.drawnShadow = nil }
+                if failed { self?.drawnShadow = nil; self?.drawnCloseShadow = nil }
                 if let self, self.deferredDraw { self.requestRedraw() }
             }
         }
@@ -808,11 +812,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         motion.hasSoftEffects = !usePathTracing && (shown != nil || packet.environment.postProcess.ssaoEnabled)
         for time in motionTimes.take() { motion.record(milliseconds: time.milliseconds, step: time.step) }
         let moves = adaptsToMotion && !isShotPreview && paintStroke == nil && diagnosticMode == .none && motion.moves(at: drawTime)
-        let small = moves && motion.scale < 1 ? smallTargets(width: drawableW, height: drawableH, cache: encoder.cache) : nil
+        // A change in a ray traced view shows at half size first. The full picture follows once nothing changes any more.
+        if usePathTracing {
+            traceLook.show(.init(packet: packet.packetIdentity, generation: renderGeneration, width: drawableW, height: drawableH), at: drawTime)
+        }
+        let looks = usePathTracing && adaptsToMotion && !isShotPreview && !(moves && motion.scale < 1) && traceLook.isWanted(at: drawTime)
+        let scale = looks ? TraceLook.scale : moves ? motion.scale : 1
+        let small = scale < 1 ? smallTargets(width: drawableW, height: drawableH, scale: scale, cache: encoder.cache) : nil
         // Less detail than at rest. The view needs a last frame in full.
-        let isReduced = moves && motion.step > 0 && (small != nil || motion.scale == 1)
+        let isReduced = small != nil || moves && motion.step > 0 && motion.scale == 1
         let motionStep = isReduced ? motion.step : 0
-        let fewerSamples = isReduced && motion.fewerSamples
+        let fewerSamples = isReduced && moves && motion.fewerSamples
         drewFewerSamples = fewerSamples
         let sceneW = small?.width ?? drawableW, sceneH = small?.height ?? drawableH
         let sceneColor = small?.color ?? hdrTex, sceneDepth = small?.depth ?? depthTex
@@ -836,20 +846,28 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             xRay: xRay,
             jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,
             forRender: isShotPreview,
-            highContrast: !isShotPreview && overlayContext.highContrast
+            highContrast: !isShotPreview && overlayContext.highContrast,
+            keptShadows: keptShadows(packet, light: nil)
         )
 
         let stageFrame = shown.flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples, setup: &setup)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples,
+                                    keptShadows: keptShadows(packet, light: renderer.light(for: shown).toKey), setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
         var resolvedLinearSource: any MTLTexture = sceneColor
-        var shadowUpdate: ShadowScene?
+        var shadowUpdate: ShadowScene?, closeUpdate: ShadowScene?
 
         var restsVolumes = false
+        // Lines have the full detail of the window, also while the scene itself is drawn smaller.
+        let inkPart = InkPart(left: 0, top: 0, width: drawableW, height: drawableH, fullWidth: drawableW, fullHeight: drawableH)
+        func prepareInk() throws -> (any MTLTexture)? {
+            try inkRenderer.prepare(inkPart, packet: packet, encoder: encoder, commandBuffer: cmdBuf, forRender: isShotPreview,
+                                    table: isShotPreview ? nil : drawing)
+        }
         var traced: (linearTexture: any MTLTexture, sampleCount: Int)?
         var pass: LivePass?
         // The tracer starts afresh for another scene or size, so ask for the accumulation only when there is work.
@@ -890,10 +908,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         } else {
             drawing?.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
             // 1. Directional Shadow Map
-            // The map covers the whole scene from the light's side, so moving only the camera cannot change it.
-            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey)
-            if setup.hasShadowLight, let shadowTex = ensureShadowMap(),
+            // The first picture covers the whole scene from the light's side, so moving only the camera cannot change it.
+            // The sharper ones are drawn again when the view has left them.
+            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey,
+                                          windows: setup.frame.shadowWindows)
+            if setup.hasShadowLight, let shadowTex = ensureShadowMap(setup.frame),
                drawnShadow != shadowScene || drawing?.paintMaps != nil {
+                let old = drawing?.paintMaps == nil ? drawnShadow : nil
                 drawnShadow = nil
                 shadowPassCount += 1
                 let complete = encoder.encodeShadowPass(
@@ -902,10 +923,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     frameUniforms: setup.frame,
                     shadowMap: shadowTex,
                     forRender: isShotPreview,
-                    viewportTable: drawing
+                    viewportTable: drawing,
+                    layers: shadowScene.outdated(since: old)
                 )
                 shadowUpdate = complete && drawing?.paintMaps == nil ? shadowScene : nil
             }
+            // 1b. The same around the drawn figure. It lasts until the scene or the figure in view changes.
+            closeUpdate = prepareCloseShadow(shadowScene, setup: setup, packet: packet, encoder: encoder, commandBuffer: cmdBuf,
+                                             forRender: isShotPreview, drawing: drawing)
 
             // 2. Main Linear HDR Scene Pass
             volumeRest.start()
@@ -931,8 +956,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 viewportTable: drawing,
                 showsVolumes: volumesAreReady(packet, device: dev, traced: false),
                 volumePicture: averagedPicture,
-                volumeRest: restsVolumes ? volumeRest : nil
+                volumeRest: restsVolumes ? volumeRest : nil,
+                closeShadow: closeShadow
             )
+            var drawnParts: (any MTLTexture)?
+            if diagnosticMode == .none, effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
+                do { drawnParts = try prepareInk() } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }
+            }
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = stageFrame?.effects(over: packet.environment.postProcess) ?? packet.environment.postProcess
             if diagnosticMode == .none &&
@@ -953,7 +983,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     effects: pp,
                     turn: refiner?.turn ?? 0,
                     scale: Float(lastSceneScale),
-                    fewerSamples: fewerSamples
+                    fewerSamples: fewerSamples,
+                    drawnParts: drawnParts,
+                    lighting: SoftShadeScene(frame: setup.frame, lights: setup.lights, shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
+                                             sky: stageFrame?.panorama, preparesSkyLight: preparesSkyLight)
                 )
             }
             if let refiner {
@@ -975,6 +1008,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 return
             }
             resolvedLinearSource = hdrTex
+        }
+
+        if diagnosticMode == .none, traced != nil || effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
+            do {
+                if traced != nil { _ = try prepareInk() }
+                resolvedLinearSource = try inkRenderer.draw(over: resolvedLinearSource, part: inkPart, packet: packet, encoder: encoder,
+                                                            commandBuffer: cmdBuf, forRender: isShotPreview)
+            } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
@@ -1079,8 +1120,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in self?.presented(submission, at: timestamp) }
         }
         if let shadowUpdate { drawnShadow = shadowUpdate }
+        if let closeUpdate { drawnCloseShadow = closeUpdate }
         // Uploads and a new shadow map say nothing about the next frame of the same move.
-        if moves, shadowUpdate == nil {
+        // The bands of a traced frame have command buffers of their own, so its pass adds up the time.
+        if moves, shadowUpdate == nil, pass == nil {
             cmdBuf.addCompletedHandler { [motionTimes] buffer in
                 guard buffer.status == .completed else { return }
                 motionTimes.add(milliseconds: (buffer.gpuEndTime - buffer.gpuStartTime) * 1000, step: motionStep)
@@ -1091,10 +1134,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         if let pass {
             // A lost frame may show anything, so a traced one goes to the screen after its work is known to be good.
             let view = TracedView(packet: packet.packetIdentity, generation: renderGeneration, width: sceneW, height: sceneH)
+            let share = lastSceneScale * lastSceneScale
             nonisolated(unsafe) let drawable = drawable
-            pass.track(frame: cmdBuf) { [weak self] outcome in
+            pass.track(frame: cmdBuf) { [weak self, motionTimes] outcome in
                 if outcome.isGood { drawable.present() }
-                Task { @MainActor [weak self] in self?.finished(pass, outcome, showing: view) }
+                if outcome.isGood, moves {
+                    motionTimes.add(milliseconds: outcome.duration * 1000 / (looks ? share : 1), step: motionStep)
+                }
+                Task { @MainActor [weak self] in
+                    if outcome.isGood { self?.traceLook.record(seconds: outcome.duration / share) }
+                    self?.finished(pass, outcome, showing: view)
+                }
             }
         } else {
             shownTrace = nil
@@ -1130,8 +1180,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The smaller pictures for the size the last frames asked for.
-    private func smallTargets(width: Int, height: Int, cache: GPUResourceCache) -> MotionTargets? {
-        let w = max(1, Int((Double(width) * motion.scale).rounded())), h = max(1, Int((Double(height) * motion.scale).rounded()))
+    private func smallTargets(width: Int, height: Int, scale: Double, cache: GPUResourceCache) -> MotionTargets? {
+        let w = max(1, Int((Double(width) * scale).rounded())), h = max(1, Int((Double(height) * scale).rounded()))
         if let kept = motionTargets, kept.cache === cache, kept.width == w, kept.height == h { return kept }
         let old = motionTargets.flatMap { $0.cache === cache ? $0 : nil }
         motionTargets = nil
@@ -1144,7 +1194,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         guard !awaitsRest else { return }
         awaitsRest = true
         Task { @MainActor [weak self] in
-            while let left = self.map({ $0.motion.untilRest(at: CACurrentMediaTime()) }), left > 0 {
+            while let left = self.map({ max($0.motion.untilRest(at: CACurrentMediaTime()), $0.traceLook.untilRest(at: CACurrentMediaTime())) }), left > 0 {
                 try? await Task.sleep(for: .seconds(left + 0.002))
             }
             self?.awaitsRest = false
@@ -1444,7 +1494,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             forRender: true
         )
 
-        if setup.hasShadowLight, let shadowTex = ensureShadowMap() {
+        if setup.hasShadowLight, let shadowTex = ensureShadowMap(setup.frame) {
+            drawnShadow = nil
             encoder.encodeShadowPass(commandBuffer: cmdBuf, packet: packet, frameUniforms: setup.frame, shadowMap: shadowTex, forRender: true)
         }
         encoder.encodeScenePass(
@@ -1602,10 +1653,51 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let forRender: Bool
         /// The stage's key light, or nil for the project's own.
         let light: SIMD3<Float>?
+        let windows: [SIMD4<Float>]
+
+        /// The layers to draw again. 0 is the whole scene.
+        func outdated(since old: ShadowScene?) -> [Int] {
+            guard let old, old.scene == scene, old.forRender == forRender, old.light == light else { return Array(0...windows.count) }
+            return windows.indices.filter { $0 >= old.windows.count || old.windows[$0] != windows[$0] }.map { $0 + 1 }
+        }
     }
 
-    private func ensureShadowMap() -> (any MTLTexture)? {
-        if let existing = shadowMapTexture { return existing }
+    /// The sharper shadow pictures that already show this scene in this light.
+    private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?) -> [SIMD4<Float>] {
+        guard let drawnShadow, drawnShadow.scene == packet.sceneIdentity, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return [] }
+        return drawnShadow.windows
+    }
+
+    private func ensureShadowMap(_ frame: FrameUniforms) -> (any MTLTexture)? {
+        let desc = MTLTextureDescriptor.shadows(frame)
+        if let existing = shadowMapTexture, existing.arrayLength >= desc.arrayLength { return existing }
+        guard let tex = resourceCache?.makeResidentTexture(desc) else { return nil }
+        tex.label = "MacPoly.Viewport.ShadowMap"
+        drawnShadow = nil
+        shadowMapTexture = tex
+        return tex
+    }
+
+    private func prepareCloseShadow(_ scene: ShadowScene, setup: (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool),
+                                    packet: RenderPacket, encoder: SceneRenderEncoder, commandBuffer: any MTLCommandBuffer,
+                                    forRender: Bool, drawing: ViewportDrawTable?) -> ShadowScene? {
+        // The sharper pictures of the large map follow the camera. This one does not depend on them.
+        let scene = ShadowScene(scene: scene.scene, forRender: scene.forRender, light: scene.light, windows: [])
+        guard setup.hasShadowLight, let maps = drawing?.paintMaps ?? encoder.cache.maps(packet),
+              let area = CloseShadow.area(packet: packet, maps: maps, light: setup.frame.lightViewProjMatrix, forRender: forRender) else {
+            (closeShadow, drawnCloseShadow) = (nil, nil)
+            return nil
+        }
+        if let old = closeShadow, old.area == area, drawnCloseShadow == scene, drawing?.paintMaps == nil { return nil }
+        drawnCloseShadow = nil
+        guard let texture = closeShadow?.texture ?? makeShadowMap("MacPoly.Viewport.CloseShadow") else { return nil }
+        let complete = encoder.encodeCloseShadow(area, commandBuffer: commandBuffer, packet: packet, frameUniforms: setup.frame,
+                                                 texture: texture, forRender: forRender, viewportTable: drawing)
+        closeShadow = CloseShadow(texture: texture, area: area)
+        return complete && drawing?.paintMaps == nil ? scene : nil
+    }
+
+    private func makeShadowMap(_ label: String) -> (any MTLTexture)? {
         let desc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .depth32Float,
             width: ShaderConstants.shadowMapSize,
@@ -1615,9 +1707,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         desc.usage = [.renderTarget, .shaderRead]
         desc.storageMode = .private
         guard let tex = resourceCache?.makeResidentTexture(desc) else { return nil }
-        tex.label = "MacPoly.Viewport.ShadowMap"
-        drawnShadow = nil
-        shadowMapTexture = tex
+        tex.label = label
         return tex
     }
 

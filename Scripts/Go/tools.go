@@ -7,6 +7,89 @@ package macpoly
 // Objects are named by their ID or their name.
 type Tools struct{ scene *Scene }
 
+// CadLinkLoadTool holds the settings of Tools.CadLinkLoad.
+type CadLinkLoadTool struct {
+	// Local .cadlink file from MacCad.
+	Path string `json:"path"`
+}
+
+// CadLinkLoad: Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+func (t Tools) CadLinkLoad(settings CadLinkLoadTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_load", settings)
+}
+
+// CadLinkRefreshTool holds the settings of Tools.CadLinkRefresh.
+type CadLinkRefreshTool struct {
+	// Local .cadlink file from MacCad.
+	Path string `json:"path"`
+}
+
+// CadLinkRefresh: Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+func (t Tools) CadLinkRefresh(settings CadLinkRefreshTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_refresh", settings)
+}
+
+// CadLinkStatus: Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+func (t Tools) CadLinkStatus() (*ToolReply, error) {
+	return t.scene.Tool("cad_link_status", nil)
+}
+
+// CadLinkFinishTool holds the settings of Tools.CadLinkFinish.
+type CadLinkFinishTool struct {
+	// MacCad part UUID from cad_link_status.
+	ID string `json:"id"`
+	// sRGB [red, green, blue], each from 0 to 1.
+	Color *Vector `json:"color,omitempty"`
+	// Metallic factor from 0 to 1.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// Opacity from 0 to 1.
+	Opacity *float64 `json:"opacity,omitempty"`
+	// Roughness from 0 to 1.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// CadLinkFinish: Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+func (t Tools) CadLinkFinish(settings CadLinkFinishTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_finish", settings)
+}
+
+// CadLinkStudioTool holds the settings of Tools.CadLinkStudio.
+type CadLinkStudioTool struct {
+	// Composition. Defaults to hero. One of: hero, square, profile.
+	View *string `json:"view,omitempty"`
+}
+
+// CadLinkStudio: Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+func (t Tools) CadLinkStudio(settings CadLinkStudioTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_studio", settings)
+}
+
+// CadLinkSculptTool holds the settings of Tools.CadLinkSculpt.
+type CadLinkSculptTool struct {
+	// MacCad part UUID from cad_link_status.
+	ID string `json:"id"`
+	// Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+	AmountMm *float64 `json:"amountMM,omitempty"`
+	// Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+	ControlsMm *[4]float64 `json:"controlsMM,omitempty"`
+}
+
+// CadLinkSculpt: Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+func (t Tools) CadLinkSculpt(settings CadLinkSculptTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_sculpt", settings)
+}
+
+// CadLinkReturnTool holds the settings of Tools.CadLinkReturn.
+type CadLinkReturnTool struct {
+	// New local file ending in .cadreturn. Existing files are protected.
+	Path string `json:"path"`
+}
+
+// CadLinkReturn: Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+func (t Tools) CadLinkReturn(settings CadLinkReturnTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_return", settings)
+}
+
 // GeoNodesCreateForestTool holds the settings of Tools.GeoNodesCreateForest.
 type GeoNodesCreateForestTool struct {
 	// Host mesh object name or UUID.
@@ -620,6 +703,103 @@ type MaterialReliefTool struct {
 // MaterialRelief: Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
 func (t Tools) MaterialRelief(settings MaterialReliefTool) (*ToolReply, error) {
 	return t.scene.Tool("material_relief", settings)
+}
+
+// MaterialAnimeTool holds the settings of Tools.MaterialAnime.
+type MaterialAnimeTool struct {
+	// Operation One of: set, remove, inspect.
+	Action string `json:"action"`
+	// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+	AccentColor []float64 `json:"accentColor,omitempty"`
+	// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
+	AccentEdge *float64 `json:"accentEdge,omitempty"`
+	// With figures and set: start afresh on parts that are drawn already.
+	Again *bool `json:"again,omitempty"`
+	// A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light.
+	BackLight *bool `json:"backLight,omitempty"`
+	// Draw a line where this material meets another one on the same object. Both materials have to allow it.
+	Borders *bool `json:"borders,omitempty"`
+	// Warm light from the ground on the shadow side. From 0.0 to 1.0.
+	Bounce *float64 `json:"bounce,omitempty"`
+	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
+	Calm *float64 `json:"calm,omitempty"`
+	// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
+	Contact *float64 `json:"contact,omitempty"`
+	// How far the soft shade reaches, in meters. From 0.001 to 10.0.
+	ContactSize *float64 `json:"contactSize,omitempty"`
+	// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
+	Fade *float64 `json:"fade,omitempty"`
+	// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+	Figures []string `json:"figures,omitempty"`
+	// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
+	FoldShade *float64 `json:"foldShade,omitempty"`
+	// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
+	FoldSize *float64 `json:"foldSize,omitempty"`
+	// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
+	Folds *float64 `json:"folds,omitempty"`
+	// How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+	Frame *float64 `json:"frame,omitempty"`
+	// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+	Glow *float64 `json:"glow,omitempty"`
+	// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
+	Gradient *float64 `json:"gradient,omitempty"`
+	// The color of the lines. Linear red, green and blue, 0 to 1.
+	InkColor []float64 `json:"inkColor,omitempty"`
+	// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
+	InnerLine *float64 `json:"innerLine,omitempty"`
+	// 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
+	InnerTint *float64 `json:"innerTint,omitempty"`
+	// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+	LampLight *float64 `json:"lampLight,omitempty"`
+	// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
+	Line *float64 `json:"line,omitempty"`
+	// The materials to change or look at.
+	Materials []string `json:"materials,omitempty"`
+	// How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0.
+	OwnHue *float64 `json:"ownHue,omitempty"`
+	// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
+	Paper *float64 `json:"paper,omitempty"`
+	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
+	Preset *string `json:"preset,omitempty"`
+	// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
+	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
+	// A bright edge on the side away from the main light. From 0.0 to 1.0.
+	Rim *float64 `json:"rim,omitempty"`
+	// How far the rim light reaches in. From 0.0 to 1.0.
+	RimWidth *float64 `json:"rimWidth,omitempty"`
+	// Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is.
+	RoundFaces *bool `json:"roundFaces,omitempty"`
+	// Draw an inner line along every edge that is marked as a seam.
+	SeamLines *bool `json:"seamLines,omitempty"`
+	// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+	ShadowColor []float64 `json:"shadowColor,omitempty"`
+	// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
+	ShadowEdge *float64 `json:"shadowEdge,omitempty"`
+	// Draw an inner line along every edge that is marked as sharp.
+	SharpLines *bool `json:"sharpLines,omitempty"`
+	// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
+	Shine *string `json:"shine,omitempty"`
+	// How large the spot or how wide the band is. From 0.0 to 1.0.
+	ShineSize *float64 `json:"shineSize,omitempty"`
+	// How bright the stepped shine is. From 0.0 to 1.0.
+	ShineStrength *float64 `json:"shineStrength,omitempty"`
+	// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
+	Softness *float64 `json:"softness,omitempty"`
+	// Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+	Speckle *float64 `json:"speckle,omitempty"`
+	// How large one fleck is, in meters. From 0.0001 to 10.0.
+	SpeckleSize *float64 `json:"speckleSize,omitempty"`
+	// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+	Tones *int `json:"tones,omitempty"`
+	// Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+	Wear *float64 `json:"wear,omitempty"`
+	// How wide the worn edge is, in meters. From 0.0001 to 10.0.
+	WearSize *float64 `json:"wearSize,omitempty"`
+}
+
+// MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
+func (t Tools) MaterialAnime(settings MaterialAnimeTool) (*ToolReply, error) {
+	return t.scene.Tool("material_anime", settings)
 }
 
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.
@@ -1315,6 +1495,8 @@ type LightBakeTool struct {
 	Again *bool `json:"again,omitempty"`
 	// How often light passes on from surface to surface, 0 to 16 (default 3).
 	Bounces *int `json:"bounces,omitempty"`
+	// Where the light goes (default image). Points take only samples and bounces. One of: image, points.
+	Into *string `json:"into,omitempty"`
 	// Name of the image and the UV map (default Light).
 	Name *string `json:"name,omitempty"`
 	// Pixels kept free around each piece (default 4).
@@ -1329,7 +1511,7 @@ type LightBakeTool struct {
 	Smooth *bool `json:"smooth,omitempty"`
 }
 
-// LightBake: Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+// LightBake: Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
 func (t Tools) LightBake(settings LightBakeTool) (*ToolReply, error) {
 	return t.scene.Tool("light_bake", settings)
 }
@@ -1647,8 +1829,16 @@ type CharacterAddColors struct {
 	EyeWhites *string `json:"eyeWhites,omitempty"`
 	// Color of the eyes, such as #c98a5e.
 	Eyes *string `json:"eyes,omitempty"`
+	// Color of the glints, such as #c98a5e. Not for lowPoly.
+	Glints *string `json:"glints,omitempty"`
 	// Color of the hair, such as #c98a5e.
 	Hair *string `json:"hair,omitempty"`
+	// Color of the irisrims, such as #c98a5e. Not for lowPoly.
+	IrisRims *string `json:"irisRims,omitempty"`
+	// Color of the lashes, such as #c98a5e. Not for lowPoly.
+	Lashes *string `json:"lashes,omitempty"`
+	// Color of the lines, such as #c98a5e. Not for lowPoly.
+	Lines *string `json:"lines,omitempty"`
 	// Color of the lips, such as #c98a5e.
 	Lips *string `json:"lips,omitempty"`
 	// Color of the mouth, such as #c98a5e.
@@ -1676,6 +1866,8 @@ type CharacterAddTool struct {
 	Detail *string `json:"detail,omitempty"`
 	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
 	Expressions *bool `json:"expressions,omitempty"`
+	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
+	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1824,6 +2016,81 @@ type CharacterDressTool struct {
 // CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
 	return t.scene.Tool("character_dress", settings)
+}
+
+// CharacterFaceTool holds the settings of Tools.CharacterFace.
+type CharacterFaceTool struct {
+	// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+	Character string `json:"character"`
+	// How strong the look is, 0 to 1. Default 1.
+	Amount *float64 `json:"amount,omitempty"`
+	// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+	Blush *float64 `json:"blush,omitempty"`
+	// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+	BrowArch *float64 `json:"browArch,omitempty"`
+	// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+	BrowHeight *float64 `json:"browHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+	BrowThickness *float64 `json:"browThickness,omitempty"`
+	// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+	BrowTilt *float64 `json:"browTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+	Cheeks *float64 `json:"cheeks,omitempty"`
+	// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+	Chin *float64 `json:"chin,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+	EyeHeight *float64 `json:"eyeHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+	EyeLevel *float64 `json:"eyeLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+	EyeSpacing *float64 `json:"eyeSpacing,omitempty"`
+	// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+	EyeTilt *float64 `json:"eyeTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+	EyeWidth *float64 `json:"eyeWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+	FaceLength *float64 `json:"faceLength,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+	FaceWidth *float64 `json:"faceWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
+	Highlight *float64 `json:"highlight,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger iris.
+	Iris *float64 `json:"iris,omitempty"`
+	// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+	Jaw *float64 `json:"jaw,omitempty"`
+	// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+	LashTips *float64 `json:"lashTips,omitempty"`
+	// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+	Lashes *float64 `json:"lashes,omitempty"`
+	// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+	LipColor *float64 `json:"lipColor,omitempty"`
+	// -1 to 1, 0 is the plain style. A thin line, or full lips.
+	Lips *float64 `json:"lips,omitempty"`
+	// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+	Look *string `json:"look,omitempty"`
+	// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+	LowerLashes *float64 `json:"lowerLashes,omitempty"`
+	// -1 to 1, 0 is the plain style. The mouth lower or higher.
+	MouthLevel *float64 `json:"mouthLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+	MouthWidth *float64 `json:"mouthWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. The nose lower or higher.
+	NoseLevel *float64 `json:"noseLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+	NoseShade *float64 `json:"noseShade,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger nose.
+	NoseSize *float64 `json:"noseSize,omitempty"`
+	// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+	Preset *string `json:"preset,omitempty"`
+	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+	Reset *bool `json:"reset,omitempty"`
+	// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+	UpperLid *float64 `json:"upperLid,omitempty"`
+}
+
+// CharacterFace: Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+func (t Tools) CharacterFace(settings CharacterFaceTool) (*ToolReply, error) {
+	return t.scene.Tool("character_face", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
@@ -2841,6 +3108,8 @@ type MeshPaintColorsTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
 	Hardness *float64 `json:"hardness,omitempty"`
+	// 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
+	LineWeight *float64 `json:"lineWeight,omitempty"`
 	// For stroke: paint the other side too, across the object's X axis (default false).
 	Mirror *bool `json:"mirror,omitempty"`
 	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
@@ -2868,8 +3137,14 @@ type ImportSceneTool struct {
 	Paths []string `json:"paths"`
 	// Default import. inspect reads the files and changes nothing. One of: import, inspect.
 	Action *string `json:"action,omitempty"`
+	// With earlier replace, also add objects that only the file has now (default true).
+	AddNew *bool `json:"addNew,omitempty"`
 	// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
 	AlembicUnit *string `json:"alembicUnit,omitempty"`
+	// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. One of: add, replace.
+	Earlier *string `json:"earlier,omitempty"`
+	// With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace.
+	EditedHere *string `json:"editedHere,omitempty"`
 	// Replace the current document instead of adding to it (default false).
 	ReplaceScene *bool `json:"replaceScene,omitempty"`
 	// Folder that linked images and layers may be read from.
@@ -2880,7 +3155,7 @@ type ImportSceneTool struct {
 	Versions map[string]any `json:"versions,omitempty"`
 }
 
-// ImportScene: Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+// ImportScene: Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 func (t Tools) ImportScene(settings ImportSceneTool) (*ToolReply, error) {
 	return t.scene.Tool("import_scene", settings)
 }
@@ -3182,11 +3457,30 @@ type GameAssetExportTool struct {
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Replace files that are already there. Default false.
 	Overwrite *bool `json:"overwrite,omitempty"`
+	// Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
+	Unlit *bool `json:"unlit,omitempty"`
 }
 
 // GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_export", settings)
+}
+
+// GameAssetFarPictureTool holds the settings of Tools.GameAssetFarPicture.
+type GameAssetFarPictureTool struct {
+	// Mesh objects, each drawn on its own.
+	Objects []string `json:"objects"`
+	// Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images.
+	Below *float64 `json:"below,omitempty"`
+	// Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round.
+	Cards *int `json:"cards,omitempty"`
+	// Add a card for a camera that looks down. Default false.
+	FromAbove *bool `json:"fromAbove,omitempty"`
+}
+
+// GameAssetFarPicture: Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+func (t Tools) GameAssetFarPicture(settings GameAssetFarPictureTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_far_picture", settings)
 }
 
 // GameAssetHollowTool holds the settings of Tools.GameAssetHollow.
@@ -4715,6 +5009,8 @@ type RenderFrameTool struct {
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
+	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+	ViewLight *string `json:"viewLight,omitempty"`
 	// Render width in pixels (16-4096, default 512).
 	Width *int `json:"width,omitempty"`
 }
@@ -5447,11 +5743,13 @@ type ConfigurePostProcessTool struct {
 	BloomEnabled *bool `json:"bloomEnabled,omitempty"`
 	// Bloom blend strength [0..2].
 	BloomIntensity *float64 `json:"bloomIntensity,omitempty"`
+	// How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
+	BloomSpread *float64 `json:"bloomSpread,omitempty"`
 	// Linear HDR luminance threshold for bloom [0.1..10].
 	BloomThreshold *float64 `json:"bloomThreshold,omitempty"`
 	// Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
 	ChromaticAberration *float64 `json:"chromaticAberration,omitempty"`
-	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
+	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook.
 	ColorLook *string `json:"colorLook,omitempty"`
 	// Optional camera exposure compensation in EV stops [-6..6].
 	ExposureStops *float64 `json:"exposureStops,omitempty"`
@@ -5469,6 +5767,8 @@ type ConfigurePostProcessTool struct {
 	SsaoIntensity *float64 `json:"ssaoIntensity,omitempty"`
 	// SSAO world-space hemisphere radius in meters [0.05..4].
 	SsaoRadius *float64 `json:"ssaoRadius,omitempty"`
+	// Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do.
+	SsaoSurroundingsOnly *bool `json:"ssaoSurroundingsOnly,omitempty"`
 	// View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
 	ToneMapper *string `json:"toneMapper,omitempty"`
 	// Subtle radial studio vignette [0..1].
