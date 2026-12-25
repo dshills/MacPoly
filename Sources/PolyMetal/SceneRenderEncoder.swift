@@ -1417,10 +1417,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var topPoints: [OverlayVertex] = []
         if (opts.showIcons || opts.showOutlines) && overlayContext.showsSkeletons && !packet.skeletons.isEmpty {
             Self.appendSkeletonOverlays(
+                triangles: &topTriangles,
                 lines: &topLines,
                 points: &topPoints,
                 skeletons: packet.skeletons,
-                quiet: overlayContext.quietSkeletons,
+                context: overlayContext,
                 cameraPos: camPos
             )
         }
@@ -2360,11 +2361,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
     }
 
-    private static func appendSkeletonOverlays(
+    static func appendSkeletonOverlays(
+        triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex],
         skeletons: [EvaluatedSkeleton],
-        quiet: Set<SkeletonID>,
+        context: ViewportOverlayContext,
         cameraPos: SIMD3<Double>
     ) {
         // Normal bone: bright cyan (#38BDF8); End-effector bone: warm gold (#FBBF24)
@@ -2376,14 +2378,20 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let effectorCore  = SIMD4<Float>(1.0, 0.97, 0.80, 1.0)
 
         for skeleton in skeletons {
-            if quiet.contains(skeleton.id) {
+            let bones = context.hiddenBones.isEmpty ? skeleton.bones : skeleton.bones.filter { !context.hiddenBones.contains($0.jointID) }
+            if context.quietSkeletons.contains(skeleton.id) {
                 // One thin, pale line for each bone.
-                for bone in skeleton.bones {
+                for bone in bones {
                     for end in [bone.headWorld, bone.tailWorld] { lines.append(OverlayVertex(position: relPos(end, cameraPos), color: SIMD4(boneCyanCore.x, boneCyanCore.y, boneCyanCore.z, 0.3))) }
                 }
                 continue
             }
-            for bone in skeleton.bones {
+            for bone in bones {
+                if let group = context.boneColors[bone.jointID] {
+                    let shade = context.selectedBones.contains(bone.jointID) ? SolidBone.selected : group.shade
+                    SolidBone.append(bone, triangles: &triangles, lines: &lines, points: &points, shade: shade) { relPos($0, cameraPos) }
+                    continue
+                }
                 let lineCol = bone.isEndEffector ? effectorGold : boneCyan
                 let glowCol = bone.isEndEffector ? effectorGlow : boneCyanGlow
                 let coreCol = bone.isEndEffector ? effectorCore : boneCyanCore

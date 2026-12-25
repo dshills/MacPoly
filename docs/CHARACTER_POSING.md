@@ -80,6 +80,17 @@ You can switch between **Rest on it** and **Ride over it** at any time: a foot t
 The foot tilts with the slope, and heel and toes both stay down. A heel that rolls up in the walk still does.
 **Tilt with the goal** on the card of the leg turns the tilt on or off. Characters you posed earlier stay as they are until you turn it on.
 
+## Bone groups
+
+New characters come with colored groups: body, arms, legs and fingers. Choose **Groups** while posing to see them.
+
+- Click a name to select its bones. Click the dot to change the color.
+- Click the eye to hide a group. Hidden bones keep working, but nobody can select them by accident. The button then says how many groups are hidden, and **Show All** in the list brings them back.
+- Select some bones and choose **New Group** to make your own. The **…** menu renames a group, changes its bones or deletes it. Deleting a group keeps its bones.
+- **Make Groups** adds the ready groups to an imported armature. Groups that are already there stay as they are. **Add Colors** appears while no group has a color.
+
+A bone in two groups takes the color of the first one, and is hidden as soon as one of them is.
+
 ## Motion trails and ghosts
 
 **Trails** shows the path of the selected bones or objects. Yellow dots are keys. Red is before the playhead, green after it.
@@ -89,6 +100,8 @@ Ghosts show nearby poses. Long ranges are drawn with fewer points. Renders and e
 
 - GLB and FBX store the finished motion as keys. USD stores a single pose, and names the bones it cannot animate without baking.
 - `.blend` files name each bone constraint they cannot store.
+- `.blend` files keep bone groups and which of them are hidden, but not their colors. In Blender a bone shows as soon as one of its groups does. GLB, FBX and USD have no bone groups. All bones are written, hidden or not.
+- Projects with colored or hidden bone groups need MacPoly 1.17 or newer.
 - Projects with the new constraints, keyed bone scale or saved poses with IK goals need MacPoly 1.14 or newer. Other projects do not change.
 
 ## Connected tools
