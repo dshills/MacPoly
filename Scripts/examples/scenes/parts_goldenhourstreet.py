@@ -4,7 +4,8 @@ A Tinted mesh carries a linear colour for each point, so many houses can share a
 from kit import *
 from core import BINARY, b64
 import json
-from math import acos, degrees, hypot, radians
+from math import acos, degrees, hypot, log2, radians
+import hashlib
 import shutil
 import struct
 import subprocess
@@ -294,6 +295,16 @@ def wall(w, h, openings, colour, seed=1, depth=7.0, reveal=.24, step=1.1, gable=
     return m
 
 
+def corner_stones(h, foot=0.0):
+    """Long and short stones up the corner of a house. The corner is at X = 0, the house lies toward +X and its wall is at Z = 0."""
+    m, y, k = Tinted(), foot, 0
+    while y < h - .2:
+        wide = .44 if k % 2 else .29
+        m.join(box(wide, .385, .12, .014, 1), (wide / 2 - .03, y, .025), slot=0)
+        y, k = y + .40, k + 1
+    return m
+
+
 def plaster_uv(w, seed):
     """Places the ten-metre plaster picture so that its damp foot meets the ground. Each house gets another part of it."""
     slide, turn = (10 - w) / 10 * ((seed * .37) % 1), seed % 2
@@ -510,7 +521,7 @@ def camber(x): return .075 * smoothstep(0, 2.9, abs(x))
 
 
 ARC = .17                          # How far the middle of a row of stones lies uphill of its ends.
-DIPS = {0.0: .038, -6.0: .024, -13.5: .034, -27.0: .030}     # Where the street has sunk a little: Z and depth.
+DIPS = {0.0: .050, -6.0: .024, -13.5: .034, -27.0: .030}     # Where the street has sunk a little: Z and depth.
 
 
 def dip(z):
@@ -576,12 +587,46 @@ def kerb_slabs(width=.75, length=3.0, seed=1):
     return m
 
 
-def puddle(seed, rx, rz):
-    """One flat sheet of still water. It ends below the stones around it, so the street itself draws the shore."""
-    m = Mesh()
-    ring = [m.point((rx * r * cos(tau * i / 28), 0, rz * r * sin(tau * i / 28))) for i in range(28) for r in (1 + .22 * noise(cos(tau * i / 28) * 1.3, sin(tau * i / 28) * 1.3, seed),)]
-    m.face(ring[::-1], 0, False)
+def puddle(z, level, seed, lean=(0, 0)):
+    """Still water around (0, z), flat along the street, `level` above it. It reaches a little farther than the place where the tops
+    of the sunken stones come up to it, so the stones themselves draw the shore, and it thins out in the joints between them."""
+    m, n = Mesh(), 64
+    def depth(x, dz): return level - (camber(x) - dip(z + dz)) - .006 + lean[0] * x + lean[1] * dz
+    reach = []
+    for i in range(n):
+        a = tau * i / n
+        r = next((k * .02 for k in range(5, 120) if depth(k * .02 * cos(a), k * .02 * sin(a)) + .008 * noise(1.5 * cos(a), 1.5 * sin(a), seed) + .004 * noise(3.4 * cos(a), 3.4 * sin(a), seed + 4) < 0), 2.4)
+        reach.append(r)
+    for _ in range(6): reach = [(reach[i - 1] + 2 * reach[i] + reach[(i + 1) % n]) / 4 for i in range(n)]
+    m.face([m.point((r * cos(tau * i / n), 0, r * sin(tau * i / n))) for i, r in enumerate(reach)][::-1], 0, False)
     return m
+
+
+WATER = 3.6     # Metres across one picture of water shade.
+
+
+def houses_shade(x, z):
+    """How much sky the front water keeps: the houses beside the street would stand in its left, right and near sides."""
+    return .98 - .36 * smoothstep(.1, 1.05, abs(x + .03)) - .32 * smoothstep(-.55, .95, z)
+
+
+def clouds_shade(seed):
+    """Soft uneven shade for water farther up the street, long toward the eye because the street is seen so flat."""
+    return lambda x, z: .80 + .20 * noise(2.1 * x, .9 * z, seed) + .06 * noise(4.6 * x, 1.7 * z, seed + 3) - .14 * smoothstep(.3, 1.1, abs(x))
+
+
+def shade_water(s, material, shade, size=64):
+    """Dim the sky that lies in still water, by shade(x, z) from 0 to 1. Only the live view uses it: the picture holds occlusion in red, and
+    leaves gloss (green) and metal (blue) as they are, so the realistic view keeps its true mirror."""
+    rows = b"".join(b"\0" + b"".join(bytes((round(255 * clamp(shade(WATER * ((i + .5) / size - .5), WATER * ((j + .5) / size - .5)))), 255, 0)) for i in range(size)) for j in range(size))
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    folder = s._temp / "pictures"
+    folder.mkdir(exist_ok=True)
+    picture = folder / f"{material} Shade.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+    s.tool("image_add", name=f"{material} Shade", path=str(picture))
+    dress(s, material, {"metallicRoughness": f"{material} Shade"})
+
 
 
 def awning(w=4.6, reach=1.5, drop=.52, stripes=16):
@@ -1068,7 +1113,6 @@ def bell_tower(h=22.0, w=4.2):
 
 # ---- The evening sky at the end of the street
 SKY = (-40.0, 7.2, -3.0, 27.0)     # From and to: degrees to the right of the street, then degrees above the horizon.
-SKY_GLOW = 5.0
 
 
 def evening_sky(a, h):
@@ -1093,36 +1137,102 @@ def evening_sky(a, h):
 def lerp3(a, b, t): return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-def sky_picture(s, name, width=448, height=288):
-    """Paint the sky as a picture for a material that glows SKY_GLOW times as bright."""
-    a0, a1, h0, h1 = SKY
-    folder = s._temp / "pictures"
-    folder.mkdir(exist_ok=True)
-    rows = []
-    for j in range(height):
-        row = bytearray(b"\0")
-        for i in range(width):
-            c = evening_sky(a0 + (a1 - a0) * (i + .5) / width, h1 + (h0 - h1) * (j + .5) / height)
-            row += bytes(round(255 * srgb(clamp(v / SKY_GLOW, 0, 1))) for v in c)
-        rows.append(bytes(row))
-    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    png = folder / f"{name}.png"
-    png.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
-    subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "82", str(png), "--out", str(folder / f"{name}.jpg")], check=True, capture_output=True)
-    s.tool("image_add", name=name, path=str(folder / f"{name}.jpg"))
-
-
 def srgb(v): return 12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055
 
 
-def sky_panel(radius, eye):
-    """The part of a far dome that SKY covers, seen from `eye`, and the rule that places the picture on it."""
+def open_air(d, turn):
+    """The light of the wide sky around the painted part, which is also what lights the street. `turn` puts its bright side near the sun."""
+    c, s_ = cos(turn), sin(turn)
+    x, y, z = d[0] * c - d[2] * s_, d[1], d[0] * s_ + d[2] * c
+    toward_sun = max(0, .54 * x + .22 * y - .81 * z) / sqrt(.54 ** 2 + .22 ** 2 + .81 ** 2)
+    if y < 0: return lerp3((.92, .8, .72), (.18, .24, .3), smoothstep(0, .5, -y))
+    a = atan2(z, x)
+    c = lerp3(lerp3((1.38, 1.04, .78), (.24, .54, .94), smoothstep(0, .22, y)), (.06, .2, .56), smoothstep(.2, .8, y))
+    c = lerp3(c, (1.45, 1.24, 1.02), (.5 + .5 * sin(a * 6 + y * 18 + sin(a * 11) * .9)) * (1 - smoothstep(.02, .16, y)) * .65)
+    return add(c, mul((1.85, 1.22, .62), toward_sun ** 10 * 1.15))
+
+
+def panorama(d, turn):
+    """All that lies far away, in a direction: the painted evening, the wide sky and a line of blue hills."""
+    a, h = degrees(atan2(d[0], -d[2])), degrees(atan2(d[1], hypot(d[0], d[2])))
     a0, a1, h0, h1 = SKY
-    m, where = Mesh(), {}
-    def at(i, j):
-        a, h = radians(a0 + (a1 - a0) * i / 24), radians(h0 + (h1 - h0) * j / 10)
-        p = add(eye, (radius * sin(a) * cos(h), radius * sin(h), -radius * cos(a) * cos(h)))
-        where[tuple(round(v, 2) for v in p)] = (i / 24, 1 - j / 10)
-        return p
-    m.grid([[at(i, j) for i in range(25)] for j in range(11)])
-    return m, lambda p, n: where[tuple(round(v, 2) for v in p)]
+    ridge = 2.9 + .8 * noise(a * .11 + 4.2, 2.5) * smoothstep(3, 12, abs(a - 2)) + .05 * noise(a * .5, 7.1)
+    sky = smoothstep(ridge - .16, ridge + .16, h)          # A soft edge, so that no pixel steps show.
+    hill = lerp3((.084, .118, .152), (.07, .085, .06), smoothstep(0, 9, ridge - h))
+    if sky <= 0: return hill
+    inside = (1 - smoothstep(0, 40, a0 - a)) * (1 - smoothstep(14, 60, a - a1)) * (1 - smoothstep(0, 30, h - h1))
+    c = (.0, .0, .0) if inside >= 1 else open_air(d, turn)
+    if inside > 0: c = lerp3(c, evening_sky(a, h), inside)
+    return lerp3(hill, c, sky)
+
+
+def _sky_row(job):
+    y, width, turn = job
+    v, row = pi * (y + .5) / (width / 2), []
+    for x in range(width):
+        p = (x + .5) / width * tau - pi
+        r = panorama((sin(v) * cos(p), cos(v), sin(v) * sin(p)), turn)
+        e = ceil(log2(max(r) + 1e-9) + 1e-9)
+        row.append((*(min(255, int(c * 2.0 ** (8 - e))) for c in r), e + 128))
+    return row
+
+
+def sky_file(path, turn, width=2048):
+    """The panorama in the Radiance format, packed in runs. Outside the painted part a value may stay as it was for one step."""
+    from multiprocessing import get_context
+    height = width // 2
+    with get_context("fork").Pool(2) as pool: rows = pool.map(_sky_row, [(y, width, turn) for y in range(height)], 16)
+    out = bytearray(f"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n".encode())
+    for y, row in enumerate(rows):
+        h = 90 - 180 * (y + .5) / height
+        loose = [not (SKY[2] < h < SKY[3] and SKY[0] < (360 * (x + .5) / width - 90 + 180) % 360 - 180 < SKY[1]) for x in range(width)]
+        out += bytes((2, 2, width >> 8, width & 255))
+        for channel in range(4):
+            values = [c[channel] for c in row]
+            if channel < 3:
+                for x in range(1, width):
+                    if loose[x] and row[x][3] == row[x - 1][3] and abs(values[x] - values[x - 1]) <= 1: values[x] = values[x - 1]
+            values, i = bytes(values), 0
+            while i < width:
+                run = 1
+                while i + run < width and run < 127 and values[i + run] == values[i]: run += 1
+                if run > 3:
+                    out += bytes((128 + run, values[i]))
+                    i += run
+                    continue
+                start = i
+                while i < width and i - start < 128 and not (i + 3 < width and values[i] == values[i + 1] == values[i + 2] == values[i + 3]): i += 1
+                out += bytes((i - start,)) + values[start:i]
+    path.write_bytes(out)
+    return path
+
+
+def open_with_sky(s, turn):
+    """Begin with a project whose sky is our own panorama. The app imports such a sky from a file, and a tool cannot,
+    so the panorama goes into a saved empty project, which is then opened."""
+    folder = s._temp / "sky"
+    folder.mkdir(exist_ok=True)
+    package = folder / "sky.macpoly"
+    shutil.rmtree(package, ignore_errors=True)
+    calls = [("initialize", {"protocolVersion": "2025-03-26", "clientInfo": {"name": "MacPolyExamples", "version": "3.0"}})]
+    calls += [("tools/call", {"name": n, "arguments": a}) for n, a in (("scene_new", {"template": "empty", "name": s.name}), ("scene_save", {"path": str(package)}))]
+    lines = "\n".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) for i, (m, p) in enumerate(calls, 1)) + "\n"
+    done = subprocess.run([BINARY, "mcp"], input=lines, text=True, capture_output=True, timeout=600)
+    if not package.exists(): raise RuntimeError("The empty project could not be saved: " + done.stdout[-600:])
+    picture = sky_file(folder / "sky.hdr", turn).read_bytes()
+    digest = hashlib.sha256(picture).hexdigest()
+    (package / "images").mkdir(exist_ok=True)
+    (package / f"images/{digest}.hdr").write_bytes(picture)
+    scene = json.loads((package / "scene.json").read_text())
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/sky"))
+    scene["resources"].setdefault("imageResources", []).append({"displayName": "Evening Sky.hdr", "extension": "hdr", "id": key, "sha256": digest})
+    scene["environment"].update(hdriImageID=key, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    data = json.dumps(scene, separators=(",", ":"), sort_keys=True).encode()
+    (package / "scene.json").write_bytes(data)
+    manifest = json.loads((package / "manifest.json").read_text())
+    for entry in manifest["inventory"]:
+        if entry["path"] == "scene.json": entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    manifest["inventory"].append({"bytes": len(picture), "path": f"images/{digest}.hdr", "sha256": digest})
+    manifest["inventory"].sort(key=lambda e: e["path"])
+    (package / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":"), sort_keys=True))
+    s.tool("scene_open", path=str(package))

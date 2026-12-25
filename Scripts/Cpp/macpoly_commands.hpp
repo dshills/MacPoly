@@ -134,7 +134,7 @@ public:
     mp_object_let_go_result object_let_go(mp_object_let_go_fields fields) const { auto result = mp_cmd_object_let_go(raw, fields); check(raw); return result; }
     /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
     mp_object_detach_from_bone_result object_detach_from_bone(mp_object_detach_from_bone_fields fields) const { auto result = mp_cmd_object_detach_from_bone(raw, fields); check(raw); return result; }
-    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    /// Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
     mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
     /// Deletes an armature. Meshes bound to it keep their shape.
     void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
@@ -148,6 +148,8 @@ public:
     void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
     /// Copies a bone and those below it to the other side.
     mp_rig_mirror_bone_result rig_mirror_bone(mp_rig_mirror_bone_fields fields) const { auto result = mp_cmd_rig_mirror_bone(raw, fields); check(raw); return result; }
+    /// Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+    mp_rig_group_result rig_group(mp_rig_group_fields fields) const { auto result = mp_cmd_rig_group(raw, fields); check(raw); return result; }
     /// Deletes a saved pose.
     void rig_remove_pose(mp_rig_remove_pose_fields fields) const { mp_cmd_rig_remove_pose(raw, fields); check(raw); }
     /// Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.

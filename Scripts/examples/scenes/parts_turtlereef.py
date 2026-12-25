@@ -293,8 +293,7 @@ def shell_top(x, z, relief=True):
     y = .218 * (.5 + .5 * cos(pi * r ** 1.38)) ** .68 * (1 + .10 * x)
     y += r ** 4 * (.034 * smoothstep(.5, 1, c) + .010 * smoothstep(-.5, -1, c) - .012 * sin(a) ** 2)
     if relief:
-        k, heart, d = scute(x, z)
-        y += .0050 * smoothstep(0, .060, d) + .006 * bell(z, .07) * (k < 5)
+        y += .0045 * bell(z, .20) * smoothstep(.95, .6, r)          # a faint keel; the plates are in the relief picture
     return (px, y, pz)
 
 
@@ -341,6 +340,10 @@ def belly_mesh(around=48, along=12):
         rows.append(row); tones.append(tone)
     ids = m.grid(rows, tones, [[(.5, .5)] * around] * along, 0, True, True)
     m.cap(ids[0], pose((-.0, -.092, 0)), (.76, .62, .34), (.5, .5))
+    # The short tail between the hind flippers.
+    path = [(-.38, -.048, 0), (-.45, -.054, .002), (-.52, -.064, .006), (-.575, -.078, .012), (-.615, -.094, .018)]
+    m.limb([pose(p) for p in path], [.046, .040, .029, .018, .009], [mix((.26, .20, .11), (.40, .32, .19), i / 4) for i in range(5)], 10)
+    for i in range(len(m.points)): m.uvs[i] = m.uvs[i] or (.5, .5)
     return m
 
 
@@ -349,7 +352,7 @@ def shell_height(x, z):
     r = hypot(x, z)
     if r > 1: x, z = x / r, z / r
     rings = .5 + .5 * sin(62 * d + 1.5 * noise(x * 7, z * 7, k, 2))
-    return .0042 * smoothstep(0, .020, d) + .00045 * rings * smoothstep(.02, .06, d) + .0005 * fbm(x * 26, z * 26, k, 3, 9)
+    return .0028 * smoothstep(0, .022, d) + .00045 * rings * smoothstep(.02, .06, d) + .0005 * fbm(x * 26, z * 26, k, 3, 9)
 
 
 def shell_color(u, v):
@@ -363,9 +366,9 @@ def shell_color(u, v):
     bend = away * 1.6 + .25 * noise(x * 5, z * 5, 1, 4)
     # Rays that start at the growth center: broad ones, thin ones and speckles.
     broad = noise(cx * 3.1 + k * 7.3, cz * 3.1, bend, 11)
-    fine = noise(cx * 9.5 + k * 3.7, cz * 9.5, bend * 1.8, 12)
-    hair = noise(cx * 26 + k, cz * 26, bend * 3, 13)
-    ray = .42 + .50 * broad + .46 * fine + .30 * hair
+    fine = noise(cx * 12 + k * 3.7, cz * 12, bend * 1.8, 12)
+    hair = noise(cx * 34 + k, cz * 34, bend * 3, 13)
+    ray = .43 + .30 * broad + .44 * fine + .46 * hair
     ray *= smoothstep(.01, .09, away) * .55 + .45
     grain = fbm(x * 42, z * 42, 0, 3, 5)
     dark, brown, amber, gold = (.020, .013, .005), (.085, .034, .008), (.36, .130, .018), (.80, .43, .080)
@@ -453,7 +456,7 @@ class Skin:
 DARK, OLIVE, RUST, CREAM = (.050, .036, .020), (.120, .092, .036), (.200, .092, .036), (.70, .57, .33)
 
 
-def blade(spine, chords, twist, thick, steps=46, around=40, side=1):
+def blade(spine, chords, twist, thick, steps=46, around=40, side=1, round_=False):
     """A flipper: rows from the shoulder to the tip. u = .5 is the leading edge, u below .5 the upper side."""
     rows = []
     for j in range(steps + 1):
@@ -462,6 +465,7 @@ def blade(spine, chords, twist, thick, steps=46, around=40, side=1):
         p = spline(spine, k * (len(spine) - 1))
         d = unit(sub(spline(spine, min(1, k + .03) * (len(spine) - 1)), spline(spine, max(0, k - .03) * (len(spine) - 1))))
         w, h, turn = (spline([(x,) for x in q], k * (len(q) - 1))[0] for q in (chords, thick, twist))
+        if round_: w *= sqrt(max(.07, 1 - max(0, (k - .50) / .50) ** 2.6))      # a round paddle
         up = unit(sub((0, 1, 0), mul(d, d[1])))
         back = cross(d, up)                                    # from the leading edge to the trailing edge
         c, q = cos(turn * pi / 180), sin(turn * pi / 180)
@@ -483,15 +487,20 @@ def blade(spine, chords, twist, thick, steps=46, around=40, side=1):
             k = smoothstep(-.05, .55, j / steps); far = smoothstep(.35, 1, j / steps)
             for i, p in enumerate(row):
                 q = rotate(sub(p, root), (0, swing * k, 0)); q = rotate(q, (drop * k + drop * .25 * far, 0, 0)); row[i] = add(q, root)
+    elif side in RELAX:
+        drop, swing = RELAX[side]
+        for j, row in enumerate(rows):
+            k = smoothstep(0, .5, j / steps); row[:] = [add(rotate(rotate(sub(p, spine[0]), (0, swing * k, 0)), (drop * k, 0, 0)), spine[0]) for p in row]
     if side < 0: rows = [[(x, y, -z) for x, y, z in row] for row in rows]
     return rows
 
 
+RELAX = {-1: (30, -10)}                                # the far hind flipper hangs a little lower
 STROKE = {1: (36, 4, 0), -1: (-44, -26, 0)}            # degrees: down, forward
 FRONT = dict(spine=[(.30, -.045, .17), (.385, -.040, .29), (.435, -.015, .43), (.400, .022, .575), (.300, .045, .70), (.180, .040, .80), (.095, .018, .855)],
-             chords=(.150, .170, .195, .190, .160, .112, .018), twist=(4, 2, -4, -10, -15, -19, -22), thick=(.050, .044, .032, .023, .016, .011, .004))
-HIND = dict(spine=[(-.36, -.045, .13), (-.450, -.050, .215), (-.555, -.052, .275), (-.650, -.060, .290), (-.715, -.075, .278)],
-            chords=(.11, .125, .155, .135, .030), twist=(0, 5, 10, 14, 16), thick=(.036, .030, .020, .012, .004))
+             chords=(.150, .170, .195, .190, .160, .112, .045), twist=(4, 2, -4, -10, -15, -19, -22), thick=(.050, .044, .032, .023, .016, .011, .010))
+HIND = dict(spine=[(-.330, -.050, .145), (-.405, -.060, .215), (-.475, -.085, .275), (-.540, -.120, .312), (-.595, -.160, .325)],
+            chords=(.105, .115, .150, .185, .175), twist=(8, 25, 45, 60, 65), thick=(.040, .033, .023, .014, .008), round_=True)
 
 
 def flipper_skin(which, side=1, fine=True):
@@ -1091,8 +1100,9 @@ _r = random.Random(3)
 _SWELL = [(_r.uniform(-.9, .9) + (pi if _r.random() < .3 else 0) + .9, tau / w, .115 * w ** .12, _r.uniform(0, tau)) for w in (3.4, 2.5, 1.9, 1.45, 1.1, .85, .66, .5, .39, .3, .23, .18)]
 
 
-def water_color(d):
-    """What one sees in direction d: open water, or the rippled surface from below. Linear rgb before the haze is taken out."""
+def water_color(d, spread=None):
+    """What one sees in direction d: open water, or the rippled surface from below. Linear rgb before the haze is taken out.
+    `spread` holds directions inside the same dot of the picture; the edges of the bright patches are their average, so they have no steps."""
     x, y, z = d
     side = unit((SUN[0], 0, SUN[2])); flat = hypot(x, z)
     toward = (x * side[0] + z * side[2]) / max(flat, 1e-6)
@@ -1107,11 +1117,14 @@ def water_color(d):
         gx, gz = ripple(px, pz)
         near = exp(-t * .060)
         # Light from the sky enters inside a window overhead; the ripples tear its edge into pieces.
-        lean = y + (gx * x + gz * z) * .95
         sun = dot(d, unit((SUN[0] * .95, .60, SUN[2] * 1.5)))
         glow = exp(-(1 - sun) * 9)
         edge = .63 - .27 * glow
-        window = smoothstep(edge - .050, edge + .085, lean)
+        window = 0.0
+        for a, b, c1 in spread or (d,):
+            k = CEILING / b; g, h = ripple(a * k, c1 * k)
+            window += smoothstep(edge - .085, edge + .120, b + (g * a + h * c1) * .95)
+        window /= len(spread or (d,))
         sky = mix((.16, .56, .66), (1.5, 2.2, 2.1), glow)
         sky = add(sky, mul((2.2, 2.3, 2.0), exp(-(1 - sun) * 60)))
         below = mix((.005, .080, .160), (.016, .170, .265), clamp(.5 + 1.5 * gx))
@@ -1120,7 +1133,9 @@ def water_color(d):
     s = unit((SUN[0], SUN[1], SUN[2]))
     u, v = frame(s)
     a = atan2(dot(d, u), dot(d, v))
-    beam = max(0, .5 + .9 * noise(a * 7.5, 0, 0, 41) + .5 * noise(a * 19, 0, 0, 42))
+    def shaft(a): return max(0, .5 + .9 * noise(a * 7.5, 0, 0, 41) + .5 * noise(a * 19, 0, 0, 42))
+    beam = shaft(a); meet = smoothstep(pi - .10, pi, abs(a)) / 2          # both ends of the turn around the sun come together
+    if meet > 0: beam = lerp(beam, shaft(a - tau if a > 0 else a + tau), meet)
     c = add(c, mul((.030, .150, .150), beam * warm * smoothstep(-.42, .15, e) * smoothstep(.62, .28, e) * .75))
     return c
 
@@ -1134,19 +1149,67 @@ def clear_haze(c, solid=1.0):
     return tuple(clamp((x - f * h) / (1 - f) / GLOW, 0, 1) for x, h in zip(c, FOG))
 
 
-PANES = {"Open Water": (-62, 62, -40, 37, 1536, 1024), "Water Behind": (62, 298, -40, 37, 640, 384), "Sunlit Surface": (-180, 180, 37, 90, 1024, 384)}
+PANES = {"Open Water": (-62, 62, -40, 37, 2304, 1440), "Water Behind": (62, 298, -40, 37, 1152, 512), "Sunlit Surface": (-180, 180, 37, 90, 640, 640)}
+ACROSS, ALONG = {"Open Water": 14, "Water Behind": 28}, 7
+EDGE = 16                                # dots painted beyond the border of a pane: MacPoly repeats pictures, so a border without them mixes with the opposite one
+DISC = 55.0                              # the surface overhead is a round picture, straight up in its middle, that reaches this many degrees down
 def pane_way(name, u, v):
+    """The direction at a place on a pane, 0 to 1 from border to border. The panes meet in exactly the same points."""
+    if name == "Sunlit Surface":
+        x, y = (u - .5) * 2 * DISC, (v - .5) * 2 * DISC; r = hypot(x, y); e = (90 - r) * pi / 180
+        return (cos(e) * x / r, sin(e), cos(e) * y / r) if r > 1e-9 else (0.0, 1.0, 0.0)
     a0, a1, e0, e1, _, _ = PANES[name]
-    a, e = lerp(a0, a1, u) * pi / 180, lerp(e1, e0, v) * pi / 180
+    a, e = lerp(a0, a1, u), lerp(e1, e0, v) * pi / 180
+    a = (a - 360 if a > 180 else a) * pi / 180
     return (cos(e) * sin(a), sin(e), -cos(e) * cos(a))
+def pane_size(name):
+    w, h = PANES[name][4:]
+    return (w, h) if name == "Sunlit Surface" else (w + 2 * EDGE, h + 2 * EDGE)
 def pane_color(name):
-    return lambda u, v: clear_haze(water_color(pane_way(name, u, v)))
-def pane_mesh(name, across=14, along=7):
+    w, h = PANES[name][4:]; W, H = pane_size(name); round_ = name == "Sunlit Surface"
+    dots = [(x / w, y / h) for x, y in ((-.42, -.14), (-.14, .42), (.14, -.42), (.42, .14), (-.28, .14), (.28, -.14))]
+    dim = mul(FOG, (1 - CLEAR) * exp(-HAZE * (FAR - .5)))        # what the half clear surface shows of the water behind it
+    def color(u, v):
+        if not round_: u, v = (u * W - EDGE) / w, (v * H - EDGE) / h
+        d = pane_way(name, u, v)
+        c = water_color(d, [pane_way(name, u + x, v + y) for x, y in dots] if v < .55 or round_ else None)
+        if round_: return clear_haze(sub(mix(FOG, c, smoothstep(.5, 8, from_opening(d))), dim))
+        # Above the picture the water fades to what shows through the opening in the surface.
+        rise = smoothstep(31, 37, asin(d[1]) * 180 / pi)
+        if rise > 0: near = from_opening(d); c = mix(c, FOG, rise * (1 - smoothstep(.5, 2.2, near) * smoothstep(.5, 8, near)))
+        return clear_haze(c)
+    return color
+def from_opening(d):
+    """Metres from the opening in the surface, along the sun's path to the reef, high above the picture. A see-through surface would still
+    throw a full shadow in the live view, while the realistic view lets part of the sun pass."""
+    q = add(EYEPOINT, mul(d, FAR)); near = 9.0
+    for i in range(7):
+        t = (q[1] - lerp(-.4, 2.8, i / 6)) / SUN[1]; x, z = q[0] - t * SUN[0], q[2] - t * SUN[2]
+        near = min(near, hypot(max(0, abs(x) - 7), max(0, -9 - z, z - 5)))
+    return near
+def opening(u, v): return (1, 1, 1, smoothstep(.5, 2.2, from_opening(pane_way("Sunlit Surface", u, v))))
+
+
+def pane_mesh(name):
     m = Shape(); rows, uvs = [], []
-    for j in range(along + 1):
-        v = j / along
-        rows.append([add(EYEPOINT, mul(pane_way(name, i / across, v), FAR)) for i in range(across + 1)]); uvs.append([(i / across, v) for i in range(across + 1)])
-    m.grid(rows, [[(1, 1, 1)] * (across + 1)] * (along + 1), uvs, 0, False, True)
+    if name == "Sunlit Surface":
+        # The lowest ring has the same points as the upper border of the panes below it.
+        ring = [pane_way(n, i / ACROSS[n], 0) for n in ACROSS for i in range(ACROSS[n])]
+        for j in range(ALONG):
+            e = lerp(90, 37, (j + 1) / ALONG); flat = [unit((x, 0, z)) for x, _, z in ring]
+            ways = ring if j == ALONG - 1 else [(x * cos(e * pi / 180), sin(e * pi / 180), z * cos(e * pi / 180)) for x, _, z in flat]
+            r = (90 - e) / DISC / 2
+            rows.append([m.point(add(EYEPOINT, mul(d, FAR)), (1, 1, 1), (.5 + r * f[0], .5 + r * f[2])) for d, f in zip(ways, flat)])
+        top = m.point(add(EYEPOINT, (0, FAR, 0)), (1, 1, 1), (.5, .5)); n = len(ring)
+        for i in range(n):
+            k = (i + 1) % n; m.face((rows[0][k], top, rows[0][i]))
+            for a, b in zip(rows, rows[1:]): m.face((b[k], a[k], a[i], b[i]))
+        return m
+    across, (w, h), (W, H) = ACROSS[name], PANES[name][4:], pane_size(name)
+    for j in range(ALONG + 1):
+        v = j / ALONG
+        rows.append([add(EYEPOINT, mul(pane_way(name, i / across, v), FAR)) for i in range(across + 1)]); uvs.append([((EDGE + i / across * w) / W, (EDGE + v * h) / H) for i in range(across + 1)])
+    m.grid(rows, [[(1, 1, 1)] * (across + 1)] * (ALONG + 1), uvs, 0, False, True)
     return m
 
 

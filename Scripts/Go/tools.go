@@ -1713,7 +1713,7 @@ type RigBoneRelationTool struct {
 	TwistDegrees *float64 `json:"twistDegrees,omitempty"`
 }
 
-// RigBoneRelation: Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+// RigBoneRelation: Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
 func (t Tools) RigBoneRelation(settings RigBoneRelationTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_bone_relation", settings)
 }
@@ -2189,6 +2189,35 @@ type RigAnimateTool struct {
 // RigAnimate: Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
 func (t Tools) RigAnimate(settings RigAnimateTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_animate", settings)
+}
+
+// MotionToKeysTool holds the settings of Tools.MotionToKeys.
+type MotionToKeysTool struct {
+	// list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply.
+	Action string `json:"action"`
+	// Objects to free. A character includes its bones.
+	Objects []string `json:"objects"`
+	// What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove.
+	Afterwards *string `json:"afterwards,omitempty"`
+	// Animation name or ID. Default the active one. Without any animation, one is made.
+	Clip *string `json:"clip,omitempty"`
+	// Last frame. Default the end of the animation.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// true sets a key on every frame and ignores toleranceMM.
+	EveryFrame *bool `json:"everyFrame,omitempty"`
+	// Also write keys into the other animations that would change. Default true.
+	OtherClips *bool `json:"otherClips,omitempty"`
+	// Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+	Sources []string `json:"sources,omitempty"`
+	// First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+	StartFrame *int `json:"startFrame,omitempty"`
+	// How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+	ToleranceMm *float64 `json:"toleranceMM,omitempty"`
+}
+
+// MotionToKeys: Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+func (t Tools) MotionToKeys(settings MotionToKeysTool) (*ToolReply, error) {
+	return t.scene.Tool("motion_to_keys", settings)
 }
 
 // AnimationCurvesTool holds the settings of Tools.AnimationCurves.
@@ -2783,6 +2812,8 @@ type SkyEditTool struct {
 	Longitude *float64 `json:"longitude,omitempty"`
 	// Turns north clockwise from -Z, in degrees. East is +X at 0.
 	North *float64 `json:"north,omitempty"`
+	// Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
+	Stars *bool `json:"stars,omitempty"`
 	// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. Null clears it.
 	SunLight any `json:"sunLight,omitempty"`
 	// Time on clocks there, as HH:MM from 00:00 to 23:59.
@@ -3232,6 +3263,95 @@ type ObjectAttachToBoneTool struct {
 // ObjectAttachToBone: Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
 func (t Tools) ObjectAttachToBone(settings ObjectAttachToBoneTool) (*ToolReply, error) {
 	return t.scene.Tool("object_attach_to_bone", settings)
+}
+
+// ObjectRuleSetMembers is one part of ObjectRuleSetMembers.
+type ObjectRuleSetMembers struct {
+	// Name or ID of the object, or of the character when 'bone' is given.
+	Target string `json:"target"`
+	// Name or ID of a bone of that character.
+	Bone *string `json:"bone,omitempty"`
+	// Its share in proportion to the others. Default 1.
+	Share *float64 `json:"share,omitempty"`
+}
+
+// ObjectRuleSetResult is one part of ObjectRuleSetResult.
+type ObjectRuleSetResult struct {
+	// x, y or z. One of: x, y, z.
+	Axis *string `json:"axis,omitempty"`
+	// Where the movement ends. A turn has to stay below 360 degrees.
+	End *float64 `json:"end,omitempty"`
+	// move in meters along an axis of its parent, turn in degrees around its own axis, or size. Bones count from their rest. One of: move, turn, size.
+	Kind *string `json:"kind,omitempty"`
+	// Where the movement starts.
+	Start *float64 `json:"start,omitempty"`
+}
+
+// ObjectRuleSetSource is one part of ObjectRuleSetSource.
+type ObjectRuleSetSource struct {
+	// x, y or z. One of: x, y, z.
+	Axis *string `json:"axis,omitempty"`
+	// Where the movement ends. A turn has to stay below 360 degrees.
+	End *float64 `json:"end,omitempty"`
+	// move in meters along an axis of its parent, turn in degrees around its own axis, or size. Bones count from their rest. One of: move, turn, size.
+	Kind *string `json:"kind,omitempty"`
+	// Where the movement starts.
+	Start *float64 `json:"start,omitempty"`
+}
+
+// ObjectRuleSetTool holds the settings of Tools.ObjectRuleSet.
+type ObjectRuleSetTool struct {
+	// Name or ID of the object that the rule moves.
+	Object string `json:"object"`
+	// keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+	Bone *string `json:"bone,omitempty"`
+	// Animation name or ID for the pose to go by. Default the active one.
+	Clip *string `json:"clip,omitempty"`
+	// Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+	ConstraintID *string `json:"constraintID,omitempty"`
+	// Whether the rule is on. Default true.
+	Enabled *bool `json:"enabled,omitempty"`
+	// The pose to go by for the distance, for followMix and for the result. Default 0.
+	Frame *int `json:"frame,omitempty"`
+	// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
+	Gap *float64 `json:"gap,omitempty"`
+	// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+	GoesOn *bool `json:"goesOn,omitempty"`
+	// stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+	Headroom *float64 `json:"headroom,omitempty"`
+	// Strength from 0 to 1. Default 1. It can have keys.
+	Influence *float64 `json:"influence,omitempty"`
+	// limitScale: largest scale [x, y, z].
+	Largest *Vector `json:"largest,omitempty"`
+	// stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
+	Leans *bool `json:"leans,omitempty"`
+	// keepDistance: meters between the two origins. Default the distance at 'frame'.
+	Length *float64 `json:"length,omitempty"`
+	// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
+	Level *float64 `json:"level,omitempty"`
+	// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+	Members []ObjectRuleSetMembers `json:"members,omitempty"`
+	// moveInStepWith: what the object does in answer.
+	Result *ObjectRuleSetResult `json:"result,omitempty"`
+	// The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith.
+	Rule *string `json:"rule,omitempty"`
+	// keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). One of: none, x, y, z.
+	Slide *string `json:"slide,omitempty"`
+	// limitScale: smallest scale [x, y, z].
+	Smallest *Vector `json:"smallest,omitempty"`
+	// moveInStepWith: the movement of the target that drives it.
+	Source *ObjectRuleSetSource `json:"source,omitempty"`
+	// What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+	Target *string `json:"target,omitempty"`
+	// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
+	Way *string `json:"way,omitempty"`
+	// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// ObjectRuleSet: Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+func (t Tools) ObjectRuleSet(settings ObjectRuleSetTool) (*ToolReply, error) {
+	return t.scene.Tool("object_rule_set", settings)
 }
 
 // GameAssetSetCollision is one part of GameAssetSetCollision.
@@ -4595,6 +4715,8 @@ type EnvironmentSetTool struct {
 	HdriVisibleInBackground *bool `json:"hdriVisibleInBackground,omitempty"`
 	// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
 	Preset *string `json:"preset,omitempty"`
+	// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+	SoftAurora *bool `json:"softAurora,omitempty"`
 }
 
 // EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
@@ -4871,11 +4993,13 @@ type RenderFrameTool struct {
 	Denoise *bool `json:"denoise,omitempty"`
 	// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
+	// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+	EstimateOnly *bool `json:"estimateOnly,omitempty"`
 	// Focus distance in meters. Defaults to the camera's, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Animation frame to render (default 0).
 	Frame *int `json:"frame,omitempty"`
-	// Render height in pixels (16-4096, default 512).
+	// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
 	Height *int `json:"height,omitempty"`
 	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
@@ -4887,13 +5011,15 @@ type RenderFrameTool struct {
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
+	// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+	Size *string `json:"size,omitempty"`
 	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
 	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
 	ViewLight *string `json:"viewLight,omitempty"`
-	// Render width in pixels (16-4096, default 512).
+	// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
 	Width *int `json:"width,omitempty"`
 }
 
@@ -5396,6 +5522,8 @@ type RigAddIkTool struct {
 	TargetObject *string `json:"targetObject,omitempty"`
 	// World-space IK target position [x,y,z].
 	TargetPosition *Vector `json:"targetPosition,omitempty"`
+	// With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
+	TiltsWithTarget *bool `json:"tiltsWithTarget,omitempty"`
 	// IK blend weight in [0, 1] (default 1.0).
 	Weight *float64 `json:"weight,omitempty"`
 }
@@ -10404,7 +10532,7 @@ type ConstraintAddTool struct {
 	Radius *float64 `json:"radius,omitempty"`
 	// Angular velocity in deg/s for orbitAround (default 45.0).
 	SpeedDegreesPerSecond *float64 `json:"speedDegreesPerSecond,omitempty"`
-	// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+	// Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
 	TargetBone *string `json:"targetBone,omitempty"`
 	// Target name or UUID, required for a new Child Of.
 	TargetObject *string `json:"targetObject,omitempty"`
@@ -10420,7 +10548,7 @@ type ConstraintAddTool struct {
 	UseZ *bool `json:"useZ,omitempty"`
 }
 
-// ConstraintAdd: Add an object constraint, or edit an existing Child Of by constraintID.
+// ConstraintAdd: Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
 func (t Tools) ConstraintAdd(settings ConstraintAddTool) (*ToolReply, error) {
 	return t.scene.Tool("constraint_add", settings)
 }
@@ -10431,7 +10559,7 @@ type ConstraintListTool struct {
 	Object string `json:"object"`
 }
 
-// ConstraintList: List all active Object Constraints on an object.
+// ConstraintList: List the constraints and rules of an object, with their settings.
 func (t Tools) ConstraintList(settings ConstraintListTool) (*ToolReply, error) {
 	return t.scene.Tool("constraint_list", settings)
 }

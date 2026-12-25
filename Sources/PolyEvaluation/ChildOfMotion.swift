@@ -63,6 +63,6 @@ public enum ChildOfMotion {
                 return (simd_quatd(rotation), rotation.transpose * basis)
             }
         }
-        throw PolyCoreError.invalidOperation("Child Of cannot interpolate a singular or ill-conditioned basis.")
+        throw PolyCoreError.invalidOperation("Carried By cannot interpolate a singular or ill-conditioned basis.")
     }
 }

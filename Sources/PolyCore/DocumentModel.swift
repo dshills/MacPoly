@@ -1141,6 +1141,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedString(bone.jointID.uuidString)
                         feedOptionalID(bone.characterID)
                     }
+                    if let rule = c.kind.rule {
+                        let encoder = JSONEncoder()
+                        encoder.outputFormatting = [.sortedKeys]
+                        if let data = try? encoder.encode(rule) { hasher.update(data: data) }
+                    }
                     if case .followCurve(let id, let speed, let phase, let align) = c.kind {
                         feedString(id.uuidString)
                         feedDouble(speed)
@@ -1552,6 +1557,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if pp.bloomSpread > 0 { feedTag("bloomSpread"); feedDouble(pp.bloomSpread) }
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
+        if environment.softAurora { feedTag("soft-aurora.v1") }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")
@@ -1604,7 +1610,7 @@ public extension DocumentSnapshot {
             for constraint in object.constraints {
                 guard case .followCurve(let target, let speed, let phase, _) = constraint.kind else { continue }
                 guard object.id != target, curveSource(for: target) != nil, speed.isFinite, phase.isFinite else {
-                    throw PolyCoreError.invalidOperation("Check the Follow Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
+                    throw PolyCoreError.invalidOperation("Check the Follow a Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
                 }
             }
         }

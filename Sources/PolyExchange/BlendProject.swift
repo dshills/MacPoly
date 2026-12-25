@@ -188,6 +188,7 @@ public struct BlendProject {
             }
         }
         losses.formUnion(try a.uvMapLosses(surfaces))
+        losses.formUnion(try a.boneLosses())
         if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
         self.bindings = paths
         inventory = .init(format:"Blender 5.3 64-bit LE 01",compression:a.compression,sourceSHA256:a.digest,

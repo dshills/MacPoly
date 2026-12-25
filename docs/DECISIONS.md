@@ -73,7 +73,7 @@ This document records the foundational engineering decisions established at Mile
 - **Pipeline Parity:**
   - Viewport camera preview and offscreen final renders (`MacPoly.app` and `macpoly render`) execute the exact same linear-HDR raster pass: depth-tested GGX microfacet specular + Lambertian diffuse, shadow maps, environment diffuse/specular lighting, exposure adjustment in EV stops, filmic tone mapping, and color-tagged 8-bit sRGB output.
   - Editor overlays (grid, axes, selection outlines, normals, origin, gizmos, camera/light icons) are isolated in a separate overlay pass that is never executed during offscreen final renders.
-  - Spatial sampling supports `1×` (center sample) and `4×` (four deterministic subpixel rotated-grid samples resolved in linear light prior to tone mapping) at arbitrary even or odd dimensions from `16` to `4096` pixels per side.
+  - Spatial sampling supports `1×` (center sample) and `4×` (four deterministic subpixel rotated-grid samples resolved in linear light prior to tone mapping) at arbitrary even or odd dimensions from `16` to `4096` pixels per side. A single path traced picture can have up to `16384`.
   - Viewport rendering is demand-driven (invalidated on scene/camera/selection changes only) to keep idle GPU utilization near zero.
 
 ---

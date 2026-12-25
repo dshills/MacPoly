@@ -16,7 +16,7 @@ RED_TONES = dict(man=1.0, flare=1.05, off=.034, head="Crimson Fighter Head", cap
     tails=[(pi * .40, pi * .80, 1.35, .10, .30, .4), (pi * .80, pi * 1.20, 1.62, .34, .16, 1.9), (pi * 1.20, pi * 1.60, 1.42, .16, .26, 3.3)],
     seed=5, hair=((.012, .008, .008), (.085, .045, .030)), strands=19, tail=1.12, phase=2.9, rise=.13, blow=1.0)
 BLUE_TONES = dict(man=.12, head="Indigo Fighter Head", cap="Indigo Combed Hair", cross=-1,
-    wisps=[(1.12, 1.700, .19, 1.1, .0014), (-1.12, 1.700, .19, 1.1, .0014), (1.20, 1.675, .16, 1.0, .0014), (-1.20, 1.675, .16, 1.0, .0014), (1.36, 1.650, .12, .9, .0014), (-1.36, 1.650, .12, .9, .0014), (2.3, 1.600, .12, .6, .0014), (-2.3, 1.600, .12, .6, .0014), (-.35, 1.755, .12, -.2, .0014)],
+    wisps=[(1.12, 1.700, .070, 1.1, .0014), (-1.12, 1.700, .070, 1.1, .0014), (1.20, 1.675, .055, 1.0, .0014), (-1.20, 1.675, .055, 1.0, .0014), (1.36, 1.650, .045, .9, .0014), (-1.36, 1.650, .045, .9, .0014), (2.3, 1.600, .12, .6, .0014), (-2.3, 1.600, .12, .6, .0014), (-.35, 1.755, .12, -.2, .0014)],
     robe="Indigo Robe", hakama="Slate Hakama and Sandals", coat="Indigo Coat", streamer="Pale Scarf and Sash", mane="Indigo Windblown Tail", tie="Silver Cord",
     cloth=["Indigo Cloth", "Silver Brocade", "Bone Silk", "Teal Sash", "Teal Sash"], trousers=["Slate Weave", "Slate Weave", "Slate Weave", "Bone Silk", "Straw"], coats=["Teal Lining", "Indigo Coat Cloth", "Silver Brocade"], ribbons=["Pale Silk", "Teal Sash"],
     trail=.9, sleeve=.215, wide=.062, stream=.24,
@@ -24,9 +24,11 @@ BLUE_TONES = dict(man=.12, head="Indigo Fighter Head", cap="Indigo Combed Hair",
     seed=9, hair=((.010, .012, .018), (.050, .062, .085)), strands=19, tail=1.12, phase=.2, rise=-.06, blow=1.0)
 
 
-def cloth(s, name, color, rough=.8, sheen=None, **more):
+def cloth(s, name, color, rough=.8, sheen=None, dull=False, **more):
+    """`dull` cloth hardly mirrors: the moon stands behind the fighters and would bleach every flat fold."""
     s.material(name, color, rough, doubleSided=True, **more)
-    if sheen: s.tool("build_steps", label=name, steps=[{"op": "material.set", "materialID": name, "settings": {"sheenColor": list(sheen), "sheenRoughness": .45}}])
+    settings = {**({"sheenColor": list(sheen), "sheenRoughness": .45} if sheen else {}), **({"ior": 1.03, "roughness": .92} if dull else {})}
+    if settings: s.tool("build_steps", label=name, steps=[{"op": "material.set", "materialID": name, "settings": settings}])
 
 
 def figures(temp):
@@ -48,19 +50,19 @@ def figures(temp):
     s = Scene("Duel Figures")
     s.tool("scene_open", path=str(package))
     for who in WHO: s.tool("object_delete", object=f"Marker {who}")
-    cloth(s, "Crimson Cloth", (.30, .010, .012), .72, (.55, .10, .06))
-    cloth(s, "Crimson Coat Cloth", (.36, .010, .012), .70, (.55, .10, .06))
-    cloth(s, "Amber Lining", (.42, .125, .022), .6, (.5, .3, .1))
+    cloth(s, "Crimson Cloth", (.30, .010, .012), .72, (.55, .10, .06), dull=True)
+    cloth(s, "Crimson Coat Cloth", (.36, .010, .012), .70, (.55, .10, .06), dull=True)
+    cloth(s, "Amber Lining", (.42, .125, .022), .6, (.5, .3, .1), dull=True)
     cloth(s, "Old Gold Brocade", (.60, .34, .09), .42, metal=.55)
     cloth(s, "Bone Silk", (.70, .63, .50), .6)
-    cloth(s, "Black Sash", (.018, .014, .015), .6, (.12, .09, .08))
+    cloth(s, "Black Sash", (.018, .014, .015), .6, (.12, .09, .08), dull=True)
     cloth(s, "Charcoal Weave", (.050, .030, .026), .85, (.18, .12, .10))
     cloth(s, "Red Silk", (.62, .016, .014), .55, (.5, .1, .06), emissive=[.05, .002, .001])
-    cloth(s, "Indigo Cloth", (.022, .042, .17), .72, (.10, .18, .42))
-    cloth(s, "Indigo Coat Cloth", (.020, .046, .20), .70, (.10, .20, .45))
-    cloth(s, "Teal Lining", (.030, .30, .30), .6, (.1, .35, .35))
+    cloth(s, "Indigo Cloth", (.022, .042, .17), .72, (.10, .18, .42), dull=True)
+    cloth(s, "Indigo Coat Cloth", (.020, .046, .20), .70, (.10, .20, .45), dull=True)
+    cloth(s, "Teal Lining", (.030, .30, .30), .6, (.1, .35, .35), dull=True)
     cloth(s, "Silver Brocade", (.52, .56, .58), .36, metal=.6)
-    cloth(s, "Teal Sash", (.012, .13, .14), .6, (.08, .22, .22))
+    cloth(s, "Teal Sash", (.012, .13, .14), .6, (.08, .22, .22), dull=True)
     cloth(s, "Slate Weave", (.042, .055, .085), .85, (.12, .15, .20))
     cloth(s, "Pale Silk", (.62, .70, .66), .55, (.2, .3, .3), emissive=[.05, .058, .046])
     cloth_pictures(s)
@@ -172,7 +174,13 @@ def build(s):
     s.material("Red Maple Leaf", (1, 1, 1), .5, doubleSided=True, emissive=[.12, .010, .003])
     s.material("Pine Bark", (1, 1, 1), .95)
     s.material("Pine Needles", (1, 1, 1), .6, doubleSided=True, emissive=[.004, .013, .009])
-    put(s, "Ridge", ridge(), "Ridge Earth")
+    # Outside the main view the hill's foot turns from dark turf into the color of the mist.
+    picture(s, "Turf Fading", 4, 64, lambda i, j: mix((.012, .026, .022), (0, 0, 0), smoothstep(.45, .97, (j + .5) / 64)))
+    picture(s, "Mist Rising", 4, 64, lambda i, j: mul(add(SOFT, (.045, .115, .122)), smoothstep(.30, .97, (j + .5) / 64)))
+    glowing(s, "Turf into Mist", "Mist Rising")
+    s.tool("build_steps", label="Turf into Mist", steps=[{"op": "material.texture", "materialID": "Turf into Mist", "channel": "baseColor", "imageID": "Turf Fading"}, {"op": "material.set", "materialID": "Turf into Mist", "settings": {"baseColor": [1, 1, 1, 1], "ior": 1.03}}])
+    s.material("Moss", (.010, .024, .015), 1, ior=1.03)
+    ridge(s, EYE, AIM)
     rng = random.Random(21)
     tall, low = [], []
     def bend(x, z): return -atan2(z * .35 + .10, x + .05) * 180 / pi if abs(x) > .02 else 0

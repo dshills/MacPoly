@@ -55,26 +55,207 @@ def sky_light(d, sun):
     return add(c, mul((19, 12.5, 6.6), exp(-away))) if away < 30 else c
 
 
-def sky_file(path, width=1024):
-    """A panorama in the Radiance format."""
-    height, sun = width // 2, toward(SUN_TURN, SUN_UP)
+# The scene camera sees only a small window of this sky. Around it, faint far clouds are painted, for whoever turns the view.
+WINDOW = (.452, .32)                          # half the width and height of the window that stays plain, at a distance of 1
+FAR_LIGHT = toward(96, 14)                   # the side of the morning sun
+FAR_TOWERS = [(-52, -1.5, 8.5, 9.5, 3), (53, -1.5, 9, 7.5, 8), (172, -1.5, 11, 10, 5)]      # turn, foot, half width, height, seed
+FAR_BANKS = [(-78, 1.6, 30, 1.5, 1), (-44, 4.6, 13, .8, 2), (84, 2.4, 27, 1.6, 3), (74, 6.2, 13, .8, 4), (128, 5.0, 24, 1.3, 5), (-140, 3.2, 32, 1.7, 6), (-108, 6.4, 17, .9, 7)]
+
+
+def _outside(d, eye, aim):
+    """0 inside the window of the camera, growing softly to 1 around it."""
+    fore = unit(sub(aim, eye)); right = unit(cross(fore, (0, 1, 0))); up = cross(right, fore)
+    f = dot(d, fore)
+    if f < .2: return 1.0
+    return smoothstep(0, .24, max(abs(dot(d, right)) / f - WINDOW[0], abs(dot(d, up)) / f - WINDOW[1]))
+
+
+def _far_puffs():
+    towers = []
+    for turn, foot, wide, high, seed in FAR_TOWERS:
+        rng, puffs = random.Random(seed), []
+        for i in range(70):
+            y = rng.random() ** 1.25
+            half = wide * (1 - .74 * y ** .8) * (1 + .22 * sin(y * 9 + seed))
+            puffs.append((rng.gauss(0, .42) * half + .10 * wide * sin(y * 4 + seed), y * high, wide * lerp(.30, .15, y) * rng.uniform(.6, 1.15)))
+        towers.append((turn, foot, wide, high, seed, puffs))
+    return towers
+
+
+def _sea_height(x, z, far):
+    """The same rounded heaps as in the cloud sea near the whale. What would be finer than the picture fades away with the distance."""
+    h = .5 * noise(x * .3, 0, z * .3, 1)
+    for size, much, seed in ((2.6, .95, 2), (1.15, .62, 3), (.50, .34, 4)):
+        seen = smoothstep(1.0, .25, far * far * .0062 / size)
+        if seen > 0: h += much * seen * (heaps(x, z, size, seed) - .66) * 1.7
+    return h
+
+
+def far_clouds(d, c, towers):
+    """The sky color c in the direction d, with clouds. They only shade the color of the sky, so its light stays the same."""
+    turn, rise = math.degrees(math.atan2(d[0], -d[2])), math.degrees(math.asin(clamp(d[1], -1, 1)))
+    low, lit = (.65, .67, .88), (1.30, 1.28, 1.23)
+    if rise < 0:
+        far = 1 / (.035 - d[1])
+        x, z = d[0] * far, d[2] * far
+        x, z = x + .35 * noise(x * .8, 3, z * .8, 11), z + .35 * noise(x * .8, 7, z * .8, 12)
+        n = length((FAR_LIGHT[0], 0, FAR_LIGHT[2])); lx, lz = FAR_LIGHT[0] / n, FAR_LIGHT[2] / n
+        h = _sea_height(x, z, far)
+        s = clamp(.46 + .75 * (h - _sea_height(x + .20 * lx, z + .20 * lz, far)) + .48 * h)
+        k = smoothstep(.3, 8, -rise) * lerp(1, .55, smoothstep(40, 85, -rise))
+        c = mix(c, tuple(a * b for a, b in zip(c, mix(low, lit, s))), k)
+    for at, foot, wide, thick, seed in FAR_BANKS:
+        q = (turn - at + 180) % 360 - 180
+        if abs(q) > wide * 1.2 or abs(rise - foot) > 5: continue
+        n = fbm(turn * .11, rise * .5, seed * 7.0, 4, 30)
+        shape = 1 - (q / wide) ** 2 + .7 * n
+        top, bottom = foot + thick * shape * (1 + .5 * fbm(turn * .35, 0, seed, 3, 31)), foot - .35 * thick * shape
+        k = smoothstep(0, .5, shape) * smoothstep(top + .5, top - .5, rise) * smoothstep(bottom - .8, bottom + .5, rise)
+        if k > 0: c = mix(c, tuple(a * b for a, b in zip(c, mix((.80, .79, .95), (1.16, 1.14, 1.16), smoothstep(bottom, top, rise)))), .75 * k)
+    for at, foot, wide, high, seed, puffs in towers:
+        q, y = (turn - at + 180) % 360 - 180, rise - foot
+        if abs(q) > wide * 1.7 or not -1 < y < high * 1.35: continue
+        a = math.radians(turn)
+        side, front = FAR_LIGHT[0] * cos(a) + FAR_LIGHT[2] * sin(a), -(FAR_LIGHT[0] * sin(a) - FAR_LIGHT[2] * cos(a))
+        rough = .34 * fbm(turn * .60, rise * .60, seed, 4, 41)
+        cover, shade = 0.0, 0.0
+        for px, py, r in puffs:
+            u, v = (q - px) / r, (y - py) / r
+            e = u * u + v * v
+            if e > 1.7: continue
+            k = smoothstep(1.14, .50, sqrt(e) + rough)
+            if k <= 0: continue
+            deep = sqrt(max(0, 1 - .7 * min(1.4, e)))
+            s = clamp(.46 + .40 * (u * side + v * .55 + deep * front) + .16 * (y / high) + .5 * rough)
+            cover, shade = cover + k * (1 - cover), lerp(shade, s, k)
+        k = cover * smoothstep(-.3, 2.2, y)
+        c = mix(c, tuple(a_ * b for a_, b in zip(c, mix((.66, .66, .86), (1.30, 1.27, 1.27), shade))), .85 * k)
+    return c
+
+
+def _coded(c, whole=0.0):
+    m, e = math.frexp(max(c))
+    k = m * 256 / max(c)
+    return (*(max(0, min(255, int(v * k + whole))) for v in c), e + 128)
+
+
+def _plain(code):
+    k = math.ldexp(1, code[3] - 136)
+    return (code[0] * k, code[1] * k, code[2] * k)
+
+
+def _sky_direction(x, y, width, height):
+    t, p = (y + .5) / height * pi, ((x + .5) / width - .5) * tau
+    return (sin(t) * cos(p), cos(t), sin(t) * sin(p))
+
+
+def _sky_row(job):
+    """One row: the plain sky as bytes, the sky with clouds, and how far each place is from the window of the camera."""
+    y, width, eye, aim = job
+    height, sun, towers = width // 2, toward(SUN_TURN, SUN_UP), _far_puffs()
+    # Inside the window little happens below the horizon, and clouds hide most of it, so every eighth place is enough there.
+    t = (y + .5) / height * pi
+    step = 1 if t < pi * .53 else 8
+    row = []
+    for x in range(0, width, step):
+        p = ((x + step * .5) / width - .5) * tau
+        row += [_coded(sky_light((sin(t) * cos(p), cos(t), sin(t) * sin(p)), sun))] * step
+    painted, out = [], []
+    for x in range(width):
+        d = _sky_direction(x, y, width, height)
+        k = _outside(d, eye, aim)
+        c = _plain(row[x])
+        if k > 0:
+            clean = sky_light(d, sun)
+            c = mix(mix(c, clean, min(1, 30 * k)), far_clouds(d, clean, towers), k)
+        painted.append(c); out.append(k)
+    return row, painted, out
+
+
+def _light_probes(width, height):
+    """Sums over places of the sky, for the light from six sides: once as a finished picture gathers it, and once as the
+    live view does for clouds, from nine directions each. The new sky has to give the same sums as the plain one."""
+    probes = []
+    for n in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+        t = unit(cross((0, 1, 0) if abs(n[1]) < .99 else (1, 0, 0), n)); b = cross(n, t)
+        spots = [(n, 1.0)]
+        for flat, high, turn in ((.587785, .809017, 0), (.927184, .374607, pi / 4)):
+            for i in range(4):
+                a = i * pi / 2 + turn
+                spots.append((add(mul(n, high), mul(add(mul(t, cos(a)), mul(b, sin(a))), flat)), high))
+        sums = {}
+        for d, w in spots:
+            u = (math.atan2(d[2], d[0]) / tau + .5) * width - .5; v = math.acos(clamp(d[1], -1, 1)) / pi * height - .5
+            for i in (0, 1):
+                for j in (0, 1):
+                    key = (min(height - 1, max(0, floor(v) + j)), (floor(u) + i) % width)
+                    sums[key] = sums.get(key, 0) + w * (u - floor(u) if i else 1 - u + floor(u)) * (v - floor(v) if j else 1 - v + floor(v))
+        probes.append((n, sums))
+    return probes
+
+
+def _solve(a, b):
+    n = len(b); m = [list(r) + [v] for r, v in zip(a, b)]
+    for i in range(n):
+        p = max(range(i, n), key=lambda r: abs(m[r][i])); m[i], m[p] = m[p], m[i]
+        for r in range(n):
+            if r != i:
+                f = m[r][i] / m[i][i]
+                m[r] = [x - f * y for x, y in zip(m[r], m[i])]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def _same_light(rows, width, height, firm=6e-4):
+    """Bring the light of the painted sky back to that of the plain one, with broad and faint changes outside the window."""
+    sides = [(1, -.25, 0), (-1, -.25, 0), (0, -1, 0), (0, -.25, 1), (.7, -.5, .7), (-.7, -.5, .7), (.7, -.5, -.7), (-.7, -.5, -.7), (1, .35, .3), (-1, .35, .3), (0, .4, 1), (0, 1, 0)]
+    sides = [unit(s) for s in sides]
+    sides = [(s, 5) for s in sides] + [(unit(s), 40) for s in ((1, -.73, 0), (-1, -.73, 0), (0, -.73, 1), (0, -.73, -1))]
+    probes = _light_probes(width, height)
+    count = 2 * len(probes) + 1
+    miss, reach = [[0.0] * 3 for _ in range(count)], [[[0.0] * len(sides) for _ in range(count)] for _ in range(3)]
+    norm = [[0.0] * 3 for _ in range(count)]
+    fields = []
+    for y, (row, painted, out) in enumerate(rows):
+        area, line = sin((y + .5) / height * pi), []
+        for x in range(width):
+            old, c, k = _plain(row[x]), painted[x], out[x]
+            d = _sky_direction(x, y, width, height)
+            g = [k * exp(tight * (dot(d, s) - 1)) for s, tight in sides] if k > 0 else None
+            line.append(g)
+            for j in range(count):
+                w = area if j == count - 1 else area * max(0.0, dot(d, probes[j][0])) if j < len(probes) else probes[j - len(probes)][1].get((y, x), 0)
+                if w == 0: continue
+                for i in range(3):
+                    norm[j][i] += w * old[i]; miss[j][i] += w * (old[i] - c[i])
+                    if g:
+                        into, much = reach[i][j], w * c[i]
+                        for q, v in enumerate(g): into[q] += much * v
+        fields.append(line)
+    share = []
+    for i in range(3):
+        a = [[v / norm[j][i] for v in reach[i][j]] for j in range(count)]; b = [miss[j][i] / norm[j][i] for j in range(count)]
+        n = len(sides)
+        share.append(_solve([[sum(r[p] * r[q] for r in a) + (firm if p == q else 0) for q in range(n)] for p in range(n)], [sum(r[p] * v for r, v in zip(a, b)) for p in range(n)]))
+    return [[c if g is None else tuple(c[i] * (1 + sum(s * v for s, v in zip(share[i], g))) for i in range(3)) for c, g in zip(painted, line)] for (_, painted, _), line in zip(rows, fields)]
+
+
+def sky_file(path, width=1024, eye=(0, 3.2, 44), aim=(.3, 2.4, 0), slack=1):
+    """A panorama in the Radiance format. Inside the window of the camera it is the plain sky, byte for byte."""
+    from multiprocessing import get_context
+    height = width // 2
+    with get_context("fork").Pool(2) as pool: rows = pool.map(_sky_row, [(y, width, eye, aim) for y in range(height)], 8)
+    painted = _same_light(rows, width, height)
     out = bytearray(f"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n".encode())
-    for y in range(height):
-        t = (y + .5) / height * pi
-        # Little happens below the horizon, so every fourth place is enough there.
-        step = 1 if t < pi * .53 else 8
-        row = []
-        for x in range(0, width, step):
-            p = ((x + step * .5) / width - .5) * tau
-            row += [sky_light((sin(t) * cos(p), cos(t), sin(t) * sin(p)), sun)] * step
-        coded = []
-        for c in row:
-            m, e = math.frexp(max(c))
-            k = m * 256 / max(c)
-            coded.append((int(c[0] * k), int(c[1] * k), int(c[2] * k), e + 128))
+    for y, ((row, _, far), colors) in enumerate(zip(rows, painted)):
+        loose = slack + (y > height * .60)           # far below the horizon, clouds hide a larger step
+        coded = [r if k <= 0 else _coded(c, .5) for r, c, k in zip(row, colors, far)]
         out += bytes((2, 2, width >> 8, width & 255))
         for channel in range(4):
-            values = bytes(c[channel] for c in coded)
+            values = [c[channel] for c in coded]
+            if channel < 3:                          # outside the window, a value that differs by one step may stay as it was, for longer runs
+                for x in range(1, width):
+                    if far[x] > 0 and coded[x][3] == coded[x - 1][3] and abs(values[x] - values[x - 1]) <= loose: values[x] = values[x - 1]
+            values = bytes(values)
             i = 0
             while i < width:                         # runs of equal bytes, and other bytes as they are
                 run = 1
@@ -637,7 +818,7 @@ def skin_pictures(folder, width=1280):
     from scenes.parts_snowfox import srgb
     height = width * 5 // 8
     jobs = [(width, height, height * i // 40, height * (i + 1) // 40) for i in range(40)]
-    with get_context("fork").Pool(4) as pool: rows = [r for part in pool.map(_skin_rows, jobs, 1) for r in part]
+    with get_context("fork").Pool(2) as pool: rows = [r for part in pool.map(_skin_rows, jobs, 1) for r in part]
     def flat(x, y):
         dx = rows[y][min(width - 1, x + 1)][1] - rows[y][max(0, x - 1)][1]
         dy = rows[min(height - 1, y + 1)][x][1] - rows[max(0, y - 1)][x][1]
@@ -783,7 +964,7 @@ def land_picture(folder, width=768):
     from multiprocessing import get_context
     from scenes.parts_snowfox import srgb
     height = 336
-    with get_context("fork").Pool(4) as pool:
+    with get_context("fork").Pool(2) as pool:
         rows = [r for part in pool.map(_land_rows, [(width, height, i, i + 8) for i in range(0, height, 8)], 1) for r in part]
     return jpeg(picture(folder / "land.png", width, height, lambda x, y: srgb(rows[y][x])))
 
@@ -1083,7 +1264,7 @@ def _veil_rows(job):
 
 def veil_picture(folder, width=224, height=512):
     from multiprocessing import get_context
-    with get_context("fork").Pool(4) as pool: rows = [r for part in pool.map(_veil_rows, [(width, height, i, i + 16) for i in range(0, height, 16)], 1) for r in part]
+    with get_context("fork").Pool(2) as pool: rows = [r for part in pool.map(_veil_rows, [(width, height, i, i + 16) for i in range(0, height, 16)], 1) for r in part]
     return picture(folder / "veil.png", width, height, lambda x, y: rows[y][x])
 
 

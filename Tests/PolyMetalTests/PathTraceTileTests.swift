@@ -43,7 +43,8 @@ final class PathTraceTileTests: XCTestCase {
         var scene = DocumentSnapshot.makeDefault()
         scene.environment.atmosphere = .goldenMist
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 97.0 / 73)
-        let settings = PathTracerSettings(samplesPerPixel: 7, maxBounces: 3, enableDenoiser: true, enableAOVExport: true)
+        // Only the tracing is compared. The filter for whole pictures works on two halves of the samples.
+        let settings = PathTracerSettings(samplesPerPixel: 7, maxBounces: 3, enableDenoiser: false, enableAOVExport: true)
         // Four samples plus a three-sample tail versus single-sample 13-row strips.
         let batched = try tracer.renderFrame(packet: packet, width: 97, height: 73, settings: settings)
         let rows = try tracer.renderRows(packet: packet, width: 97, height: 73, settings: settings, pixelBudget: 97 * 13)
@@ -217,13 +218,14 @@ final class PathTraceTileTests: XCTestCase {
             let restart = try tracer.renderTiles(packet: packet, settings: settings, plan: plan,
                 checkpointDirectory: folder) { tile in
                 XCTAssertEqual(tile.passes.count, 12)
-                for row in 0..<tile.height {
+                // A filtered picture is measured whole, tiles on a small version. So those are close, see testCleanedTilesFitTogether.
+                if !denoise { for row in 0..<tile.height {
                     let input = ((tile.y + row + plan.cropY) * plan.width + tile.x + plan.cropX) * 4
                     let output = row * tile.width * 4
                     let length = tile.width * 4
                     XCTAssertTrue(frame.rgba8SRGBBytes[input..<(input + length)]
                         .elementsEqual(tile.rgba8[output..<(output + length)]))
-                }
+                } }
                 seen += tile.width * tile.height
             }
             XCTAssertEqual(seen, 145 * 111)
@@ -231,6 +233,39 @@ final class PathTraceTileTests: XCTestCase {
             XCTAssertEqual(restart.completedTiles, 6)
             XCTAssertEqual(restart.blasBuilds, 0)
             XCTAssertLessThanOrEqual(restart.peakTileBytes, plan.memoryLimitBytes)
+        }
+    }
+
+    /// Tiles use the filter of whole pictures, show no seams and need not agree on the size of the tiles.
+    func testCleanedTilesFitTogether() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device), width = 157, height = 121
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
+        func settings(_ samples: Int, _ clean: Bool, passes: Bool = false) -> PathTracerSettings {
+            PathTracerSettings(samplesPerPixel: samples, maxBounces: 3, enableDenoiser: clean, enableAOVExport: passes)
+        }
+        func joined(_ size: Int, _ settings: PathTracerSettings) throws -> [UInt8] {
+            var picture = [UInt8](repeating: 0, count: width * height * 4)
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: width, height: height, tileSize: size)) { tile in
+                for row in 0..<tile.height {
+                    let from = row * tile.width * 4, to = ((tile.y + row) * width + tile.x) * 4
+                    picture.replaceSubrange(to..<(to + tile.width * 4), with: tile.rgba8[from..<(from + tile.width * 4)])
+                }
+            }
+            return picture
+        }
+        func apart(_ a: [UInt8], _ b: [UInt8]) -> Double { zip(a, b).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(a.count) }
+        for samples in [16, 7] {
+            let small = try joined(48, settings(samples, true)), large = try joined(256, settings(samples, true))
+            let worst = zip(small, large).map { abs(Int($0) - Int($1)) }.max() ?? 0
+            XCTAssertLessThanOrEqual(worst, 2, "Borders of small tiles, \(samples) samples")
+            let whole = try tracer.renderFrame(packet: packet, width: width, height: height, settings: settings(samples, true)).rgba8SRGBBytes
+            let noisy = try joined(256, settings(samples, false)), truth = try joined(256, settings(512, false))
+            XCTAssertLessThan(apart(large, whole), apart(noisy, whole) * 0.5, "Like a whole picture, \(samples) samples")
+            XCTAssertLessThan(apart(large, truth), apart(noisy, truth), "Less noise, \(samples) samples")
+            XCTAssertEqual(try joined(48, settings(samples, true, passes: true)), small, "Passes change nothing, \(samples) samples")
         }
     }
 }

@@ -14,7 +14,8 @@ final class ObjectReferenceCoverageTests: XCTestCase {
             "TrackTarget.cameraFocalLength", "TrackTarget.shapeKeyWeight", "AssetTarget.id"],
         "the constraint goes too (removeLinks)": [
             "ObjectConstraintKind.trackTo", "ObjectConstraintKind.copyLocation", "ObjectConstraintKind.copyRotation", "ObjectConstraintKind.copyScale",
-            "ObjectConstraintKind.orbitAround"],
+            "ObjectConstraintKind.orbitAround", "ObjectRule.distance", "ObjectRule.surface", "ObjectRule.match", "ObjectRule.move"],
+        "this part of the mix goes, and the rule with the last one (removeLinks)": ["MixMember.objectID"],
         "the modifier goes too (removeLinks)": [
             "ModifierKind.boolean", "ShrinkwrapSettings.target", "AttributeTransferSettings.target", "CurveDeformSettings.target", "CurveArraySettings.target",
             "SpanSettings.from", "SpanSettings.to", "FollowSettings.target", "PictureProjectionSettings.source", "NearArea.object"],

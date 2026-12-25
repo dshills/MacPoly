@@ -110,7 +110,9 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
     public var endEffectorJointID: JointID
     /// Number of bones in the IK chain (2 = analytic 2-bone IK; >= 3 = FABRIK).
     public var chainLength: Int
-    public var targetObjectID: ObjectID?
+    public var targetObjectID: ObjectID? { didSet { if targetObjectID == nil { flatTurn = nil } } }
+    /// Set when the foot tilts with `targetObjectID`: the turn of that object, in the armature's own space, at which the foot stands flat. Nil leaves the foot alone.
+    public var flatTurn: Quatd?
     /// In the armature's own space, which is the world as long as nothing carries the armature.
     public var targetWorldPosition: SIMD3<Double>
     public var poleTargetPosition: SIMD3<Double>?
@@ -130,7 +132,8 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
         poleTargetPosition: SIMD3<Double>? = nil,
         weight: Double = 1.0,
         maxIterations: Int = 12,
-        poleObjectID: ObjectID? = nil
+        poleObjectID: ObjectID? = nil,
+        flatTurn: Quatd? = nil
     ) {
         self.id = id
         self.name = name
@@ -142,6 +145,7 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
         self.weight = max(0.0, min(1.0, weight))
         self.maxIterations = max(1, min(64, maxIterations))
         self.poleObjectID = poleObjectID
+        self.flatTurn = targetObjectID == nil ? nil : flatTurn
     }
 
     /// The objects that this constraint follows.

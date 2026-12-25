@@ -442,6 +442,7 @@ public final class DocumentEditorState {
 
     // Sheets / overlays driven by document state
     var deletionReview: ObjectDeletion?
+    var motionKeys: MotionKeysRequest?
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
@@ -1076,6 +1077,12 @@ public final class DocumentEditorState {
         context.hidesSelectionWire = !shapes.shown(self).isEmpty
         // Bones without a figure are all there is to see. The others wait until somebody works on them.
         if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
+        for skeleton in snapshot.skeletons.values where skeleton.rigAuthoring?.collections.isEmpty == false {
+            context.hiddenBones.formUnion(skeleton.hiddenBones)
+            // While weights are painted, their colors are what counts.
+            if !context.quietSkeletons.contains(skeleton.id), rig.stage != .weights { context.boneColors.merge(skeleton.boneColors) { a, _ in a } }
+        }
+        context.selectedBones = rig.owns(self) ? rig.bones : []
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
@@ -4704,6 +4711,7 @@ public final class DocumentEditorState {
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)
         case let id where BoneAttachTool.commands.contains(id): boneAttach.run(id, editor: self)
+        case "object.motionToKeys": beginMotionKeys()
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
