@@ -259,7 +259,8 @@ def camp(s):
 def fire(s):
     base = ground(FX, FZ)
     s.mesh("Fire Source", cylinder(.30, .12, 14), "Charred Wood", (FX, base + .09, FZ))
-    s.tool("scene_volume", action="add", kind="fire", name="Campfire", position=[FX, base + .77, FZ], size=[.98, 1.44, .98], cells=33, startFrame=0, endFrame=35,
+    # It starts to burn 30 frames early, so the fire is there when the project opens at frame 0.
+    s.tool("scene_volume", action="add", kind="fire", name="Campfire", position=[FX, base + .77, FZ], size=[.98, 1.44, .98], cells=33, startFrame=-30, endFrame=35,
            emitters=[{"object": "Fire Source", "smoke": .25, "heat": 11, "fuel": 34, "speed": .8}], obstacles=[],
            buoyancy=7.2, swirl=2.0, turbulence=3.6, cooling=1.0, fade=1.9, burn=2.1, density=2, glow=42, temperature=1850, flameDetail=.60, color=[.30, .28, .27], seed=3)
     s.tool("volume_bake", action="run", object="Campfire")
@@ -315,5 +316,5 @@ def build(s):
     for f in range(0, 36, 5):
         a = f * tau / 35
         s.tool("keyframe_insert", object="Campfire Reflection", channel="scale", frame=f, value=[1 + .05 * sin(2 * a + 1), 1 + .07 * sin(3 * a), 1])
-    s.frame, s.usdz_animation = 30, False
+    s.usdz_animation = False
     s.spp, s.bounces = 256, 6
