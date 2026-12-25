@@ -1851,9 +1851,11 @@ type CharacterHandsTool struct {
 	Thumb *float64 `json:"thumb,omitempty"`
 	// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
 	Toward *string `json:"toward,omitempty"`
+	// With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+	Wrist *bool `json:"wrist,omitempty"`
 }
 
-// CharacterHands: Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step.
+// CharacterHands: Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
 func (t Tools) CharacterHands(settings CharacterHandsTool) (*ToolReply, error) {
 	return t.scene.Tool("character_hands", settings)
 }

@@ -1285,6 +1285,7 @@ type CharacterHandsFields struct {
 	Spread     *float64 `json:"spread,omitempty"`
 	Thumb      *float64 `json:"thumb,omitempty"`
 	GripID     *string  `json:"gripID,omitempty"`
+	Wrist      *bool    `json:"wrist,omitempty"`
 	ClipID     *string  `json:"clipID,omitempty"`
 	Frame      *int     `json:"frame,omitempty"`
 }
@@ -1296,7 +1297,7 @@ type CharacterHandsResult struct {
 	Notes    []string         `json:"notes"`
 }
 
-// CharacterHands: Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key.
+// CharacterHands: Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.
 func (s *Scene) CharacterHands(fields CharacterHandsFields) (CharacterHandsResult, error) {
 	var result CharacterHandsResult
 	err := s.Command("character.hands", fields, &result)

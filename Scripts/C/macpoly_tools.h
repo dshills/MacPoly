@@ -1598,8 +1598,9 @@ typedef struct {
     mp_number spread; /* -1 presses the fingers together, 1 fans them out. Default 0. */
     mp_number thumb; /* -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
     const char *toward; /* A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold. */
+    mp_flag wrist; /* With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
 } mp_tool_character_hands_settings;
-/* Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. It moves only the fingers, so place the object in the hand first with object_attach_to_bone and place hand, or move the arm to it. One undo step. */
+/* Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
 static inline mp_tool_reply mp_tool_character_hands(mp_scene *scene, mp_tool_character_hands_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -1613,6 +1614,7 @@ static inline mp_tool_reply mp_tool_character_hands(mp_scene *scene, mp_tool_cha
     mp_set_number(&w, "spread", settings.spread);
     mp_set_number(&w, "thumb", settings.thumb);
     mp_set_text(&w, "toward", settings.toward);
+    mp_set_flag(&w, "wrist", settings.wrist);
     return mp_tool(scene, "character_hands", mp_end(&w));
 }
 

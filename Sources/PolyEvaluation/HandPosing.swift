@@ -59,7 +59,11 @@ public enum HandPosing {
                     simd_distance(p, fitted.inward((before.place * place.inverse).transformPoint(fitted.outward(p)))) < 0.6
                 } } ?? false
                 if !isClose {
-                    felt = (HandObstacle(shells: shells.map { $0.map { t in (fitted.inward(place.transformPoint(t.0)), fitted.inward(place.transformPoint(t.1)), fitted.inward(place.transformPoint(t.2))) } }), place, request.plain)
+                    felt = (HandObstacle(shells: shells.map { $0.map { t in
+                        let a = fitted.inward(place.transformPoint(t.0)), b = fitted.inward(place.transformPoint(t.1)), c = fitted.inward(place.transformPoint(t.2))
+                        // The right hand sees everything mirrored, which would turn the thing inside out.
+                        return fitted.isLeft ? (a, b, c) : (a, c, b)
+                    } }), place, request.plain)
                 }
                 let obstacle = felt!.obstacle, back = felt!.place * place.inverse, isFirst = !isClose
                 var found = (request.plain, 0)

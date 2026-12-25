@@ -949,6 +949,7 @@ mp_character_hands_result mp_cmd_character_hands(mp_scene *scene, mp_character_h
     if (fields.spread.set) mp_put_double(&w, "spread", fields.spread.value);
     if (fields.thumb.set) mp_put_double(&w, "thumb", fields.thumb.value);
     mp_put_text(&w, "gripID", fields.grip_id, false);
+    if (fields.wrist.set) mp_put_bool(&w, "wrist", fields.wrist.value);
     mp_put_text(&w, "clipID", fields.clip_id, false);
     if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
     const mp_json *reply = mp_command(scene, "character.hands", mp_end(&w));

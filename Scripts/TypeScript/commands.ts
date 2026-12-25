@@ -837,6 +837,7 @@ export interface CharacterHandsFields {
   spread?: number;
   thumb?: number;
   gripID?: string;
+  wrist?: boolean;
   clipID?: string;
   frame?: number;
 }
@@ -2177,7 +2178,7 @@ export class Commands extends Session {
     return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
   }
 
-  /** Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. */
+  /** Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers. */
   async characterHands(fields: CharacterHandsFields): Promise<CharacterHandsResult> {
     return (await this.command("character.hands", fields)) as unknown as CharacterHandsResult;
   }
