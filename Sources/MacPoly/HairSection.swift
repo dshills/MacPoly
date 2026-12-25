@@ -53,6 +53,7 @@ struct HairSection: View {
             let swing = style.swing ?? HairSwing()
             slider("Swing", swing.swing, 0...1) { $0.swing = HairSwing(swing: $1, stiffness: swing.stiffness) }.help("How far braids and long locks swing behind the head")
             slider("Stiffness", swing.stiffness, 0...1) { $0.swing = HairSwing(swing: swing.swing, stiffness: $1) }.help("From loose and slow to springy and quick")
+            slider("Over the Eyes", style.overEyes, 0...1) { $0.overEyes = $1 }.help("How much of the eyes the hair may cover. At 0 it ends above them or falls around them")
             if layers.contains(where: \.hasRibbon) { ribbon(style, pair) }
             if let hair = pair.hair { HairDrawButton(editor: editor, hair: hair) }
             HairLayerList(layers: layers, dragging: { drag($0) }, picked: Binding(get: { editor.hairShape.layer }, set: { editor.hairShape.choose($0, editor: editor) })) { edit in change { edit(&$0.layers) } }

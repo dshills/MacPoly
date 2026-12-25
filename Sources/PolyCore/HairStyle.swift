@@ -42,6 +42,8 @@ public struct HairStyle: Sendable, Hashable, Codable {
     public var swing: HairSwing?
     /// Linear color of the ribbons of drawn hair. Without one they are red, or keep the color their material was given.
     public var ribbonColor: SIMD3<Double>?
+    /// See `overEyes`.
+    var eyeShare: Double?
 
     public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
@@ -68,6 +70,7 @@ public struct HairStyle: Sendable, Hashable, Codable {
         if let layers {
             guard finish == .locks else { return "Drawn hair is made of locks. Choose another style for cards or strands." }
             if let problem = swing?.problem { return problem }
+            guard (0...1).contains(overEyes) else { return "Over the Eyes goes from 0, where the eyes stay free, to 1, where hair falls as drawn." }
             if let ribbonColor, !ribbonColor.isFinite || ribbonColor.min() < 0 || ribbonColor.max() > 1 { return "Color values go from 0 to 1." }
             return Self.problem(of: layers)
         }
@@ -85,6 +88,8 @@ public struct HairHead: Sendable {
     private let paintLine: [Double]
     /// How far down a fringe goes: just above the brows when they are raised, or above the eyes of a head without brows.
     let brow: Double
+    /// Where the eyes show.
+    let eyes: [HairEye]
     private static let turns = 48, tilts = 25
     private let body: MeshSurfaceIndex
     private let inverse: simd_double4x4
@@ -115,7 +120,7 @@ public struct HairHead: Sendable {
         inverse = place.inverse
 
         let all = mesh.corners
-        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32](), painted = [Bool](), eyes = -Double.infinity, brows = -Double.infinity
+        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32](), painted = [Bool](), seeing = [Bool](), sight = Set<UInt32>(), eyes = -Double.infinity, brows = -Double.infinity
         for (i, vertex) in vertices.enumerated() where chosen[i] { numbers[vertex.id] = UInt32(own.count); own.append(points[i]) }
         for face in mesh.faces {
             let ids = all[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
@@ -123,7 +128,8 @@ public struct HairHead: Sendable {
             guard mine.count == ids.count else { continue }
             counts.append(UInt32(mine.count))
             painted.append(isPainted(face.materialSlot))
-            if isEye(face.materialSlot) { for i in mine { eyes = max(eyes, simd_dot(own[Int(i)] - center, up) / height) } }
+            seeing.append(isEye(face.materialSlot))
+            if isEye(face.materialSlot) { sight.formUnion(mine); for i in mine { eyes = max(eyes, simd_dot(own[Int(i)] - center, up) / height) } }
             if isBrow(face.materialSlot) { for (id, i) in zip(ids, mine) { brows = max(brows, (simd_dot(own[Int(i)] - center, up) + max(0, rise(id))) / height) } }
             corners += mine
         }
@@ -132,6 +138,11 @@ public struct HairHead: Sendable {
         let shell = try MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh, skull = try shell.makeSurfaceIndex().get()
         let marked = Set(zip(shell.faces, painted).filter(\.1).map(\.0.id))
         body = try mesh.makeSurfaceIndex().get()
+        let open = Set(zip(shell.faces, seeing).filter(\.1).map(\.0.id))
+        let space = place, back = inverse
+        self.eyes = HairEye.open(in: sight.sorted().map { back.transformPoint(own[Int($0)]) }) { at in
+            skull.raycast(origin: space.transformPoint([at.x, at.y, 3]), direction: -forward).map { open.contains($0.faceID) } ?? false
+        }
         var table = [Double](repeating: 0, count: Self.turns * Self.tilts)
         for i in 0..<Self.turns {
             var last = 0.42
@@ -144,7 +155,6 @@ public struct HairHead: Sendable {
         }
         radii = table
 
-        let space = place
         var edge = (0..<Self.turns).map { HairGrowth.hairline(Double($0) / Double(Self.turns) * 2 * .pi) }
         var under = edge
         for i in 0..<Self.turns where !marked.isEmpty {

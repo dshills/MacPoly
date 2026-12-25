@@ -117,7 +117,7 @@ public enum AutomationRegistry {
         let length, volume, parting, curl, mess, density: Double?
         let layers: [HairLayerEdit]?
         let picture: HairTrace?
-        let swing, stiffness: Double?
+        let swing, stiffness, overEyes: Double?
         let ribbonColor: [Double]?
         let seed: Int?
         let outfit: String?

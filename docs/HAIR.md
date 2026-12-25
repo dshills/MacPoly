@@ -33,6 +33,7 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 | Taper | From a wide lock with a short point to one that narrows all the way |
 | Bend, Twist, Curl | A swing to one side and back, turns of the lock around itself, and ringlets. On a braid, Twist turns its front to one side |
 | Fine Lines | How densely fine drawn lines run along each strand of a braid. They are part of the picture on the hair, so they add no triangles |
+| Roundness | For braids: how round the links are. Low values take fewer triangles, for games. High values are for pictures from close by |
 | Split Tips | Into how many points the tip of a lock divides |
 | Loose Strands | Fine strands that go their own way |
 | Spread, Bunch | How far locks lie apart at the root, and how far they come together at the tip |
@@ -45,6 +46,8 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 | On Both Sides | Also grows the layer on the other side of the head |
 
 **Swing** and **Stiffness** are for all layers together. Braids and long locks have bones of their own under the head bone, and these settings decide how the bones trail behind the motion of the head. The swing is written into the clips of the figure as ordinary keys, whenever the hair changes and when ready moves are added. A clip in which you keyed a bone of the hair yourself stays as it is. In a still pose the hair settles as well: when you turn the head, braids hang down beside the body and its clothes, in the same undo step. A strand that you posed yourself stays. With Swing at 0 the hair has no bones and follows the head and chest. When a figure wears two pieces of drawn hair, only the first has bones. The loose ends of a braid have a bone each: they fan out in fast air and lie together again at rest.
+
+**Over the Eyes** says how much of the eyes the hair may cover. At 0 every lock that would hide an eye ends above it, and long locks bend around it. At 1 the hair falls exactly as drawn. It looks at the head that wears the hair, so a fringe made for one face also fits another with larger or lower eyes. Single fine hairs may cross the eyes, unless the setting is 0. New drawn styles start at 0.3, and scripts and agents set it with `overEyes`.
 
 Drawn hair starts with clean tones and ink lines, as in a hand-drawn film. Change or switch that off under **Anime Look** in the Surface panel. **Ribbon** picks the color of all ribbons, and scripts and agents set it with `ribbonColor`.
 
