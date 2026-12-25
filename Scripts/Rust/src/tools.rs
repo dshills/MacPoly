@@ -6095,7 +6095,7 @@ impl Fields for ClipActionTool<'_> {
 pub struct ClipCreateTool<'a> {
     /// Clip name.
     pub name: &'a str,
-    /// End frame inclusive (default 47).
+    /// End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
     pub end_frame: Option<i64>,
     /// Frames per second (1-120, default 24).
     pub fps: Option<i64>,

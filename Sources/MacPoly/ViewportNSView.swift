@@ -1431,7 +1431,7 @@ public final class ViewportMTKView: MTKView {
             switch $0 {
             case .joint: editorState.physicsCanvas.pick(at: point, size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState)
             case .force: editorState.effectsCanvas.pick(at: point, toggle: toggle, in: editorState)
-            case .volume: volumeView().map { editorState.pickVolume(at: point, $0, toggle: toggle) } ?? false
+            case .volume: volumeView().map { editorState.pickVolume(at: point, $0, toggle: toggle) { self.surfaceHit(at: pt)?.worldPoint } } ?? false
             case .picture: pickReference(at: pt, overModel: true, token: token)
             case .model: performClickPick(at: pt, toggle: toggle, token: token)
             }

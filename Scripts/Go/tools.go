@@ -5256,7 +5256,7 @@ func (t Tools) ClipAction(settings ClipActionTool) (*ToolReply, error) {
 type ClipCreateTool struct {
 	// Clip name.
 	Name string `json:"name"`
-	// End frame inclusive (default 47).
+	// End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
 	EndFrame *int `json:"endFrame,omitempty"`
 	// Frames per second (1-120, default 24).
 	Fps *int `json:"fps,omitempty"`

@@ -2528,7 +2528,7 @@ class Tools:
         """Create a new rational-tick animation clip.
 
         name: Clip name.
-        end_frame: End frame inclusive (default 47).
+        end_frame: End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
         fps: Frames per second (1-120, default 24).
         start_frame: Start frame (default 0).
         terminal_key_frame: Optional seamless loop terminal key frame (e.g. endFrame + 1).
