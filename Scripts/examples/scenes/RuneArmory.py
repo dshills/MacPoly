@@ -91,7 +91,7 @@ def stone_pictures(s):
         path = s._temp / f"Stone {name}.png"
         save(path, bytes(data), n)
         s.tool("image_add", path=str(path), name=f"Stone {name}")
-    for material, tint, rough, deep in (("Stage Back Stone", (.013, .020, .034), 1.0, .8), ("Stage Wall Stone", (.046, .052, .066), 1.0, .8), ("Stage Floor Stone", (.050, .058, .078), .32, .16)):
+    for material, tint, rough, deep in (("Stage Back Stone", (.013, .020, .034), 1.0, .8), ("Stage Wall Stone", (.046, .052, .066), 1.0, .8), ("Stage Floor Stone", (.050, .058, .078), .66, .24)):
         s.material(material, tint, rough)
         s.tool("build_steps", label=material, steps=[*({"op": "material.texture", "materialID": material, "channel": k, "imageID": f"Stone {v}"} for k, v in (("baseColor", "Color"), ("normal", "Relief"), ("metallicRoughness", "Gloss"))),
                                                      {"op": "material.set", "materialID": material, "settings": {"normalScale": deep, **({} if "Floor" in material else {"ior": 1.22})}}])
@@ -115,7 +115,7 @@ def chamber(s):
     stone_pictures(s)
     foot = lambda x, y, z: .45 + .55 * smoothstep(FLOOR, FLOOR + .9, y)
     wall = lambda wide, seed, opening=None, shade=lambda x, y, z: .45 + .55 * smoothstep(0, .9, y): toned(stone_wall(wide, ROOF - FLOOR, .45, .70, 1.40, .018, .030, seed, opening, 3), shade)
-    put(s, "Stage Back Wall", wall(2 * SIDE + .4, 3, None, lambda x, y, z: .22 + .78 * exp(-(x / 2.5) ** 2 - ((y - 1.5) / 1.35) ** 2)), "Stage Back Stone", (0, FLOOR, BACK - .17), tile=.42)
+    put(s, "Stage Back Wall", wall(2 * SIDE + .4, 3, None, lambda x, y, z: .22 + .78 * exp(-(x / 2.5) ** 2 - ((y - 1.5) / 1.35) ** 2) + .9 * smoothstep(3.3, 3.9, x)), "Stage Back Stone", (0, FLOOR, BACK - .17), tile=.42)
     deep = 8.2
     middle = BACK + deep / 2
     put(s, "Stage Left Wall", wall(deep, 4, lambda a, b, c, d: abs((a + b) / 2 - (middle - HEARTH)) < 1.15 and c < 1.6), "Stage Wall Stone", (-SIDE - .17, FLOOR, middle), (0, 90, 0), tile=.42)
@@ -255,8 +255,12 @@ def build(s):
     # Cones instead of areas: the live view and Realistic calculate them the same way, and they pass in front of the wall.
     for side, x, power in (("Right", 3.0, 78), ("Left", -2.9, 66)):
         add_(name=f"Stage Cool Rim {side}", kind="spot", position=[x, 4.3, .30], target=[0, 1.30, 0], color=[.42, .72, 1.0], intensity=power, range=7, innerConeDegrees=9, outerConeDegrees=25, castsShadows=False)
-    add_(name="Stage Wall Wash", kind="spot", position=[0, 4.6, 2.2], target=[.3, 1.7, BACK], color=[.45, .66, 1.0], intensity=85, range=9, innerConeDegrees=5, outerConeDegrees=42, castsShadows=False)
-    add_(name="Stage Hearth Glow", kind="point", position=[-SIDE - .10, FLOOR + 1.0, HEARTH], color=[1, .40, .12], intensity=4.0, range=3.5, castsShadows=False)
+    add_(name="Stage Wall Wash", kind="spot", position=[.2, 4.65, -.35], target=[.2, 1.2, BACK], color=[.45, .66, 1.0], intensity=62, range=9, innerConeDegrees=5, outerConeDegrees=40, castsShadows=False)  # behind the weapons, so it touches only the wall
+    # A glint on the right face of the spear, weak enough not to bloom.
+    add_(name="Stage Spear Glint", kind="spot", position=[0, 4.6, 2.2], target=[-1.65, 1.95, -.05], color=[.45, .66, 1.0], intensity=9, range=9, innerConeDegrees=3, outerConeDegrees=7, castsShadows=False)
+    add_(name="Stage Hearth Glow", kind="point", position=[-SIDE - .10, FLOOR + 1.0, HEARTH], color=[1, .40, .12], intensity=22, range=3.5, castsShadows=False)
+    add_(name="Stage Hearth Floor", kind="spot", position=[-SIDE + .35, FLOOR + 1.9, HEARTH], target=[-SIDE + 1.45, FLOOR, HEARTH], color=[1, .46, .15], intensity=38, range=5, innerConeDegrees=8, outerConeDegrees=48, castsShadows=False)
+    add_(name="Stage Corner Light", kind="spot", position=[4.25, 4.2, .9], target=[4.3, 1.1, BACK], color=[.60, .72, .92], intensity=48, range=8, innerConeDegrees=6, outerConeDegrees=34, castsShadows=False)
     add_(name="Stage Hearth Spill", kind="point", position=[-SIDE + 1.35, FLOOR + 2.0, HEARTH - .15], color=[1, .50, .20], intensity=6.5, range=5, castsShadows=False)
     add_(name="Stage Bench Lamp", kind="point", position=[SIDE - .62, 1.22, 1.02], color=[1, .56, .24], intensity=2.6, range=4, castsShadows=False)
     crystal_at = add(HANGS["Staff"][0], rotate((0, .96, .16), HANGS["Staff"][1]))
