@@ -28,12 +28,12 @@ enum AutomationCharacters {
                 if a.moves == nil { settings.moves = gun.moves }
                 let made = try scene.gunCommand(GunRequest(gun, skeletonID: rigID, ids: ids, settings: settings), attach: attach)
                 return .init(output: ["gunID": made.gunID.uuidString, "boltID": made.pieces.bolt?.uuidString ?? "", "magazineID": made.pieces.magazine?.uuidString ?? "", "isNew": made.isNew,
-                                      "hidden": made.hidden.map(\.uuidString), "clips": made.moves.map(describe)], command: made.command)
+                                      "hidden": made.hidden.map(\.uuidString), "clips": made.moves.map(describe)], command: try services.swingHair?(made.command, rigID, scene) ?? made.command)
             }
             if a.op == "character.moves" {
                 guard scene.skeletons[rigID] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
                 let made = try scene.humanMovesCommand(settings, skeletonID: rigID, name: try a.name.map { try AutomationRegistry.name($0) })
-                return .init(output: try reply(["clips": made.moves.map(describe)], made.moves, rigID, scene), command: made.command)
+                return .init(output: try reply(["clips": made.moves.map(describe)], made.moves, rigID, scene), command: try services.swingHair?(made.command, rigID, scene) ?? made.command)
             }
             guard let id = a.id else { throw AutomationError("\(a.op): 'id' is missing.") }
             var colors = [CharacterBody.Part: SIMD3<Double>]()

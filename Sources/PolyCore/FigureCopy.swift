@@ -181,7 +181,13 @@ extension AnimationTrack {
             ids[key.id] = next.id
             return next
         }
-        let track = AnimationTrack(target: target, keyframes: keys, extrapolation: extrapolation)
+        var track = AnimationTrack(target: target, keyframes: keys, extrapolation: extrapolation)
+        if isSwing {
+            // The swing of copied hair goes on following the settings of the copy.
+            let marked = track.markedAsSwing(), new = Dictionary(uniqueKeysWithValues: zip(track.keyframes.map(\.id), marked.keyframes.map(\.id)))
+            ids = ids.mapValues { new[$0] ?? $0 }
+            track = marked
+        }
         return (track, channel?.copied(to: track.id, keys: ids))
     }
 }

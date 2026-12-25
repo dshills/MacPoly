@@ -33,6 +33,25 @@ final class HairLayerToolTests: XCTestCase {
         XCTAssertEqual(back, names.count, "One undo step")
     }
 
+    func testHairSwingsInTheClipsAndOneUndoTakesAllOfItBack() async throws {
+        try await call("character_add", #"{"name":"Alice","moves":["run"]}"#)
+        let before = await host.readSnapshot()
+        func swings(_ scene: DocumentSnapshot, _ clip: String) -> Int { scene.clips.values.first { $0.name == clip }?.tracks.count(where: \.isSwing) ?? 0 }
+        try await call("character_hair", #"{"character":"Alice","style":"twin_braids"}"#)
+        let haired = await host.readSnapshot()
+        XCTAssertGreaterThan(swings(haired, "Alice Run"), 5)
+        try await call("character_moves", #"{"skeleton":"Alice Rig","moves":["walk"]}"#)
+        let moving = await host.readSnapshot()
+        XCTAssertEqual(swings(moving, "Alice Walk"), swings(haired, "Alice Run"))
+        XCTAssertEqual(moving.clips.values.first { $0.name == "Alice Run" }, haired.clips.values.first { $0.name == "Alice Run" })
+        _ = try await host.undo()
+        let one = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(one, haired.semanticHash())
+        _ = try await host.undo()
+        let two = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(two, before.semanticHash())
+    }
+
     func testRefusalsChangeNothing() async throws {
         try await call("character_add", #"{"name":"Alice","moves":["idle"]}"#)
         try await call("character_hair", #"{"character":"Alice","layers":[{"name":"Fringe","width":0.03}]}"#, fails: true)
