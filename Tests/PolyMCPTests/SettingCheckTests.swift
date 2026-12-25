@@ -69,8 +69,7 @@ final class SettingCheckTests: XCTestCase {
         // These share one handler that picks by name, so a setting counts when any of the family describes it.
         let families = ["material_nodes_", "geo_nodes_", "geo_group_", "session_", "script_"]
         // The FBX reader's setting, passed by the import that both formats share.
-        // The canvas has a sample count of its own, called samples, which the shared settings know as spp and quality.
-        let known: [String: Set<String>] = ["import_usdz": ["staticOnly"], "composite_graph": ["spp", "quality"]]
+        let known: [String: Set<String>] = ["import_usdz": ["staticOnly"]]
         func described(_ schema: MCPToolSchema) -> Set<String> { Set((schema.inputSchema["properties"]?.objectValue ?? [:]).keys) }
 
         var missing = [String: [String]]()
