@@ -83,10 +83,10 @@ final class PoseClothTests: XCTestCase {
         XCTAssertTrue(stage.touches(try scene.poseCommand(.init(bones: [bone: turned]), skeletonID: stage.rig, current: now, keys: .init(clipID: id, tick: tick), activeClip: id, label: "Pose Bones")))
     }
 
-    /// The figure plays its own animation beside the one on stage. Turning its rule into keys keys all of it there, and the skirt goes on swinging.
+    /// The figure plays its own animation beside the one on stage. Its rule becomes keys there, or in its own animation too, and what hangs on it goes on swinging.
     func testTurnIntoKeysKeepsTheSwing() throws {
-        for braids in [false, true] {
-            let stage = try Stage(braids: braids)
+        for (braids, others) in [(false, true), (false, false), (true, false)] {
+            let stage = try Stage(braids: braids), what = "\(braids ? "Braids" : "Skirt"), \(others ? "all animations" : "only this one")"
             var scene = stage.scene
             func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
             let street = AnimationClip(name: "Street", endFrame: 36), ball = SceneObject(name: "Ball", collectionID: scene.rootCollectionID, transform: Transform(translation: [2, 1.5, 2]), kind: .empty)
@@ -97,21 +97,24 @@ final class PoseClothTests: XCTestCase {
             try rig.setRelation(BoneRelation(jointID: HumanBones(rig).head, kind: .dampedTrack(target: .object(ball.id), axis: .posY)))
             scene.skeletons[rig.id] = rig
             scene.renderSettings.activeClipID = street.id
-            let made = try MotionKeys.make([.bones(rig.id)], in: scene, options: .init(clipID: street.id))
+            let made = try MotionKeys.make([.bones(rig.id)], in: scene, options: .init(clipID: street.id, otherClips: others))
             try run(HairMotion.settling(made.command, in: scene))
-            let tracks = scene.clips[street.id]?.tracks ?? []
-            let hanging = tracks.filter { if case .jointRotation(rig.id, let bone) = $0.target { stage.cloth.contains(bone) } else { false } }
-            XCTAssertGreaterThan(tracks.count, hanging.count)
-            XCTAssertFalse(hanging.isEmpty, "The figure is keyed here with all that hangs on it.")
-            XCTAssertTrue(hanging.allSatisfy(\.isSwing), "Turn into Keys stops the swing.")
-            XCTAssertEqual(scene.swingingBones(of: rig.id, clipID: street.id), stage.cloth)
-            // A later pose still takes the cloth along.
-            let hips = TrackTarget.jointRotation(rig.id, stage.hips), at = street.tick(atFrame: 18)
-            let next = DocumentCommand.insertKeyframe(clipID: street.id, target: hips, keyframe: Keyframe(tick: at, value: .quat(Quatd(axis: [1, 0, 0], angleDegrees: 80)), interpolation: .linear), replaceExisting: true)
+            // With all animations, the own one gets the keys, and the stage needs none.
+            let home = others ? stage.clip : street
+            XCTAssertEqual(made.clips.map(\.clipID), [home.id], what)
+            func hanging() -> [AnimationTrack] {
+                (scene.clips[home.id]?.tracks ?? []).filter { if case .jointRotation(rig.id, let bone) = $0.target { stage.cloth.contains(bone) } else { false } }
+            }
+            let before = hanging()
+            XCTAssertFalse(before.isEmpty, what)
+            XCTAssertTrue(before.allSatisfy(\.isSwing), "\(what): Turn into Keys stops the swing.")
+            XCTAssertEqual(scene.swingingBones(of: rig.id, clipID: home.id), stage.cloth, what)
+            // A later pose still takes along what hangs.
+            let next = DocumentCommand.insertKeyframe(clipID: home.id, target: .jointRotation(rig.id, stage.hips),
+                                                      keyframe: Keyframe(tick: home.tick(atFrame: 18), value: .quat(Quatd(axis: [1, 0, 0], angleDegrees: 80)), interpolation: .linear), replaceExisting: true)
             try run(HairMotion.settling(next, in: scene))
-            let after = (scene.clips[street.id]?.tracks ?? []).filter { track in hanging.contains { $0.target == track.target } }
-            XCTAssertNotEqual(after.map(\.keyframes), hanging.map(\.keyframes))
-            XCTAssertTrue(after.allSatisfy(\.isSwing))
+            XCTAssertNotEqual(hanging().map(\.keyframes), before.map(\.keyframes), what)
+            XCTAssertTrue(hanging().allSatisfy(\.isSwing), what)
         }
     }
 

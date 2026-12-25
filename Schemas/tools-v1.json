@@ -3,6 +3,130 @@
   "tools" : [
     {
       "changes" : true,
+      "name" : "rig_pose_shape",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame.",
+            "enum" : [
+              "relax",
+              "push",
+              "carry"
+            ],
+            "type" : "string"
+          },
+          "amount" : {
+            "description" : "relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5.",
+            "type" : "number"
+          },
+          "bones" : {
+            "description" : "Bones to work on. Default all.",
+            "items" : {
+              "description" : "Name or ID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "clip" : {
+            "description" : "Animation name or ID. Default the active one.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame of the pose.",
+            "type" : "integer"
+          },
+          "lastFrame" : {
+            "description" : "carry to frame: the last frame whose keys change.",
+            "type" : "integer"
+          },
+          "preview" : {
+            "description" : "Say how many keys would change and change nothing. Default false.",
+            "type" : "boolean"
+          },
+          "skeleton" : {
+            "description" : "Armature name or ID.",
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "carry: which later keys change. Default next_key.",
+            "enum" : [
+              "next_key",
+              "all_later",
+              "frame"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "action",
+          "skeleton",
+          "frame"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "key_set",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "list shows the sets. key records one at a frame. save keeps an own set. remove deletes one.",
+            "enum" : [
+              "list",
+              "key",
+              "save",
+              "remove"
+            ],
+            "type" : "string"
+          },
+          "bones" : {
+            "description" : "Bones of the armature. Default all.",
+            "items" : {
+              "description" : "Name or ID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "clip" : {
+            "description" : "Animation name or ID. Default the active one.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "key: the frame.",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "save: the name of the own set. A set of that name is replaced.",
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Objects that the set is about.",
+            "items" : {
+              "description" : "Name or ID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "set" : {
+            "description" : "selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection.",
+            "type" : "string"
+          },
+          "skeleton" : {
+            "description" : "Armature name or ID, to work on bones instead of objects.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "rig_reduce_bones",
       "settings" : {
         "properties" : {
