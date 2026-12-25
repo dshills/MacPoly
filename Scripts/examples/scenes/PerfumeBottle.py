@@ -95,6 +95,9 @@ def build(s):
             g = exp(-((x + .02) / .24) ** 2 - ((y + .16) / .44) ** 2)
             g2 = exp(-((x - .10) / .42) ** 2 - ((y + .25) / .55) ** 2)
             c = add(add(mul((.085, .155, .110), g), mul((.010, .026, .020), g2)), (.0015, .004, .0035))
+            # A soft line of light where the water ends, so that the horizon reads
+            up = 4 + 10 * y
+            c = add(c, mul((.040, .062, .046), exp(-(up / (.75 if up > 0 else .4)) ** 2) * (.45 + .55 * exp(-(x / .55) ** 2))))
             row += bytes(srgb(q + random.Random(i * 257 + j).uniform(-.0006, .0006)) for q in c)
         rows.append(row)
     s.tool("image_add", name="Backdrop Glow", path=png(temp / "Backdrop Glow.png", 256, 256, rows))
@@ -114,7 +117,8 @@ def build(s):
                 a = (u - .75) * 4
                 g = .55 * smoothstep(-.10, -.07, a) * smoothstep(.07, .02, a) * smoothstep(.2, 2.3, y)
             g *= smoothstep(.22, .40, y) * smoothstep(2.52, 2.40, y)
-            row += bytes(srgb(q * g) for q in (1, .97, .92))
+            foot = .030 * smoothstep(.56, .06, y)               # thick glass gathers a little light in its foot
+            row += bytes(srgb(q * g + p * foot) for q, p in zip((1, .97, .92), (.72, 1, .90)))
         rows.append(row)
     s.tool("image_add", name="Softbox Reflection", path=png(temp / "Softbox Reflection.png", 256, 256, rows))
     rows = []
@@ -131,7 +135,8 @@ def build(s):
     # Materials
     s.material("Glass Face", (.80, .90, .87, .20), .02, transmission=1.0, ior=1.5, emissive=[1, 1, 1])
     s.material("Glass Facet", (.55, .68, .64, .42), .03, transmission=1.0, ior=1.5, dispersion=.15, clearcoat=1, clearcoatRoughness=.05)
-    s.material("Glass Edge", (.30, .40, .36, .66), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06)
+    s.material("Glass Edge", (.52, .66, .61, .74), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06, emissive=[.045, .058, .052])
+    s.material("Glass Foot", (.66, .82, .76, .86), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06, emissive=[.12, .15, .135])
     s.material("Inner Wall", (1, 1, 1), .02, transmission=1.0, ior=1.5)
     s.material("Amber Perfume", (1, .974, .925, .62), .02, transmission=1.0, ior=1.10, emissive=[1, 1, 1])
     s.material("Perfume Surface", (1, .74, .36), .02, transmission=1.0, ior=1.36, emissive=[.05, .023, .006])
@@ -158,8 +163,8 @@ def build(s):
 
     # The bottle
     turn = (0, TURN, 0)
-    s.mesh("Bottle Glass", glass_body(), ["Glass Face", "Glass Facet", "Glass Edge"], rot=turn)
-    for slot in range(3): look(s, "Bottle Glass", slot, alphaMode="blend")
+    s.mesh("Bottle Glass", glass_body(), ["Glass Face", "Glass Facet", "Glass Edge", "Glass Foot"], rot=turn)
+    for slot in range(4): look(s, "Bottle Glass", slot, alphaMode="blend")
     look(s, "Bottle Glass", 0, emissive=[2.5, 2.45, 2.35])
     picture(s, "Softbox Reflection", "Glass Face", "emissive")
     inner, line = cavity()
@@ -340,9 +345,9 @@ def build(s):
 
     s.tool("environment_set", preset="studio", backgroundColor=[.004, .008, .007], exposureStops=0.0, ambientIntensity=.30,
            hdriVisibleInBackground=False, hdriRotationDegrees=0)
-    s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=True, ssaoIntensity=1.1, ssaoRadius=.35,
+    # No corner shading: so far from the camera it draws fine lines on the smooth wall and a dark line under the clear water.
+    s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=False,
            fxaaEnabled=True, vignetteIntensity=.25, toneMapper="aces")
-    s.tool("configure_atmosphere", fogColor=[.050, .108, .080], fogDensity=.26, fogStartDistance=28, fogHeightFalloff=1.0, fogMaxOpacity=.80)
     s.tool("object_add_light", kind="directional", name="Sun", position=list(mul(SUN, -20)), target=[0, 0, 0], color=[1, .86, .66], intensity=5.5, castsShadows=True)
     light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 2.5, False)
     light(s, "Low Side", (-7.6, 1.4, -.4), (.6, 0, .8), (3, .8), (1, .95, .88), 14)      # skims the stone, so that its layers show

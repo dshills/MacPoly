@@ -36,7 +36,7 @@ def hexes(text): return [tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in 
 TONES = {
     "leaf": hexes("2c4820 476c2d 698d3e 95af5a c0cc86"),
     "beech": hexes("8a5a30 b17c46 cda066 dfba84"),
-    "butter": hexes("f4a83e fcbd5e ffd084 ffe2a8"),
+    "steel": hexes("6d7478 a4abad d5d9d9 f6f5ef"),
     "straw": hexes("8f7440 b99a5c d8bf84 ead9ab"),
     "clay": hexes("7a4a30 9c6644 b9815a cf9d76"),
 }
@@ -510,17 +510,19 @@ def crust(folder):
             elif k > 0: stain[i] -= .08
         spot(h, width, height, rng.randrange(width), rng.randrange(height), r * rng.uniform(2.5, 6), r * rng.uniform(.4, .7), rng.uniform(-.12, .12), flake)
     # Every turn has its own seam: how wide it is, how much it slants, and how dark the ridge after it bakes. The tips are the darkest.
-    bands = [(rng.uniform(.10, .20), rng.uniform(-.10, .10), rng.uniform(-.05, .05) + .045 * ((k + 1) // 2 if k < 9 else 0), rng.uniform(0, tau)) for k in range(CRUST_STRIPS)]
-    stops = hexes("f2dcae e6bd7c d69c50 c27e34 a55f22 854417 622c0d 431b07")
+    bands = [(rng.uniform(.10, .19), rng.uniform(-.08, .08), rng.uniform(-.03, .03) + .045 * ((k + 1) // 2 if k < 9 else 0), rng.uniform(0, tau)) for k in range(CRUST_STRIPS)]
+    stops = hexes("fbeac0 f5d797 eebd6c e2a04a cd8234 ae6424 87471a 5c2d12")
     table = [tuple(int(c) for c in mix(stops[min(6, int(i / 1023 * 7))], stops[min(6, int(i / 1023 * 7)) + 1], i / 1023 * 7 - min(6, int(i / 1023 * 7)))) for i in range(1024)]
-    makers = [layer(width, height, *a) for a in ((26, 640, 1), (90, 320, 2), (9, 30, 3), (34, 90, 4), (7, 40, 5), (170, 210, 6), (44, 66, 7), (340, 640, 8), (16, 70, 9))]
+    plates = [rng.uniform(-1, 1) for _ in range(997)]
+    # Patches as wide as they are high: long thin ones would look like wood.
+    makers = [layer(width, height, *a) for a in ((64, 190, 1), (46, 74, 2), (11, 15, 3), (30, 44, 4), (7, 22, 5), (78, 98, 6), (20, 30, 7), (340, 420, 8), (17, 34, 9))]
     def rows():
         for y in range(height):
             strip, q = y // deep, (y % deep + .5) / deep
             wrinkle, lump, blotch, patch, sweep, crackle, butter, fine, sway = (next(m) for m in makers)
             low, high = (-.5, 1.5) if strip in (7, 8) else (-.3, 1.3)
             first, slant, tint, phase = bands[strip]
-            ridge = smoothstep(.55, .92, q)
+            ridge = smoothstep(.62, .97, q)
             if strip == 0: q = .30 + .70 * abs(2 * q - 1)
             if strip in (7, 8): q *= .93
             start, out = y * width, bytearray(width * 3)
@@ -529,30 +531,32 @@ def crust(folder):
             for x, (a, l, n, p, sw, c, bu, f, wa) in enumerate(zip(wrinkle, lump, blotch, patch, sweep, crackle, butter, fine, sway)):
                 top = .5 + .62 * sin(pi * (low + (high - low) * x / width))
                 top = 0 if top < 0 else 1 if top > 1 else top
-                place = q + .06 * sw + .03 * wa + slant * (x / width - .5) + .04 * sin(tau * x / width + phase) + .055 * p + .03 * l
-                # A smooth band, brushed with egg, bakes dark and shiny. On both sides the layers of the dough lie open like bark.
-                glaze = smoothstep(first, first + .15, place) * (.86 + .14 * smoothstep(-.6, 0, n)) if strip != 9 else 0
+                place = q + .05 * sw + .04 * wa + slant * (x / width - .5) + .04 * sin(tau * x / width + phase) + .05 * p + .03 * l
+                # The part brushed with egg bakes golden. On both sides the pale layers of the dough lie open.
+                glaze = smoothstep(first, first + .17, place) if strip != 9 else 0
                 bark = 1 - glaze
-                step = (q * (19 if strip != 9 else 7) + 1.9 * sw + 1.3 * wa + .45 * l + .15 * a) % 1
-                t = .36 + .10 * n + .08 * p + .05 * a + .04 * f + st[x] * .7 + glaze * (.12 + tint + .20 * top + .13 * n + .11 * ridge)
-                # Fine edges of deeper layers run round the ridge too, most of them close to the seam.
-                leaf_ = (q * 23 + 2.6 * sw + 1.7 * wa + .6 * l + .2 * a) % 1
-                show = glaze * smoothstep(-.25, .35, p + .5 * n + .45 - .7 * q)
-                t += show * (.13 if leaf_ < .10 else -.09 * (1 - leaf_)) + .05 * glaze * a
-                t += bark * ((.20 if step < .10 else -.13 * (1 - step) if step < .5 else .07 * step) * (.7 + .5 * p)) - .05 * (1 - top) * bark
-                t += .16 * smoothstep(.07, .0, q) - .05 * smoothstep(.22, .10, q)
-                lift = (1.1 * a + .5 * l + .35 * f) * (.75 + .25 * bark) + show * 2.6 * leaf_ + hs[x] * (.5 + .5 * bark) + bark * 5.5 * step
-                if -.05 < c < .05 and p > .05: t += .09; lift -= .9
+                step = (q * (15 if strip != 9 else 7) + 1.7 * sw + 1.6 * wa + .8 * l + .3 * a) % 1
+                t = .27 + .05 * n + .06 * p + .03 * a + .03 * f + st[x] * .6 + glaze * (.05 + tint + .13 * top + .11 * n + .22 * ridge * top)
+                # Thin layers: each ends in a fine ragged line that wanders round the ridge, breaks off and starts again.
+                along = q * 9.5 + 1.2 * wa + 1.0 * sw + .42 * p + .34 * l + .18 * a
+                whole = int(along + 40)
+                leaf_ = along + 40 - whole
+                show = glaze * smoothstep(-.10, .35, bu + .35 * n + .10)
+                t += show * ((.15 if leaf_ < .055 else -.07 * smoothstep(.40, .055, leaf_)) + .055 * plates[(whole * 31 + strip * 101) % 997])
+                t += bark * ((.13 if step < .09 else -.08 * (1 - step) if step < .5 else .05 * step) * (.7 + .5 * p)) - .04 * (1 - top) * bark
+                t += .10 * smoothstep(.06, .0, q)
+                lift = .7 * a + .9 * l + .45 * f + show * 3.0 * leaf_ + hs[x] * (.6 + .4 * bark) + bark * 5.0 * step
+                if -.045 < c < .045 and p + .6 * bu > .22: t += .10; lift -= 1.3  # short cracks
                 t = int(1023 * (0 if t < 0 else 1 if t > 1 else t))
                 colors.append(table[t])
                 hs[x] = lift
-                rs[x] = .74 - glaze * (.18 + .20 * max(0, min(1, .5 + 1.4 * bu))) + .06 * f + .05 * c
+                rs[x] = .80 - glaze * (.17 + .24 * max(0, min(1, .5 + 1.2 * bu + .4 * n))) + .06 * f + (.10 * show if leaf_ < .10 else 0)
             for c in range(3): out[c::3] = bytes([v[c] for v in colors])
             h[start:start + width] = hs; rough[start:start + width] = rs
             yield out
     rows_png(folder / "crust.png", width, height, rows())
-    jpeg(folder / "crust.png", 74)
-    bumps(folder / "crust-bumps.png", width, height, h, .12, .12, 56)
+    jpeg(folder / "crust.png", 70)
+    bumps(folder / "crust-bumps.png", width, height, h, .12, .12, 54)
     shine(folder / "crust-shine.png", width, height, rough, 78)
 
 
@@ -926,7 +930,8 @@ def croissant(seed=3):
             m.rows(rows, lambda r, j, p: crust_uv(9, (offset + .55 * j / n) % 1 if (offset + .55) < 1 else offset * .45 + .55 * j / n, (.04, .5, .97)[r]), flip=way > 0)
     # A few larger flakes that came loose on top.
     for way, e, a0, wide, long, up in ((1, .17, 1.30, .30, .085, .016), (-1, .17, 1.05, .22, .070, .012), (1, .40, 1.75, .26, .080, .014), (-1, .40, 1.45, .34, .075, .015), (1, .60, 1.2, .30, .06, .012), (-1, .60, 1.9, .3, .06, .010),
-                                       (1, .17, .75, .20, .060, .030), (-1, .17, 1.62, .18, .055, .026), (1, .40, 1.15, .17, .050, .028), (-1, .40, .95, .20, .060, .030), (1, .60, 1.7, .22, .045, .022)):
+                                       (1, .17, .75, .20, .060, .030), (-1, .17, 1.62, .18, .055, .026), (1, .40, 1.15, .17, .050, .028), (-1, .40, .95, .20, .060, .030), (1, .60, 1.7, .22, .045, .022),
+                                       (1, .17, 1.05, .16, .050, .040), (-1, .17, 1.38, .13, .045, .036), (1, .40, 1.42, .14, .045, .038), (-1, .40, 1.20, .15, .050, .040), (1, .60, 1.42, .13, .040, .030), (-1, .60, 1.35, .14, .040, .032)):
         k, rows = edges.index(e), []
         for q in (0, .35, .7, 1):
             row = []
@@ -1083,6 +1088,71 @@ def cup_glaze(path, width=640, height=320, seed=8):
         sip = smoothstep(.075, .045, abs(t)) * smoothstep(.030 + .012 * streak, .012, v)
         c = mix(c, (96, 56, 30), .45 * sip)
         return mix(c, (64, 48, 40), specks.get((x, y), 0) * .7)
+    png(path, width, height, pixel)
+
+
+def butter_maps(folder, size=256):
+    """Cold butter, freshly cut: creamy, a little mottled, with the faint marks of the knife. Color and relief."""
+    rng, h = random.Random(12), array("f", bytes(4 * size * size))
+    wavy, soft, fine = layer(size, size, 5, 4, 1), layer(size, size, 9, 9, 2), layer(size, size, 70, 70, 3)
+    marks = [(rng.randrange(size), rng.uniform(1.2, 3.5), rng.uniform(.4, 1.3) * rng.choice((-1, 1))) for _ in range(26)]
+    line = [sum(up * max(0.0, 1 - abs((x - at + size / 2) % size - size / 2) / wide) for at, wide, up in marks) for x in range(size)]
+    def rows():
+        for y in range(size):
+            out = bytearray()
+            for x, (w, s, f) in enumerate(zip(next(wavy), next(soft), next(fine))):
+                mark = line[int(x + 9 * w + 16 * (y / size - .5) ** 2 * 4) % size] * clamp(.55 + .8 * s)
+                h[y * size + x] = 1.1 * mark + 1.6 * s + .22 * f
+                out += bytes(int(clamp(c, 0, 255)) for c in mix((246, 212, 142), (255, 233, 180), clamp(.5 + .32 * s + .10 * w + .10 * mark + .05 * f)))
+            yield out
+    rows_png(folder / "butter.png", size, size, rows())
+    jpeg(folder / "butter.png", 82)
+    bumps(folder / "butter-bumps.png", size, size, h, .10, .10, 80)
+
+
+def butter():
+    """A block with soft edges, two pats sliced off it that lean on each other, and what the knife left on the dish."""
+    m = Sheet()
+    def cut(size, at, rot, soft, seed):
+        half, ids = [s / 2 for s in size], {}
+        def point(p):
+            key = tuple(round(c, 5) for c in p)
+            if key not in ids:
+                inner = [clamp(c, soft - s, s - soft) for c, s in zip(p, half)]
+                out = add(inner, mul(unit(sub(p, inner)), soft))
+                out = tuple(c + .005 * noise(p[k] * 5, p[k - 1] * 6 + k, seed) for k, c in enumerate(out))
+                ids[key] = m.point(add(rotate(out, rot), at))
+            return ids[key]
+        for c in range(3):
+            u, v = (c + 1) % 3, (c + 2) % 3
+            ts = [[-half[k], soft - half[k], -.05 * half[k], half[k] - soft, half[k]] for k in (u, v)]
+            for g in (-1, 1):
+                for i in range(4):
+                    for j in range(4):
+                        ring = []
+                        for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))[::g]:
+                            p = [0, 0, 0]
+                            p[c], p[u], p[v] = g * half[c], ts[0][a], ts[1][b]
+                            across, along = (p[2], p[1]) if c == 0 else (p[0], p[2]) if c == 1 else (p[0], p[1])  # knife marks run up the sides
+                            ring.append((point(p), (.5 + across / .5 + seed * .13, .5 - along / .5)))
+                        m.poly([k for k, _ in ring], [w for _, w in ring])
+    cut((.40, .215, .25), (-.07, .1075, -.02), (0, 0, 0), .024, 1)
+    cut((.050, .205, .245), (.205, .101, -.015), (0, 3, 17), .014, 2)
+    cut((.050, .200, .240), (.285, .090, .000), (0, -5, 32), .014, 3)
+    smear = [[(-.02 + .24 * a + .05 * b * b + .012 * noise(a * 5, b * 3), .004 + .020 * (1 - b * b) * (1 - abs(2 * a - 1) ** 3) * (1 + .5 * noise(a * 7, b * 5, 2)) - .006 * (abs(b) == 1), .19 + .035 * a + .042 * b * (1 - .55 * a) + .010 * noise(a * 6, b, 4)) for a in (i / 7 for i in range(8))] for b in (-1, -.5, 0, .5, 1)]
+    m.rows(smear, lambda i, j, p: (j / 7, i / 16), flip=False)
+    return m
+
+
+def sheer_linen(path, width=512, height=48, folds=14):
+    """Thin linen in front of a bright garden. U = 1 is the open edge, where it fades. The rounded folds are light in front, and denser where the cloth turns away."""
+    def pixel(x, y):
+        u, v = (x + .5) / width, (y + .5) / height
+        c = .5 + .5 * cos(tau * (folds * u + .55 * noise(u * 9, v * .8, 3) + .16 * noise(u * 25, v * 1.2, 8)))
+        deep = .75 + .25 * noise(u * 11, v, 5)  # no two folds are equally deep
+        k = 1 - (1 - c) * .42 * deep
+        cover = (.36 + .22 * (1 - c) ** 1.4 * deep + .02 * noise(x * .9, y * .9, 2)) * smoothstep(1.0, .84, u + .012 * noise(v * 3, 1, 1))
+        return (252 * k, 246 * k, 231 * k, 255 * cover)
     png(path, width, height, pixel)
 
 

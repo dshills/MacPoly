@@ -126,12 +126,13 @@ class Body(Mesh):
 
 
 def glass_body():
-    """Slots: 0 the wide faces, 1 facets, 2 ground edges."""
+    """Slots: 0 the wide faces, 1 facets, 2 ground edges, 3 the bevel and the edges of the foot."""
     planes, facets, count = cut(body_planes(), .013)
     m = Body()
     for i, poly in facets:
         n = planes[i][0]
         slot = 2 if i >= count else (0 if abs(n[1]) < .2 else 1)
+        if slot and -.95 < n[1] < 0 and max(q[1] for q in poly) < .3: slot = 3
         m.face([m.point(q) for q in poly], slot)
     return m
 

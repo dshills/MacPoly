@@ -25,12 +25,13 @@ def build(s):
     sheen(folder / "sheen.png"); picture("Window in Glass", "sheen.png")
     vase_glass(folder / "vase.png", folder / "vase-glow.png"); picture("Vase Tint", "vase.png"); picture("Vase Glints", "vase-glow.png")
     steam(folder / "steam.png"); picture("Steam", "steam.png")
+    sheer_linen(folder / "curtain.png"); picture("Sheer Folds", "curtain.png")
     half = half_fig(1)
-    wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder)
+    wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder); butter_maps(folder)
     honey_look = honey_maps(folder, "honey", cloudiness=.22); label(folder / "label.png"); picture("Honey Label", "label.png")
     worn(folder / "plate-shine.png", 640, 5, .34, 130, 26); worn(folder / "cup-shine.png", 512, 6, .30, 50, 18)
     for name, file, kinds in (("Table Boards", "boards", "cbs"), ("Baked Dough", "crust", "cbs"), ("Fig Skin", "figskin", "cbs"), ("Fig Threads", "figflesh", "cbs"),
-                              ("Berry Bloom", "berry", "cs"), ("Swirled Honey", "honey", "cbs"), ("Petal Veins", "petals", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
+                              ("Berry Bloom", "berry", "cs"), ("Swirled Honey", "honey", "cbs"), ("Petal Veins", "petals", "cb"), ("Cut Butter", "butter", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
         for k in kinds: picture(name + {"c": "", "b": " Relief", "s": " Shine"}[k], file + {"c": "", "b": "-bumps", "s": "-shine"}[k] + ".jpg")
 
     # ---- Materials ------------------------------------------------------
@@ -61,7 +62,7 @@ def build(s):
     painted("Honeyed Wood", "Table Boards", (.66, .36, .12), .8, clearcoat=.7, clearcoatRoughness=.10)
     mat("Table Dust", (.050, .036, .025), 1.0)
 
-    mat("Butter", rough=.36, image=C, emissive=[.27, .135, .012])
+    mat("Butter", rough=.42, image="Cut Butter", bumps="Cut Butter Relief", emissive=[.25, .165, .060])
     mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
         extra={"normalScale": 1.3, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
     mat("Linen behind Honey", (.74, .70, .62), .9, doubleSided=True)
@@ -78,9 +79,10 @@ def build(s):
     mat("Honey", (.80, .47, .20, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .5}, **honey_look)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
     mat("Twine", (.50, .34, .17), .9)
-    mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
+    mat("Brushed Steel", rough=.27, metal=.72, image=C, emissive=[.045, .048, .052])
     mat("Painted Window", (.78, .70, .56), .5)
-    mat("Sheer Curtain", (.98, .96, .91, .50), .9, doubleSided=True, emissive=[.050, .046, .038], extra={"alphaMode": "blend"})
+    mat("Sheer Curtain", rough=.9, image="Sheer Folds", doubleSided=True, emissive=[.50, .47, .40], extra={"alphaMode": "blend"})
+    steps({"op": "material.texture", "materialID": "Sheer Curtain", "channel": "emissive", "imageID": "Sheer Folds"})  # the garden shines through
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
     steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
     mat("Steam", (.5, .5, .5), 1.0, image="Steam", emissive=[.26, .245, .22], doubleSided=True, extra={"alphaMode": "blend"})
@@ -91,29 +93,24 @@ def build(s):
         return name
 
     # ---- Table ----------------------------------------------------------
-    planks, dust, gaps, x0, x1, joint = Sheet(), Sheet(), [], -7.0, 7.4, -1.95
+    planks, dust, gaps, x0, x1 = Sheet(), Sheet(), [], -7.0, 7.4
     side = [(-.5, -.30), (-.5, -.075), (-.494, -.035), (-.480, -.012), (-.455, -.002), (-.25, .002), (0, .003)]
     side += [(-a, h) for a, h in side[-2::-1]]
-    def plank(tile, left, right, z, w, k, start, flip=False, ends=(0, 0)):
-        """ends: 1 for a sawn, worn end that shows."""
+    def plank(tile, left, right, z, w, k, start, flip=False):
         drop, tip, n = -.0008 * rng.randrange(0, 12), rng.uniform(-.004, .004), 17
         xs = [lerp(left, right, i / n) for i in range(n + 1)]
-        end = ((0, -.30), (.0, -.07), (.012, -.022), (.034, -.004))
-        falls = [0.0] * (n + 1)
-        if ends[0]: xs, falls = [left + x for x, _ in end] + xs[1:], [y for _, y in end] + falls[1:]
-        if ends[1]: xs, falls = xs[:-1] + [right - x for x, _ in end[::-1]], falls[:-1] + [y for _, y in end[::-1]]
         rows = []
         for a, h in side:
             chip = .016 * max(0.0, noise(a * 9, k, 3)) if abs(a) > .47 else 0
-            rows.append([(x, min(h, 0) + min(0, f) + drop + tip * a + (.0035 * noise(x * .9, a * 3, k) - chip * max(0.0, noise(x * 2.7, k, a)) if h > -.2 else 0),
-                          z - w / 2 - a * (w - .024) + (.008 * noise(x * 1.3, k, 5 + (a > 0)) if abs(a) > .4 else 0)) for x, f in zip(xs, falls)])
+            rows.append([(x, min(h, 0) + drop + tip * a + (.0035 * noise(x * .9, a * 3, k) - chip * max(0.0, noise(x * 2.7, k, a)) if h > -.2 else 0),
+                          z - w / 2 - a * (w - .024) + (.008 * noise(x * 1.3, k, 5 + (a > 0)) if abs(a) > .4 else 0)) for x in xs])
         planks.rows(rows, lambda i, j, p: board_uv(tile, p[0] - start, .5 - side[i][0] if flip else .5 + side[i][0]))
     z = 4.1
     for k, tile in enumerate((0, 1, 2, 3, 4, 0, 1, 2, 3)):
         w = rng.uniform(.92, 1.20)
-        if z > 1.55 > z - w:
-            plank(4, x0, joint - .008, z, w, k, 1.3, ends=(0, 1))
-            plank(2, joint + .008, x1, z, w, k + 20, joint + .008, ends=(1, 0))
+        if k == 2:
+            rng.randrange(0, 12), rng.uniform(0, 1)  # keeps the other boards as they are
+            plank(4, x0, x1, z, w, k, 1.3)
         else:
             start = rng.uniform(0, 7)
             plank((tile + (3 if tile == 2 else 0)) % 5, x0, x1, z, w, k, -1.60 - .5 * BOARD_LONG if k == 3 else start, k % 2 > 0)  # the third one has the mark of the cup, beside the cup
@@ -243,7 +240,7 @@ def build(s):
     # A low foot lifts the dish, so that the butter shows above the croissant.
     dish = [(0, 0), (.21, 0), (.225, .012), (.20, .035), (.125, .09), (.105, .17), (.13, .235), (.26, .262), (.37, .285), (.425, .325), (.418, .338), (.36, .305), (.26, .290), (0, .286)]
     put("Butter Dish", turned(dish, 36, lambda i, j, p: (.5 + p[0] / 1.07, .5 + p[2] / 1.07), pot_wobble(.012, 6)), "Speckled Stoneware", (bx, .020, bz), smooth=1)
-    put("Butter", butter(), "Butter", (bx - .03, .308, bz), (0, 16, 0))
+    put("Butter", butter(), "Butter", (bx - .03, .308, bz), (0, 16, 0), smooth=1)
 
     # ---- Figs and blueberries --------------------------------------------------
     put("Half Fig", half, ["Fig Skin", "Fig Flesh"], fig1, turn1)
@@ -262,7 +259,7 @@ def build(s):
         else: s.place("Blueberry", at, turn, size)
 
     # ---- Knife ------------------------------------------------------------
-    knife(put)
+    knife(put, (-2.11, .008, 1.48), (0, 33, 0))
 
     # ---- Flowers -----------------------------------------------------------
     flowers(s, put, steps, (-.72, -1.72))
@@ -278,14 +275,11 @@ def build(s):
     for x, w in ((-4.1, 10.6), (7.3, 10.6)):
         for y, h in ((-9, .8), (-1.9, .3), (3.0, .3), (12.6, .8)): bar(x, y, -15, w, h, .42)
     put("Window Frame", wood, "Painted Window")
-    for name, left, right, phase in (("Left Curtain", -11.5, -3.3, 0), ("Right Curtain", 5.4, 13.5, 4)):
-        veil, n = Sheet(), 66
-        rows = []
-        for i in range(5):
-            y = lerp(-9, 11, i / 4)
-            rows.append([(lerp(left, right, j / n) + .05 * sin(j * 1.2 + phase + y * .12), y,
-                          -13.4 + (.24 + .10 * noise(j * .14, phase)) * sin(j * .85 + phase + .5 * noise(j * .2, y * .12)) + .10 * noise(j * .3, y * .3, phase)) for j in range(n + 1)])
-        veil.rows(rows, lambda i, j, p: (j / n, i / 4))
+    for name, wall, edge, phase in (("Left Curtain", -11.5, -2.95, 0), ("Right Curtain", 13.5, 4.75, 4)):
+        # Shallow folds: deep ones shade each other in the low sun, with hard borders. The picture does the rest.
+        veil, n = Sheet(), 54
+        rows = [[(lerp(wall, edge, j / n), y, -13.4 + .055 * sin(j * 1.63 + phase + .6 * noise(j * .2, y * .12)) + .05 * noise(j * .3, y * .3, phase)) for j in range(n + 1)] for y in (-9, 1, 11)]
+        veil.rows(rows, lambda i, j, p: (j / n, i / 2), flip=wall > 0)
         put(name, veil, "Sheer Curtain", smooth=1)
     view = Sheet()
     view.rows([[(-16, 10, -34), (17, 10, -34)], [(-16, -12, -34), (17, -12, -34)]], lambda i, j, p: (j, i), flip=True)
@@ -305,50 +299,19 @@ def build(s):
     s.bounces, s.spp = 10, 300
 
 
-def butter():
-    """A block with clean cut edges. Two pats are sliced off: one leans on the block, one lies in front."""
-    m = Sheet()
-    def cut(size, at, rot, k, soft=.010):
-        half = [q / 2 for q in size]
-        def corner(signs, axis): return add(rotate(tuple(g * (h - (0 if c == axis else soft)) for c, (g, h) in enumerate(zip(signs, half))), rot), at)
-        def face(corners, out, shade):
-            ids = [m.point(p) for p in corners]
-            if dot(m.normal(ids), rotate(out, rot)) < 0: ids.reverse()
-            m.poly(ids, [tone("butter", shade)] * len(ids), smooth=False)
-        def axes(c, g): return tuple(g if q == c else 0 for q in range(3))
-        for c in range(3):
-            u, v = [q for q in range(3) if q != c]
-            for g in (-1, 1):
-                ring = []
-                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                    s = [0, 0, 0]; s[c], s[u], s[v] = g, a, b
-                    ring.append(corner(s, c))
-                face(ring, axes(c, g), k + (.18 if c == 1 else 0))
-                for h in (-1, 1):  # the edge along c, between the sides u and v
-                    ends = []
-                    for e, ax in ((-1, u), (-1, v), (1, v), (1, u)):
-                        s = [0, 0, 0]; s[c], s[u], s[v] = e, g, h
-                        ends.append(corner(s, ax))
-                    face(ends, add(axes(u, g), axes(v, h)), k + .35)
-        for s in ((a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)):
-            face([corner(s, c) for c in range(3)], s, k + .35)
-    cut((.40, .215, .25), (-.07, .1075, -.02), (0, 0, 0), .42)
-    cut((.050, .205, .245), (.205, .100, -.015), (0, 3, 17), .55)
-    cut((.050, .205, .245), (.285, .092, .000), (0, -5, 32), .50)
-    return m
-
-
-def knife(put):
-    blade = Sheet()
-    rows = []
+def knife(put, at, turn):
+    """A table knife. The round handle lies on the boards, and the blade slopes down to its tip."""
+    blade, rows = Sheet(), []
     for i in range(15):
         t = i / 14
-        half = .034 + .050 * smoothstep(.06, .55, t) * (1 - .92 * smoothstep(.84, 1, t))
-        bend = .020 * sin(pi * t)
-        rows.append([(t * 1.05, y + bend, z + .018 * smoothstep(.2, 1, t)) for y, z in ((.009, -half), (.011, -half * .4), (.010, half * .5), (.0055, half), (.0015, half * .5), (0, -half * .4), (.0015, -half))])
-    blade.rows([[mix(rows[0][0], rows[0][3], .5)] * 7] + rows + [[mix(rows[-1][0], rows[-1][3], .5)] * 7], lambda i, j, p: (0, 0), True, flip=True)
-    grip = pipe([(-.92, .03, 0), (-.88, .03, 0), (-.7, .032, 0), (-.45, .03, 0), (-.2, .028, 0), (-.03, .022, 0), (.02, .018, 0)], lambda t: .050 - .018 * smoothstep(.25, .9, t) - .020 * smoothstep(.06, 0, t), 12, lambda t, k: board_uv(1, 1 + 1.05 * t, .12 + .55 * abs(2 * k - 1)), squash=.62, up=(0, 1, 0))
-    at, turn = (-1.86, .012, 1.22), (0, 16, 0)
+        half = .036 + .058 * smoothstep(.06, .55, t) * (1 - .92 * smoothstep(.84, 1, t))
+        lie = .046 * (1 - smoothstep(0, 1, t)) + .003
+        # The back edge lies lower, so that the flat of the blade mirrors the bright garden and not the dark above it.
+        rows.append([(t * 1.05, y + lie, z + .018 * smoothstep(.2, 1, t)) for y, z in ((.004, -half), (.010, -half * .4), (.015, half * .5), (.0065, half), (.0015, half * .5), (0, -half * .4), (.0010, -half))])
+    shades = (.45, .70, .98, .80, .2, .2, .3)
+    blade.rows([[mix(rows[0][0], rows[0][3], .5)] * 7] + rows + [[mix(rows[-1][0], rows[-1][3], .5)] * 7], lambda i, j, p: tone("steel", shades[j % 7]), True, flip=True)
+    grip = pipe([(-.95, .050, 0), (-.91, .050, 0), (-.72, .052, 0), (-.45, .051, 0), (-.2, .049, 0), (-.03, .049, 0), (.03, .050, 0)], lambda t: .066 - .016 * smoothstep(.25, .9, t) - .022 * smoothstep(.06, 0, t), 12,
+                lambda t, k: board_uv(1, 1 + 1.05 * t, .12 + .55 * abs(2 * k - 1)), squash=.70, up=(0, 1, 0))
     put("Knife Blade", blade, "Brushed Steel", at, turn, smooth=1)
     put("Knife Handle", grip, "Dark Handle", at, turn, smooth=1)
 
