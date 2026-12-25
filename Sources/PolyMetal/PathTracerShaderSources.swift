@@ -645,7 +645,7 @@ inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
         clear = 0.8f * smoothstep(0.22f, 0.52f, way.y);
     } else if (sky == 5u) {
         // Not in front of the giant moon.
-        clear = smoothstep(0.02f, 0.3f, way.y) * smoothstep(0.988f, 0.985f, dot(way, float3(-0.24f, 0.34f, -0.91f) / 1.0007f));
+        clear = smoothstep(0.02f, 0.3f, way.y) * (1.0f - smoothstep(0.985f, 0.988f, dot(way, float3(-0.24f, 0.34f, -0.91f) / 1.0007f)));
     }
     if (clear <= 0.0f) return float3(0.0f);
     float3 size = abs(way);
@@ -669,7 +669,7 @@ inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
     float3 color = warmth < 0.5f ? mix(float3(0.62f, 0.76f, 1.0f), float3(1.0f), warmth * 2.0f)
                                  : mix(float3(1.0f), float3(1.0f, 0.78f, 0.52f), warmth * 2.0f - 1.0f);
     // The glow ends before the cell does, also in very small pictures.
-    return color * (light * clear * smoothstep(0.0043f, 0.0030f, away));
+    return color * (light * clear * (1.0f - smoothstep(0.0030f, 0.0043f, away)));
 }
 // ---- End of night stars ----
 
