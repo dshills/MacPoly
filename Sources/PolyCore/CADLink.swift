@@ -98,7 +98,67 @@ public struct CADLink: Codable, Equatable, Sendable {
             return xyz
         }
 
-        fileprivate func mesh(_ amount: CADOffset) throws -> MeshHandle {
+        // CAD exporters split vertices at face boundaries. Share shading across
+        // coincident samples without welding the fixed, reviewable vertex order.
+        // Angle weights avoid giving extra influence to a fan of tiny triangles.
+        static func cornerNormals(_ points: [SIMD3<Double>], _ indices: [Int]) -> [SIMD3<Float>]? {
+            typealias V = SIMD3<Double>
+            guard indices.count >= 6 else { return nil }
+            var buckets = [V: Int]()
+            var heads = [Int](repeating: -1, count: points.count)
+            var next = [Int](repeating: -1, count: indices.count)
+            var vertex = [Int]()
+            vertex.reserveCapacity(points.count)
+            for (i, p) in points.enumerated() {
+                let key = (p * 1e9).rounded(.toNearestOrEven)
+                let first = buckets[key] ?? i
+                buckets[key] = first
+                vertex.append(first)
+            }
+            var faces = [V]()
+            faces.reserveCapacity(indices.count / 3)
+            var angles = [Double]()
+            angles.reserveCapacity(indices.count)
+            for start in stride(from: 0, to: indices.count, by: 3) {
+                let a = points[indices[start]], b = points[indices[start+1]], c = points[indices[start+2]]
+                let cross = simd_cross(b-a, c-a)
+                let area = simd_length(cross)
+                guard area.isFinite, area > 1e-20 else { return nil }
+                faces.append(cross / area)
+                let alpha = atan2(area, simd_dot(b-a,c-a))
+                let beta = atan2(area, simd_dot(a-b,c-b))
+                angles.append(alpha)
+                angles.append(beta)
+                angles.append(max(0, .pi-alpha-beta))
+                for corner in start..<(start+3) {
+                    let v = vertex[indices[corner]]
+                    next[corner] = heads[v]
+                    heads[v] = corner
+                }
+            }
+            var result = [SIMD3<Float>]()
+            result.reserveCapacity(indices.count)
+            var curved = false
+            for (corner, index) in indices.enumerated() {
+                let normal = faces[corner/3]
+                var sum = V.zero
+                var other = heads[vertex[index]]
+                // Bound work even for a single vertex common to thousands of faces.
+                var remaining = 96
+                while other >= 0 && remaining > 0 {
+                    let n = faces[other/3]
+                    if simd_dot(n,normal) > 0.87 { sum += n * angles[other] }
+                    other = next[other]
+                    remaining -= 1
+                }
+                let smooth = other < 0 && simd_length_squared(sum) > 1e-20 ? simd_normalize(sum) : normal
+                if simd_dot(smooth,normal) < 0.99999999 { curved = true }
+                result.append(SIMD3<Float>(smooth))
+            }
+            return curved ? result : nil
+        }
+
+        fileprivate func mesh(_ amount: CADOffset, smooth: Bool) throws -> MeshHandle {
             let xyz = try coordinates(amount)
             var vertices = [SIMD3<Double>]()
             vertices.reserveCapacity(xyz.count / 3)
@@ -107,7 +167,8 @@ public struct CADLink: Codable, Equatable, Sendable {
             }
             let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: vertices,
                 faceCornerCounts: Array(repeating: 3, count: indices.count / 3),
-                faceVertexIndices: indices.map { UInt32($0) }).get().mesh
+                faceVertexIndices: indices.map { UInt32($0) },
+                cornerNormals: smooth ? Self.cornerNormals(vertices, indices) : nil).get().mesh
             guard mesh.vertexCount == vertices.count, mesh.faceCount == indices.count / 3 else {
                 throw invalidCAD("Geometry changed during import of \(name).")
             }
@@ -243,6 +304,8 @@ private enum CADOffset: Codable, Sendable, Equatable {
 public struct CADBinding: Codable, Sendable, Equatable {
     public let link: CADLink
     fileprivate var amounts: [String:CADOffset]
+    // Older projects keep their original flat mesh hashes on open and refresh.
+    fileprivate var smoothNormals: Bool? = nil
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -342,7 +405,7 @@ public extension DocumentSnapshot {
         let part = try cadPart(id)
         try part.check(offset)
         var next = self
-        next.meshes[part.meshID] = try part.mesh(offset)
+        next.meshes[part.meshID] = try part.mesh(offset, smooth: cadBinding?.smoothNormals == true)
         next.cadBinding?.amounts[id.uuidString] = offset == .zero ? nil : offset
         return .applyLibrary(LibraryTransition(before: self, after: next, label: "Sculpt MacCad Region"))
     }
@@ -382,6 +445,7 @@ public extension DocumentSnapshot {
             next.materials[part.materialID] = nil
         }
         next.objectOrder.removeAll { prior[$0.rawValue] != nil && !incoming.contains($0.rawValue) }
+        let smooth = cadBinding == nil ? true : cadBinding?.smoothNormals
         let offsets = accepted ? [:] : (cadBinding?.amounts ?? [:])
         for part in link.parts {
             let old = prior[part.id]
@@ -405,7 +469,7 @@ public extension DocumentSnapshot {
             next.objects[part.objectID]?.name = part.name
             next.meshNames[part.meshID] = part.name
             if amount != cadBinding?.offset(part.id) || old?.positions != part.positions || old?.indices != part.indices || old?.sculpt != part.sculpt {
-                next.meshes[part.meshID] = try part.mesh(amount)
+                next.meshes[part.meshID] = try part.mesh(amount, smooth: smooth == true)
             }
             var material = next.materials[part.materialID] ?? MaterialResource(id: part.materialID, name: part.name)
             var finish = part.finish
@@ -419,7 +483,7 @@ public extension DocumentSnapshot {
             finish.apply(to: &material)
             next.materials[part.materialID] = material
         }
-        next.cadBinding = CADBinding(link: link, amounts: offsets)
+        next.cadBinding = CADBinding(link: link, amounts: offsets, smoothNormals: smooth)
         next.clips[link.clipID] = motion
         if motion != nil || next.renderSettings.activeClipID == link.clipID {
             next.renderSettings.activeClipID = motion?.id
@@ -456,7 +520,7 @@ public extension DocumentSnapshot {
             let data = objects[part.objectID]?.kind.meshData
             guard data == MeshObjectData(meshID: part.meshID, materialSlots: [part.materialID]),
                   let mesh = meshes[part.meshID],
-                  try part.mesh(binding.offset(part.id)).contentHashHex == mesh.contentHashHex else {
+                  try part.mesh(binding.offset(part.id), smooth: binding.smoothNormals == true).contentHashHex == mesh.contentHashHex else {
                 throw invalidCAD("Geometry of \(part.name) no longer matches the linked revision.")
             }
         }

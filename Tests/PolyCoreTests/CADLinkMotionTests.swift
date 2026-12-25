@@ -154,3 +154,23 @@ extension CADLinkMotionTests {
         XCTAssertEqual(try approved.cadSculptAmount(id: id), 0)
     }
 }
+
+extension CADLinkMotionTests {
+    func testCornerNormalsJoinSplitSeamsAndRespectMachinedEdges() throws {
+        // Each triangle has its own vertex indices. Two span a shallow curve,
+        // and one forms a sharp return along the same edge.
+        let points: [SIMD3<Double>] = [
+            [0,0,0], [1,0,0], [0,1,0],
+            [0,0,0], [0,-1,0.2], [1,0,0],
+            [0,0,0], [0,0,1], [1,0,0]
+        ]
+        let normals = try XCTUnwrap(CADLink.Part.cornerNormals(points, Array(0..<points.count)))
+        XCTAssertEqual(normals[0], normals[3])
+        XCTAssertEqual(normals[1], normals[5])
+        XCTAssertGreaterThan(normals[0].y, 0.05)
+        XCTAssertEqual(normals[6], [0,1,0])
+        XCTAssertTrue(normals.allSatisfy { abs(simd_length($0) - 1) < 1e-6 })
+        XCTAssertNil(CADLink.Part.cornerNormals(points, [0,1,2,6,7,8]))
+        XCTAssertNil(CADLink.Part.cornerNormals(points, [0,1,2,0,0,2]))
+    }
+}

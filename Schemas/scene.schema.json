@@ -28,6 +28,7 @@
       "type": "object", "additionalProperties": false, "required": ["link", "amounts"],
       "properties": {
         "link": { "$ref": "#/$defs/cadLink" },
+        "smoothNormals": { "type": "boolean" },
         "amounts": {
           "type": "object", "maxProperties": 4096,
           "propertyNames": { "$ref": "#/$defs/uuid" },
