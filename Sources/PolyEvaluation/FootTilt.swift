@@ -94,17 +94,49 @@ public enum FootTilt {
         let feet = feet(reachingFor: object, in: scene)
         guard let first = feet.first else { return (rule, []) }
         var rule = rule
-        rule.leans = true
+        let way = rule.way
+        (rule.way, rule.leans) = (.rest, true)
         if let sole = sole(of: first.goal, on: first.rig, in: scene) {
             let shown = try BoneAttachmentMotion.Shown(scene, moment)
             // A control with a shape of its own is measured from that, although the leg reaches for its pivot.
             let below = try Underside.of(object, in: scene, world: shown.world(object), seconds: 0)?.depth(shown.world(object)) ?? 0
             rule.gap = sole.height - below
-            // The keys of a walk hold the goal at the ankle already. Riding counts from there, or the ankle would be added twice.
-            if ground != nil { rule.level = sole.floor + rule.gap } else if rule.way == .ride { rule.gap = 0 }
             rule.width = max(0.01, sole.length)
         }
+        let resting = rule
+        rule.way = way
+        rule = try keepingHeight(rule, on: ground, after: resting, on: ground, object, in: scene, at: moment)
         return (rule, try feet.map { Leg(rig: $0.rig, goal: try tilting($0.goal, of: $0.rig, in: scene, at: moment)) })
+    }
+
+    /// Another way to stay on the ground, or a level floor instead of an object, leaves a standing foot as high as it was above what it stands on.
+    /// The keys of a walk hold the goal at the ankle already, so riding must not add the ankle again, however the rule came to ride.
+    /// Other objects, and rules that keep both, stay as they are.
+    public static func keepingHeight(_ next: SurfaceRule, on ground: ObjectID?, after old: SurfaceRule, on former: ObjectID?, _ object: ObjectID,
+                                     in scene: DocumentSnapshot, at moment: Moment) throws -> SurfaceRule {
+        let rides = next.way == .ride, rode = old.way == .ride
+        guard rides != rode || (ground == nil) != (former == nil), let foot = feet(reachingFor: object, in: scene).first,
+              let sole = sole(of: foot.goal, on: foot.rig, in: scene) else { return next }
+        let world = try BoneAttachmentMotion.Shown(scene, moment).world(object)
+        let low = try Underside.of(object, in: scene, world: world, seconds: 0)?.depth(world) ?? 0
+        // The goal of a standing foot in its keys, and its height above the ground with the former rule.
+        let home = sole.floor + sole.height, height = rode ? old.gap + home - old.level : old.gap + low
+        var result = next
+        // For an object, the level is what riding counts from. Without one, it is the floor itself.
+        if ground == nil, former != nil { result.level = 0 }
+        result.gap = height - low
+        if rides {
+            if ground == nil { result.gap = height - home + result.level } else { result.level = home - low }
+        }
+        return result
+    }
+
+    /// The same for a whole constraint, after a person or an agent chose another way or another ground.
+    public static func keepingHeight(_ next: ObjectConstraint, after old: ObjectConstraint, _ object: ObjectID, in scene: DocumentSnapshot, at moment: Moment) throws -> ObjectConstraint {
+        guard case .rule(.surface(let rule, let ground)) = next.kind, case .rule(.surface(let known, let former)) = old.kind else { return next }
+        var result = next
+        result.kind = .rule(.surface(try keepingHeight(rule, on: ground, after: known, on: former, object, in: scene, at: moment), on: ground))
+        return result
     }
 }
 

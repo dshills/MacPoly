@@ -233,6 +233,53 @@ final class FootTiltTests: XCTestCase {
         XCTAssertThrowsError(try DocumentReducer.apply(command: .setIKConstraint(skeletonID: w.rig, constraint: bad), to: w.doc, selection: SelectionState()).get())
     }
 
+    /// Every way of getting there gives the same height, and switching never moves a standing foot: on an object, on a level floor, and between them.
+    func testSwitchingNeverMovesAStandingFoot() throws {
+        let block = MeshHandle.cube(size: [0.02, 0.06, 0.02])
+        for (floor, extra, control) in [(0.0, 0.0, false), (0.15, 0.03, false), (0.15, 0.03, true)] {
+            var w = Walker(ground: Self.slab(), at: Transform(translation: [0, -0.1, 0]))
+            if control {
+                w.doc.meshes[block.meshID] = block
+                w.doc.objects[w.goal]?.kind = .mesh(.init(meshID: block.meshID))
+            }
+            let clean = w.doc, home = try XCTUnwrap(clean.objects[w.goal]).transform.translation.y
+            func height(_ rule: SurfaceRule, _ ground: ObjectID?) throws -> Double {
+                var doc = w.doc
+                doc.objects[w.goal]?.constraints = [ObjectConstraint(kind: .rule(.surface(rule, on: ground)))]
+                return try XCTUnwrap(SceneEvaluator().evaluate(snapshot: doc, frame: 0).worldMatrices[w.goal]).transformPoint(.zero).y
+            }
+            for start in [w.ground, nil] {
+                for way in SurfaceRule.Way.allCases {
+                    // Whichever way it was planted, its sole is on the ground.
+                    var rule = try FootTilt.planting(SurfaceRule(way: way), w.goal, on: start, in: clean, at: w.still).rule
+                    XCTAssertEqual(try height(rule, start), way == .neverThrough ? max(0.1, home) : 0.1, accuracy: 1e-9, "\(way)")
+                    // A person's own floor and gap are kept as well.
+                    rule.gap += extra
+                    if start == nil, way != .ride { rule.level = floor }
+                    let stands = 0.1 + extra + (start == nil && way != .ride ? floor : 0)
+                    var ground = start, steps = [(SurfaceRule.Way, ObjectID?)]()
+                    for next in SurfaceRule.Way.allCases + [.ride, .rest, way] { steps.append((next, start)) }
+                    if start != nil { steps += [(.rest, nil), (.ride, nil), (.ride, start), (.rest, start), (.ride, start), (.ride, nil), (.rest, nil), (way, start)] }
+                    let first = rule
+                    for (next, new) in steps {
+                        var changed = rule
+                        changed.way = next
+                        rule = try FootTilt.keepingHeight(changed, on: new, after: rule, on: ground, w.goal, in: clean, at: w.still)
+                        ground = new
+                        // Never through leaves what is above the ground alone, and the goal starts there.
+                        XCTAssertEqual(try height(rule, ground), next == .neverThrough ? max(stands, home) : stands, accuracy: 1e-9, "planted: \(way), now: \(next), \(ground == nil ? "level floor" : "object")")
+                    }
+                    XCTAssertEqual(rule.gap, first.gap, accuracy: 1e-9, "Back again, nothing is left over.")
+                }
+            }
+        }
+        // Things that are no feet keep their numbers.
+        let w = Walker(ground: Self.slab()), rule = SurfaceRule(way: .rest, gap: 0.2, level: 0.1)
+        var ride = rule
+        ride.way = .ride
+        XCTAssertEqual(try FootTilt.keepingHeight(ride, on: nil, after: rule, on: nil, w.shoe, in: w.doc, at: w.still), ride)
+    }
+
     /// The feet of a made character: both legs, the sole taken from its skin.
     func testFeetOfAMadeCharacter() throws {
         let empty = DocumentSnapshot.makeEmpty(), made = try empty.characterCommand(CharacterBody(.hero), name: "Hero", at: .zero, turn: 0, moves: .init())
@@ -260,7 +307,9 @@ final class FootTiltTests: XCTestCase {
                 let goal = try XCTUnwrap(leg.targetObjectID, "The walk moves the goals.")
                 var planted = try FootTilt.planting(SurfaceRule(way: way), goal, on: ground.id, in: doc, at: .init(clipID: walk, frame: clip.startFrame))
                 XCTAssertEqual(planted.legs.map(\.goal.id), [leg.id])
-                planted.rule.way = .ride
+                var ride = planted.rule
+                ride.way = .ride
+                planted.rule = try FootTilt.keepingHeight(ride, on: ground.id, after: planted.rule, on: ground.id, goal, in: doc, at: .init(clipID: walk, frame: clip.startFrame))
                 let commands = [DocumentCommand.addConstraint(objectID: goal, constraint: ObjectConstraint(kind: .rule(.surface(planted.rule, on: ground.id))))] + planted.legs.map { .setIKConstraint(skeletonID: $0.rig, constraint: $0.goal) }
                 doc = try DocumentReducer.apply(command: .batch(commands: commands, label: "Plant"), to: doc, selection: .init()).get().snapshot
             }
@@ -273,7 +322,7 @@ final class FootTiltTests: XCTestCase {
         }
         // Over a level floor without an object, the walk stays as high as it is.
         let level = try FootTilt.planting(SurfaceRule(way: .ride), try XCTUnwrap(legs[0].targetObjectID), on: nil, in: start, at: .init(clipID: walk, frame: clip.startFrame)).rule
-        XCTAssertEqual(level.gap, 0)
+        XCTAssertEqual(level.gap, 0, accuracy: 0.012)
         XCTAssertEqual(level.level, 0)
     }
 

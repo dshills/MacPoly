@@ -147,6 +147,20 @@ final class ObjectRuleToolTests: XCTestCase {
         let undone = await host.readSnapshot()
         XCTAssertEqual(undone.semanticHash(), before.semanticHash(), "The rule and the tilt are one step.")
 
+        // Riding from the start or switched to it later is the same.
+        for target in ["Slope", nil] {
+            var place = rule
+            if target == nil { place["target"] = nil }
+            let rides = try await call(registry, place.merging(["way": .string("ride")]) { $1 })
+            _ = try await host.undo()
+            let rests = try await call(registry, place)
+            let switched = try await call(registry, ["object": .string("Foot Goal"), "rule": .string("stayOnSurface"), "constraintID": try XCTUnwrap(rests["constraintID"]), "way": .string("ride")])
+            for key in ["gap", "level"] { XCTAssertEqual(try XCTUnwrap(switched[key]?.doubleValue), try XCTUnwrap(rides[key]?.doubleValue), accuracy: 1e-9, key) }
+            XCTAssertNotEqual(switched["gap"]?.doubleValue == rests["gap"]?.doubleValue, switched["level"]?.doubleValue == rests["level"]?.doubleValue, "One of them had to follow.")
+            _ = try await host.undo()
+            _ = try await host.undo()
+        }
+
         let level = try await call(registry, rule.merging(["leans": .bool(false)]) { $1 })
         XCTAssertEqual(level["leans"]?.boolValue, false)
         XCTAssertEqual(level["gap"]?.doubleValue, 0)

@@ -196,7 +196,7 @@ final class BoneAttachTool {
                 changed.kind = .rule(.mix(members + [try ObjectRuleSetup.member(leader, of: owner, rule: rule.id, in: editor.snapshot, at: moment)]))
             // The positions of the former one say nothing about this one.
             case (.follow, .rule(.move)): changed = try ObjectRuleSetup.starting(changed, of: owner, in: editor.snapshot, at: moment)
-            default: break
+            default: changed = try FootTilt.keepingHeight(changed, after: rule, owner, in: editor.snapshot, at: moment)
             }
             guard editor.commit(.updateConstraint(objectID: owner, constraint: changed)) else { return }
             cancel(editor: editor)

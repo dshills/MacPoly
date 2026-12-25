@@ -85,6 +85,30 @@ extension InterfacePicture {
         panel.reflectScrolledClipView(panel.contentView)
     }
 
+    /// A character with both feet on a slope, planted as in the panel, and the cards of its legs.
+    private static func footTilt(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Skeleton and Skin")
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        let made = try state.snapshot.characterCommand(CharacterBody(.hero), name: "Hero", at: .zero, turn: 50, moves: .init(moves: []))
+        try expect(state.commit(made.command), "a character")
+        let slab = MeshHandle.cube(size: [1.6, 0.1, 1.6]), turn = Quatd.fromEulerXYZDegrees([-9, 0, 9])
+        let ground = SceneObject(name: "Slope", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: [0, -0.02, 0], rotation: turn), kind: .mesh(.init(meshID: slab.meshID, materialSlots: [nil])))
+        try expect(state.commit(.addObject(object: ground, mesh: slab)), "a slope")
+        guard let rig = state.snapshot.skeletons[made.skeletonID] else { throw CheckFailure(description: "No armature") }
+        let goals = Set(rig.ikConstraints.compactMap(\.targetObjectID)).filter { !FootTilt.feet(reachingFor: $0, in: state.snapshot).isEmpty }.sorted()
+        try expect(goals.count == 2, "two feet")
+        for goal in goals {
+            state.boneAttach.add(.stayOnSurface, to: goal, editor: state)
+            state.boneAttach.choose(ground.id, editor: state)
+        }
+        try expect(state.snapshot.skeletons[rig.id]?.ikConstraints.filter { $0.flatTurn != nil }.count == 2, "both feet tilt")
+        _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == rig.id }.map(\.id)))
+        state.frameSelection()
+        try await showCard(controller)
+    }
+
     static var objectRules: [InterfacePicture] {
         [InterfacePicture("object-rule-check", size: NSSize(width: 1280, height: 800), prepare: objectRuleCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
             [NSSize(width: 1024, height: 700), NSSize(width: 1680, height: 1050)].flatMap { size -> [InterfacePicture] in
@@ -99,6 +123,7 @@ extension InterfacePicture {
                     }
                 }
                 return [
+                    InterfacePicture("foot-tilt" + end, size: size, appearance: look, settle: 1500, prepare: footTilt),
                     InterfacePicture("object-rule-pick" + end, size: size, appearance: look) { controller in
                         let shop = try workshop(controller)
                         shop.state.boneAttach.add(.keepDistance, to: shop.piston, editor: shop.state)

@@ -1437,7 +1437,7 @@ class Tools:
         largest: limitScale: largest scale [x, y, z].
         leans: stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
         length: keepDistance: meters between the two origins. Default the distance at 'frame'.
-        level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle for the goal of a foot.
+        level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
         members: followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
         result: moveInStepWith: what the object does in answer.
         rule: The kind of rule. Required for a new one.
