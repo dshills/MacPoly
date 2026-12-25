@@ -1324,7 +1324,7 @@ type CharacterDressResult struct {
 	Triangles int              `json:"triangles"`
 }
 
-// CharacterDress: Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+// CharacterDress: Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
 func (s *Scene) CharacterDress(fields CharacterDressFields) (CharacterDressResult, error) {
 	var result CharacterDressResult
 	err := s.Command("character.dress", fields, &result)

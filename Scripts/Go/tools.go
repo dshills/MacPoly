@@ -1802,17 +1802,17 @@ type CharacterDressTool struct {
 	Character string `json:"character"`
 	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
 	Color *string `json:"color,omitempty"`
-	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
 	Length *float64 `json:"length,omitempty"`
 	// 0 close to the body to 1 wide.
 	Looseness *float64 `json:"looseness,omitempty"`
-	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
 	Outfit *string `json:"outfit,omitempty"`
 	// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
 	Pieces []string `json:"pieces,omitempty"`
 	// True takes off everything that is not named here. Default false.
 	Replace *bool `json:"replace,omitempty"`
-	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
 	Sleeves *float64 `json:"sleeves,omitempty"`
 	// Pieces to take off.
 	TakeOff []string `json:"takeOff,omitempty"`

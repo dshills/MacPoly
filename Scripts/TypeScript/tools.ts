@@ -1233,20 +1233,20 @@ export interface CharacterDressTool {
   readonly character: string;
   /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
   readonly color?: string;
-  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */
   readonly length?: number;
   /** 0 close to the body to 1 wide. */
   readonly looseness?: number;
-  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. */
+  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. */
   readonly outfit?: "everyday" | "explorer" | "rider" | "winter";
   /** Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
-  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** True takes off everything that is not named here. Default false. */
   readonly replace?: boolean;
-  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands. */
   readonly sleeves?: number;
   /** Pieces to take off. */
-  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** A limit for all clothes together. If it is too small, the reply names the smallest that works. */
   readonly triangles?: number;
   /** The color of collars, cuffs, soles and hat bands. */

@@ -2134,17 +2134,17 @@ pub struct CharacterDressTool<'a> {
     pub character: &'a str,
     /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
     pub color: Option<&'a str>,
-    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
     pub length: Option<f64>,
     /// 0 close to the body to 1 wide.
     pub looseness: Option<f64>,
-    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
     pub outfit: Option<&'a str>,
     /// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
     pub pieces: Option<&'a [&'a str]>,
     /// True takes off everything that is not named here. Default false.
     pub replace: Option<bool>,
-    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
     pub sleeves: Option<f64>,
     /// Pieces to take off.
     pub take_off: Option<&'a [&'a str]>,

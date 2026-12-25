@@ -1465,7 +1465,7 @@ typedef struct {
     const mp_json *pieces;
     long triangles;
 } mp_character_dress_result;
-/* Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+/* Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
 mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_dress_fields fields);
 
 typedef struct {
