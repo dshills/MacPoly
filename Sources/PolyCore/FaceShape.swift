@@ -108,8 +108,9 @@ extension DetailedBody {
                       low: go(.eyeHeight, 0.014, 0.0225, 0.042), tilt: go(.eyeTilt, -0.008, 0.011, 0.026), topPeak: go(.upperLid, -0.05, -0.12, -0.30), lowPeak: 0.22)
             iris = go(.iris, 0.036, 0.045, 0.058)
             irisTall = 1.22
-            lash = go(.lashes, 0, 1, 1.9)
-            glint = go(.highlight, 0, 1, 1.7)
+            // The parts stay there at the lowest setting, too small to see, so that a face keeps its points while it is shaped.
+            lash = go(.lashes, 0.05, 1, 1.9)
+            glint = go(.highlight, 0.05, 1, 1.7)
             let my = 0.160 + long * 0.35 + go(.mouthLevel, -0.018, 0, 0.018)
             mouth = [go(.mouthWidth, 0.034, 0.046, 0.062), my]
             lipHigh = go(.lips, 0.0030, 0.0042, 0.016)
@@ -117,7 +118,7 @@ extension DetailedBody {
             noseSize = go(.noseSize, -1, 0, 1)
             noseY = 0.262 + long * 0.55 + go(.noseLevel, -0.020, 0, 0.020)
             rows = (0.046, my - 0.050, my, my + 0.052, noseY + 0.012, y - 0.080, y, y + 0.098)
-            let by = y + 0.086 + go(.browHeight, -0.022, 0, 0.028), lean = go(.browTilt, -0.022, 0.004, 0.030)
+            let by = y + eye.high + 0.050 + go(.browHeight, -0.022, 0, 0.028), lean = go(.browTilt, -0.022, 0.004, 0.030)
             brow = ([0.050, by - lean], 0.010, [0.232, by + lean * 0.6 - 0.006], go(.browThickness, 0.0055, 0.0105, 0.0165))
         }
 
@@ -138,8 +139,8 @@ extension DetailedBody {
             let e = eye
             var d = Egg(c: [0, 0.615, -0.045], r: [0.335, 0.385, 0.415]).d(p)
             // The face hangs from the skull as one body, whose outline runs in a single curve from the temple over the cheek to the chin.
-            let y = max(p.y, 0.004), low = 1 - ease(0, 0.12, y), side = Self.along(y, 1) * (1 + wide / 0.29) + jaw * 0.030 * exp(-pow((y - 0.13) / 0.085, 2)) + cheeks * 0.012 * exp(-pow((y - 0.29) / 0.07, 2))
-            let front = Self.along(y, 2) + chin * 0.018 * low, rear = Self.along(y, 3), middle = (front + rear) / 2, deep = (front - rear) / 2
+            let y = max(p.y, 0.004), low = 1 - ease(0, 0.12, y), side = Self.along(y, 1) * (1 + wide / 0.29) + jaw * 0.042 * exp(-pow((y - 0.13) / 0.085, 2)) + cheeks * 0.022 * exp(-pow((y - 0.29) / 0.07, 2))
+            let front = Self.along(y, 2) + chin * 0.026 * low, rear = Self.along(y, 3), middle = (front + rear) / 2, deep = (front - rear) / 2
             let n = 2.25, k = pow(pow(abs(p.x) / side, n) + pow(abs(p.z - middle) / deep, n), 1 / n)
             var face = (k - 1) * min(side, deep) * mixd(0.92, 0.66, low)
             face = smax(face, 0.006 - 0.012 * chin - p.y, 0.045)
@@ -217,13 +218,12 @@ extension DetailedBody {
             return (world(e.onBall(at.x + iris.x * x, at.y + iris.y * min(low, (1 - x * x).squareRoot() * 0.98), 1.008)), world(e.onBall(at.x + iris.x * x, at.y + iris.y * (1 - x * x).squareRoot() * 0.99, 1.008)))
         }, .irisRims, from: middle, thick: u * 0.001)
         disc(&parts.iris, at, [(iris * 0.20, .pupils), (iris * 0.40, .pupils)], 1.012)
-        if f.glint > 0.01 {
+        do {
             // Seen from the front, the lights lie on the same side in both eyes.
             let g = f.iris * f.glint
             disc(&parts.glint, at + SIMD2(-sign * f.iris * 0.40, iris.y * 0.42), [([g * 0.13, g * 0.17], .glints), ([g * 0.26, g * 0.34], .glints)], 1.016)
             disc(&parts.glint, at + SIMD2(sign * f.iris * 0.42, -iris.y * 0.46), [([g * 0.12, g * 0.14], .glints)], 1.016)
         }
-        guard f.lash > 0.01 else { return parts }
         /// On the ball, or on the skin where the ball has already sunk into the head.
         func skin(_ x: Double, _ y: Double, _ grow: Double) -> V {
             var q = e.onBall(x, y, grow)

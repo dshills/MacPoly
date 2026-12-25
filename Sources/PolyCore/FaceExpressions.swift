@@ -181,7 +181,7 @@ struct FaceExpressions {
         switch region {
         case .upperLash: move = down * (1 - ease(0.06, 0.13, y - top))
         case .lowerLash: move = up
-        default: move = y >= (top + bottom) / 2 ? down * (1 - ease(0.004, 0.075, y - top)) : up * (1 - ease(0.004, 0.045, bottom - y))
+        default: move = y >= (top + bottom) / 2 ? down * (1 - ease(0.004, min(0.075, max(0.024, face.brow.inner.y - e.y - top - 0.014)), y - top)) : up * (1 - ease(0.004, 0.045, bottom - y))
         }
         guard abs(move) > 1e-6 else { return .zero }
         // Around the middle of the ball, with a little room for the bend of the lid.
