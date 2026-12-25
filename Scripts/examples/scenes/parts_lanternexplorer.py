@@ -110,7 +110,7 @@ def mist_color(turn, up, glow):
     dx, dy = turn - glow[0], up - glow[1]
     core, wide = exp(-(dx / 5.5) ** 2 - (dy / 6.5) ** 2), exp(-(dx / 15) ** 2 - (dy / 17) ** 2)
     c = mix((.100, .215, .200), (.40, .43, .20), wide)
-    c = mix(c, (1.12, .74, .27), core)
+    c = mix(c, (.86, .57, .205), core)
     return mul(c, 1 - .28 * smoothstep(9, 21, up)), core, wide
 
 
@@ -126,6 +126,9 @@ def forest_far(glow, wide=720, high=208):
             if width > 1 and abs(at - glow[0]) < 2.6: continue  # the opening stays light
             trunks.append((at, width * rng.uniform(.55, 1.35), rng.uniform(-.09, .09), rng.uniform(0, 99), rng.uniform(5, 13), rng.choice((-1, 1)) * rng.uniform(.28, .62)))
         layers.append((trunks, width, strong, soft, hill, crown, leafy))
+    # Trees that stand in the light of the opening, wide and dark enough to survive the soft focus of the lens.
+    layers[0][0].extend([(-12.3, .50, .03, 7.0, 8.0, .40), (-10.1, .42, -.05, 31.0, 7.0, -.36), (-6.9, .55, .04, 12.0, 9.0, .45)])
+    layers[1][0].extend([(-11.3, .74, -.04, 55.0, 8.5, .42), (-8.6, .92, .05, 83.0, 7.5, -.40)])
     turns = [turn_at((i + .5) / wide) for i in range(wide)]
     # Which trunks can touch a column at all.
     near = [[[q for q in trunks if abs(q[0] - a) < 2.5 * width + 13 * .62 + 2.2] for a in turns] for trunks, width, *_ in layers]
@@ -157,8 +160,8 @@ def forest_far(glow, wide=720, high=208):
                     if lift > -3.6 and q < .92:
                         leaf = fbm(a / leafy * .22, up / leafy * .30, 3 * k, 3, 14) + .30 * noise(a / leafy, up / leafy * 1.2, 5 * k, 15)
                         q = max(q, .92 * smoothstep(-.04, .16, leaf + .085 * lift))
-                c = mix(c, shade, min(.9, q * strong * (1 + .25 * core)))
-                low = (.66 + .07 * k) * exp(-max(0, rise) / (1.5 + .45 * k))  # mist that lies between this layer and the next
+                c = mix(c, shade, min(.9, q * strong * (1 + .85 * core)))
+                low = (.66 + .07 * k) * (1 - .45 * core) * exp(-max(0, rise) / (1.5 + .45 * k))  # mist that lies between this layer and the next
                 if low > .01: c = mix(c, pale[i], low)
             row += bytes(int(255 * clamp(v / MIST_LIGHT) ** (1 / 2.2) + .5) for v in c)
         rows.append(bytes(row))
@@ -194,19 +197,20 @@ def misty_distance(s, name, eye, ground, glow=(-10.7, 6.0)):
     bank = "Low Mist"
     m = Tint()
     m.flow = []
+    sweep = sorted({-100 + 200 * i / 24 for i in range(25)} | {-23 + 4 * i for i in range(9)})
     for far, high, thick in VEILS:
         grid = []
         for lift, part in ((-.06, .45), (.22 * high, 1), (.60 * high, .42), (high, 0)):
             row = []
-            for i in range(25):
-                a = lerp(-100, 100, i / 24) * pi / 180
+            for a in sweep:
+                a *= pi / 180
                 x, z = -4 + 18 * far * sin(a), -23.5 * far * cos(a)
-                m.now = (0, 0, 0, thick * part)
                 turn = atan2(x - eye[0], eye[2] - z) * 180 / pi
+                m.now = (0, 0, 0, thick * part * (1 - .65 * exp(-((turn - glow[0]) / 6) ** 2)))  # thin where the arch opens
                 row.append((m.point((x, ground(x, z) + lift, z)), place(clamp(turn, -95, 100), .012)))
             grid.append(row)
         for a, b in zip(grid, grid[1:]):
-            for i in range(24):
+            for i in range(len(sweep) - 1):
                 f = (a[i], a[i + 1], b[i + 1], b[i])
                 m.face([v[0] for v in f], 0, True); m.flow.append([v[1] for v in f])
     ident = str(uuid.uuid5(uuid.NAMESPACE_URL, s.name + bank))
@@ -693,7 +697,7 @@ def lantern():
     m.now = (1, .9, .7)
     m.join(lathe([(.024, b), (.029, b + .012), (.0325, b + .034), (.031, b + .056), (.026, b + .076), (.024, b + .083)], 24), slot=2)
     m.now = (1, 1, 1)
-    m.join(lathe([(0, b + .002), (.006, b + .004), (.0125, b + .016), (.0135, b + .026), (.010, b + .042), (.0045, b + .058), (0, b + .068)], 14, crease=180), slot=3)
+    m.join(lathe([(0, b + .002), (.008, b + .004), (.0165, b + .016), (.0180, b + .026), (.0135, b + .042), (.006, b + .058), (0, b + .070)], 14, crease=180), slot=3)
     m.now = iron
     for k in range(4):
         a = tau * k / 4 + pi / 4
@@ -777,8 +781,10 @@ def explorer(s):
     s.material("Tin", (1, 1, 1), .35, 1.0)
     s.material("Paper", (1, 1, 1), .85)
     s.material("Lantern Iron", (1, 1, 1), .45, .6)
-    s.material("Lantern Glass", (1, .80, .48), .18, emissive=[3.4, 1.75, .50], clearcoat=1.0)
-    s.material("Lantern Flame", (1, .8, .45), .5, emissive=[24, 11, 3.0])
+    # The lantern's light hangs a hand's breadth before the glass, so pale glass would burn out to white. Dark amber glass lets the flame show through.
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": "Lantern Glass", "commands": [
+        {"op": "material.add", "materialID": str(uuid.uuid5(uuid.NAMESPACE_URL, s.name + "Lantern Glass")), "name": "Lantern Glass", "settings": {"baseColor": [.02, .008, .002, .55], "roughness": .6, "emissive": [2.4, .62, .07], "alphaMode": "blend"}}]}))
+    s.material("Lantern Flame", (0, 0, 0), 1.0, emissive=[30, 11, 1.8])
 
     # The free hand keeps its swing. The other one carries the lantern ahead at chest height in every move.
     s.material("Trousers", (1, 1, 1), .9)

@@ -142,6 +142,7 @@ def build(s):
     # Crowns high above, seen when the view turns up.
     crowns = [(2.35, -2.6, 1.15), (-2.5, -3.6, 1.1)] + [(x, z, k) for _, x, z, _, k in far]
     for i, (x, z, k) in enumerate(crowns):
+        if z < -17: continue  # lost in the mist
         for j in range(2):
             a = 180 * j + 47 * i
             if not sunny(x + 2 * cos(a * pi / 180), ground(x, z) + 6 * k, z - 2 * sin(a * pi / 180), 2.6): continue
@@ -155,13 +156,18 @@ def build(s):
     dust = [(rng.uniform(-2.3, 1.6), rng.uniform(.15, 2.1), rng.uniform(-4.5, 1.3), rng.uniform(.0018, .0042)) for _ in range(75)]
     put(s, "Floating Motes", motes([d for d in dust if hypot(d[0], d[2]) > .35]), "Light Mote")
 
-    s.tool("environment_set", preset="emeraldForest", backgroundColor=[.30, .42, .36], exposureStops=-.12, ambientIntensity=.72, hdriVisibleInBackground=False)
+    s.tool("environment_set", preset="emeraldForest", backgroundColor=[.30, .42, .36], exposureStops=-.12, ambientIntensity=.36, hdriVisibleInBackground=False)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[9 * v for v in SUN], target=[0, 0, 0], color=[1, .70, .34], intensity=8.5, castsShadows=True)
     hx, hy, hz = HAND
-    s.tool("object_add_light", name="Lantern Light", kind="point", position=[hx, hy - .25, hz + .20], color=[1, .52, .17], intensity=1.9, range=3.0, castsShadows=False)
-    s.tool("object_add_light", name="Lantern Pool", kind="point", position=[hx, hy - .40, hz + .36], color=[1, .50, .16], intensity=.75, range=1.6, castsShadows=False)
+    s.tool("object_add_light", name="Lantern Light", kind="point", position=[hx, hy - .25, hz + .20], color=[1, .33, .05], intensity=3.8, range=5.0, castsShadows=False)
+    s.tool("object_add_light", name="Lantern Pool", kind="point", position=[hx, hy - .40, hz + .36], color=[1, .33, .05], intensity=2.4, range=3.0, castsShadows=False)
     for name in ("Lantern Light", "Lantern Pool"): s.tool("object_reparent", object=name, parent="Lantern", preserveWorld=True)
-    s.tool("add_area_light", name="Soft Sky Fill", position=[1.6, 2.4, 3.4], target=[0, .6, 0], width=3, height=2, intensity=1.0, color=[.84, .94, 1.0], castsShadows=False)
+    # Trees and the far wall keep most of the sky out of final pictures, while the live view lights every nook with it.
+    # So half of the sky comes from soft lights without shadows, which reach both views alike.
+    for name, way, color, strength in (("Sky from the Left", (-.70, .55, .46), [.56, .88, .78], .90), ("Sky from the Right", (.60, .50, .62), [.62, .87, .86], .32)):
+        s.tool("object_add_light", name=name, kind="directional", position=[9 * v for v in way], target=[0, 0, 0], color=color, intensity=strength, castsShadows=False)
+    x, z = path_x(-15.2), -15.2
+    s.tool("add_area_light", name="Ruin Fill", position=[x + .2, 3.2, z + 4.4], target=[x + .2, 1.9, z], width=3, height=2, intensity=2.6, color=[.60, .95, .84], range=6.5, castsShadows=False)
     s.tool("add_area_light", name="Forest Bounce", position=[-3.6, 2.6, 2.6], target=[-2.4, 1.2, -3.0], width=4, height=3, intensity=2.6, color=[.52, .86, .78], castsShadows=False)
     s.tool("add_area_light", name="Warm Rim", position=[-.9, 2.1, -1.7], target=[0, .85, 0], width=1.2, height=.8, intensity=9, color=[1, .66, .30], castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, vignetteIntensity=.34, bloomIntensity=.28, bloomThreshold=1.2, ssaoIntensity=1.0, ssaoRadius=.35)
