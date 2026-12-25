@@ -464,6 +464,70 @@ final class ObjectRuleTests: XCTestCase {
 
     // MARK: - Cost
 
+    /// Physics and recordings leave out meshes that they do not need. The ground is needed, or a post would sink and cut its hole elsewhere.
+    func testPhysicsAndRecordingsKeepTheGround() throws {
+        var s = Stage()
+        let ground = s.add("Ground", mesh: .cube(size: [6, 2, 6]))
+        let post = s.add("Post", Transform(translation: [0.3, 0, 0]), mesh: .cube(size: [0.4, 0.4, 0.4]), rules: [Self.rule(.surface(.init(), on: ground))])
+        let wall = s.add("Wall", Transform(translation: [0, 1.5, 0]), mesh: .cube(size: [2, 1, 1]))
+        s.modify(wall, [ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: post))])
+        s.doc.objects[wall]?.physics = ObjectPhysics(kind: .obstacle, shape: .mesh)
+        s.doc.physics = ScenePhysics(world: .init(endFrame: 24))
+        let full = try XCTUnwrap(shape(of: wall, in: s.doc)), plain = MeshHandle.cube(size: [2, 1, 1])
+        XCTAssertGreaterThan(full.vertices.count, plain.vertices.count, "The post must cut something, or this test shows nothing.")
+        let kept = try XCTUnwrap(PhysicsShapeReader.evaluated([wall], in: s.doc, clipID: nil, tick: 0)[wall])
+        XCTAssertEqual(PhysicsSetup.geometryDigest(kept), PhysicsSetup.geometryDigest(full))
+
+        // The leg of a character reaches for a foot on the same ground while its skin is recorded.
+        var h = HeroScene()
+        var t = Stage(doc: h.doc)
+        let block = t.add("Step", Transform(translation: [1.2, 0.35, 0]), mesh: .cube(size: [3, 0.4, 3]))
+        let goal = t.add("Foot Goal", Transform(translation: [1, 0, 0]), rules: [Self.rule(.surface(.init(gap: 0.1), on: block))])
+        t.doc.skeletons[h.rig.id]?.ikConstraints = [IKConstraint(name: "Leg", endEffectorJointID: h.hand, chainLength: 2, targetObjectID: goal)]
+        t.move(.objectTranslation(goal), [(0, .vec3([0.6, 0, 0])), (48, .vec3([1.2, 0, 0.5]))])
+        h.doc = t.doc
+        let scene = try MotionRecording(h.doc, objectID: h.hero, frames: 0...2)
+        try scene.forEachFrame { frame, points in
+            let mesh = try XCTUnwrap(self.shape(of: h.hero, in: h.doc, frame))
+            let shown = withExtendedLifetime(mesh) { Array(mesh.vertices) }
+            XCTAssertEqual(points.count, shown.count)
+            for (a, b) in zip(points, shown) { XCTAssertLessThan(simd_distance(a, SIMD3(b.position.x, b.position.y, b.position.z)), 1e-9, "frame \(frame)") }
+        }
+    }
+
+    private func shape(of id: ObjectID, in doc: DocumentSnapshot, _ frame: Int = 0) -> MeshHandle? {
+        let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: doc.renderSettings.activeClipID, frame: frame, quality: .full)
+        return packet.instances.first { $0.objectID == id }.flatMap { packet.meshes[$0.contentKey]?.meshHandle }
+    }
+
+    /// A finished run is out of date once the ground under something in it, or the thing's own underside, has another shape.
+    func testAPhysicsRunNoticesAChangedGround() throws {
+        var s = Stage()
+        let ground = s.add("Ground", mesh: .cube(size: [6, 2, 6]))
+        let post = s.add("Post", mesh: .cube(size: [0.4, 0.4, 0.4]), rules: [Self.rule(.surface(.init(), on: ground))])
+        s.doc.objects[post]?.physics = ObjectPhysics(kind: .obstacle)
+        s.doc.objects[s.add("Ball", Transform(translation: [0, 5, 0]), mesh: .cube(size: .one))]?.physics = ObjectPhysics(kind: .rigid)
+        s.doc.physics = ScenePhysics(world: .init(endFrame: 24))
+        let digest = { (doc: DocumentSnapshot) in try PhysicsSetup(doc, sourceClipID: nil).digest() }
+        let first = try digest(s.doc)
+        XCTAssertEqual(try digest(s.doc), first)
+        let other = s.add("Elsewhere", mesh: .cube(size: .one))
+        XCTAssertEqual(try digest(s.doc), first, "Nothing stands on it.")
+
+        var taller = s.doc
+        taller.meshes[try XCTUnwrap(taller.objects[ground]?.kind.meshData?.meshID)] = .cube(size: [6, 3, 6])
+        XCTAssertNotEqual(try digest(taller), first)
+        var bent = s
+        bent.modify(ground, [ModifierSpec(kind: .array(count: 2, offset: [0, 1, 0], rotationDegrees: .zero, scale: .one))])
+        XCTAssertNotEqual(try digest(bent.doc), first)
+        var moved = s.doc
+        moved.objects[ground]?.transform.translation.y = 1
+        XCTAssertNotEqual(try digest(moved), first)
+        var elsewhere = s.doc
+        elsewhere.objects[other]?.transform.translation.y = 1
+        XCTAssertEqual(try digest(elsewhere), first)
+    }
+
     func testObjectsDoNotGrow() {
         // The first number was measured in the version before there were rules. The second is the limit for every feature together.
         XCTAssertEqual(MemoryLayout<ObjectConstraintKind>.size, 82, "Other constraints stay as small as they were.")
