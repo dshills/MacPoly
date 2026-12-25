@@ -36,9 +36,12 @@ public final class MacPolyMCPServer: Sendable {
                 return
             }
         }
-        let host = InMemoryMCPDocumentHost(initialSnapshot: DocumentSnapshot.makeDefault(), fileURL: initialFileURL)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: DocumentSnapshot.makeDefault().asNewScene(), fileURL: initialFileURL)
         self.init(host: host, listsAllTools: listsAllTools)
     }
+
+    /// The helper sends this when the agent closes its input.
+    static let leaving = "notifications/macpoly/leaving"
 
     // MARK: - JSON-RPC 2.0 Message Handling
 
@@ -99,9 +102,7 @@ public final class MacPolyMCPServer: Sendable {
 
         // Notifications (no id) never return a JSON-RPC response
         if requestID == nil {
-            if method == "notifications/initialized" || method.hasPrefix("notifications/") {
-                return nil
-            }
+            if method == Self.leaving { await (host as? any AgentAwareHost)?.leave() }
             return nil
         }
 
@@ -271,6 +272,24 @@ public final class MacPolyMCPServer: Sendable {
 }
 
 // MARK: - Non-Blocking Cooperative POSIX Line Reader
+
+/// Reads ahead, so that the end of the input is known while a call is still running.
+struct LinesAhead {
+    let lines: AsyncStream<String>
+
+    init(fd: Int32, atEnd: @escaping @Sendable () -> Void) {
+        let (stream, feed) = AsyncStream.makeStream(of: String.self)
+        lines = stream
+        let thread = Thread {
+            var reader = LineReader(fd: fd)
+            while let line = try? reader.next() { feed.yield(line) }
+            atEnd()
+            feed.finish()
+        }
+        thread.name = "MacPoly agent input"
+        thread.start()
+    }
+}
 
 internal final class POSIXLineReader: @unchecked Sendable {
     private var lines: LineReader

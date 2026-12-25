@@ -212,24 +212,7 @@ struct Mover {
     /// Turns that carry a limb from rest so that it ends at `goal`, bent toward the pole as the armature's own IK does.
     private func limb(_ a: JointID, _ b: JointID, _ c: JointID, from root: SIMD3<Double>, to goal: SIMD3<Double>, pole: (rest: SIMD3<Double>, now: SIMD3<Double>))
         -> (upper: Quatd, lower: Quatd, end: SIMD3<Double>) {
-        let l1 = simd_distance(rest(a), rest(b)), l2 = simd_distance(rest(b), rest(c))
-        func bend(_ root: SIMD3<Double>, _ dir: SIMD3<Double>, _ pole: SIMD3<Double>) -> SIMD3<Double> {
-            let out = (pole - root) - dir * simd_dot(pole - root, dir)
-            return out.normalized() ?? body.forward
-        }
-        func frame(_ bone: SIMD3<Double>, _ hinge: SIMD3<Double>) -> Quatd {
-            let y = bone.normalized() ?? body.up, x = (hinge - y * simd_dot(hinge, y)).normalized() ?? body.side
-            return .fromRotationMatrix(simd_double3x3(columns: (x, y, simd_cross(x, y))))
-        }
-        let toGoal = goal - root, dir = toGoal.normalized() ?? -body.up
-        let d = min(max(simd_length(toGoal), abs(l1 - l2) * 1.001 + 1e-9), (l1 + l2) * 0.99999)
-        let way = bend(root, dir, pole.now), cosine = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
-        let joint = root + dir * (l1 * cosine) + way * (l1 * max(0, 1 - cosine * cosine).squareRoot()), end = root + dir * d
-        let hinge = simd_cross(dir, way)
-        let home = (rest(c) - rest(a)).normalized() ?? -body.up, still = simd_cross(home, bend(rest(a), home, pole.rest))
-        let upper = frame(joint - root, hinge) * frame(rest(b) - rest(a), still).inverse
-        let lower = frame(end - joint, hinge) * frame(rest(c) - rest(b), still).inverse
-        return (upper, lower, end)
+        LimbSolver(root: rest(a), middle: rest(b), end: rest(c), side: body.side, up: body.up, forward: body.forward).solve(from: root, to: goal, pole: pole)
     }
 
     func change(_ m: Moment) -> PoseChange { pose(m).change }

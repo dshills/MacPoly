@@ -63,11 +63,11 @@ struct ExchangeStudioView: View {
     private var showsEngine: Bool {
         direction == .write && !GameAssetConvention.supported(by: format).isEmpty && snapshot.objects.values.contains { $0.gameAsset != nil }
     }
-    private var showsBlinking: Bool { !pose && [.glb, .gltf, .fbx].contains(format) && snapshot.hasBlinking && !snapshot.clips.isEmpty }
-    private var scene: DocumentSnapshot { showsBlinking && !includesBlinking ? snapshot.withoutBlinking() : snapshot }
     private var joinsColors: Bool { joins && canJoin }
     private var canJoin: Bool { direction == .write && !GameAssetConvention.supported(by: format).isEmpty }
-    private var reviewKey: String { "\(includesBlinking)/\(joinsColors)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var reviewKey: String { "\(joinsColors)/\(includesBlinking)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var showsBlinking: Bool { !pose && [.glb, .gltf, .fbx].contains(format) && snapshot.hasBlinking && !snapshot.clips.isEmpty }
+    private var scene: DocumentSnapshot { showsBlinking && !includesBlinking ? snapshot.withoutBlinking() : snapshot }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -110,12 +110,12 @@ struct ExchangeStudioView: View {
                         }
                     }
                 }
+                if canJoin { JoinColorsOption(isOn: $joins, report: check?.materialJoin) }
                 if showsBlinking {
                     Toggle("Include automatic blinking", isOn: $includesBlinking)
                         .help("Turn this off when your game blinks the eyes itself")
                         .accessibilityIdentifier("macpoly.exchange.profileBlinking")
                 }
-                if canJoin { JoinColorsOption(isOn: $joins, report: check?.materialJoin) }
                 if showsEngine {
                     Picker("Detail levels and collision", selection: Binding(
                         get: { gameAssets ?? GameAssetConvention.standard(for: format) ?? .gltf }, set: { engine = $0 })) {

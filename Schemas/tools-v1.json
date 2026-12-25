@@ -422,7 +422,7 @@
         },
         "type" : "object"
       },
-      "summary" : "List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof."
+      "summary" : "List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof."
     },
     {
       "changes" : true,
@@ -3253,6 +3253,55 @@
     },
     {
       "changes" : true,
+      "name" : "light_bake",
+      "settings" : {
+        "properties" : {
+          "bounces" : {
+            "description" : "How often light passes on from surface to surface, 0 to 16 (default 3).",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "Name of the image and the UV map (default Light).",
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.",
+            "items" : {
+              "description" : "Mesh object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "padding" : {
+            "description" : "Pixels kept free around each piece (default 4).",
+            "type" : "integer"
+          },
+          "remove" : {
+            "description" : "Take baked light away from the objects instead (default false).",
+            "type" : "boolean"
+          },
+          "samples" : {
+            "description" : "Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer.",
+            "type" : "integer"
+          },
+          "size" : {
+            "description" : "Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.",
+            "type" : "integer"
+          },
+          "smooth" : {
+            "description" : "Even out noise without crossing edges (default true).",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "scene_reference_picture",
       "settings" : {
         "properties" : {
@@ -5642,6 +5691,385 @@
     },
     {
       "changes" : true,
+      "name" : "object_particles",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "add",
+              "apply",
+              "remove",
+              "inspect",
+              "solve"
+            ],
+            "type" : "string"
+          },
+          "bounce" : {
+            "description" : "Speed kept by a bounce, 0 to 1.",
+            "type" : "number"
+          },
+          "burst" : {
+            "description" : "Particles born at once at the start of the first frame.",
+            "type" : "integer"
+          },
+          "colorOverLife" : {
+            "description" : "[life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material.",
+            "items" : {
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 5,
+              "minItems" : 4,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "drag" : {
+            "description" : "How quickly particles take on the speed of the air, per second. At 0 wind does not move them.",
+            "type" : "number"
+          },
+          "enabled" : {
+            "description" : "False keeps the settings and makes no particles.",
+            "type" : "boolean"
+          },
+          "endFrame" : {
+            "description" : "Last frame in which particles are born.",
+            "type" : "integer"
+          },
+          "frame" : {
+            "description" : "solve: the frame to solve up to. Default: the last frame in which particles are born.",
+            "type" : "integer"
+          },
+          "friction" : {
+            "description" : "0 to 10.",
+            "type" : "number"
+          },
+          "gravity" : {
+            "description" : "Share of the scene's gravity. Negative rises.",
+            "type" : "number"
+          },
+          "hit" : {
+            "description" : "What happens at physics obstacles, falling bodies and the floor.",
+            "enum" : [
+              "ignore",
+              "bounce",
+              "stick",
+              "die"
+            ],
+            "type" : "string"
+          },
+          "inherit" : {
+            "description" : "How much of the emitter's own motion particles keep.",
+            "type" : "number"
+          },
+          "life" : {
+            "description" : "Seconds.",
+            "type" : "number"
+          },
+          "lifeVariation" : {
+            "description" : "How much life differs between particles, 0 to 1.",
+            "type" : "number"
+          },
+          "look" : {
+            "description" : "ball: round balls in the emitter's first material. Or use lookObjects or lookCollection.",
+            "enum" : [
+              "ball"
+            ],
+            "type" : "string"
+          },
+          "lookCollection" : {
+            "description" : "Name or UUID of a collection whose meshes the particles are copies of.",
+            "type" : "string"
+          },
+          "lookObjects" : {
+            "description" : "Mesh objects that the particles are copies of, 1 to 64.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "add: name of the new object. By default the starter.",
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Mesh object names or UUIDs. Required for apply, remove and solve.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "origin" : {
+            "description" : "faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh.",
+            "enum" : [
+              "faces",
+              "points",
+              "volume"
+            ],
+            "type" : "string"
+          },
+          "position" : {
+            "description" : "add: world position of the new object. By default just above the ground, and snow high up.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "rate" : {
+            "description" : "Particles per second.",
+            "type" : "number"
+          },
+          "seed" : {
+            "description" : "Another seed gives another pattern.",
+            "type" : "integer"
+          },
+          "showEmitter" : {
+            "description" : "Draw the emitting mesh as well.",
+            "type" : "boolean"
+          },
+          "size" : {
+            "description" : "Meters across.",
+            "type" : "number"
+          },
+          "sizeOverLife" : {
+            "description" : "[life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size.",
+            "items" : {
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 2,
+              "minItems" : 2,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "sizeVariation" : {
+            "description" : "How much size differs between particles, 0 to 1.",
+            "type" : "number"
+          },
+          "speed" : {
+            "description" : "Meters per second along the surface normal.",
+            "type" : "number"
+          },
+          "speedVariation" : {
+            "description" : "How much speed differs between particles, 0 to 1.",
+            "type" : "number"
+          },
+          "spreadDegrees" : {
+            "description" : "0 leaves straight out of the surface, 180 in every direction.",
+            "type" : "number"
+          },
+          "startFrame" : {
+            "description" : "First frame in which particles are born. May lie before the clip, to have some in the air already.",
+            "type" : "integer"
+          },
+          "starter" : {
+            "description" : "Settings that look right at once, scaled to each object. Other fields change them further.",
+            "enum" : [
+              "sparks",
+              "droplets",
+              "snow",
+              "bubbles",
+              "embers",
+              "burst"
+            ],
+            "type" : "string"
+          },
+          "substeps" : {
+            "description" : "Steps per frame, 1 to 64.",
+            "type" : "integer"
+          },
+          "turn" : {
+            "description" : "Degrees per second about an axis of each particle's own.",
+            "type" : "number"
+          },
+          "turnVariation" : {
+            "description" : "How much turn differs between particles, 0 to 1.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field."
+    },
+    {
+      "changes" : true,
+      "name" : "force_field",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "add",
+              "update",
+              "remove",
+              "list"
+            ],
+            "type" : "string"
+          },
+          "affects" : {
+            "description" : "What it moves. Default all of them.",
+            "items" : {
+              "description" : "Target",
+              "enum" : [
+                "particles",
+                "rigid",
+                "cloth",
+                "soft"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "direction" : {
+            "description" : "add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "falloff" : {
+            "description" : "How it fades toward the radius, 0 to 10. 0 is even all the way.",
+            "type" : "number"
+          },
+          "force" : {
+            "description" : "Name or UUID of the force object. Required for update and remove.",
+            "type" : "string"
+          },
+          "keepObject" : {
+            "description" : "remove: true leaves a plain empty object. Default false.",
+            "type" : "boolean"
+          },
+          "kind" : {
+            "description" : "Required for add.",
+            "enum" : [
+              "wind",
+              "vortex",
+              "attraction",
+              "turbulence"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "add: name of the new object. By default the kind.",
+            "type" : "string"
+          },
+          "near" : {
+            "description" : "add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X.",
+            "type" : "string"
+          },
+          "position" : {
+            "description" : "add: world position. Default [0, 1, 0].",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "radius" : {
+            "description" : "Meters. Nothing is felt further away. null or 0 has no end.",
+            "type" : [
+              "number",
+              "null"
+            ]
+          },
+          "seed" : {
+            "description" : "Turbulence: another seed gives other swirls.",
+            "type" : "integer"
+          },
+          "strength" : {
+            "description" : "Meters per second of moving air. For attraction, meters per second squared.",
+            "type" : "number"
+          },
+          "swirlSize" : {
+            "description" : "Turbulence: meters across one swirl.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force."
+    },
+    {
+      "changes" : true,
+      "name" : "object_shatter",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "run",
+              "strength",
+              "mass",
+              "restore",
+              "select",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "focus" : {
+            "description" : "World position that gets the smallest pieces. By default they are all about the same size.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "focusStrength" : {
+            "description" : "0 is even, 1 puts most pieces at the focus. Default 0.7.",
+            "type" : "number"
+          },
+          "hold" : {
+            "description" : "Pieces stay together until something hits them. Default true.",
+            "type" : "boolean"
+          },
+          "insideMaterial" : {
+            "description" : "Material name or UUID for the broken faces. By default a new one.",
+            "type" : "string"
+          },
+          "mass" : {
+            "description" : "Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.",
+            "type" : "number"
+          },
+          "object" : {
+            "description" : "Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.",
+            "type" : "string"
+          },
+          "pieces" : {
+            "description" : "2 to 500. Default 20.",
+            "type" : "integer"
+          },
+          "seed" : {
+            "description" : "Another seed breaks along other lines.",
+            "type" : "integer"
+          },
+          "strength" : {
+            "description" : "How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes."
+    },
+    {
+      "changes" : true,
       "name" : "scene_volume",
       "settings" : {
         "properties" : {
@@ -6546,6 +6974,10 @@
             "description" : "mark and unmark: name or ID of a collection.",
             "type" : "string"
           },
+          "group" : {
+            "description" : "mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.",
+            "type" : "string"
+          },
           "library" : {
             "description" : "Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.",
             "type" : "string"
@@ -6577,7 +7009,7 @@
             "type" : "array"
           },
           "object" : {
-            "description" : "use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.",
+            "description" : "use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.",
             "type" : "string"
           },
           "picture" : {
@@ -6631,7 +7063,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
+      "summary" : "Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
     },
     {
       "changes" : true,
@@ -12110,6 +12542,10 @@
           "preset" : {
             "description" : "Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).",
             "type" : "string"
+          },
+          "realisticSurfaces" : {
+            "description" : "Physically right reflections in final pictures. New scenes have it on.",
+            "type" : "boolean"
           },
           "ssaoEnabled" : {
             "description" : "Enable real-time depth-based Screen-Space Ambient Occlusion.",
@@ -22673,7 +23109,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object."
+      "summary" : "Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles."
     },
     {
       "changes" : true,

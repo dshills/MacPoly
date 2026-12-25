@@ -74,6 +74,8 @@ public enum ExchangeRegistry {
         if !carriesGameAssets, snapshot.objects.values.contains(where: { $0.gameAsset != nil }) {
             extras.append("Detail levels and collision shapes")
         }
+        // The formats for games carry it.
+        if !carriesGameAssets, !snapshot.bakedLightMaps.isEmpty { extras.append("Baked light (GLB and FBX carry it)") }
         if !snapshot.libraryLinks.isEmpty { extras.append("Library links and local overrides") }
         if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
             extras.append("Gaussian splats (sampled opaque proxy mesh only, no opacity or spherical harmonics)")
@@ -91,6 +93,7 @@ public enum ExchangeRegistry {
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) { extras.append("Sculpt face sets") }
         if snapshot.usesPhysics { extras.append("Physics settings, joints and world (solved keys are ordinary animation)") }
+        if snapshot.usesEffects { extras.append("Particle settings, force fields and the bonds of shattered pieces") }
         if snapshot.usesVolumes { extras.append(volumeLoss(snapshot)) }
         return extras
     }

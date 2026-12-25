@@ -148,7 +148,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private let fallbackSkyLight: any MTLTexture
     private let skyLight = SkyLight()
     private let keptBrightTiles = OSAllocatedUnfairLock<(any MTLTexture)?>(uncheckedState: nil)
-    private enum OverlayBatch { case depthLines, editTriangles, editLines, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
+    private enum OverlayBatch { case depthLines, axisRibbons, editTriangles, editLines, editRibbons, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
     }
@@ -234,6 +234,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         height: Int,
         shadingMode: ShadingMode,
         diagnosticMode: DiagnosticRenderMode = .none,
+        bakedLight: Bool = false,
         transparentBackground: Bool = false,
         xRay: Bool = false,
         jitterPixels: SIMD2<Float> = .zero,
@@ -456,6 +457,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         var frameFlags: UInt32 = 0
         if xRay { frameFlags |= FrameUniforms.flagXRay }
+        if bakedLight { frameFlags |= FrameUniforms.flagBakedLight }
         if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
         if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
         if packet.calibratedLighting && !useStudioRig { frameFlags |= FrameUniforms.flagCalibrated }
@@ -1121,9 +1123,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var depthLines: [OverlayVertex] = []
         if opts.showGrid {
             Self.appendGroundGrid(to: &depthLines, cameraPos: camPos, contrast: contrastBoost,
-                                  onLight: overlayContext.backdrop?.isLight == true)
+                                  onLight: overlayContext.backdrop?.isLight == true, onMiddle: overlayContext.backdrop?.isMiddle == true)
         }
-        if opts.showAxes {
+        // Red and blue are as bright as a canvas of middle brightness, so a thin line vanishes on it.
+        let axesAreRibbons = opts.showAxes && overlayContext.backdrop?.isMiddle == true
+        if opts.showAxes, !axesAreRibbons {
             Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
         }
         // Selection was recorded while filling the placement buffer. Looking
@@ -1162,6 +1166,15 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             drawOverlayBuffer(encoder, .depthLines, prior, &current, depthLines, .line)
+        }
+        if axesAreRibbons {
+            var ribbon = Self.ribbon(for: packet, height: colorTarget.height, pixelsPerPoint: pixelsPerPoint)
+            (ribbon.width, ribbon.border, ribbon.lift) = (1.5, 0.75, 0.0005)
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
+            encoder.setCullMode(.none)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            drawOverlayBuffer(encoder, .axisRibbons, prior, &current, ribbon.triangles(Self.axisEdges(cameraPos: camPos)), .triangle)
         }
 
         // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
@@ -1233,6 +1246,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             var editTriangles: [OverlayVertex] = []
             var editLines: [OverlayVertex] = []
             var editPoints: [OverlayVertex] = []
+            var selectedEdges: [SelectionRibbon.Edge] = []
             for activeInst in packet.instances where activeInst.viewportVisible && (activeInst.isActive || activeInst.isSelected) {
                 let meshKey = activeInst.editCageContentKey ?? activeInst.contentKey
                 guard let evalMesh = packet.meshes[meshKey] else { continue }
@@ -1243,10 +1257,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     selection: overlayContext.selection,
                     cameraPos: camPos,
                     cage: stage?.finish.cage(on: activeInst, in: packet) ?? .plain,
+                    onStage: stage != nil,
                     showsFaceDots: !overlayContext.hidesFaceDots,
                     triangles: &editTriangles,
                     lines: &editLines,
-                    points: &editPoints
+                    points: &editPoints,
+                    selectedEdges: &selectedEdges
                 )
             }
             if !editTriangles.isEmpty {
@@ -1261,6 +1277,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
                 encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
                 drawOverlayBuffer(encoder, .editLines, prior, &current, editLines, .line)
+            }
+            if !selectedEdges.isEmpty {
+                let ribbon = Self.ribbon(for: packet, height: colorTarget.height, pixelsPerPoint: pixelsPerPoint)
+                encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+                encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                encoder.setCullMode(.none)
+                encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                drawOverlayBuffer(encoder, .editRibbons, prior, &current, ribbon.triangles(selectedEdges), .triangle)
             }
             if !editPoints.isEmpty {
                 encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
@@ -1524,12 +1548,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         SIMD3<Float>(Float(p.x - camPos.x), Float(p.y - camPos.y), Float(p.z - camPos.z))
     }
 
-    private static func appendGroundGrid(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float, onLight: Bool) {
+    private static func appendGroundGrid(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float, onLight: Bool, onMiddle: Bool) {
         let halfExtent = 10
-        let minorAlpha = min(0.32 * contrast, 0.75)
-        let majorAlpha = min(0.55 * contrast, 0.90)
-        let minorCol = onLight ? SIMD4<Float>(0.40, 0.42, 0.47, minorAlpha) : SIMD4<Float>(0.42, 0.44, 0.48, minorAlpha)
-        let majorCol = onLight ? SIMD4<Float>(0.28, 0.30, 0.35, majorAlpha) : SIMD4<Float>(0.56, 0.58, 0.62, majorAlpha)
+        // Gray on gray disappears, so a canvas of middle brightness gets nearly black lines.
+        let minorAlpha = min((onMiddle ? 0.42 : 0.32) * contrast, 0.75)
+        let majorAlpha = min((onMiddle ? 0.70 : 0.55) * contrast, 0.90)
+        let minorCol = onMiddle ? SIMD4<Float>(0.13, 0.14, 0.17, minorAlpha) : onLight ? SIMD4<Float>(0.40, 0.42, 0.47, minorAlpha) : SIMD4<Float>(0.42, 0.44, 0.48, minorAlpha)
+        let majorCol = onMiddle ? SIMD4<Float>(0.08, 0.09, 0.12, majorAlpha) : onLight ? SIMD4<Float>(0.28, 0.30, 0.35, majorAlpha) : SIMD4<Float>(0.56, 0.58, 0.62, majorAlpha)
 
         for i in -halfExtent...halfExtent {
             if i == 0 { continue } // Drawn by world axes
@@ -1541,6 +1566,23 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             lines.append(OverlayVertex(position: relPos(SIMD3<Double>(-ext, 0, f), cameraPos), color: col))
             lines.append(OverlayVertex(position: relPos(SIMD3<Double>(ext, 0, f), cameraPos), color: col))
         }
+    }
+
+    private static func ribbon(for packet: RenderPacket, height: Int, pixelsPerPoint: Float) -> SelectionRibbon {
+        let view = packet.activeCamera, axis = view.viewMatrix.inverse.columns.2
+        return SelectionRibbon(viewProjection: view.cameraRelativeViewProjMatrix, verticalScale: Float(view.projMatrix.columns.1.y),
+                               heightInPoints: Float(height) / max(pixelsPerPoint, 1),
+                               forward: view.orthoWidth == nil ? nil : -simd_normalize(SIMD3(Float(axis.x), Float(axis.y), Float(axis.z))))
+    }
+
+    /// The axes as ribbons, the halves below zero in a darker color.
+    static func axisEdges(cameraPos: SIMD3<Double>) -> [SelectionRibbon.Edge] {
+        let red = SIMD4<Float>(1, 0.30, 0.28, 1), green = SIMD4<Float>(0.35, 0.95, 0.40, 1), blue = SIMD4<Float>(0.36, 0.66, 1, 1)
+        func edge(_ from: SIMD3<Double>, _ to: SIMD3<Double>, _ color: SIMD4<Float>, _ share: Float = 1) -> SelectionRibbon.Edge {
+            .init(from: relPos(from, cameraPos), to: relPos(to, cameraPos), color: SIMD4(color.x * share, color.y * share, color.z * share, 1))
+        }
+        return [edge([-10, 0, 0], .zero, red, 0.7), edge([0, 0, -10], .zero, blue, 0.7),
+                edge(.zero, [10, 0, 0], red), edge(.zero, [0, 0, 10], blue), edge(.zero, [0, 2, 0], green)]
     }
 
     private static func appendWorldAxes(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float) {
@@ -1734,10 +1776,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
         cage: CageColors,
+        onStage: Bool,
         showsFaceDots: Bool,
         triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
-        points: inout [OverlayVertex]
+        points: inout [OverlayVertex],
+        selectedEdges: inout [SelectionRibbon.Edge]
     ) {
         let components = selection.components(for: instance.objectID)
         let active = selection.activeObjectID == instance.objectID ? components.active : nil
@@ -1753,8 +1797,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let selectedColor   = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 1.0)
         let activeColor     = SIMD4<Float>(1.0, 1.0, 1.0, 1.0)
         let unselectedVert  = cage.vertex
-        let selFaceFill     = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 0.26)
-        let activeFaceFill  = SIMD4<Float>(1.0, 0.90, 0.72, 0.36)
+        let selFaceFill     = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, onStage ? 0.42 : 0.26)
+        let activeFaceFill  = onStage ? SIMD4<Float>(1.0, 0.80, 0.45, 0.50) : SIMD4<Float>(1.0, 0.90, 0.72, 0.36)
 
         var vertPos: [UInt64: SIMD3<Float>] = [:]
         let vBuf = mesh.vertices
@@ -1805,11 +1849,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
             lines.append(OverlayVertex(position: p0, color: col))
             lines.append(OverlayVertex(position: p1, color: col))
+            if onStage, isSel || isAct { selectedEdges.append(.init(from: p0, to: p1, color: col)) }
         }
 
         // Translucent orange fill + center point for selected faces
         if !components.faces.isEmpty {
             let corners = mesh.corners
+            var rings: [[UInt64]] = []
+            var fineRim: [UInt64: SIMD3<Float>] = [:]
             // On a sculpt with detail levels, the fill lies on the round surface. A flat face of the cage would stick out of it.
             let split = instance.facesPerCageFace
             let fine = components.faces.count * split <= 16_384 ? surface : nil
@@ -1823,17 +1870,23 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     let faces = fine.faces, ring = fine.corners
                     var sum = SIMD3<Double>.zero, n = 0.0
                     for child in faces[(index * split)..<((index + 1) * split)] {
-                        let quad = (0..<Int(child.cornerCount)).compactMap { k in
-                            fine.findVertex(id: ring[Int(child.cornerStart) + k].vertexID).map { instance.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }
+                        let ids = (0..<Int(child.cornerCount)).map { ring[Int(child.cornerStart) + $0].vertexID }
+                        let quad = ids.compactMap { id in
+                            fine.findVertex(id: id).map { instance.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }
                         }
                         for p in quad { sum += p; n += 1 }
                         let near = quad.map { nudgeTowardCamera(relPos($0, cameraPos), amount: 0.0015) }
+                        if onStage, near.count == ids.count {
+                            rings.append(ids)
+                            for (id, place) in zip(ids, near) { fineRim[id] = place }
+                        }
                         for k in near.indices.dropFirst().dropLast() {
                             for p in [near[0], near[k], near[k + 1]] { triangles.append(OverlayVertex(position: p, color: fillCol)) }
                         }
                     }
                     if n > 0 { middle = sum / n }
                 } else if count >= 3 && start >= 0 && start + count <= corners.count {
+                    if onStage { rings.append(corners[start..<start + count].map(\.vertexID)) }
                     if let p0 = vertPos[corners[start].vertexID] {
                         let f0 = nudgeTowardCamera(p0, amount: 0.0015)
                         for k in 1..<(count - 1) {
@@ -1853,6 +1906,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     let ptSz: Float = isAct ? 9.0 : 7.0
                     points.append(OverlayVertex(position: nudgeTowardCamera(relPos(wp, cameraPos), amount: 0.003), color: ptCol, pointSize: ptSz))
                 }
+            }
+            let rim = fine == nil ? vertPos : fineRim
+            for side in SelectionRibbon.outline(of: rings) {
+                guard let from = rim[side.x], let to = rim[side.y] else { continue }
+                selectedEdges.append(.init(from: from, to: to, color: selectedColor))
             }
         }
     }

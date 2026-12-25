@@ -17,6 +17,9 @@ final class BeautifulView {
         didSet { defaults.set(look?.rawValue, forKey: Self.key) }
     }
 
+    /// Brightness of the light canvas behind shapes that are not on the stage, as a share of the usual one.
+    @ObservationIgnored var plainCanvas: Float = 0.42
+
     init(defaults: UserDefaults, isPlain: Bool) {
         self.defaults = defaults
         look = defaults.string(forKey: Self.key).flatMap(StageLook.init(rawValue:)) ?? (isPlain ? nil : .goldenHour)
@@ -26,7 +29,12 @@ final class BeautifulView {
     func dress(_ renderer: MetalViewportRenderer, overlays: inout ViewportOverlayContext, packet: RenderPacket?, isDark: Bool, showsSkeletons: Bool) {
         guard let look, let packet else { renderer.stage = nil; return }
         renderer.stage = ViewStage(look: look, isDark: isDark, grid: overlays.options.showGrid ? 0.35 : 0)
-        guard renderer.showsStage(for: packet) else { return }
+        guard renderer.showsStage(for: packet) else {
+            // Plain shapes are nearly white, and so is the light canvas behind them. Views in the scene's own light share the
+            // darker one, so that switching does not jump. Wireframe keeps the bright one, because its thin lines are dark.
+            if !isDark, renderer.shadingMode != .wireframe { overlays.backdrop = overlays.backdrop?.dimmed(to: plainCanvas) }
+            return
+        }
         // The ground has its own grid.
         overlays.options.showGrid = false
         overlays.options.showAxes = false
@@ -52,17 +60,31 @@ extension DocumentEditorState {
         workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
     }
 
+    /// What the button beside the shading modes says and shows. A scene with its own light never claims to be on the stage.
+    var beautifulButton: (symbol: String, label: String, isOn: Bool) {
+        let staged = standsOnStage, isOff = view.isWorking || view.missesItsLight(staged: staged)
+        let symbol = staged ? "sparkles" : "sun.max"
+        if isOff { return (symbol, staged ? "Show the Beautiful View" : "Show the Scene in Its Own Light", false) }
+        return (symbol, "Show the Plain View for Working", true)
+    }
+
     /// While a bone is chosen, the tool draws them itself. In a scene with held objects, only the bone that holds the selected one shows.
     var hidesSkeletons: Bool {
         guard !snapshot.skeletons.isEmpty else { return false }
         return boneAttach.owns(self) || (!worksOnSkeleton && snapshot.usesBoneAttachments)
     }
 
-    var showsWorkingView: Bool { view.isWorking }
-
     func toggleBeautifulView() {
         view = viewSwitch.turn(view, staged: standsOnStage)
         reevaluateScene()
+    }
+
+    /// A new shape as large as its neighbors, once a look is chosen. Until then, and in an empty scene, it keeps its usual size.
+    func fitting(_ kind: PrimitiveKind) -> PrimitiveKind {
+        guard BeautifulView.shared.look != nil, let shape = try? kind.makeMesh(id: MeshID()) else { return kind }
+        // Something to stand on, such as a ground of 12 m, is large on purpose.
+        guard (shape.bounds.max - shape.bounds.min).max() < 4 else { return kind }
+        return kind.scaled(by: RestingPlace.scale(for: shape.bounds, among: currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []))
     }
 
     /// When the light somebody makes takes the scene off the stage, the canvas shows it in that light. The Material view

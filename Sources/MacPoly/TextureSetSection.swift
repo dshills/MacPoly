@@ -121,14 +121,6 @@ struct TextureSetSection: View {
         if !Task.isCancelled { (plan, planned) = (found, ids) }
     }
 
-    private func leaveOut(_ misfits: [TextureSetMisfit]) {
-        let out = Set(misfits.map(\.id))
-        editor.updateSelection { selection in
-            selection.selectedObjectIDs.removeAll { out.contains($0) }
-            if let active = selection.activeObjectID, out.contains(active) { selection.activeObjectID = selection.selectedObjectIDs.last }
-        }
-    }
-
     private func materials(_ ids: [ObjectID]) -> [MaterialResource] {
         var seen = Set<MaterialID>()
         return ids.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.materialSlots ?? [] }.compactMap { $0 }
@@ -352,33 +344,8 @@ struct TextureSetSection: View {
 
     // MARK: - Shared parts
 
-    /// Every object that does not fit, and why, with a button that takes them out of the selection.
     private func misfitList(_ misfits: [TextureSetMisfit], of count: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(misfits.count == count ? "None of these can join a set:" : misfits.count == 1 ? "1 object cannot join a set:" : "\(misfits.count) objects cannot join a set:")
-                .font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(misfits.prefix(6), id: \.id) { misfit in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(misfit.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                        Spacer(minLength: 0)
-                        Text(misfit.reason).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing)
-                    }
-                    .font(.system(size: 11))
-                    .help("\(misfit.name): \(misfit.reason)")
-                }
-                if misfits.count > 6 { StudioHint("and \(misfits.count - 6) more") }
-            }
-            if misfits.count < count {
-                Button(misfits.count == 1 ? "Leave It Out" : "Leave Out \(misfits.count)", systemImage: "minus.square") { leaveOut(misfits) }
-                    .controlSize(.small)
-                    .help("Takes them out of the selection. The objects themselves stay as they are.")
-                    .accessibilityIdentifier("macpoly.materials.textureSet.leaveOut")
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        StudioMisfits(misfits: misfits, count: count, purpose: "join a set", identifier: "macpoly.materials.textureSet.leaveOut", editor: editor)
     }
 
     /// Something to put right first, with the button that does it.
@@ -472,8 +439,56 @@ struct TextureSetSection: View {
     }
 }
 
+/// Every selected object that does not fit, and why, with a button that takes them out of the selection.
+struct StudioMisfits: View {
+    @Environment(\.studioColors) private var colors
+    let misfits: [TextureSetMisfit]
+    /// Number of selected objects.
+    let count: Int
+    /// What they cannot do, such as "join a set".
+    let purpose: String
+    let identifier: String
+    let editor: DocumentEditorState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(misfits.count == count && count > 1 ? "None of these can \(purpose):" : misfits.count == 1 ? "1 object cannot \(purpose):" : "\(misfits.count) objects cannot \(purpose):")
+                .font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(misfits.prefix(6), id: \.id) { misfit in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(misfit.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                        Spacer(minLength: 0)
+                        Text(misfit.reason).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing)
+                    }
+                    .font(.system(size: 11))
+                    .help("\(misfit.name): \(misfit.reason)")
+                }
+                if misfits.count > 6 { StudioHint("and \(misfits.count - 6) more") }
+            }
+            if misfits.count < count {
+                Button(misfits.count == 1 ? "Leave It Out" : "Leave Out \(misfits.count)", systemImage: "minus.square", action: leaveOut)
+                    .controlSize(.small)
+                    .help("Takes them out of the selection. The objects themselves stay as they are.")
+                    .accessibilityIdentifier(identifier)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private func leaveOut() {
+        let out = Set(misfits.map(\.id))
+        editor.updateSelection { selection in
+            selection.selectedObjectIDs.removeAll { out.contains($0) }
+            if let active = selection.activeObjectID, out.contains(active) { selection.activeObjectID = selection.selectedObjectIDs.last }
+        }
+    }
+}
+
 /// A small view of a shared image, decoded once.
-private struct TextureSheetPicture: View {
+struct TextureSheetPicture: View {
     let image: PolyCore.ImageResource
     @State private var picture: NSImage?
 

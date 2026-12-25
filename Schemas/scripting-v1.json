@@ -3044,6 +3044,379 @@
       "summary" : "Takes a mesh out of the emitters and obstacles of smoke or fire."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "starter",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "sparks",
+            "droplets",
+            "snow",
+            "bubbles",
+            "embers",
+            "burst"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "starter" : {
+            "enum" : [
+              "sparks",
+              "droplets",
+              "snow",
+              "bubbles",
+              "embers",
+              "burst"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "particles.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "particles.remove",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Stops a mesh from giving off particles."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "wind",
+            "vortex",
+            "attraction",
+            "turbulence"
+          ]
+        },
+        {
+          "name" : "nearID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "wind",
+              "vortex",
+              "attraction",
+              "turbulence"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nearID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "force.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "kind",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "wind",
+            "vortex",
+            "attraction",
+            "turbulence"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "wind",
+              "vortex",
+              "attraction",
+              "turbulence"
+            ],
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "force.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a force, or turns an empty object into one."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "force.remove",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Makes a force a plain empty object again."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "shatter.break",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "pieces",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "mass",
+          "required" : true,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Breaks a closed mesh into solid pieces that are ready for physics, and hides the original."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : true,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id",
+          "settings"
+        ],
+        "type" : "object"
+      },
+      "name" : "shatter.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "shatter.restore",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Deletes the pieces and brings the original back as it was."
+    },
+    {
       "changes" : false,
       "fields" : [
 
@@ -6821,6 +7194,112 @@
       "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.bakeLight",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "imageID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "materialIDs",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "width",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "height",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.removeLight",
+      "permission" : "material.edit",
+      "result" : [
+
+      ],
+      "summary" : "Takes baked light and its UV map away again."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -7379,6 +7858,65 @@
     "limit_exceeded",
     "project_changed",
     "cancelled"
+  ],
+  "forceSettings" : [
+    {
+      "name" : "strength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "radius",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "falloff",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "swirlSize",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "affects",
+      "required" : false,
+      "type" : "texts"
+    }
+  ],
+  "lightBakeSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "samples",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "bounces",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "smooth",
+      "required" : false,
+      "type" : "flag"
+    }
   ],
   "lightSettings" : [
     {
@@ -9277,6 +9815,9 @@
       "character.moves",
       "clip.set",
       "curve.edit",
+      "force.add",
+      "force.remove",
+      "force.set",
       "graph.clear",
       "graph.get",
       "graph.mute",
@@ -9305,6 +9846,8 @@
       "objects.set",
       "palette.edit",
       "palette.get",
+      "particles.remove",
+      "particles.set",
       "physics.refine",
       "property.get",
       "property.set",
@@ -9319,8 +9862,13 @@
       "rig.removePose",
       "rigs.list",
       "scene.arrange",
+      "shatter.break",
+      "shatter.restore",
+      "shatter.set",
       "textures.bake",
+      "textures.bakeLight",
       "textures.combine",
+      "textures.removeLight",
       "volume.add",
       "volume.emitter",
       "volume.obstacle",
@@ -10231,6 +10779,164 @@
       "summary" : "Turns edges into thin bars."
     }
   ],
+  "particleSettings" : [
+    {
+      "name" : "enabled",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "showEmitter",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "origin",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "faces",
+        "points",
+        "volume"
+      ]
+    },
+    {
+      "name" : "look",
+      "required" : false,
+      "type" : "text"
+    },
+    {
+      "name" : "lookObjects",
+      "required" : false,
+      "type" : "texts"
+    },
+    {
+      "name" : "lookCollection",
+      "required" : false,
+      "type" : "text"
+    },
+    {
+      "name" : "startFrame",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "endFrame",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "rate",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "burst",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "speed",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "speedVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "life",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "lifeVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sizeVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "turn",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "turnVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "spreadDegrees",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "inherit",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "gravity",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "drag",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "hit",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "ignore",
+        "bounce",
+        "stick",
+        "die"
+      ]
+    },
+    {
+      "name" : "bounce",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "friction",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sizeOverLife",
+      "required" : false,
+      "type" : "sizeCurve"
+    },
+    {
+      "name" : "colorOverLife",
+      "required" : false,
+      "type" : "colorCurve"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "substeps",
+      "required" : false,
+      "type" : "integer"
+    }
+  ],
   "permissions" : [
     "document.read",
     "document.edit",
@@ -10295,6 +11001,48 @@
     }
   ],
   "protocol" : 1,
+  "shatterSettings" : [
+    {
+      "name" : "pieces",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "focus",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "focusStrength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "insideMaterial",
+      "required" : false,
+      "type" : "text"
+    },
+    {
+      "name" : "hold",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "strength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "mass",
+      "required" : false,
+      "type" : "number"
+    }
+  ],
   "textureSettings" : [
     {
       "name" : "wrap",
@@ -10319,6 +11067,7 @@
   "types" : {
     "choice" : "One of the listed values.",
     "color" : "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
+    "colorCurve" : "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
     "f32x2" : "Base64 of little-endian 32-bit floats, two for each corner.",
     "f32x4" : "Base64 of little-endian 32-bit floats, four for each corner.",
     "f64x3" : "Base64 of little-endian 64-bit floats, three for each point.",
@@ -10332,7 +11081,8 @@
     "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightSettings, cameraSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+    "sizeCurve" : "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

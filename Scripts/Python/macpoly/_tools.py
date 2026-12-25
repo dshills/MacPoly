@@ -129,7 +129,7 @@ class Tools:
         return self._run('geo_nodes_key_input', {"frame": frame, "input": input, "object": object, "clip": clip, "value": value})
 
     def geo_group_list(self) -> Any:
-        """List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+        """List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof.
 
         """
         return self._run('geo_group_list', {})
@@ -669,6 +669,20 @@ class Tools:
         """
         return self._run('detail_bake', {"cut": cut, "distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size, "trim": trim})
 
+    def light_bake(self, *, objects: Sequence[str], bounces: int | None = None, name: str | None = None, padding: int | None = None, remove: bool | None = None, samples: int | None = None, size: int | None = None, smooth: bool | None = None) -> Any:
+        """Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+
+        objects: 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
+        bounces: How often light passes on from surface to surface, 0 to 16 (default 3).
+        name: Name of the image and the UV map (default Light).
+        padding: Pixels kept free around each piece (default 4).
+        remove: Take baked light away from the objects instead (default false).
+        samples: Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer.
+        size: Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
+        smooth: Even out noise without crossing edges (default true).
+        """
+        return self._run('light_bake', {"objects": objects, "bounces": bounces, "name": name, "padding": padding, "remove": remove, "samples": samples, "size": size, "smooth": smooth})
+
     def scene_reference_picture(self, *, action: Literal["list", "add", "update", "calibrate", "duplicate", "remove"], depth: Literal["behind", "inScene"] | None = None, distance: float | None = None, facing: Literal["front", "back", "left", "right", "top", "bottom"] | None = None, flip_horizontal: bool | None = None, flip_vertical: bool | None = None, from_: Sequence[float] | None = None, height: float | None = None, locked: bool | None = None, name: str | None = None, only_straight_on: bool | None = None, opacity: float | None = None, path: str | None = None, picture: str | None = None, position: Vector | None = None, rotation_euler: Vector | None = None, to: Sequence[float] | None = None, visible: bool | None = None, width: float | None = None) -> Any:
         """List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
 
@@ -1118,6 +1132,83 @@ class Tools:
         """
         return self._run('physics_simulate', {"action": action, "sourceClip": source_clip})
 
+    def object_particles(self, *, action: Literal["add", "apply", "remove", "inspect", "solve"], bounce: float | None = None, burst: int | None = None, color_over_life: Sequence[Sequence[float]] | None = None, drag: float | None = None, enabled: bool | None = None, end_frame: int | None = None, frame: int | None = None, friction: float | None = None, gravity: float | None = None, hit: Literal["ignore", "bounce", "stick", "die"] | None = None, inherit: float | None = None, life: float | None = None, life_variation: float | None = None, look: Literal["ball"] | None = None, look_collection: str | None = None, look_objects: Sequence[str] | None = None, name: str | None = None, objects: Sequence[str] | None = None, origin: Literal["faces", "points", "volume"] | None = None, position: Vector | None = None, rate: float | None = None, seed: int | None = None, show_emitter: bool | None = None, size: float | None = None, size_over_life: Sequence[Sequence[float]] | None = None, size_variation: float | None = None, speed: float | None = None, speed_variation: float | None = None, spread_degrees: float | None = None, start_frame: int | None = None, starter: Literal["sparks", "droplets", "snow", "bubbles", "embers", "burst"] | None = None, substeps: int | None = None, turn: float | None = None, turn_variation: float | None = None) -> Any:
+        """Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.
+
+        action: Operation
+        bounce: Speed kept by a bounce, 0 to 1.
+        burst: Particles born at once at the start of the first frame.
+        color_over_life: [life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material.
+        drag: How quickly particles take on the speed of the air, per second. At 0 wind does not move them.
+        enabled: False keeps the settings and makes no particles.
+        end_frame: Last frame in which particles are born.
+        frame: solve: the frame to solve up to. Default: the last frame in which particles are born.
+        friction: 0 to 10.
+        gravity: Share of the scene's gravity. Negative rises.
+        hit: What happens at physics obstacles, falling bodies and the floor.
+        inherit: How much of the emitter's own motion particles keep.
+        life: Seconds.
+        life_variation: How much life differs between particles, 0 to 1.
+        look: ball: round balls in the emitter's first material. Or use lookObjects or lookCollection.
+        look_collection: Name or UUID of a collection whose meshes the particles are copies of.
+        look_objects: Mesh objects that the particles are copies of, 1 to 64.
+        name: add: name of the new object. By default the starter.
+        objects: Mesh object names or UUIDs. Required for apply, remove and solve.
+        origin: faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh.
+        position: add: world position of the new object. By default just above the ground, and snow high up.
+        rate: Particles per second.
+        seed: Another seed gives another pattern.
+        show_emitter: Draw the emitting mesh as well.
+        size: Meters across.
+        size_over_life: [life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size.
+        size_variation: How much size differs between particles, 0 to 1.
+        speed: Meters per second along the surface normal.
+        speed_variation: How much speed differs between particles, 0 to 1.
+        spread_degrees: 0 leaves straight out of the surface, 180 in every direction.
+        start_frame: First frame in which particles are born. May lie before the clip, to have some in the air already.
+        starter: Settings that look right at once, scaled to each object. Other fields change them further.
+        substeps: Steps per frame, 1 to 64.
+        turn: Degrees per second about an axis of each particle's own.
+        turn_variation: How much turn differs between particles, 0 to 1.
+        """
+        return self._run('object_particles', {"action": action, "bounce": bounce, "burst": burst, "colorOverLife": color_over_life, "drag": drag, "enabled": enabled, "endFrame": end_frame, "frame": frame, "friction": friction, "gravity": gravity, "hit": hit, "inherit": inherit, "life": life, "lifeVariation": life_variation, "look": look, "lookCollection": look_collection, "lookObjects": look_objects, "name": name, "objects": objects, "origin": origin, "position": position, "rate": rate, "seed": seed, "showEmitter": show_emitter, "size": size, "sizeOverLife": size_over_life, "sizeVariation": size_variation, "speed": speed, "speedVariation": speed_variation, "spreadDegrees": spread_degrees, "startFrame": start_frame, "starter": starter, "substeps": substeps, "turn": turn, "turnVariation": turn_variation})
+
+    def force_field(self, *, action: Literal["add", "update", "remove", "list"], affects: Sequence[Literal["particles", "rigid", "cloth", "soft"]] | None = None, direction: Vector | None = None, falloff: float | None = None, force: str | None = None, keep_object: bool | None = None, kind: Literal["wind", "vortex", "attraction", "turbulence"] | None = None, name: str | None = None, near: str | None = None, position: Vector | None = None, radius: float | None = None, seed: int | None = None, strength: float | None = None, swirl_size: float | None = None) -> Any:
+        """Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force.
+
+        action: Operation
+        affects: What it moves. Default all of them.
+        direction: add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright.
+        falloff: How it fades toward the radius, 0 to 10. 0 is even all the way.
+        force: Name or UUID of the force object. Required for update and remove.
+        keep_object: remove: true leaves a plain empty object. Default false.
+        kind: Required for add.
+        name: add: name of the new object. By default the kind.
+        near: add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X.
+        position: add: world position. Default [0, 1, 0].
+        radius: Meters. Nothing is felt further away. null or 0 has no end.
+        seed: Turbulence: another seed gives other swirls.
+        strength: Meters per second of moving air. For attraction, meters per second squared.
+        swirl_size: Turbulence: meters across one swirl.
+        """
+        return self._run('force_field', {"action": action, "affects": affects, "direction": direction, "falloff": falloff, "force": force, "keepObject": keep_object, "kind": kind, "name": name, "near": near, "position": position, "radius": radius, "seed": seed, "strength": strength, "swirlSize": swirl_size})
+
+    def object_shatter(self, *, action: Literal["run", "strength", "mass", "restore", "select", "inspect"], focus: Vector | None = None, focus_strength: float | None = None, hold: bool | None = None, inside_material: str | None = None, mass: float | None = None, object: str | None = None, pieces: int | None = None, seed: int | None = None, strength: float | None = None) -> Any:
+        """Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+
+        action: Operation
+        focus: World position that gets the smallest pieces. By default they are all about the same size.
+        focus_strength: 0 is even, 1 puts most pieces at the focus. Default 0.7.
+        hold: Pieces stay together until something hits them. Default true.
+        inside_material: Material name or UUID for the broken faces. By default a new one.
+        mass: Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
+        object: Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
+        pieces: 2 to 500. Default 20.
+        seed: Another seed breaks along other lines.
+        strength: How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+        """
+        return self._run('object_shatter', {"action": action, "focus": focus, "focusStrength": focus_strength, "hold": hold, "insideMaterial": inside_material, "mass": mass, "object": object, "pieces": pieces, "seed": seed, "strength": strength})
+
     def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
         """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
 
@@ -1288,20 +1379,21 @@ class Tools:
         """
         return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
 
-    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, picture: bool | None = None, pose: str | None = None, position: Vector | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
-        """Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, group: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, picture: bool | None = None, pose: str | None = None, position: Vector | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
+        """Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
 
         action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
         asset: use: name or ID from list. Required for use.
         author: mark: who made it.
         catalog: list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
         collection: mark and unmark: name or ID of a collection.
+        group: mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
         library: Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
         material: mark and unmark: name or ID of a material.
         method: use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.
         nodes: mark and unmark: object whose geometry nodes are meant.
         normal: use: direction the surface there faces. Default is up.
-        object: use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
+        object: use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
         picture: mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
         pose: mark and unmark: name or ID of a saved pose of an armature.
         position: use: point in world meters that a model stands on. Default is the middle of the ground.
@@ -1312,7 +1404,7 @@ class Tools:
         tags: mark: words to find it by.
         world: mark and unmark: true for the sky, light and finish of the scene.
         """
-        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
+        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "group": group, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
     def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone"] | None = None) -> Any:
         """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
@@ -2423,7 +2515,7 @@ class Tools:
         """
         return self._run('add_area_light', {"castsShadows": casts_shadows, "color": color, "height": height, "intensity": intensity, "name": name, "position": position, "range": range, "target": target, "width": width})
 
-    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
+    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
         """Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.
 
         anamorphic_glare: Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
@@ -2436,13 +2528,14 @@ class Tools:
         film_grain: Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
         fxaa_enabled: Enable FXAA 3.11 post-tonemap edge anti-aliasing.
         preset: Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
+        realistic_surfaces: Physically right reflections in final pictures. New scenes have it on.
         ssao_enabled: Enable real-time depth-based Screen-Space Ambient Occlusion.
         ssao_intensity: SSAO strength [0..2].
         ssao_radius: SSAO world-space hemisphere radius in meters [0.05..4].
         tone_mapper: View transform / filmic tone mapper (default 'aces').
         vignette_intensity: Subtle radial studio vignette [0..1].
         """
-        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
+        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "realisticSurfaces": realistic_surfaces, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
 
     def mesh_auto_repair(self, *, object: str, fill_holes: bool | None = None, max_hole_edges: int | None = None, recalculate_normals: bool | None = None, weld_tolerance: float | None = None) -> Any:
         """One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals.
@@ -5206,7 +5299,7 @@ class Tools:
         return self._run('object_add_hair_fur', {"object": object, "count": count, "curl": curl, "gravity": gravity, "keepBase": keep_base, "length": length, "rootRadius": root_radius, "seed": seed, "segments": segments})
 
     def object_add_particle_emitter(self, *, object: str, count: int | None = None, gravity: float | None = None, keep_base: bool | None = None, lifetime: float | None = None, particle_size: float | None = None, preset: Literal["fountain", "sparks", "snow", "embers", "fireflies"] | None = None, seed: int | None = None, speed: float | None = None, spread_degrees: float | None = None) -> Any:
-        """Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.
+        """Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.
 
         object: Emitter mesh object name or UUID.
         count: Particle count 4..1200 (default 180).

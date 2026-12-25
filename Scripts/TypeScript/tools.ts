@@ -885,6 +885,25 @@ export interface DetailBakeTool {
   readonly trim?: boolean;
 }
 
+export interface LightBakeTool {
+  /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
+  readonly objects: readonly string[];
+  /** How often light passes on from surface to surface, 0 to 16 (default 3). */
+  readonly bounces?: number;
+  /** Name of the image and the UV map (default Light). */
+  readonly name?: string;
+  /** Pixels kept free around each piece (default 4). */
+  readonly padding?: number;
+  /** Take baked light away from the objects instead (default false). */
+  readonly remove?: boolean;
+  /** Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer. */
+  readonly samples?: number;
+  /** Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough. */
+  readonly size?: number;
+  /** Even out noise without crossing edges (default true). */
+  readonly smooth?: boolean;
+}
+
 export interface SceneReferencePictureTool {
   /** Operation */
   readonly action: "list" | "add" | "update" | "calibrate" | "duplicate" | "remove";
@@ -1551,6 +1570,133 @@ export interface PhysicsSimulateTool {
   readonly sourceClip?: string;
 }
 
+export interface ObjectParticlesTool {
+  /** Operation */
+  readonly action: "add" | "apply" | "remove" | "inspect" | "solve";
+  /** Speed kept by a bounce, 0 to 1. */
+  readonly bounce?: number;
+  /** Particles born at once at the start of the first frame. */
+  readonly burst?: number;
+  /** [life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material. */
+  readonly colorOverLife?: readonly (readonly number[])[];
+  /** How quickly particles take on the speed of the air, per second. At 0 wind does not move them. */
+  readonly drag?: number;
+  /** False keeps the settings and makes no particles. */
+  readonly enabled?: boolean;
+  /** Last frame in which particles are born. */
+  readonly endFrame?: number;
+  /** solve: the frame to solve up to. Default: the last frame in which particles are born. */
+  readonly frame?: number;
+  /** 0 to 10. */
+  readonly friction?: number;
+  /** Share of the scene's gravity. Negative rises. */
+  readonly gravity?: number;
+  /** What happens at physics obstacles, falling bodies and the floor. */
+  readonly hit?: "ignore" | "bounce" | "stick" | "die";
+  /** How much of the emitter's own motion particles keep. */
+  readonly inherit?: number;
+  /** Seconds. */
+  readonly life?: number;
+  /** How much life differs between particles, 0 to 1. */
+  readonly lifeVariation?: number;
+  /** ball: round balls in the emitter's first material. Or use lookObjects or lookCollection. */
+  readonly look?: "ball";
+  /** Name or UUID of a collection whose meshes the particles are copies of. */
+  readonly lookCollection?: string;
+  /** Mesh objects that the particles are copies of, 1 to 64. */
+  readonly lookObjects?: readonly string[];
+  /** add: name of the new object. By default the starter. */
+  readonly name?: string;
+  /** Mesh object names or UUIDs. Required for apply, remove and solve. */
+  readonly objects?: readonly string[];
+  /** faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh. */
+  readonly origin?: "faces" | "points" | "volume";
+  /** add: world position of the new object. By default just above the ground, and snow high up. */
+  readonly position?: Vector;
+  /** Particles per second. */
+  readonly rate?: number;
+  /** Another seed gives another pattern. */
+  readonly seed?: number;
+  /** Draw the emitting mesh as well. */
+  readonly showEmitter?: boolean;
+  /** Meters across. */
+  readonly size?: number;
+  /** [life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size. */
+  readonly sizeOverLife?: readonly (readonly [number, number])[];
+  /** How much size differs between particles, 0 to 1. */
+  readonly sizeVariation?: number;
+  /** Meters per second along the surface normal. */
+  readonly speed?: number;
+  /** How much speed differs between particles, 0 to 1. */
+  readonly speedVariation?: number;
+  /** 0 leaves straight out of the surface, 180 in every direction. */
+  readonly spreadDegrees?: number;
+  /** First frame in which particles are born. May lie before the clip, to have some in the air already. */
+  readonly startFrame?: number;
+  /** Settings that look right at once, scaled to each object. Other fields change them further. */
+  readonly starter?: "sparks" | "droplets" | "snow" | "bubbles" | "embers" | "burst";
+  /** Steps per frame, 1 to 64. */
+  readonly substeps?: number;
+  /** Degrees per second about an axis of each particle's own. */
+  readonly turn?: number;
+  /** How much turn differs between particles, 0 to 1. */
+  readonly turnVariation?: number;
+}
+
+export interface ForceFieldTool {
+  /** Operation */
+  readonly action: "add" | "update" | "remove" | "list";
+  /** What it moves. Default all of them. */
+  readonly affects?: readonly ("particles" | "rigid" | "cloth" | "soft")[];
+  /** add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright. */
+  readonly direction?: Vector;
+  /** How it fades toward the radius, 0 to 10. 0 is even all the way. */
+  readonly falloff?: number;
+  /** Name or UUID of the force object. Required for update and remove. */
+  readonly force?: string;
+  /** remove: true leaves a plain empty object. Default false. */
+  readonly keepObject?: boolean;
+  /** Required for add. */
+  readonly kind?: "wind" | "vortex" | "attraction" | "turbulence";
+  /** add: name of the new object. By default the kind. */
+  readonly name?: string;
+  /** add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X. */
+  readonly near?: string;
+  /** add: world position. Default [0, 1, 0]. */
+  readonly position?: Vector;
+  /** Meters. Nothing is felt further away. null or 0 has no end. */
+  readonly radius?: number | null;
+  /** Turbulence: another seed gives other swirls. */
+  readonly seed?: number;
+  /** Meters per second of moving air. For attraction, meters per second squared. */
+  readonly strength?: number;
+  /** Turbulence: meters across one swirl. */
+  readonly swirlSize?: number;
+}
+
+export interface ObjectShatterTool {
+  /** Operation */
+  readonly action: "run" | "strength" | "mass" | "restore" | "select" | "inspect";
+  /** World position that gets the smallest pieces. By default they are all about the same size. */
+  readonly focus?: Vector;
+  /** 0 is even, 1 puts most pieces at the focus. Default 0.7. */
+  readonly focusStrength?: number;
+  /** Pieces stay together until something hits them. Default true. */
+  readonly hold?: boolean;
+  /** Material name or UUID for the broken faces. By default a new one. */
+  readonly insideMaterial?: string;
+  /** Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along. */
+  readonly mass?: number;
+  /** Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original. */
+  readonly object?: string;
+  /** 2 to 500. Default 20. */
+  readonly pieces?: number;
+  /** Another seed breaks along other lines. */
+  readonly seed?: number;
+  /** How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue. */
+  readonly strength?: number;
+}
+
 export interface SceneVolumeTool {
   /** Operation */
   readonly action: "add" | "update" | "remove" | "inspect";
@@ -1821,6 +1967,8 @@ export interface AssetLibraryTool {
   readonly catalog?: string;
   /** mark and unmark: name or ID of a collection. */
   readonly collection?: string;
+  /** mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
+  readonly group?: string;
   /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
   readonly library?: string;
   /** mark and unmark: name or ID of a material. */
@@ -1831,7 +1979,7 @@ export interface AssetLibraryTool {
   readonly nodes?: string;
   /** use: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
-  /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+  /** use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
   readonly object?: string;
   /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
   readonly picture?: boolean;
@@ -3354,6 +3502,8 @@ export interface ConfigurePostProcessTool {
   readonly fxaaEnabled?: boolean;
   /** Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
   readonly preset?: string;
+  /** Physically right reflections in final pictures. New scenes have it on. */
+  readonly realisticSurfaces?: boolean;
   /** Enable real-time depth-based Screen-Space Ambient Occlusion. */
   readonly ssaoEnabled?: boolean;
   /** SSAO strength [0..2]. */
@@ -7179,7 +7329,7 @@ export class Tools {
     return this.session.tool("geo_nodes_key_input", settings);
   }
 
-  /** List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+  /** List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof. */
   geoGroupList(): Promise<ToolReply> {
     return this.session.tool("geo_group_list");
   }
@@ -7359,6 +7509,11 @@ export class Tools {
     return this.session.tool("detail_bake", settings);
   }
 
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  lightBake(settings: LightBakeTool): Promise<ToolReply> {
+    return this.session.tool("light_bake", settings);
+  }
+
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
   sceneReferencePicture(settings: SceneReferencePictureTool): Promise<ToolReply> {
     return this.session.tool("scene_reference_picture", settings);
@@ -7489,6 +7644,21 @@ export class Tools {
     return this.session.tool("physics_simulate", settings);
   }
 
+  /** Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field. */
+  objectParticles(settings: ObjectParticlesTool): Promise<ToolReply> {
+    return this.session.tool("object_particles", settings);
+  }
+
+  /** Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force. */
+  forceField(settings: ForceFieldTool): Promise<ToolReply> {
+    return this.session.tool("force_field", settings);
+  }
+
+  /** Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes. */
+  objectShatter(settings: ObjectShatterTool): Promise<ToolReply> {
+    return this.session.tool("object_shatter", settings);
+  }
+
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
   sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
     return this.session.tool("scene_volume", settings);
@@ -7534,7 +7704,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  /** Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }
@@ -8979,7 +9149,7 @@ export class Tools {
     return this.session.tool("object_add_hair_fur", settings);
   }
 
-  /** Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object. */
+  /** Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles. */
   objectAddParticleEmitter(settings: ObjectAddParticleEmitterTool): Promise<ToolReply> {
     return this.session.tool("object_add_particle_emitter", settings);
   }

@@ -22,8 +22,8 @@ public struct ExchangeSheetContainerView: View {
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var useMotionPivots = false
-    @State private var includesBlinking = true
     @State private var joinsColors = false
+    @State private var includesBlinking = true
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
     @State private var checking: Task<Void, Never>?
@@ -127,14 +127,14 @@ public struct ExchangeSheetContainerView: View {
             if case .exportGLB = kind {
                 Toggle("Include objects that are hidden here but shown in renders", isOn: $includeHiddenRenderEnabled)
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
+                JoinColorsOption(isOn: $joinsColors, report: checking == nil ? preflightReport.materialJoin : nil)
+                    .onChange(of: joinsColors) { _, _ in runPreflight() }
                 if !currentPose, editorState.committedSnapshot.hasBlinking, !editorState.committedSnapshot.clips.isEmpty {
                     Toggle("Include automatic blinking", isOn: $includesBlinking)
                         .help("Turn this off when your game blinks the eyes itself")
                         .onChange(of: includesBlinking) { _, _ in runPreflight() }
                         .accessibilityIdentifier("macpoly.exchange.blinking")
                 }
-                JoinColorsOption(isOn: $joinsColors, report: checking == nil ? preflightReport.materialJoin : nil)
-                    .onChange(of: joinsColors) { _, _ in runPreflight() }
                 if !currentPose, !editorState.committedSnapshot.clips.isEmpty {
                     Picker("Animation for", selection: $useMotionPivots) {
                         Text("Most apps").tag(false)

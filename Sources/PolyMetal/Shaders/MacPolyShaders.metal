@@ -75,7 +75,7 @@ struct InstanceUniforms {
 // Shared SurfaceMapUniforms layout. Ordinary bindings use their sampler wrap.
 // UDIM coordinates are validated per axis before calculating a tile number.
 struct SurfaceMapUniforms {
-    uint4 base, normal, combined, emission, occlusion;
+    uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
     uint4 pointColor; // x = offset of the corner colors, two entries each
 };
@@ -376,6 +376,8 @@ inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent
 }
 
 constant uint kMatBlend = 1u << 16;
+constant uint kMatBakedLight = 1u << 17;
+constant uint kFrameBakedLight = 1u << 4;
 
 struct MaterialUniforms {
     float4 baseColorFactor;
@@ -561,6 +563,22 @@ inline float visibilityAshikhmin(float NdotV, float NdotL) {
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
+// How much of an even sky the fibers of cloth send back: the Charlie lobe with Ashikhmin's visibility, integrated and
+// fitted to within 0.016 from roughness 0.2 up. Keep the live view and the ray tracer alike.
+inline float sheenReach(float nv, float roughness) {
+    float m = saturate(nv), s = sqrt(m), i = 1.0f / roughness;
+    float3 p = float3(1.0f, i, i * i);
+    return exp(dot(p, float3(-0.878f, 0.473f, -0.030f)) + s * dot(p, float3(-0.496f, -0.160f, 0.015f))
+        + m * dot(p, float3(0.111f, -0.572f, -0.099f)) + m * m * dot(p, float3(0.589f, -1.003f, 0.145f)));
+}
+
+// x = the brake on the fiber lobe, which alone would return more light than it gets at the very edge,
+// y = what the fibers leave for the surface below, z = the share of an even sky they return.
+inline float3 sheenBalance(float nv, float roughness, float strength) {
+    float reach = sheenReach(nv, roughness), share = min(reach, 1.0f);
+    return float3(share / reach, saturate(1.0f - strength * share), share);
+}
+
 inline float3 fresnelSchlick(float cosTheta, float3 F0) {
 #pragma METAL fp math_mode(relaxed)
     float x = saturate(1.0f - cosTheta);
@@ -568,11 +586,52 @@ inline float3 fresnelSchlick(float cosTheta, float3 F0) {
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
 
-inline float3 fresnelSchlickRoughness(float cosTheta, float3 F0, float roughness) {
+// Unpolarized reflectance of a clear surface. eta is the incident/transmitted index ratio.
+inline float interfaceReflectance(float cosine, float eta) {
 #pragma METAL fp math_mode(relaxed)
-    float x = saturate(1.0f - cosTheta);
-    float x2 = x * x;
-    return F0 + (max(float3(1.0f - roughness), F0) - F0) * (x2 * x2 * x);
+    float c = saturate(cosine);
+    float s2 = eta * eta * (1.0f - c * c);
+    if (s2 >= 1.0f) return 1.0f;
+    float t = sqrt(max(0.0f, 1.0f - s2));
+    float rs = (eta * c - t) / max(1e-7f, eta * c + t);
+    float rp = (c - eta * t) / max(1e-7f, c + eta * t);
+    return 0.5f * (rs * rs + rp * rp);
+}
+
+// The fit behind ptSurfaceEnergy in the ray tracer. Keep both alike, or live and final pictures drift apart.
+// x = cosine at which a mirror reflects as much as the average facet, y = light lost between facets over light that leaves,
+// z = part of the lost light that a second bounce brings back.
+inline float3 facetFit(float nv, float roughness) {
+    float m = saturate(nv), a = roughness * roughness;
+    float c = m + 6.33f * a * a * (1.0f - m) / max(m + 3.27f * a + 9.61f * a * a + 9.19f * m * m, 1e-7f);
+    float lambda = m + 1.43f * a;
+    float bias = -0.141f + 0.761f * a + 1.87f * m + 0.995f * m * a - 0.921f * m * m - 0.661f * a * a;
+    float loss = a * a * max(0.0f, 1.98f * m / max(lambda * lambda * lambda, 1e-12f) + bias);
+    return float3(c, loss, 1.0f / (1.0f + 1.6f * a * a));
+}
+
+// Where a rough surface looks for its share of the sky. The rougher it is, the more its facets favor light from straight above
+// the surface over the mirror direction, most of all at the edge. Fitted to the lobe of the ray tracer. Smooth surfaces mirror exactly.
+inline float3 skyLean(float3 R, float3 N, float nv, float roughness) {
+    return mix(R, N, saturate((roughness - 0.15f) / 0.85f) * mix(1.0f, roughness * roughness, saturate(nv)));
+}
+
+// What a facet mirrors: the exact share for a clear surface, and the artist's color with a bright edge for metal. Schlick's edge is
+// far too bright on what hardly bends light. The ray tracer uses the same rule for realistic surfaces (ptSurfaceFresnel).
+inline float3 surfaceFresnel(float vh, float3 color, float metallic, float ior) {
+#pragma METAL fp math_mode(relaxed)
+    return mix(float3(interfaceReflectance(vh, 1.0f / ior)), fresnelSchlick(vh, color), metallic);
+}
+
+// How much of an even sky a surface reflects. rgb = the whole surface, w = only its clear layer, which is missing from the color below.
+inline float4 skyShare(float nv, float roughness, float3 F0, float3 color, float metallic, float ior, bool film) {
+    float3 fit = facetFit(nv, roughness);
+    float clear = interfaceReflectance(fit.x, 1.0f / ior);
+    float3 F = film ? fresnelSchlick(fit.x, F0) : surfaceFresnel(fit.x, color, metallic, ior);
+    float3 average = F0 + (1.0f - F0) / 21.0f;
+    float3 gain = 1.0f + average * (fit.z * fit.y) / (1.0f - average * (1.0f - fit.z));
+    float f = (ior - 1.0f) / (ior + 1.0f), plain = f * f + (1.0f - f * f) / 21.0f;
+    return float4(F * gain, clear * (1.0f + plain * fit.y)) / (1.0f + fit.y);
 }
 
 // Equirectangular HDRI sampling (Y-up, right-handed, wrap-S / clamp-T)
@@ -2864,7 +2923,7 @@ inline float faceSetOf(float packed) { return floor(packed * 0.5f + 0.25f); }
 inline float maskOf(float packed) { return packed > 1.0f ? saturate(packed - 2.0f * faceSetOf(packed)) : packed; }
 
 struct MeshVaryings {
-    float2 normalUV, combinedUV, emissionUV, occlusionUV;
+    float2 normalUV, combinedUV, emissionUV, occlusionUV, lightUV;
     float4 position [[position]];
     float3 worldPos;
     float3 localPos;
@@ -2921,6 +2980,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
     out.occlusionUV = mapUV(maps.occlusion, vid, float2(v.uv), coordinates);
+    out.lightUV = mapUV(maps.light, vid, float2(v.uv), coordinates);
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     out.mask = maskOf(v.mask);
     out.vertexIDLo = v.vertexIDLo;
@@ -3107,6 +3167,7 @@ fragment float4 pbr_fragment_instanced(
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
     texture2d_array<float> skyLightTex [[texture(8)]],
+    texture2d_array<float> bakedLightTex [[texture(9)]],
 #if MACPOLY_VOLUMES
     constant SmokeLight& smokeLight [[buffer(8)]],
     texture3d<float> smokeMap [[texture(7)]],
@@ -3117,7 +3178,8 @@ fragment float4 pbr_fragment_instanced(
     sampler occlusionSampler [[sampler(3)]],
     sampler emissiveSampler [[sampler(4)]],
     sampler shadowSampler [[sampler(5)]],
-    sampler hdriSampler [[sampler(6)]]
+    sampler hdriSampler [[sampler(6)]],
+    sampler bakedLightSampler [[sampler(7)]]
 ) {
 #pragma METAL fp math_mode(relaxed)
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
@@ -3264,8 +3326,9 @@ fragment float4 pbr_fragment_instanced(
     if (sized) transmissionFactor *= 1.0f - cover.film.b;
     float ior = max(mat.clearcoatTransmissionParams.w, 1.0f);
     float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
-    float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
+    float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.2f, 1.0f);
     float sheenMax = kPlainSurface ? 0.0f : max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+    const float3 fibers = sheenMax > 1e-5f ? sheenBalance(NdotV, sheenRoughness, sheenMax) : float3(1.0f, 1.0f, 0.0f);
     float sssFactor = kPlainSurface ? 0.0f : saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
     float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
 
@@ -3273,7 +3336,8 @@ fragment float4 pbr_fragment_instanced(
     f0Dielectric = f0Dielectric * f0Dielectric;
     float3 F0 = mix(float3(f0Dielectric), baseColor.rgb, metallic);
     float iridFactor = saturate(mat.iridescenceFactor);
-    if (iridFactor > 1e-4f) {
+    const bool film = iridFactor > 1e-4f;
+    if (film) {
         float3 iridSpec = evalThinFilmIridescence(NdotV, clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f), 1.42f);
         float3 iridF0 = mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic);
         F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
@@ -3282,7 +3346,12 @@ fragment float4 pbr_fragment_instanced(
     float NdotV_cc = max(dot(geomN, V), 1e-4f);
     float3 Lo = float3(0.0f);
 
-    uint count = min(frame.lightCount, kMaxLights);
+    // Baked light takes the place of every lamp and the sky, as it does in a game. Glass has none.
+    bool baked = (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
+    if (baked) {
+        Lo = baseColor.rgb * sampleSurfaceMap(bakedLightTex, bakedLightSampler, in.lightUV, maps.light, tiles).rgb * as_type<float>(maps.light.y);
+    }
+    uint count = baked ? 0u : min(frame.lightCount, kMaxLights);
     bool shadowUsed = false;
 
     for (uint i = 0u; i < count; ++i) {
@@ -3401,7 +3470,7 @@ fragment float4 pbr_fragment_instanced(
                     ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
                     : distributionGGX(NdotH, clampedRoughness);
                 float G = geometrySmith(NdotV, NdotL, clampedRoughness);
-                float3 F = fresnelSchlick(HdotV, F0);
+                float3 F = film ? fresnelSchlick(HdotV, F0) : surfaceFresnel(HdotV, baseColor.rgb, metallic, ior);
 
                 float3 kS = F;
                 float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
@@ -3414,9 +3483,7 @@ fragment float4 pbr_fragment_instanced(
                 if (sheenMax > 1e-5f) {
                     float Dsh = distributionCharlie(NdotH, sheenRoughness);
                     float Vsh = visibilityAshikhmin(NdotV, NdotL);
-                    float3 sheenLobe = sheenColor * (Dsh * Vsh);
-                    float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-                    brdf = brdf * sheenScale + sheenLobe;
+                    brdf = brdf * fibers.y + sheenColor * (Dsh * Vsh * fibers.x);
                 }
 
                 directContrib = brdf * NdotL;
@@ -3449,31 +3516,28 @@ fragment float4 pbr_fragment_instanced(
     }
 
     // 7. HDRI Environment Diffuse Irradiance + Roughness-Driven Specular IBL + Clearcoat/Sheen/Transmission
-    float ambientIntensity = frame.hdriParams.w;
+    float ambientIntensity = baked ? 0.0f : frame.hdriParams.w;
     float rotRad = frame.hdriParams.x;
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
-    if (ambientIntensity > 0.0f || (transmissionFactor > 1e-5f && skyboxVisible)) {
-        float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
-        float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
+    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && skyboxVisible)) {
+        float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
+        float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
         float3 envDiff = skyDiffuse(hdriTex, skyLightTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
-        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
+        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(R, N, NdotV, clampedRoughness), clampedRoughness, rotRad);
 
-        float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
-        float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
+        float3 soft = kDenv * baseColor.rgb;
+        // Cloth fibers catch the soft light, most of all at the edge, and shade what lies below them.
+        if (sheenMax > 1e-5f) {
+            soft = soft * fibers.y + sheenColor * (fibers.z * (1.0f - transmissionFactor));
+            share.rgb *= fibers.y;
+        }
+        float3 iblBase = (soft * envDiff + envSpec * share.rgb) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
-        }
-
-        // Grazing velvet sheen environment bounce
-        if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
-            float sheenGrazing = pow(1.0f - NdotV, 3.0f);
-            float3 sheenEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
-            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-            iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
         }
 
         // Fresnel-weighted transmission / glass blend with refracted HDRI environment lookup
@@ -3496,10 +3560,12 @@ fragment float4 pbr_fragment_instanced(
 
         // Clearcoat IBL specular reflection with Fresnel attenuation of base IBL
         if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
-            float FcEnv = fresnelSchlickRoughness(NdotV_cc, float3(0.04f), clearcoatRoughness).r * clearcoatFactor;
+            float3 coat = facetFit(NdotV_cc, clearcoatRoughness);
+            float coatShare = fresnelSchlick(coat.x, float3(0.04f)).r / (1.0f + coat.y) * clearcoatFactor;
+            float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
-            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
-            iblBase = iblBase * (1.0f - FcEnv) + envSpecCC * (FcEnv * ambientIntensity * ao);
+            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, geomN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
+            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao);
         }
 
         Lo += iblBase;

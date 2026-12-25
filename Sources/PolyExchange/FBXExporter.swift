@@ -41,6 +41,9 @@ struct FBXExporter {
     /// Written with a lens. Their nodes are turned, and what hangs from them is turned back.
     private var cameras = Set<ObjectID>()
     private var lossy = [String: [String]]()
+    /// Images that FBX has no place for. They go beside the file.
+    private(set) var files = [String: Data]()
+    private var lights = [String: Double]()
 
     static let maximumKeys = 2_000_000
 
@@ -49,6 +52,7 @@ struct FBXExporter {
         let original = source
         var source = source.withoutVisualNodes(averaging: true).deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
         if options.frame == nil { source = source.withoutCompanions() }
+        source = ParticleExport.source(source, clipID: source.renderSettings.activeClipID, frame: options.frame)
         do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }
         snapshot = source
         packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)
@@ -58,6 +62,10 @@ struct FBXExporter {
         }
         report.informationalNotes += original.visualNodeNotes(materialIndex.keys,
             carried: "The color, bump and glow images made from them transfer. Metal and roughness become their average.")
+        ParticleExport.appendLoss(original, ids: options.selection.map { Set($0) }, format: "FBX", frame: options.frame, to: &report.losses)
+        for (name, strength) in lights.sorted(by: { $0.key < $1.key }) {
+            report.informationalNotes.append("Baked light: ‘\(name)’ lies in a folder beside the file and belongs to the second UV map. Give it a strength of \(strength.formatted(.number.precision(.significantDigits(3)))) in the engine.")
+        }
         report.requiredLossCodes = Set(report.losses.map(\.code))
         report.isBlocked = report.errors.contains { $0.severity == .error }
     }
@@ -166,7 +174,7 @@ struct FBXExporter {
                 input.objects[id]?.kind = .mesh(data)
             }
         }
-        packet = SceneEvaluator().evaluate(snapshot: input, clipID: clip, frame: options.frame ?? 0, quality: .full)
+        packet = SceneEvaluator().evaluate(snapshot: input, clipID: clip, frame: options.frame ?? 0, quality: .full).hangingParticlesOnEmitters(in: input)
         report.warnings += packet.diagnostics.filter { $0.severity == .warning }
         report.errors += packet.diagnostics.filter { $0.severity == .error }
     }
@@ -355,8 +363,10 @@ struct FBXExporter {
                 if i % 3 == 0 { result.slots.append(slot) }
             }
         }
-        // The render map comes first because engines use the first one by default.
-        for map in mesh.uvLayers.sorted(by: { $0.render != $1.render ? $0.render : $0.id < $1.id }) {
+        // Engines use the first map for textures and look for baked light in the second one.
+        let lights = snapshot.bakedLightMaps
+        func rank(_ map: MeshLayerInfo) -> Int { map.render ? 0 : lights.contains(map.id) ? 1 : 2 }
+        for map in mesh.uvLayers.sorted(by: { (rank($0), $0.id) < (rank($1), $1.id) }) {
             guard let values = mesh.uvCoordinates(layerID: map.id) else { continue }
             result.maps.append((map.name, values.map { SIMD2(Double($0.x), Double($0.y)) }))
         }
@@ -476,6 +486,14 @@ struct FBXExporter {
             }
             result.textures.append(.init(property: property, image: imageNode(binding.imageID, image),
                                          map: binding.uvLayerID.flatMap(mapName) ?? "", repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
+        }
+        if let light = source.bakedLight {
+            guard let image = snapshot.images[light.texture.imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
+                throw ExchangeError.invalidInput("Bake the light of ‘\(source.name)’ again before exporting. Its image is missing.")
+            }
+            let file = scene.images[imageNode(light.texture.imageID, image)]
+            files[file.filename] = file.data
+            lights[file.filename] = light.strength
         }
         lossy["Materials", default: []].append(source.name)
         materialIndex[id] = scene.materials.count

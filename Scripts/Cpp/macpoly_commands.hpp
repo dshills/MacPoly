@@ -108,6 +108,22 @@ public:
     void volume_obstacle(mp_volume_obstacle_fields fields) const { mp_cmd_volume_obstacle(raw, fields); check(raw); }
     /// Takes a mesh out of the emitters and obstacles of smoke or fire.
     void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
+    /// Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.
+    void particles_set(mp_particles_set_fields fields) const { mp_cmd_particles_set(raw, fields); check(raw); }
+    /// Stops a mesh from giving off particles.
+    void particles_remove(mp_particles_remove_fields fields) const { mp_cmd_particles_remove(raw, fields); check(raw); }
+    /// Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.
+    mp_force_add_result force_add(mp_force_add_fields fields) const { auto result = mp_cmd_force_add(raw, fields); check(raw); return result; }
+    /// Changes a force, or turns an empty object into one.
+    void force_set(mp_force_set_fields fields) const { mp_cmd_force_set(raw, fields); check(raw); }
+    /// Makes a force a plain empty object again.
+    void force_remove(mp_force_remove_fields fields) const { mp_cmd_force_remove(raw, fields); check(raw); }
+    /// Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
+    mp_shatter_break__result shatter_break_(mp_shatter_break__fields fields) const { auto result = mp_cmd_shatter_break_(raw, fields); check(raw); return result; }
+    /// Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.
+    void shatter_set(mp_shatter_set_fields fields) const { mp_cmd_shatter_set(raw, fields); check(raw); }
+    /// Deletes the pieces and brings the original back as it was.
+    mp_shatter_restore_result shatter_restore(mp_shatter_restore_fields fields) const { auto result = mp_cmd_shatter_restore(raw, fields); check(raw); return result; }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
     /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
@@ -196,6 +212,10 @@ public:
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
     mp_textures_bake_result textures_bake(mp_textures_bake_fields fields) const { auto result = mp_cmd_textures_bake(raw, fields); check(raw); return result; }
+    /// Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
+    mp_textures_bake_light_result textures_bake_light(mp_textures_bake_light_fields fields) const { auto result = mp_cmd_textures_bake_light(raw, fields); check(raw); return result; }
+    /// Takes baked light and its UV map away again.
+    void textures_remove_light(mp_textures_remove_light_fields fields) const { mp_cmd_textures_remove_light(raw, fields); check(raw); }
     /// Lists the modifiers of an object, first to last.
     mp_modifiers_list_result modifiers_list(mp_modifiers_list_fields fields) const { auto result = mp_cmd_modifiers_list(raw, fields); check(raw); return result; }
     /// Adds a modifier to an object.
