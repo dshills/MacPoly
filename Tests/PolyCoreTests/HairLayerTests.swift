@@ -22,7 +22,7 @@ final class HairLayerTests: XCTestCase {
                 let mesh = try XCTUnwrap(scene.meshes[data.meshID])
                 XCTAssertTrue(mesh.validate().isValid, "\(cut)")
                 XCTAssertGreaterThan(made.triangles, 2_000, "\(cut)")
-                XCTAssertLessThan(made.triangles, 40_000, "\(cut)")
+                XCTAssertLessThan(made.triangles, 20_000, "\(cut)")
                 XCTAssertEqual(scene.objects[made.objectID]?.hair?.drawn, cut)
                 // Every face has a material.
                 for slot in Set(mesh.faces.map(\.materialSlot)) { XCTAssertNotNil(data.materialSlots.indices.contains(Int(slot)) ? data.materialSlots[Int(slot)] : nil, "\(cut) slot \(slot)") }
@@ -175,6 +175,35 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(after.objects[made.objectID]?.hair, plain)
     }
 
+    func testADrawnStrokeGrowsFromTheHeadUnderThePointer() throws {
+        let (start, id) = try hero(CharacterBody(.realistic, detail: .medium)), rig = try XCTUnwrap(start.objects[id]?.kind.meshData?.skinBinding.flatMap { start.skeletons[$0.skeletonID] })
+        let made = try start.drawnHairCommand(.layered, on: id), scene = try run(made.command, start)
+        // The head stands where it does at rest, and then turned and moved.
+        let rest = rig.restWorldMatrices()
+        var turned = simd_double4x4(simd_quatd(angle: 0.8, axis: [0, 1, 0]))
+        turned.columns.3 = [2, 0.5, -1, 1]
+        let still = try scene.hairCanvas(of: id) { rest[$0] }, moved = try scene.hairCanvas(of: id) { rest[$0].map { turned * $0 } }
+        XCTAssertLessThan(simd_distance(moved.world.transformPoint([0.1, 0.2, 0.3]), turned.transformPoint(still.world.transformPoint([0.1, 0.2, 0.3]))), 1e-9)
+        var stroke = HairStroke(on: still.head)
+        XCTAssertFalse(stroke.add(origin: [0.9, 0.9, 3], direction: [0, 0, -1]), "A stroke begins on the head")
+        // Straight down past the side of the face, seen from the front.
+        for i in 0...40 { stroke.add(origin: [0.36, 0.3 - Double(i) * 0.03, 3], direction: [0, 0, -1]) }
+        let guide = try XCTUnwrap(stroke.guide), root = simd_normalize(guide[0])
+        XCTAssertEqual(simd_length(guide[0]), still.head.radius(root) + 0.03, accuracy: 1e-9)
+        XCTAssertGreaterThan(guide[1].z, 0, "In front, not on the far side")
+        XCTAssertEqual(try XCTUnwrap(guide.last), [0.36, -0.9, guide.last!.z], accuracy: 0.03)
+        XCTAssertLessThan(zip(guide, guide.dropFirst()).map { simd_distance($0, $1) }.max()!, 0.45)
+        var dot = HairStroke(on: still.head)
+        dot.add(origin: [0, 0.2, 3], direction: [0, 0, -1])
+        XCTAssertNil(dot.guide, "A click draws nothing")
+        // All drawn locks share a layer.
+        let style = try XCTUnwrap(scene.objects[made.objectID]?.hair), count = try XCTUnwrap(style.layers?.count), two = try style.drawing(guide).drawing(guide)
+        XCTAssertEqual(two.layers?.count, count + 1)
+        XCTAssertEqual(two.layers?.last?.guides.count, 2)
+        XCTAssertNoThrow(try run(scene.hairCommand(two, on: id, replacing: made.objectID).command, scene))
+        XCTAssertThrowsError(try HairStyle(.short).drawing(guide))
+    }
+
     func testBonesComeAndGoWithTheHair() throws {
         let (start, id) = try hero(CharacterBody(.realistic, detail: .medium)), rigID = try XCTUnwrap(start.objects[id]?.kind.meshData?.skinBinding?.skeletonID), body = try XCTUnwrap(start.skeletons[rigID])
         let made = try start.drawnHairCommand(.twinBraids, on: id), hair = made.objectID
@@ -280,4 +309,8 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(changed.scene.objects.values.compactMap(\.hair).first?.layers?.first { $0.name == name }?.plaits, 9)
         for wrong in [#","length":2"#, #","layers":[{"name":"\#(name)","sparkle":1}]"#, #","style":"mullet""#, #","finish":"cards""#] { XCTAssertThrowsError(try call(wrong, made.scene), wrong) }
     }
+}
+
+private func XCTAssertEqual(_ a: SIMD3<Double>, _ b: SIMD3<Double>, accuracy: Double, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertLessThan(simd_distance(a, b), accuracy, file: file, line: line)
 }

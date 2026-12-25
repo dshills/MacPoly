@@ -53,6 +53,8 @@ Every lock also carries fine lines and quiet tones that run along it, as from a 
 
 Agents and scripts choose `twin_braids`, `flowing`, `layered` or `high_ponytail` as the style. The reply lists the layers. `layers` then changes them by name, for example `[{"name": "Fringe", "locks": 4, "width": 0.05}]`. A new name makes a layer, from `guides` or from the layer named in `like`. `character_hair` with only `character` lists the layers and changes nothing.
 
+To draw a lock yourself, click **Draw Locks** above the list of layers and drag in the 3D view from the head to the tip. The lock lies on the head and hangs free below it. All drawn locks share the layer Drawn Locks, so its settings change them together. Undo takes the last lock back, and Escape stops drawing. To trace a picture, choose **File > Add Reference Pictures** and turn the view until the head fits.
+
 To draw hair after a picture, agents and scripts say with `picture` where the head stands in it: `center` in pixels from the upper left corner, `size` in pixels from chin to crown, and `turn`, `nod` and `lean` in degrees. A layer then takes `traced` instead of `guides`: lines over the picture from root to tip. A point is `[x, y]`, which lies a little over the skin, or `[x, y, lift]`, where 1 is the height of the head, or `[x, y, lift, depth]` for hair that hangs free, with the depth toward the viewer from the middle of the head.
 
 ## Groomed hair and fur

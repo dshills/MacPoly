@@ -108,7 +108,7 @@ struct HairLayerMesh {
     mutating func add(_ curve: HairCurve, width: Double, thickness: Double, taper: Double, steps: Int, slot: UInt32 = hair, root: Double = 0.45, glow: (at: Double, half: Double)? = nil, twist: Double = 0, dark: Double = 0, isFine: Bool = false,
                       out own: ((SIMD3<Double>) -> SIMD3<Double>)? = nil, roundness: Double = 0.38) {
         // Narrow locks need fewer lines to look round.
-        let lines = isFine ? [0, 3, 6] : width < 0.075 ? [0, 2, 3, 4, 6] : Array(Self.front.indices), count = lines.count, power = 1.25 + 5 * pow(1 - taper, 2)
+        let lines = isFine ? [0, 3, 6] : width < 0.2 ? [0, 2, 3, 4, 6] : Array(Self.front.indices), count = lines.count, power = 1.25 + 5 * pow(1 - taper, 2)
         func size(_ t: Double) -> Double {
             let grow = min(1, t / 0.3), smooth = grow * grow * (3 - 2 * grow)
             return (root + (1 - root) * smooth) * max(0, 1 - pow(t, power))
@@ -274,12 +274,12 @@ struct HairLayerGrowth {
         if !isFree { (mesh.span.start, mesh.span.end) = (from * share, share) }
         // What leaves a lock on its way begins as a point, and has no root of its own to darken.
         let dark = isFree || isUnder ? 0 : layer.depth * next(0.05...0.16)
-        mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 && wide > 0.03 ? 0.7 : 1), taper: layer.taper, steps: min(40, max(7, Int(long * 7 + curve.turning * (wide < 0.03 ? 4 : 3.2)))) , slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair, root: from > 0 ? 0.04 : 0.45,
+        mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 && wide > 0.03 ? 0.7 : 1), taper: layer.taper, steps: min(40, max(6, Int(long * 5.7 + curve.turning * (wide < 0.03 ? 3.3 : 2.6)))) , slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair, root: from > 0 ? 0.04 : 0.45,
                  glow: isFree || isUnder || wide < layer.width * 0.6 ? nil : glow(curve, layer), twist: hand * layer.twist, dark: from > 0 ? 0 : dark, isFine: wide < layer.width * 0.6 || wide < 0.03)
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 26), wide = layer.width
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 18), wide = layer.width
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
             let at = curve.at(t), way = curve.way(t), (side, out) = HairLayerMesh.sides(at: at, way: way)
             return (at, side, out)
