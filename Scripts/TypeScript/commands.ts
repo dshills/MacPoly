@@ -1204,6 +1204,19 @@ export interface TexturesBakeLightResult {
   notes: string[];
 }
 
+/** The fields of textures.bakePointLight. */
+export interface TexturesBakePointLightFields {
+  ids: readonly string[];
+  settings?: object;
+}
+
+/** What textures.bakePointLight returns. */
+export interface TexturesBakePointLightResult {
+  ids: string[];
+  points: number;
+  notes: string[];
+}
+
 /** The fields of textures.removeLight. */
 export interface TexturesRemoveLightFields {
   ids: readonly string[];
@@ -2294,7 +2307,12 @@ export class Commands extends Session {
     return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
   }
 
-  /** Takes baked light and its UV map away again. */
+  /** Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+  async texturesBakePointLight(fields: TexturesBakePointLightFields): Promise<TexturesBakePointLightResult> {
+    return (await this.command("textures.bakePointLight", fields)) as unknown as TexturesBakePointLightResult;
+  }
+
+  /** Takes baked light away again, from images with their UV map and from points. */
   async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
     await this.command("textures.removeLight", fields);
   }

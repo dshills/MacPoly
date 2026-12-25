@@ -54,7 +54,7 @@ struct FrameUniforms {
     float4 envGroundColor;
     float4 viewportParams;
     float4 shadowParams;
-    float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground, w = ambientIntensity
+    float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground (0, or 1 + number of its stars), w = ambientIntensity
     float4 fogColorAndDensity; // rgb = linear fog color, w = extinction density (m^-1)
     float4 fogHeightParams;    // x = heightFalloff, y = camera-relative baseHeight, z = startDist, w = maxOpacity
     uint lightCount;
@@ -80,7 +80,7 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
-    uint4 pointColor; // x = offset of the corner colors, two entries each
+    uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0
 };
 
 inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
@@ -2892,6 +2892,65 @@ static inline float3 applyProceduralSurfaceBump(
     return (dot(bumped, geomN) > 0.05f) ? bumped : N;
 }
 
+// ---- Night stars ----
+// Computed for each pixel instead of painted into the sky's picture, so that they stay small and sharp at any size. The live view
+// and final pictures hold the same lines, and a test compares them. A star depends only on its direction, so it is the same in
+// every tile of a large picture.
+inline uint3 starDice(uint3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+
+// `sky` is the number NightStars gives a sky, `pixel` the angle one pixel covers, and `turn` the turn of the sky.
+inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
+    if (sky == 0u) return float3(0.0f);
+    float c = cos(turn), s = sin(turn);
+    float3 way = normalize(float3(toward.x * c - toward.z * s, toward.y, toward.x * s + toward.z * c));
+    // How many cells have a star, and how bright the sky lets them be.
+    float amount = 0.42f, clear = smoothstep(0.01f, 0.16f, way.y);
+    if (sky == 2u) {
+        float band = abs(way.y * 0.82f - way.x * 0.42f + way.z * 0.38f);
+        amount = 0.34f + 0.5f * exp(-band * band * 7.5f);
+        clear = 1.0f;
+    } else if (sky == 3u) {
+        amount = 0.2f;
+        clear = 0.5f * smoothstep(0.42f, 0.72f, way.y);
+    } else if (sky == 4u) {
+        amount = 0.3f;
+        clear = 0.8f * smoothstep(0.22f, 0.52f, way.y);
+    } else if (sky == 5u) {
+        // Not in front of the giant moon.
+        clear = smoothstep(0.02f, 0.3f, way.y) * (1.0f - smoothstep(0.985f, 0.988f, dot(way, float3(-0.24f, 0.34f, -0.91f) / 1.0007f)));
+    }
+    if (clear <= 0.0f) return float3(0.0f);
+    float3 size = abs(way);
+    uint axis = size.x > size.y ? (size.x > size.z ? 0u : 2u) : (size.y > size.z ? 1u : 2u);
+    float3 turned = axis == 0u ? way.yzx : axis == 1u ? way.zxy : way;
+    const float cells = 72.0f, eighth = 0.785398163f;
+    // Equal angles, so that stars crowd nowhere.
+    float2 at = (atan2(turned.xy, float2(abs(turned.z))) / eighth * 0.5f + 0.5f) * cells;
+    float2 cell = clamp(floor(at), 0.0f, cells - 1.0f);
+    uint3 dice = starDice(uint3(uint2(cell), axis * 2u + (turned.z < 0.0f ? 1u : 0u)));
+    if (float(dice.x >> 8u) / 16777216.0f >= amount) return float3(0.0f);
+    float3 r = float3(dice.y & 0xffffu, dice.y >> 16u, dice.z & 0xffffu) / 65536.0f;
+    float warmth = float(dice.z >> 16u) / 65536.0f;
+    float3 star = normalize(float3(tan(((cell + 0.2f + 0.6f * r.xy) / cells * 2.0f - 1.0f) * eighth), 1.0f));
+    float away = length(float3(turned.xy, abs(turned.z)) - star);
+    // Most are faint and a few are bright, as in a real sky.
+    float faint = (1.0f - r.z) * (1.0f - r.z), bright = pow(1.0f - r.z, 9.0f);
+    float radius = max(pixel * 0.62f, 0.00028f) * (1.0f + 0.55f * bright);
+    float light = exp(-away * away / (radius * radius)) * (0.07f + 0.35f * faint + 5.0f * bright)
+        + 0.125f * bright * bright * exp(-away / (radius * 3.0f));
+    float3 color = warmth < 0.5f ? mix(float3(0.62f, 0.76f, 1.0f), float3(1.0f), warmth * 2.0f)
+                                 : mix(float3(1.0f), float3(1.0f, 0.78f, 0.52f), warmth * 2.0f - 1.0f);
+    // The glow ends before the cell does, also in very small pictures.
+    return color * (light * clear * (1.0f - smoothstep(0.0030f, 0.0043f, away)));
+}
+// ---- End of night stars ----
+
 fragment float4 skybox_fragment(
     SkyboxVaryings in [[stage_in]],
     constant FrameUniforms& frame [[buffer(1)]],
@@ -2910,6 +2969,9 @@ fragment float4 skybox_fragment(
     float3 skyColor = (blur > 0.01f)
         ? sampleHDRISpecular(hdriTex, hdriSampler, rayDir, blur * 0.72f, rotRad)
         : sample_hdri_equirect(hdriTex, hdriSampler, rayDir, rotRad);
+    float3 up = float3(frame.viewProjMatrix[0][1], frame.viewProjMatrix[1][1], frame.viewProjMatrix[2][1]);
+    float pixel = 2.0f / (max(frame.viewportParams.y, 1.0f) * max(length(up), 1e-6f));
+    skyColor += nightStars(rayDir, rotRad, pixel, uint(max(frame.hdriParams.z - 0.5f, 0.0f))) * (1.0f - smoothstep(0.2f, 0.5f, blur));
 
     float skyFog = computeHeightFogFactor(float3(0.0f), rayDir, 60.0f, frame.fogColorAndDensity, frame.fogHeightParams);
     skyColor = mix(skyColor, frame.fogColorAndDensity.rgb, skyFog);
@@ -2939,6 +3001,7 @@ struct MeshVaryings {
     uint faceIDLo [[flat]];
     uint instanceIndex [[flat]];
     float4 pointColor [[function_constant(kPointColors)]];
+    float3 pointLight [[function_constant(kPointColors)]];
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -2978,7 +3041,10 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.worldNormal = N;
     out.worldTangent = T;
     out.tangentParity = rawParity * detSign;
-    if (kPointColors) out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
+    if (kPointColors) {
+        out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
+        out.pointLight = pointColorAt(uint4(maps.pointColor.z - 1u), vid, coordinates).rgb;
+    }
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -3511,6 +3577,13 @@ fragment float4 pbr_fragment_instanced(
     bool baked = !kPlainSurface && (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
     if (baked) {
         Lo = baseColor.rgb * sampleSurfaceMap(bakedLightTex, bakedLightSampler, in.lightUV, maps.light, tiles).rgb * as_type<float>(maps.light.y);
+    }
+    // Light on the corners works the same way, without an image.
+    if (kPointColors) {
+        if ((frame.flags & kFrameBakedLight) != 0u && maps.pointColor.z != 0u && transmissionFactor < 0.5f) {
+            baked = true;
+            Lo = baseColor.rgb * in.pointLight;
+        }
     }
     uint count = baked ? 0u : min(frame.lightCount, kMaxLights);
     bool shadowUsed = false;
@@ -4325,7 +4398,7 @@ kernel void post_bloom_extract_kernel(
 kernel void post_bloom_blur_kernel(
     uint2 gid [[thread_position_in_grid]],
     constant PostProcessUniforms& pp [[buffer(0)]],
-    texture2d<float, access::read> bloomIn [[texture(0)]],
+    texture2d<float, access::sample> bloomIn [[texture(0)]],
     texture2d<float, access::write> bloomOut [[texture(1)]]
 ) {
     uint bw = max(pp.width / 2u, 1u);
@@ -4334,15 +4407,25 @@ kernel void post_bloom_blur_kernel(
         return;
     }
 
-    // Shorter steps in a smaller picture keep the glow as wide as it is at full size.
-    float2 dir = pp.params1.zw;
-    const float weights[5] = { 0.227027f, 0.1945946f, 0.1216216f, 0.054054f, 0.016216f };
-    float3 sum = bloomIn.read(gid).rgb * weights[0];
-    for (int k = 1; k < 5; ++k) {
-        int2 pPos = clamp(int2(gid) + int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        int2 pNeg = clamp(int2(gid) - int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        sum += (bloomIn.read(uint2(pPos)).rgb + bloomIn.read(uint2(pNeg)).rgb) * weights[k];
+    // Each sample lies between two pixels and reads both, so that none is skipped. Skipped rows would show as stripes in the glow.
+    // In a smaller picture the weights fall off sooner, which keeps the glow as wide as it is at full size.
+    constexpr sampler between(coord::normalized, address::clamp_to_edge, filter::linear);
+    float2 pixel = 1.0f / float2(float(bw), float(bh));
+    float2 uv = (float2(gid) + 0.5f) * pixel;
+    float reach = max(length(pp.params1.zw), 1e-3f);
+    float2 step = pp.params1.zw / reach * pixel;
+    float fall = -0.5f / max(reach * reach * 12.917448f, 0.05f);
+    float3 sum = bloomIn.sample(between, uv, level(0.0f)).rgb;
+    float total = 1.0f;
+    for (int k = 1; k < 8; k += 2) {
+        float near = exp(float(k * k) * fall);
+        float far = exp(float((k + 1) * (k + 1)) * fall);
+        float weight = near + far;
+        float2 away = step * (float(k) + far / max(weight, 1e-20f));
+        sum += (bloomIn.sample(between, uv + away, level(0.0f)).rgb + bloomIn.sample(between, uv - away, level(0.0f)).rgb) * weight;
+        total += 2.0f * weight;
     }
+    sum /= total;
     bloomOut.write(float4(sum, 1.0f), gid);
 }
 

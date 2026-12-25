@@ -432,8 +432,12 @@ class Commands:
         """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
         return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
 
+    def textures_bake_point_light(self, *, ids: Sequence[str], settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces."""
+        return self.command('textures.bakePointLight', **{"ids": ids, "settings": settings})
+
     def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
-        """Takes baked light and its UV map away again."""
+        """Takes baked light away again, from images with their UV map and from points."""
         return self.command('textures.removeLight', **{"ids": ids})
 
     def modifiers_list(self, *, id: str) -> dict:

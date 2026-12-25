@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -668,6 +668,7 @@ internal struct MCPToolRegistry: Sendable {
                 "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's, then the project's."),
                 "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent background (default false)."),
+                "viewLight": MCPSchemaBuilder.string("Light a scene that has no lights or sky of its own with one of the app's looks.", enumValues: ViewLight.names),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
             ])
@@ -4713,6 +4714,7 @@ internal struct MCPToolRegistry: Sendable {
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
             case "game_asset_textures": return try await handleGameAssetTextures(arguments)
+            case "game_asset_far_picture": return try await handleFarPicture(arguments)
             case "game_asset_hollow": return try await handleHollowCollision(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
@@ -6886,7 +6888,14 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - 39-43: Visual Feedback, Rendering & Exchange Handlers
 
     private func handleRenderFrame(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
+        var snapshot = await host.readSnapshot()
+        if let light = args["viewLight"]?.stringValue {
+            guard let lit = ViewLight.lit(snapshot, named: light) else {
+                throw MCPToolError(code: "INVALID_VIEW_LIGHT", message: "Unknown light '\(light)'.",
+                                   suggestedAction: "Use one of: \(ViewLight.names.joined(separator: ", ")).")
+            }
+            snapshot = lit
+        }
         let width = args["width"]?.intValue ?? 512
         let height = args["height"]?.intValue ?? 512
         let samples = args["samples"]?.intValue ?? 1
@@ -14913,8 +14922,8 @@ internal struct MCPToolRegistry: Sendable {
         let shaderBadges = shadersUsed.isEmpty
             ? ""
             : shadersUsed.map { "<span class=\"pill\">\($0)</span>" }.joined(separator: " ")
-        let sky = snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
-            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
+        let sky = snapshot.environment.ownSkyTitle ?? (snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
+            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized)
         let arButton = usdzFilename.map { fname in
             "<a class=\"btn\" rel=\"ar\" href=\"\(fname)\">View in Apple Quick Look AR (.usdz)</a>"
         } ?? ""

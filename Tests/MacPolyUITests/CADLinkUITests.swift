@@ -1,12 +1,12 @@
 import XCTest
 
 /// The MacCad Live Link panel, by hand: link, edit, save, reopen, return, watch and photograph.
-/// Needs real snapshots, which stay out of the repository. MACPOLY_CADLINK_FOLDER names a folder with
-/// Before.cadlink and Teal.cadlink, a later revision of the same assembly. The files there are only read.
+/// Links a made-up box with a dial and a pad: Before.cadlink and Teal.cadlink, a later revision of the same assembly.
+/// Scripts/Parity/cad_link_box.py writes both.
 final class CADLinkUITests: XCTestCase {
-    private let deck = "Magnesium deck", palmRest = "Palm rest"
-    private let deckID = "08368EA1-719B-5A31-88BF-6901A1DC379A"
-    private let palmRestID = "97E3C5C0-D193-5533-BC5C-480284A31E15"
+    private let box = "Box", pad = "Pad"
+    private let boxID = "B0C5B0C5-0000-4000-8000-00000000000A"
+    private let padID = "B0C5B0C5-0000-4000-8000-00000000000C"
 
     // MARK: - Steps
 
@@ -14,17 +14,15 @@ final class CADLinkUITests: XCTestCase {
     @MainActor
     private func prepare() throws -> (app: XCUIApplication, folder: URL, later: URL) {
         continueAfterFailure = false
-        guard let path = ProcessInfo.processInfo.environment["MACPOLY_CADLINK_FOLDER"] else {
-            throw XCTSkip("Set MACPOLY_CADLINK_FOLDER to a folder with Before.cadlink and Teal.cadlink.")
-        }
-        let given = URL(fileURLWithPath: path, isDirectory: true), folder = temporaryLocation()
+        let bundle = Bundle(for: Self.self), folder = temporaryLocation()
+        let before = try XCTUnwrap(bundle.url(forResource: "Before", withExtension: "cadlink"))
+        let later = try XCTUnwrap(bundle.url(forResource: "Teal", withExtension: "cadlink"))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: given.appendingPathComponent("Before.cadlink"),
-                                         to: folder.appendingPathComponent("test.cadlink"))
+        try FileManager.default.copyItem(at: before, to: folder.appendingPathComponent("test.cadlink"))
         let app = isolatedMacPolyApp()
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 12))
-        return (app, folder, given.appendingPathComponent("Teal.cadlink"))
+        return (app, folder, later)
     }
 
     @MainActor
@@ -78,7 +76,7 @@ final class CADLinkUITests: XCTestCase {
         choose(file, in: app)
         let desk = panel("MacCad Live Link", in: app)
         XCTAssertTrue(desk.waitForExistence(timeout: 20))
-        expect("793 parts", in: desk, timeout: 90)
+        expect("3 parts", in: desk, timeout: 90)
         return desk
     }
 
@@ -152,7 +150,7 @@ final class CADLinkUITests: XCTestCase {
         desk.buttons["Pause Motion"].firstMatch.click()
         XCTAssertTrue(desk.buttons["Play Motion"].firstMatch.waitForExistence(timeout: 10))
 
-        pick(deck, in: desk, app: app)
+        pick(box, in: desk, app: app)
         let roughness = desk.sliders["Roughness"].firstMatch, finish = desk.buttons["macpoly.cadlink.finish"].firstMatch
         let restore = desk.buttons["Restore CAD Finish"].firstMatch
         bring(restore, in: desk)
@@ -166,25 +164,25 @@ final class CADLinkUITests: XCTestCase {
         roughness.adjust(toNormalizedSliderPosition: 0.9)
         enabled(finish, true, "A changed finish can be applied.")
         finish.click()
-        expect("Updated the finish on \(deck).", in: desk)
+        expect("Updated the finish on \(box).", in: desk)
         enabled(restore, true, "The finish is a local change now.")
         menu("Edit", "Undo", in: app)
         enabled(restore, false, "Undo must bring back MacCad's finish.")
         menu("Edit", "Redo", in: app)
         enabled(restore, true, "Redo must bring back the local finish.")
 
-        pick(palmRest, in: desk, app: app)
+        pick(pad, in: desk, app: app)
         let offset = desk.sliders["Offset in millimeters"].firstMatch, sculpt = desk.buttons["macpoly.cadlink.sculpt"].firstMatch
         bring(sculpt, in: desk)
         offset.adjust(toNormalizedSliderPosition: 0.8)
         enabled(sculpt, true, "A changed offset can be applied.")
         sculpt.click()
-        expect("Updated the selected region on \(palmRest).", in: desk)
+        expect("Updated the selected region on \(pad).", in: desk)
         picture("4 sculpted", app)
         let sculpted = folder.appendingPathComponent("Sculpted.cadreturn")
         desk.buttons["macpoly.cadlink.return"].firstMatch.click()
         save(as: "Sculpted", in: folder, app: app)
-        XCTAssertTrue(file(sculpted, contains: palmRestID), "The return must hold the new shape.")
+        XCTAssertTrue(file(sculpted, contains: padID), "The return must hold the new shape.")
         desk.buttons["Zero"].firstMatch.click()
         enabled(sculpt, true, "Zero is a change too.")
         sculpt.click()
@@ -206,17 +204,17 @@ final class CADLinkUITests: XCTestCase {
         menu("File", "MacCad Live Link", in: again)
         desk = panel("MacCad Live Link", in: again)
         XCTAssertTrue(desk.waitForExistence(timeout: 20), "A linked project must show its panel without asking for a file.")
-        expect("793 parts", in: desk)
+        expect("3 parts", in: desk)
         XCTAssertTrue(desk.buttons["Choose Snapshot…"].firstMatch.exists, "The project must not remember the path.")
-        pick(deck, in: desk, app: again)
+        pick(box, in: desk, app: again)
         enabled(desk.buttons["Restore CAD Finish"].firstMatch, true, "The finish must survive saving and opening.")
         picture("5 reopened", again)
 
         let back = folder.appendingPathComponent("Back.cadreturn")
         desk.buttons["macpoly.cadlink.return"].firstMatch.click()
         save(as: "Back", in: folder, app: again)
-        XCTAssertTrue(file(back, contains: deckID), "The return must hold the finish.")
-        XCTAssertNil(try Data(contentsOf: back).range(of: Data(palmRestID.utf8)), "A shape set back to zero is no change.")
+        XCTAssertTrue(file(back, contains: boxID), "The return must hold the finish.")
+        XCTAssertNil(try Data(contentsOf: back).range(of: Data(padID.utf8)), "A shape set back to zero is no change.")
         XCTAssertEqual(try Data(contentsOf: source), original, "MacCad's file must stay as it was.")
     }
 
@@ -227,11 +225,11 @@ final class CADLinkUITests: XCTestCase {
         defer { app.terminate() }
         let source = folder.appendingPathComponent("test.cadlink")
         let desk = link(source, in: app)
-        expect("Revision B1413939", in: desk)
+        expect("Revision BEF0BEF0", in: desk)
         desk.switches.firstMatch.click()
         try Data(contentsOf: later).write(to: source, options: .atomic)
-        expect("Revision 2279D0A8", in: desk, timeout: 60)
-        pick(deck, in: desk, app: app)
+        expect("Revision 7EA17EA1", in: desk, timeout: 60)
+        pick(box, in: desk, app: app)
         expect("67%", in: desk)
         picture("6 new revision", app)
     }

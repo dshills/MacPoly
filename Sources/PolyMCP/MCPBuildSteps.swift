@@ -298,7 +298,7 @@ extension MCPToolRegistry {
         if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
         if names.contains(where: { $0.hasPrefix("material.") || $0 == "objects.material" }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
         if names.contains("textures.combine") { reply["combineSettings"] = BuildSteps.description["combineSettings"] }
-        if names.contains("textures.bakeLight") { reply["lightBakeSettings"] = BuildSteps.description["lightBakeSettings"] }
+        if names.contains("textures.bakeLight") || names.contains("textures.bakePointLight") { reply["lightBakeSettings"] = BuildSteps.description["lightBakeSettings"] }
         if names.contains("textures.bake") { reply["bakeSettings"] = BuildSteps.description["bakeSettings"] }
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
         if names.contains("volume.add") || names.contains("volume.set") { reply["volumeSettings"] = BuildSteps.description["volumeSettings"] }

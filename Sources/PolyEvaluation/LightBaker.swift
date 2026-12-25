@@ -97,7 +97,7 @@ public enum LightBaker {
         }
     }
 
-    /// Takes the light and its UV map off again.
+    /// Takes the light off again, from images with their UV map and from points.
     public static func removal(_ ids: [ObjectID], in snapshot: DocumentSnapshot) throws -> DocumentCommand {
         var commands = [DocumentCommand](), meshes = Set<MeshID>(), layers = [MeshID: Set<UInt32>]()
         let used = Set(ids.flatMap { snapshot.objects[$0]?.kind.meshData?.materialSlots.compactMap { $0 } ?? [] })
@@ -111,14 +111,17 @@ public enum LightBaker {
             material.bakedLight = nil
             commands.append(.updateMaterial(material: material))
         }
-        guard !commands.isEmpty else { throw PolyCoreError.invalidOperation("These objects have no baked light.") }
+        let pointed = Set(ids.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID }.filter { snapshot.meshes[$0]?.hasPointLight == true })
+        guard !commands.isEmpty || !pointed.isEmpty else { throw PolyCoreError.invalidOperation("These objects have no baked light.") }
+        meshes.formUnion(pointed)
         for id in meshes.sorted() {
             guard var mesh = snapshot.meshes[id] else { continue }
             let before = mesh.uvLayers.count
             for layer in layers[id] ?? [] where mesh.renderUVLayerID != layer && mesh.uvLayers.contains(where: { $0.id == layer }) {
                 mesh = try mesh.removingLayer(layer)
             }
-            if mesh.uvLayers.count != before { commands.append(.replaceMesh(meshID: id, newMesh: mesh, label: "Remove Baked Light")) }
+            if pointed.contains(id) { mesh = try mesh.settingPointLight(nil) }
+            if mesh.uvLayers.count != before || pointed.contains(id) { commands.append(.replaceMesh(meshID: id, newMesh: mesh, label: "Remove Baked Light")) }
         }
         return .batch(commands: commands, label: "Remove Baked Light")
     }
@@ -169,6 +172,7 @@ public enum LightBaker {
             where layer != mesh.renderUVLayerID && mesh.uvLayers.contains(where: { $0.id == layer }) {
                 mesh = try mesh.removingLayer(layer)
             }
+            if mesh.hasPointLight { mesh = try mesh.settingPointLight(nil) }
             let copy = !taken.insert(data.meshID).inserted || snapshot.objectsUsingMesh(data.meshID).contains { !seen.contains($0) }
             let base = copy ? mesh.clone(withNewID: MeshID()) : mesh
             parts.append(TextureSetPart(ids: [id], name: object.name, meshID: base.meshID, base: base, isCopy: copy, slots: slots, materials: materials,

@@ -19,6 +19,20 @@ public:
     mp_scene *raw;
     explicit Tools(const Scene &scene) : raw(scene.raw) {}
 
+    /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+    mp_tool_reply cad_link_load(mp_tool_cad_link_load_settings settings) const { auto reply = mp_tool_cad_link_load(raw, settings); check(raw); return reply; }
+    /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+    mp_tool_reply cad_link_refresh(mp_tool_cad_link_refresh_settings settings) const { auto reply = mp_tool_cad_link_refresh(raw, settings); check(raw); return reply; }
+    /// Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+    mp_tool_reply cad_link_status() const { auto reply = mp_tool_cad_link_status(raw); check(raw); return reply; }
+    /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+    mp_tool_reply cad_link_finish(mp_tool_cad_link_finish_settings settings) const { auto reply = mp_tool_cad_link_finish(raw, settings); check(raw); return reply; }
+    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+    mp_tool_reply cad_link_studio(mp_tool_cad_link_studio_settings settings = {}) const { auto reply = mp_tool_cad_link_studio(raw, settings); check(raw); return reply; }
+    /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+    mp_tool_reply cad_link_sculpt(mp_tool_cad_link_sculpt_settings settings) const { auto reply = mp_tool_cad_link_sculpt(raw, settings); check(raw); return reply; }
+    /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+    mp_tool_reply cad_link_return(mp_tool_cad_link_return_settings settings) const { auto reply = mp_tool_cad_link_return(raw, settings); check(raw); return reply; }
     /// Attach a seeded tree prototype with editable density and coverage fields.
     mp_tool_reply geo_nodes_create_forest(mp_tool_geo_nodes_create_forest_settings settings) const { auto reply = mp_tool_geo_nodes_create_forest(raw, settings); check(raw); return reply; }
     /// Update a socket, mute a geometry node, or install a typed field program on any node that reads fields, as one undoable edit.
@@ -115,7 +129,7 @@ public:
     mp_tool_reply texture_set(mp_tool_texture_set_settings settings) const { auto reply = mp_tool_texture_set(raw, settings); check(raw); return reply; }
     /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.
     mp_tool_reply detail_bake(mp_tool_detail_bake_settings settings = {}) const { auto reply = mp_tool_detail_bake(raw, settings); check(raw); return reply; }
-    /// Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+    /// Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
     mp_tool_reply light_bake(mp_tool_light_bake_settings settings) const { auto reply = mp_tool_light_bake(raw, settings); check(raw); return reply; }
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
     mp_tool_reply scene_reference_picture(mp_tool_scene_reference_picture_settings settings) const { auto reply = mp_tool_scene_reference_picture(raw, settings); check(raw); return reply; }
@@ -199,7 +213,7 @@ public:
     mp_tool_reply face_slider_edit(mp_tool_face_slider_edit_settings settings) const { auto reply = mp_tool_face_slider_edit(raw, settings); check(raw); return reply; }
     /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     mp_tool_reply mesh_paint_colors(mp_tool_mesh_paint_colors_settings settings) const { auto reply = mp_tool_mesh_paint_colors(raw, settings); check(raw); return reply; }
-    /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+    /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
     mp_tool_reply import_scene(mp_tool_import_scene_settings settings) const { auto reply = mp_tool_import_scene(raw, settings); check(raw); return reply; }
     /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
     mp_tool_reply motion_cache(mp_tool_motion_cache_settings settings) const { auto reply = mp_tool_motion_cache(raw, settings); check(raw); return reply; }
@@ -215,6 +229,8 @@ public:
     mp_tool_reply game_asset_check(mp_tool_game_asset_check_settings settings = {}) const { auto reply = mp_tool_game_asset_check(raw, settings); check(raw); return reply; }
     /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
     mp_tool_reply game_asset_export(mp_tool_game_asset_export_settings settings) const { auto reply = mp_tool_game_asset_export(raw, settings); check(raw); return reply; }
+    /// Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+    mp_tool_reply game_asset_far_picture(mp_tool_game_asset_far_picture_settings settings) const { auto reply = mp_tool_game_asset_far_picture(raw, settings); check(raw); return reply; }
     /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
     mp_tool_reply game_asset_hollow(mp_tool_game_asset_hollow_settings settings) const { auto reply = mp_tool_game_asset_hollow(raw, settings); check(raw); return reply; }
     /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
@@ -245,20 +261,6 @@ public:
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
-    /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
-    mp_tool_reply cad_link_load(mp_tool_cad_link_load_settings settings) const { auto reply = mp_tool_cad_link_load(raw, settings); check(raw); return reply; }
-    /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
-    mp_tool_reply cad_link_refresh(mp_tool_cad_link_refresh_settings settings) const { auto reply = mp_tool_cad_link_refresh(raw, settings); check(raw); return reply; }
-    /// Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
-    mp_tool_reply cad_link_status() const { auto reply = mp_tool_cad_link_status(raw); check(raw); return reply; }
-    /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
-    mp_tool_reply cad_link_finish(mp_tool_cad_link_finish_settings settings) const { auto reply = mp_tool_cad_link_finish(raw, settings); check(raw); return reply; }
-    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
-    mp_tool_reply cad_link_studio(mp_tool_cad_link_studio_settings settings = {}) const { auto reply = mp_tool_cad_link_studio(raw, settings); check(raw); return reply; }
-    /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
-    mp_tool_reply cad_link_sculpt(mp_tool_cad_link_sculpt_settings settings) const { auto reply = mp_tool_cad_link_sculpt(raw, settings); check(raw); return reply; }
-    /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
-    mp_tool_reply cad_link_return(mp_tool_cad_link_return_settings settings) const { auto reply = mp_tool_cad_link_return(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.

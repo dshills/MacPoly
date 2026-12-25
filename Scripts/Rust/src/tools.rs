@@ -6,6 +6,96 @@ use crate::*;
 /// Objects are named by their ID or their name.
 pub struct Tools<'s>(pub(crate) &'s Scene);
 
+/// The settings of `Tools::cad_link_load`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkLoadTool<'a> {
+    /// Local .cadlink file from MacCad.
+    pub path: &'a str,
+}
+impl Fields for CadLinkLoadTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
+/// The settings of `Tools::cad_link_refresh`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkRefreshTool<'a> {
+    /// Local .cadlink file from MacCad.
+    pub path: &'a str,
+}
+impl Fields for CadLinkRefreshTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
+/// The settings of `Tools::cad_link_finish`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkFinishTool<'a> {
+    /// MacCad part UUID from cad_link_status.
+    pub id: &'a str,
+    /// sRGB \[red, green, blue\], each from 0 to 1.
+    pub color: Option<Vector>,
+    /// Metallic factor from 0 to 1.
+    pub metallic: Option<f64>,
+    /// Opacity from 0 to 1.
+    pub opacity: Option<f64>,
+    /// Roughness from 0 to 1.
+    pub roughness: Option<f64>,
+}
+impl Fields for CadLinkFinishTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("color", &self.color);
+        out.optional("metallic", &self.metallic);
+        out.optional("opacity", &self.opacity);
+        out.optional("roughness", &self.roughness);
+    }
+}
+
+/// The settings of `Tools::cad_link_studio`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkStudioTool<'a> {
+    /// Composition. Defaults to hero. One of: hero, square, profile.
+    pub view: Option<&'a str>,
+}
+impl Fields for CadLinkStudioTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("view", &self.view);
+    }
+}
+
+/// The settings of `Tools::cad_link_sculpt`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkSculptTool<'a> {
+    /// MacCad part UUID from cad_link_status.
+    pub id: &'a str,
+    /// Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+    pub amount_mm: Option<f64>,
+    /// Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+    pub controls_mm: Option<&'a [f64]>,
+}
+impl Fields for CadLinkSculptTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("amountMM", &self.amount_mm);
+        out.optional("controlsMM", &self.controls_mm);
+    }
+}
+
+/// The settings of `Tools::cad_link_return`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkReturnTool<'a> {
+    /// New local file ending in .cadreturn. Existing files are protected.
+    pub path: &'a str,
+}
+impl Fields for CadLinkReturnTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
 /// The settings of `Tools::geo_nodes_create_forest`.
 #[derive(Clone, Copy, Default)]
 pub struct GeoNodesCreateForestTool<'a> {
@@ -1578,6 +1668,8 @@ pub struct LightBakeTool<'a> {
     pub again: Option<bool>,
     /// How often light passes on from surface to surface, 0 to 16 (default 3).
     pub bounces: Option<i64>,
+    /// Where the light goes (default image). Points take only samples and bounces. One of: image, points.
+    pub into: Option<&'a str>,
     /// Name of the image and the UV map (default Light).
     pub name: Option<&'a str>,
     /// Pixels kept free around each piece (default 4).
@@ -1596,6 +1688,7 @@ impl Fields for LightBakeTool<'_> {
         out.field("objects", &self.objects);
         out.optional("again", &self.again);
         out.optional("bounces", &self.bounces);
+        out.optional("into", &self.into);
         out.optional("name", &self.name);
         out.optional("padding", &self.padding);
         out.optional("remove", &self.remove);
@@ -3488,8 +3581,14 @@ pub struct ImportSceneTool<'a> {
     pub paths: &'a [&'a str],
     /// Default import. inspect reads the files and changes nothing. One of: import, inspect.
     pub action: Option<&'a str>,
+    /// With earlier replace, also add objects that only the file has now (default true).
+    pub add_new: Option<bool>,
     /// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
     pub alembic_unit: Option<&'a str>,
+    /// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. One of: add, replace.
+    pub earlier: Option<&'a str>,
+    /// With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace.
+    pub edited_here: Option<&'a str>,
     /// Replace the current document instead of adding to it (default false).
     pub replace_scene: Option<bool>,
     /// Folder that linked images and layers may be read from.
@@ -3503,7 +3602,10 @@ impl Fields for ImportSceneTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("paths", &self.paths);
         out.optional("action", &self.action);
+        out.optional("addNew", &self.add_new);
         out.optional("alembicUnit", &self.alembic_unit);
+        out.optional("earlier", &self.earlier);
+        out.optional("editedHere", &self.edited_here);
         out.optional("replaceScene", &self.replace_scene);
         out.optional("root", &self.root);
         out.optional("staticOnly", &self.static_only);
@@ -3738,6 +3840,8 @@ pub struct GameAssetExportTool<'a> {
     pub output_path: Option<&'a str>,
     /// Replace files that are already there. Default false.
     pub overwrite: Option<bool>,
+    /// Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
+    pub unlit: Option<bool>,
 }
 impl Fields for GameAssetExportTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -3754,6 +3858,28 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("outputDirectory", &self.output_directory);
         out.optional("outputPath", &self.output_path);
         out.optional("overwrite", &self.overwrite);
+        out.optional("unlit", &self.unlit);
+    }
+}
+
+/// The settings of `Tools::game_asset_far_picture`.
+#[derive(Clone, Copy, Default)]
+pub struct GameAssetFarPictureTool<'a> {
+    /// Mesh objects, each drawn on its own.
+    pub objects: &'a [&'a str],
+    /// Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images.
+    pub below: Option<f64>,
+    /// Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round.
+    pub cards: Option<i64>,
+    /// Add a card for a camera that looks down. Default false.
+    pub from_above: Option<bool>,
+}
+impl Fields for GameAssetFarPictureTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("below", &self.below);
+        out.optional("cards", &self.cards);
+        out.optional("fromAbove", &self.from_above);
     }
 }
 
@@ -4330,96 +4456,6 @@ impl Fields for MeshBudgetTool<'_> {
         out.optional("protect", &self.protect);
         out.optional("protection", &self.protection);
         out.optional("symmetric", &self.symmetric);
-    }
-}
-
-/// The settings of `Tools::cad_link_load`.
-#[derive(Clone, Copy, Default)]
-pub struct CadLinkLoadTool<'a> {
-    /// Local .cadlink file from MacCad.
-    pub path: &'a str,
-}
-impl Fields for CadLinkLoadTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("path", &self.path);
-    }
-}
-
-/// The settings of `Tools::cad_link_refresh`.
-#[derive(Clone, Copy, Default)]
-pub struct CadLinkRefreshTool<'a> {
-    /// Local .cadlink file from MacCad.
-    pub path: &'a str,
-}
-impl Fields for CadLinkRefreshTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("path", &self.path);
-    }
-}
-
-/// The settings of `Tools::cad_link_finish`.
-#[derive(Clone, Copy, Default)]
-pub struct CadLinkFinishTool<'a> {
-    /// MacCad part UUID from cad_link_status.
-    pub id: &'a str,
-    /// sRGB \[red, green, blue\], each from 0 to 1.
-    pub color: Option<Vector>,
-    /// Metallic factor from 0 to 1.
-    pub metallic: Option<f64>,
-    /// Opacity from 0 to 1.
-    pub opacity: Option<f64>,
-    /// Roughness from 0 to 1.
-    pub roughness: Option<f64>,
-}
-impl Fields for CadLinkFinishTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("id", &self.id);
-        out.optional("color", &self.color);
-        out.optional("metallic", &self.metallic);
-        out.optional("opacity", &self.opacity);
-        out.optional("roughness", &self.roughness);
-    }
-}
-
-/// The settings of `Tools::cad_link_studio`.
-#[derive(Clone, Copy, Default)]
-pub struct CadLinkStudioTool<'a> {
-    /// Composition. Defaults to hero. One of: hero, square, profile.
-    pub view: Option<&'a str>,
-}
-impl Fields for CadLinkStudioTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.optional("view", &self.view);
-    }
-}
-
-/// The settings of `Tools::cad_link_sculpt`.
-#[derive(Clone, Copy, Default)]
-pub struct CadLinkSculptTool<'a> {
-    /// MacCad part UUID from cad_link_status.
-    pub id: &'a str,
-    /// Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
-    pub amount_mm: Option<f64>,
-    /// Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
-    pub controls_mm: Option<&'a [f64]>,
-}
-impl Fields for CadLinkSculptTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("id", &self.id);
-        out.optional("amountMM", &self.amount_mm);
-        out.optional("controlsMM", &self.controls_mm);
-    }
-}
-
-/// The settings of `Tools::cad_link_return`.
-#[derive(Clone, Copy, Default)]
-pub struct CadLinkReturnTool<'a> {
-    /// New local file ending in .cadreturn. Existing files are protected.
-    pub path: &'a str,
-}
-impl Fields for CadLinkReturnTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("path", &self.path);
     }
 }
 
@@ -5478,6 +5514,8 @@ pub struct RenderFrameTool<'a> {
     pub spp: Option<i64>,
     /// Transparent background (default false).
     pub transparent: Option<bool>,
+    /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+    pub view_light: Option<&'a str>,
     /// Render width in pixels (16-4096, default 512).
     pub width: Option<i64>,
 }
@@ -5500,6 +5538,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("shadingMode", &self.shading_mode);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
+        out.optional("viewLight", &self.view_light);
         out.optional("width", &self.width);
     }
 }
@@ -12935,6 +12974,41 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
 }
 
 impl Tools<'_> {
+    /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+    pub fn cad_link_load(&self, settings: CadLinkLoadTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_load", &settings)
+    }
+
+    /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+    pub fn cad_link_refresh(&self, settings: CadLinkRefreshTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_refresh", &settings)
+    }
+
+    /// Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+    pub fn cad_link_status(&self) -> Result<ToolReply> {
+        self.0.tool("cad_link_status", &NoFields)
+    }
+
+    /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+    pub fn cad_link_finish(&self, settings: CadLinkFinishTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_finish", &settings)
+    }
+
+    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+    pub fn cad_link_studio(&self, settings: CadLinkStudioTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_studio", &settings)
+    }
+
+    /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+    pub fn cad_link_sculpt(&self, settings: CadLinkSculptTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_sculpt", &settings)
+    }
+
+    /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+    pub fn cad_link_return(&self, settings: CadLinkReturnTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_return", &settings)
+    }
+
     /// Attach a seeded tree prototype with editable density and coverage fields.
     pub fn geo_nodes_create_forest(&self, settings: GeoNodesCreateForestTool) -> Result<ToolReply> {
         self.0.tool("geo_nodes_create_forest", &settings)
@@ -13175,7 +13249,7 @@ impl Tools<'_> {
         self.0.tool("detail_bake", &settings)
     }
 
-    /// Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+    /// Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
     pub fn light_bake(&self, settings: LightBakeTool) -> Result<ToolReply> {
         self.0.tool("light_bake", &settings)
     }
@@ -13385,7 +13459,7 @@ impl Tools<'_> {
         self.0.tool("mesh_paint_colors", &settings)
     }
 
-    /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+    /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
     pub fn import_scene(&self, settings: ImportSceneTool) -> Result<ToolReply> {
         self.0.tool("import_scene", &settings)
     }
@@ -13423,6 +13497,11 @@ impl Tools<'_> {
     /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
     pub fn game_asset_export(&self, settings: GameAssetExportTool) -> Result<ToolReply> {
         self.0.tool("game_asset_export", &settings)
+    }
+
+    /// Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+    pub fn game_asset_far_picture(&self, settings: GameAssetFarPictureTool) -> Result<ToolReply> {
+        self.0.tool("game_asset_far_picture", &settings)
     }
 
     /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
@@ -13498,41 +13577,6 @@ impl Tools<'_> {
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
-    }
-
-    /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
-    pub fn cad_link_load(&self, settings: CadLinkLoadTool) -> Result<ToolReply> {
-        self.0.tool("cad_link_load", &settings)
-    }
-
-    /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
-    pub fn cad_link_refresh(&self, settings: CadLinkRefreshTool) -> Result<ToolReply> {
-        self.0.tool("cad_link_refresh", &settings)
-    }
-
-    /// Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
-    pub fn cad_link_status(&self) -> Result<ToolReply> {
-        self.0.tool("cad_link_status", &NoFields)
-    }
-
-    /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
-    pub fn cad_link_finish(&self, settings: CadLinkFinishTool) -> Result<ToolReply> {
-        self.0.tool("cad_link_finish", &settings)
-    }
-
-    /// Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
-    pub fn cad_link_studio(&self, settings: CadLinkStudioTool) -> Result<ToolReply> {
-        self.0.tool("cad_link_studio", &settings)
-    }
-
-    /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
-    pub fn cad_link_sculpt(&self, settings: CadLinkSculptTool) -> Result<ToolReply> {
-        self.0.tool("cad_link_sculpt", &settings)
-    }
-
-    /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
-    pub fn cad_link_return(&self, settings: CadLinkReturnTool) -> Result<ToolReply> {
-        self.0.tool("cad_link_return", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.

@@ -1800,7 +1800,17 @@
                   "type": { "const": "reduced" }, "ratio": { "type": "number", "minimum": 0.02, "maximum": 0.99 }, "preserveBoundaries": { "type": "boolean" } } },
                 { "type": "object", "required": ["type", "objectID"], "properties": {
                   "type": { "const": "authored" }, "objectID": { "$ref": "#/$defs/uuid" } } }
-              ] }
+              ] },
+              "picture": {
+                "description": "The authored object is a set of flat cards drawn from the owner. Requires the far-pictures.v1 package feature.",
+                "type": "object", "required": ["cards", "fromAbove", "pixels", "madeFrom"],
+                "properties": {
+                  "cards": { "description": "Upright cards, each with a picture for its front and its back.", "type": "integer", "minimum": 1, "maximum": 3 },
+                  "fromAbove": { "description": "One more card for a camera that looks down.", "type": "boolean" },
+                  "pixels": { "description": "Points of the images along the longest side of the object.", "type": "integer", "minimum": 16, "maximum": 8192 },
+                  "madeFrom": { "description": "Fingerprint of the look that was drawn. A different one marks the cards as out of date.", "type": "string" }
+                }
+              }
             }
           }
         },
@@ -1863,6 +1873,30 @@
         "slotCount": { "type": "integer", "minimum": 0, "maximum": 4096 },
         "uvLayerID": { "type": "integer", "minimum": 0 },
         "source": { "description": "Identifies the shape, UVs and originals that the images were made from.", "type": "string", "maxLength": 128 }
+      }
+    },
+    "importSource": {
+      "description": "The file that an object came from and how it looked then, so that a changed file can replace it.",
+      "type": "object",
+      "required": ["file", "place", "part", "materials", "transform"],
+      "properties": {
+        "file": { "description": "The name of the file, without its folder.", "type": "string", "maxLength": 1024 },
+        "place": { "description": "Tells apart files of the same name. Made from the path, which cannot be read back.", "type": "string", "maxLength": 1024 },
+        "part": { "description": "The object in that file: its name after the names of its parents.", "type": "string", "maxLength": 1024 },
+        "mesh": { "description": "Hash of the mesh as it came in. Missing on objects without one.", "type": "string", "maxLength": 1024 },
+        "materials": { "description": "Names of its materials in the file, one for each slot.", "type": "array", "maxItems": 256, "items": { "type": "string", "maxLength": 1024 } },
+        "transform": { "description": "Its place in the file.", "type": "object" },
+        "shapes": { "description": "Each shape key by its name, as a short digest. Missing on objects without any.", "type": "object", "maxProperties": 8192, "additionalProperties": { "type": "string", "maxLength": 1024 } },
+        "figure": {
+          "description": "How an object with bones came in, as short digests. Missing on objects without bones.",
+          "type": "object",
+          "required": ["skin", "bones", "moves"],
+          "properties": {
+            "skin": { "description": "Which bones pull on which points.", "type": "string", "maxLength": 1024 },
+            "bones": { "description": "The rest of each bone, by its name.", "type": "object", "maxProperties": 4096, "additionalProperties": { "type": "string", "maxLength": 1024 } },
+            "moves": { "description": "Each move, by its name.", "type": "object", "maxProperties": 4096, "additionalProperties": { "type": "string", "maxLength": 1024 } }
+          }
+        }
       }
     },
     "surfaceWearLayer": {
@@ -2267,6 +2301,7 @@
         "geometryGraph": { "$ref": "#/$defs/geometryGraph" },
         "gameAsset": { "$ref": "#/$defs/gameAsset" },
         "surfaceWear": { "$ref": "#/$defs/surfaceWear" },
+        "importSource": { "$ref": "#/$defs/importSource" },
         "physics": { "$ref": "#/$defs/objectPhysics" },
         "particles": { "$ref": "#/$defs/particleEmitter" },
         "forceField": { "$ref": "#/$defs/forceField" },
