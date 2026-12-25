@@ -601,6 +601,59 @@ func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, erro
 	return t.scene.Tool("material_real_size", settings)
 }
 
+// MaterialAnimeTool holds the settings of Tools.MaterialAnime.
+type MaterialAnimeTool struct {
+	// Operation One of: set, remove, inspect.
+	Action string `json:"action"`
+	// The materials to change or look at.
+	Materials []string `json:"materials"`
+	// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+	AccentColor []float64 `json:"accentColor,omitempty"`
+	// Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0.
+	AccentEdge *float64 `json:"accentEdge,omitempty"`
+	// Draw a line where this material meets another one on the same object. Both materials have to allow it.
+	Borders *bool `json:"borders,omitempty"`
+	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0.
+	Calm *float64 `json:"calm,omitempty"`
+	// How easily folds and creases get a line. 0 draws none. 0.0 to 1.0.
+	Folds *float64 `json:"folds,omitempty"`
+	// The color of the lines. Linear red, green and blue, 0 to 1.
+	InkColor []float64 `json:"inkColor,omitempty"`
+	// Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0.
+	InnerLine *float64 `json:"innerLine,omitempty"`
+	// Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0.
+	Line *float64 `json:"line,omitempty"`
+	// A quiet, uneven pigment as on paper. 0.0 to 1.0.
+	Paper *float64 `json:"paper,omitempty"`
+	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. One of: cloth, skin, face, hair, leather, metal, scenery, flat.
+	Preset *string `json:"preset,omitempty"`
+	// How strongly the shadows of other shapes fall on this one. 0.0 to 1.0.
+	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
+	// A bright edge on the side away from the main light. 0.0 to 1.0.
+	Rim *float64 `json:"rim,omitempty"`
+	// How far the rim light reaches in. 0.0 to 1.0.
+	RimWidth *float64 `json:"rimWidth,omitempty"`
+	// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+	ShadowColor []float64 `json:"shadowColor,omitempty"`
+	// Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0.
+	ShadowEdge *float64 `json:"shadowEdge,omitempty"`
+	// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
+	Shine *string `json:"shine,omitempty"`
+	// How large the spot or how wide the band is. 0.0 to 1.0.
+	ShineSize *float64 `json:"shineSize,omitempty"`
+	// How bright the stepped shine is. 0.0 to 1.0.
+	ShineStrength *float64 `json:"shineStrength,omitempty"`
+	// 0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0.
+	Softness *float64 `json:"softness,omitempty"`
+	// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+	Tones *int `json:"tones,omitempty"`
+}
+
+// MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
+func (t Tools) MaterialAnime(settings MaterialAnimeTool) (*ToolReply, error) {
+	return t.scene.Tool("material_anime", settings)
+}
+
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.
 type MaterialNodesCatalogTool struct {
 	// Words that the node's name, purpose or group must contain.

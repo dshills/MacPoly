@@ -452,6 +452,53 @@ export interface MaterialRealSizeTool {
   readonly uvMeters?: number;
 }
 
+export interface MaterialAnimeTool {
+  /** Operation */
+  readonly action: "set" | "remove" | "inspect";
+  /** The materials to change or look at. */
+  readonly materials: readonly string[];
+  /** The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
+  readonly accentColor?: readonly number[];
+  /** Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0. */
+  readonly accentEdge?: number;
+  /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
+  readonly borders?: boolean;
+  /** Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0. */
+  readonly calm?: number;
+  /** How easily folds and creases get a line. 0 draws none. 0.0 to 1.0. */
+  readonly folds?: number;
+  /** The color of the lines. Linear red, green and blue, 0 to 1. */
+  readonly inkColor?: readonly number[];
+  /** Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0. */
+  readonly innerLine?: number;
+  /** Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0. */
+  readonly line?: number;
+  /** A quiet, uneven pigment as on paper. 0.0 to 1.0. */
+  readonly paper?: number;
+  /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. */
+  readonly preset?: "cloth" | "skin" | "face" | "hair" | "leather" | "metal" | "scenery" | "flat";
+  /** How strongly the shadows of other shapes fall on this one. 0.0 to 1.0. */
+  readonly receivedShadow?: number;
+  /** A bright edge on the side away from the main light. 0.0 to 1.0. */
+  readonly rim?: number;
+  /** How far the rim light reaches in. 0.0 to 1.0. */
+  readonly rimWidth?: number;
+  /** The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
+  readonly shadowColor?: readonly number[];
+  /** Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0. */
+  readonly shadowEdge?: number;
+  /** Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. */
+  readonly shine?: "none" | "spot" | "band" | "metal";
+  /** How large the spot or how wide the band is. 0.0 to 1.0. */
+  readonly shineSize?: number;
+  /** How bright the stepped shine is. 0.0 to 1.0. */
+  readonly shineStrength?: number;
+  /** 0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0. */
+  readonly softness?: number;
+  /** 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
+  readonly tones?: number;
+}
+
 export interface MaterialNodesCatalogTool {
   /** Words that the node's name, purpose or group must contain. */
   readonly search?: string;
@@ -7429,6 +7476,11 @@ export class Tools {
   /** Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
   materialRealSize(settings: MaterialRealSizeTool): Promise<ToolReply> {
     return this.session.tool("material_real_size", settings);
+  }
+
+  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. */
+  materialAnime(settings: MaterialAnimeTool): Promise<ToolReply> {
+    return this.session.tool("material_anime", settings);
   }
 
   /** List every material node with its purpose, sockets, settings, ranges and choices. */

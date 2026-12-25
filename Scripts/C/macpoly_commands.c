@@ -929,6 +929,21 @@ mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_b
     return result;
 }
 
+mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields) {
+    mp_character_ruffle_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "character.ruffle", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    return result;
+}
+
 mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_dress_fields fields) {
     mp_character_dress_result result = {0};
     if (mp_failed(scene)) return result;

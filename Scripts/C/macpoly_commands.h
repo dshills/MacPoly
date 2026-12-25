@@ -1421,6 +1421,19 @@ typedef struct {
 mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields);
 
 typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *place; /* waist, neck, wrists, optional */
+    const char *settings; /* JSON, optional */
+} mp_character_ruffle_fields;
+typedef struct {
+    const char *id;
+    long triangles;
+} mp_character_ruffle_result;
+/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. */
+mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields);
+
+typedef struct {
     const char *skeleton_id;
     const char *outfit; /* everyday, explorer, rider, winter, optional */
     mp_texts pieces; /* optional */

@@ -316,6 +316,10 @@ class Commands:
         """Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."""
         return self.command('character.blink', **{"id": id, "enabled": enabled})
 
+    def character_ruffle(self, *, id: str, skeleton_id: str, place: Literal["waist", "neck", "wrists"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones."""
+        return self.command('character.ruffle', **{"id": id, "skeletonID": skeleton_id, "place": place, "settings": settings})
+
     def character_dress(self, *, skeleton_id: str, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[str] | None = None, take_off: Sequence[str] | None = None, looseness: float | None = None, length: float | None = None, sleeves: float | None = None, color: Color | None = None, trim: Color | None = None, triangles: int | None = None, replace: bool | None = None) -> dict:
         """Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear."""
         return self.command('character.dress', **{"skeletonID": skeleton_id, "outfit": outfit, "pieces": pieces, "takeOff": take_off, "looseness": looseness, "length": length, "sleeves": sleeves, "color": color, "trim": trim, "triangles": triangles, "replace": replace})

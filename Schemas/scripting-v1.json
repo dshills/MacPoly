@@ -4914,6 +4914,80 @@
       "changes" : true,
       "fields" : [
         {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "waist",
+            "neck",
+            "wrists"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "place" : {
+            "enum" : [
+              "waist",
+              "neck",
+              "wrists"
+            ],
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.ruffle",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
           "name" : "skeletonID",
           "required" : true,
           "type" : "id"
@@ -9994,6 +10068,7 @@
       "character.gun",
       "character.hair",
       "character.moves",
+      "character.ruffle",
       "clip.set",
       "curve.edit",
       "force.add",

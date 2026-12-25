@@ -1968,6 +1968,41 @@ impl FromJson for CharacterBlinkResult {
     }
 }
 
+/// The fields of character.ruffle.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterRuffleFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    /// waist, neck, wrists
+    pub place: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CharacterRuffleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("place", &self.place);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What character.ruffle returns.
+#[derive(Clone, Debug)]
+pub struct CharacterRuffleResult {
+    pub id: String,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterRuffleResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterRuffleResult {
+            id: needed(json, "id")?,
+            triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
 /// The fields of character.dress.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterDressFields<'a> {
@@ -3447,6 +3482,11 @@ impl Scene {
     /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
     pub fn character_blink(&self, fields: CharacterBlinkFields) -> Result<CharacterBlinkResult> {
         self.command("character.blink", &fields)
+    }
+
+    /// Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones.
+    pub fn character_ruffle(&self, fields: CharacterRuffleFields) -> Result<CharacterRuffleResult> {
+        self.command("character.ruffle", &fields)
     }
 
     /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.

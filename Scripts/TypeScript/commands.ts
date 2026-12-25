@@ -819,6 +819,20 @@ export interface CharacterBlinkResult {
   enabled: boolean;
 }
 
+/** The fields of character.ruffle. */
+export interface CharacterRuffleFields {
+  id: string;
+  skeletonID: string;
+  place?: "waist" | "neck" | "wrists";
+  settings?: object;
+}
+
+/** What character.ruffle returns. */
+export interface CharacterRuffleResult {
+  id: string;
+  triangles: number;
+}
+
 /** The fields of character.dress. */
 export interface CharacterDressFields {
   skeletonID: string;
@@ -2146,6 +2160,11 @@ export class Commands extends Session {
   /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
   async characterBlink(fields: CharacterBlinkFields): Promise<CharacterBlinkResult> {
     return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
+  }
+
+  /** Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. */
+  async characterRuffle(fields: CharacterRuffleFields): Promise<CharacterRuffleResult> {
+    return (await this.command("character.ruffle", fields)) as unknown as CharacterRuffleResult;
   }
 
   /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */

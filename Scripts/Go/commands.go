@@ -1267,6 +1267,27 @@ func (s *Scene) CharacterBlink(fields CharacterBlinkFields) (CharacterBlinkResul
 	return result, err
 }
 
+// CharacterRuffleFields are the fields of character.ruffle.
+type CharacterRuffleFields struct {
+	ID         string  `json:"id"`
+	SkeletonID string  `json:"skeletonID"`
+	Place      *string `json:"place,omitempty"` // waist, neck, wrists
+	Settings   any     `json:"settings,omitempty"`
+}
+
+// CharacterRuffleResult is what character.ruffle returns.
+type CharacterRuffleResult struct {
+	ID        string `json:"id"`
+	Triangles int    `json:"triangles"`
+}
+
+// CharacterRuffle: Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones.
+func (s *Scene) CharacterRuffle(fields CharacterRuffleFields) (CharacterRuffleResult, error) {
+	var result CharacterRuffleResult
+	err := s.Command("character.ruffle", fields, &result)
+	return result, err
+}
+
 // CharacterDressFields are the fields of character.dress.
 type CharacterDressFields struct {
 	SkeletonID string   `json:"skeletonID"`

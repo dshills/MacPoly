@@ -786,6 +786,81 @@ impl Fields for MaterialRealSizeTool<'_> {
     }
 }
 
+/// The settings of `Tools::material_anime`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialAnimeTool<'a> {
+    /// Operation One of: set, remove, inspect.
+    pub action: &'a str,
+    /// The materials to change or look at.
+    pub materials: &'a [&'a str],
+    /// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+    pub accent_color: Option<&'a [f64]>,
+    /// Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0.
+    pub accent_edge: Option<f64>,
+    /// Draw a line where this material meets another one on the same object. Both materials have to allow it.
+    pub borders: Option<bool>,
+    /// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0.
+    pub calm: Option<f64>,
+    /// How easily folds and creases get a line. 0 draws none. 0.0 to 1.0.
+    pub folds: Option<f64>,
+    /// The color of the lines. Linear red, green and blue, 0 to 1.
+    pub ink_color: Option<&'a [f64]>,
+    /// Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0.
+    pub inner_line: Option<f64>,
+    /// Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0.
+    pub line: Option<f64>,
+    /// A quiet, uneven pigment as on paper. 0.0 to 1.0.
+    pub paper: Option<f64>,
+    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. One of: cloth, skin, face, hair, leather, metal, scenery, flat.
+    pub preset: Option<&'a str>,
+    /// How strongly the shadows of other shapes fall on this one. 0.0 to 1.0.
+    pub received_shadow: Option<f64>,
+    /// A bright edge on the side away from the main light. 0.0 to 1.0.
+    pub rim: Option<f64>,
+    /// How far the rim light reaches in. 0.0 to 1.0.
+    pub rim_width: Option<f64>,
+    /// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+    pub shadow_color: Option<&'a [f64]>,
+    /// Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0.
+    pub shadow_edge: Option<f64>,
+    /// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
+    pub shine: Option<&'a str>,
+    /// How large the spot or how wide the band is. 0.0 to 1.0.
+    pub shine_size: Option<f64>,
+    /// How bright the stepped shine is. 0.0 to 1.0.
+    pub shine_strength: Option<f64>,
+    /// 0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0.
+    pub softness: Option<f64>,
+    /// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+    pub tones: Option<i64>,
+}
+impl Fields for MaterialAnimeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("materials", &self.materials);
+        out.optional("accentColor", &self.accent_color);
+        out.optional("accentEdge", &self.accent_edge);
+        out.optional("borders", &self.borders);
+        out.optional("calm", &self.calm);
+        out.optional("folds", &self.folds);
+        out.optional("inkColor", &self.ink_color);
+        out.optional("innerLine", &self.inner_line);
+        out.optional("line", &self.line);
+        out.optional("paper", &self.paper);
+        out.optional("preset", &self.preset);
+        out.optional("receivedShadow", &self.received_shadow);
+        out.optional("rim", &self.rim);
+        out.optional("rimWidth", &self.rim_width);
+        out.optional("shadowColor", &self.shadow_color);
+        out.optional("shadowEdge", &self.shadow_edge);
+        out.optional("shine", &self.shine);
+        out.optional("shineSize", &self.shine_size);
+        out.optional("shineStrength", &self.shine_strength);
+        out.optional("softness", &self.softness);
+        out.optional("tones", &self.tones);
+    }
+}
+
 /// The settings of `Tools::material_nodes_catalog`.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialNodesCatalogTool<'a> {
@@ -12765,6 +12840,11 @@ impl Tools<'_> {
     /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
     pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
         self.0.tool("material_real_size", &settings)
+    }
+
+    /// Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
+    pub fn material_anime(&self, settings: MaterialAnimeTool) -> Result<ToolReply> {
+        self.0.tool("material_anime", &settings)
     }
 
     /// List every material node with its purpose, sockets, settings, ranges and choices.

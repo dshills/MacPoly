@@ -1474,6 +1474,145 @@
       "summary" : "Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures."
     },
     {
+      "changes" : true,
+      "name" : "material_anime",
+      "settings" : {
+        "properties" : {
+          "accentColor" : {
+            "description" : "The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "accentEdge" : {
+            "description" : "Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "borders" : {
+            "description" : "Draw a line where this material meets another one on the same object. Both materials have to allow it.",
+            "type" : "boolean"
+          },
+          "calm" : {
+            "description" : "Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "folds" : {
+            "description" : "How easily folds and creases get a line. 0 draws none. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "inkColor" : {
+            "description" : "The color of the lines. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "innerLine" : {
+            "description" : "Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "line" : {
+            "description" : "Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0.",
+            "type" : "number"
+          },
+          "materials" : {
+            "description" : "The materials to change or look at.",
+            "items" : {
+              "description" : "Material name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "paper" : {
+            "description" : "A quiet, uneven pigment as on paper. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "preset" : {
+            "description" : "Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it.",
+            "enum" : [
+              "cloth",
+              "skin",
+              "face",
+              "hair",
+              "leather",
+              "metal",
+              "scenery",
+              "flat"
+            ],
+            "type" : "string"
+          },
+          "receivedShadow" : {
+            "description" : "How strongly the shadows of other shapes fall on this one. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "rim" : {
+            "description" : "A bright edge on the side away from the main light. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "rimWidth" : {
+            "description" : "How far the rim light reaches in. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "shadowColor" : {
+            "description" : "The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "shadowEdge" : {
+            "description" : "Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "shine" : {
+            "description" : "Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.",
+            "enum" : [
+              "none",
+              "spot",
+              "band",
+              "metal"
+            ],
+            "type" : "string"
+          },
+          "shineSize" : {
+            "description" : "How large the spot or how wide the band is. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "shineStrength" : {
+            "description" : "How bright the stepped shine is. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "softness" : {
+            "description" : "0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "tones" : {
+            "description" : "1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "materials",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are."
+    },
+    {
       "changes" : false,
       "name" : "material_nodes_catalog",
       "settings" : {

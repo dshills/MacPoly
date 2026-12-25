@@ -349,6 +349,34 @@ class Tools:
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
+    def material_anime(self, *, action: Literal["set", "remove", "inspect"], materials: Sequence[str], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, borders: bool | None = None, calm: float | None = None, folds: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, line: float | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "hair", "leather", "metal", "scenery", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, tones: int | None = None) -> Any:
+        """Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
+
+        action: Operation
+        materials: The materials to change or look at.
+        accent_color: The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+        accent_edge: Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0.
+        borders: Draw a line where this material meets another one on the same object. Both materials have to allow it.
+        calm: Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0.
+        folds: How easily folds and creases get a line. 0 draws none. 0.0 to 1.0.
+        ink_color: The color of the lines. Linear red, green and blue, 0 to 1.
+        inner_line: Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0.
+        line: Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0.
+        paper: A quiet, uneven pigment as on paper. 0.0 to 1.0.
+        preset: Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it.
+        received_shadow: How strongly the shadows of other shapes fall on this one. 0.0 to 1.0.
+        rim: A bright edge on the side away from the main light. 0.0 to 1.0.
+        rim_width: How far the rim light reaches in. 0.0 to 1.0.
+        shadow_color: The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+        shadow_edge: Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0.
+        shine: Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.
+        shine_size: How large the spot or how wide the band is. 0.0 to 1.0.
+        shine_strength: How bright the stepped shine is. 0.0 to 1.0.
+        softness: 0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0.
+        tones: 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+        """
+        return self._run('material_anime', {"action": action, "materials": materials, "accentColor": accent_color, "accentEdge": accent_edge, "borders": borders, "calm": calm, "folds": folds, "inkColor": ink_color, "innerLine": inner_line, "line": line, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "tones": tones})
+
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
 
