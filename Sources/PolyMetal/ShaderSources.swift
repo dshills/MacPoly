@@ -3808,6 +3808,18 @@ inline bool clearHidesAcross(constant FrameUniforms& frame, depth2d<float> depth
     return clearHides(frame, line, uv - side, depth.sample(point, uv - side));
 }
 
+// Whether something there stands nearer than this point of the glass. The view through it never leads to such a place. At the side of round
+// glass the plane of `clearHides` stands askew, and a sign in front of the glass lies behind that plane.
+inline bool clearNearer(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float2 uv, float2 side) {
+    const float limit = 0.998f * length(line.enter);
+    for (int i = -1; i <= 1; ++i) {
+        const float2 near = uv + side * float(i);
+        const float z = depth.sample(point, near);
+        if (z < 1.0f && length(clearToWorld(frame, near, z)) < limit) return true;
+    }
+    return false;
+}
+
 // Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
 // With `exact`, slipping behind an edge does not count: the line has to meet the surface itself.
 inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, bool exact,
@@ -3981,6 +3993,8 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
             // Nothing free beside it: straight through, where the water itself is in sight.
             if (!found) at = here;
         }
+        // The way there may lead across a sign in front of round glass. Straight on, the glass itself is in sight.
+        if (looks && clearNearer(frame, behindDepth, point, onward, at, across * 1.5f)) at = here;
     } else if (!clearOnScreen(at)) {
         return float4(0.0f);
     }
