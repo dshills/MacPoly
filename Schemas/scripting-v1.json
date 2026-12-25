@@ -4012,6 +4012,91 @@
           "type" : "id"
         },
         {
+          "name" : "bones",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "count",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "count" : {
+            "type" : "integer"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "bones"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.reduceBones",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "before",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "after",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "points",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "removed",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "shift",
+          "required" : false,
+          "type" : "record"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
+          "name" : "summary",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
           "name" : "boneID",
           "required" : true,
           "type" : "id"
@@ -10835,6 +10920,7 @@
       "rig.matchIK",
       "rig.mirrorBone",
       "rig.parentBone",
+      "rig.reduceBones",
       "rig.remove",
       "rig.removeIK",
       "rig.removePose",
