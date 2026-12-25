@@ -313,6 +313,17 @@ final class USDCharacterTests: XCTestCase {
         }
     }
 
+    /// A key that is limited to an area goes out as it shows, not with its whole shape.
+    func testAKeyLimitedToAnAreaMovesOnlyThere() throws {
+        var (doc, id) = try head()
+        let data = try XCTUnwrap(doc.objects[id]?.kind.meshData), key = try XCTUnwrap(data.shapeKeys.first { $0.name == "jawOpen" })
+        let moved = key.vertexDeltas.keys.sorted(), half = Dictionary(uniqueKeysWithValues: moved.prefix(moved.count / 2).map { ($0, Float(1)) })
+        try run(doc.prepareShapeKeys(.limit(key.id, to: .points(half)), on: id).command, &doc)
+        let shown = try XCTUnwrap(doc.objects[id]?.kind.meshData?.shownShapeKeys().first { $0.id == key.id })
+        XCTAssertNotEqual(shown.vertexDeltas, key.vertexDeltas, "The area must change the shape, or this test shows nothing.")
+        try compare(doc, USDImporter.importUSD(data: Data(text(doc, only: [id]).utf8)).snapshot, ["Hero"], note: "key with an area")
+    }
+
     func testAFaceAtRestAndASinglePoseStayPlainGeometry() throws {
         var (doc, id) = try head()
         let still = try USDExporter.exportUSDA(snapshot: doc, options: options(doc, only: [id], frame: 7)).usdaString
