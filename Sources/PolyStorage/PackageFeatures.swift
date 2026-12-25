@@ -95,13 +95,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case objectRules = "object-rules.v1"
     case viewLight = "view-light.v1"
     case haze = "haze.v1"
+    case boneGroups = "bone-groups.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .objectRules, .tiltingFeet, .cadLink, .haze, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .objectRules, .boneGroups, .tiltingFeet, .cadLink, .haze, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -170,6 +171,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .largePictures: return "Render pictures of more than 4,096 pixels a side."
         case .movingPoles: return "Aim elbows and knees at objects that move."
+        case .boneGroups: return "Keep the colors of bone groups, and which groups are hidden."
         case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
         case .ownClips: return "Keep every figure moving with its own clip."
@@ -361,6 +363,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.skeletons.values.contains(where: { $0.rigAuthoring != nil }) {
             for rig in snapshot.skeletons.values where rig.rigAuthoring != nil { try rig.validateRig() }
             features.append(.rigAuthoring)
+            if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.collections.contains { $0.color != nil || $0.isHidden } == true }) {
+                features.append(.boneGroups)
+            }
             if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.connectedJoints != nil }) {
                 features.append(.connectedBones)
             }

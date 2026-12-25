@@ -317,7 +317,7 @@ final class RigTool {
 
     func selectAll(editor: DocumentEditorState) {
         guard let rig = rig(editor) else { return }
-        select(Set(rig.joints.map(\.id)), rig: rig)
+        select(Set(rig.joints.map(\.id)).subtracting(rig.hiddenBones), rig: rig)
         redraw(editor)
     }
 
@@ -329,7 +329,8 @@ final class RigTool {
 
     private func picker(_ lens: QuadDrawTool.Lens?, _ editor: DocumentEditorState) -> BonePicker? {
         guard let lens, let found = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID }) else { return nil }
-        return BonePicker(bones: found.bones, viewProjection: lens.viewProjection, viewport: lens.size)
+        let hidden = rig(editor)?.hiddenBones ?? []
+        return BonePicker(bones: found.bones.filter { !hidden.contains($0.jointID) }, viewProjection: lens.viewProjection, viewport: lens.size)
     }
 
     /// True when a bone was under the pointer.
@@ -762,7 +763,8 @@ final class RigTool {
             Self.addBone(bone, fill: stage == .weights ? 0.25 : 0.5, to: &overlay)
         }
         if !editor.overlayOptions.showIcons, !editor.overlayOptions.showOutlines {
-            overlay.lines.append(.init(found.bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: SIMD4(0.22, 0.74, 0.97, 1)))
+            let hidden = rig(editor)?.hiddenBones ?? []
+            overlay.lines.append(.init(found.bones.filter { !hidden.contains($0.jointID) }.flatMap { [$0.headWorld, $0.tailWorld] }, color: SIMD4(0.22, 0.74, 0.97, 1)))
         }
         weights.addGuide(to: &overlay)
         return overlay
