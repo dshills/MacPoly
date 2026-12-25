@@ -207,6 +207,10 @@ final class VolumeModelTests: XCTestCase {
         XCTAssertEqual(doc.frameWithoutClip(0, from: -11), 47)
         doc.volumeBakes[ObjectID()] = try .synthetic(dimensions: [8, 8, 8], frameCount: 5, startFrame: 100) { _, _ in (1, 0, 0) }
         XCTAssertEqual(doc.framesWithoutClip, -10..<105)
+        // A face that blinks needs more than two seconds to show it.
+        let hero = try DocumentSnapshot.makeEmpty().characterCommand(.init(), name: "Hero", moves: .init(moves: []))
+        let scene = try DocumentReducer.apply(command: hero.command, to: .makeEmpty(), selection: .init()).get().snapshot
+        XCTAssertEqual(scene.framesWithoutClip, 0..<240)
     }
 
     /// The news for agents compares objects by hand, so a forgotten property would change without a word.

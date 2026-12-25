@@ -48,6 +48,10 @@ extension CharacterBody {
             i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : brows.contains { $0.contains(i) } ? .brow : .eye
         }
 
+        // The changes go by the places that the cage gave the points, so the friendly look comes last.
+        let expressions = FaceExpression.allCases.map { ($0, form.shifts($0, figure.points, region)) }
+        figure.points = form.resting(figure.points, region)
+
         let slots = Part.allCases, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
         let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
                                                faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
@@ -55,7 +59,7 @@ extension CharacterBody {
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: figure.points.count)
         for (vertex, pull) in zip(mesh.vertices, figure.pulls) { weights[vertex.id] = pull.influence }
         return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots,
-                    expressions: FaceExpression.allCases.map { ($0, Self.byVertex(form.shifts($0, figure.points, region), mesh)) })
+                    expressions: expressions.map { ($0, Self.byVertex($1, mesh)) })
     }
 }
 
@@ -243,7 +247,7 @@ extension DetailedBody {
     /// A ball with a pupil and an iris that look straight ahead.
     static func eye(_ shape: Shape, _ sign: Double, _ levels: Int) -> Piece {
         let u = shape.s.hh, center = V(sign * 0.142 * u, shape.s.chin + 0.5 * u, 0.262 * u), radius = 0.070 * u, around = [8, 12, 24, 36][levels]
-        let rings: [(Double, Part)] = [(0.196, .pupils), (0.458, .eyes), (0.72, .eyeWhites), (1.0, .eyeWhites), (1.4, .eyeWhites), (2.0, .eyeWhites), (2.6, .eyeWhites)]
+        let rings: [(Double, Part)] = [(0.225, .pupils), (0.520, .eyes), (0.72, .eyeWhites), (1.0, .eyeWhites), (1.4, .eyeWhites), (2.0, .eyeWhites), (2.6, .eyeWhites)]
         var piece = Piece(points: [center + V(0, 0, radius), center - V(0, 0, radius)])
         for (angle, _) in rings { for i in 0..<around { let t = Double(i) / Double(around) * 2 * .pi; piece.points.append(center + V(sin(angle) * cos(t), sin(angle) * sin(t), cos(angle)) * radius) } }
         for (j, ring) in rings.enumerated() {
@@ -258,13 +262,13 @@ extension DetailedBody {
         return piece
     }
 
-    /// A slim band that lies on the face.
+    /// A slim band that lies on the face. It begins no lower than it ends, because brows that dip toward the nose look angry.
     static func brow(_ shape: Shape, _ sign: Double, _ levels: Int) -> Piece {
         let u = shape.s.hh, steps = [3, 5, 9, 14][levels]
         let profile = [(-1.0, -0.006), (-0.5, 0.008), (0.5, 0.008), (1.0, -0.006), (0.5, -0.016), (-0.5, -0.016)]
         var piece = Piece()
         for i in 0...steps {
-            let t = Double(i) / Double(steps), x = 0.055 + 0.170 * t, y = 0.578 + 0.040 * sin(min(t * 1.25, 1) * 1.9) - 0.012 * t, half = 0.0165 * (1 - 0.75 * t * t) * ease(-0.12, 0.12, t)
+            let t = Double(i) / Double(steps), x = 0.055 + 0.170 * t, y = 0.604 + 0.017 * sin(t * 2.7) - 0.010 * t * t, half = 0.0155 * (1 - 0.75 * t * t) * ease(-0.07, 0.18, t)
             let c = hit(shape.head, [sign * u * x * 0.6, shape.s.chin + u * y, 0], simd_normalize([sign * x * 0.55, 0, 0.33]), u), out = shape.out(c)
             for (up, off) in profile { piece.points.append(c + V(0, up * half * u, 0) + out * (off * u)) }
         }

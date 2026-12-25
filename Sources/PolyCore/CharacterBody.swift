@@ -234,7 +234,7 @@ public struct CharacterBody: Sendable, Equatable {
             face([sole[5], sole[2], sole[3], sole[4]], .shoes)
 
             // An eye, set into the face.
-            let ey = chin + hh * 0.40, eyeX = hw * 0.40, r = hh * 0.052, ez = hw * 0.985
+            let ey = chin + hh * FaceExpressions.simpleEye.y, eyeX = hw * 0.40, r = hh * 0.052, ez = hw * 0.985
             func oval(_ z: Double, _ size: Double) -> [Int] {
                 (0..<6).map { k in let t = Double(k) * .pi / 3 + .pi / 6; return add([sign * eyeX + r * size * cos(t), ey + r * 1.5 * size * sin(t), z - abs(r * size * cos(t)) * 0.12], only) }
             }
@@ -259,7 +259,7 @@ public struct CharacterBody: Sendable, Equatable {
         func onFace(_ x: Double, _ y: Double, _ off: Double) -> Int { add([x * hh, chin + y * hh, (front(x, y) + off) * hh], only) }
         let browStart = points.count
         for sign in [1.0, -1.0] {
-            let ends = [(0.088, 0.500, 0.011), (0.222, 0.505, 0.007)].map { x, y, half in
+            let ends = [(0.088, FaceExpressions.simpleBrow.inner, 0.011), (0.222, FaceExpressions.simpleBrow.outer, 0.007)].map { x, y, half in
                 [(-half, -0.02), (half, -0.02), (half, 0.012), (-half, 0.012)].map { onFace(sign * x, y + $0.0, $0.1) }
             }
             wall(ends[0], ends[1]) { _ in .brows }
