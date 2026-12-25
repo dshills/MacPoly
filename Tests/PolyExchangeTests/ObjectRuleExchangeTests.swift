@@ -97,13 +97,13 @@ final class ObjectRuleExchangeTests: XCTestCase {
         let home = rig.restWorldMatrices()[ankle]!.transformPoint(.zero), box = MeshHandle.cube(size: [0.1, 0.12, 0.26])
         let shoe = try XCTUnwrap(box.deformed(to: box.vertices.map { home + SIMD3($0.position.x, $0.position.y - 0.04, $0.position.z + 0.07) }))
         let weights = Dictionary(uniqueKeysWithValues: shoe.vertices.map { ($0.id, VertexSkinInfluence(jointIndices: [2, 0, 0, 0], weights: [1, 0, 0, 0])) })
-        let walker = s.add("Walker", .identity, shoe), slope = Transform(translation: [0, -0.2, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 15) * Quatd(axis: [0, 0, 1], angleDegrees: 10))
+        let walker = s.add("Walker", .identity, shoe), slope = Transform(rotation: Quatd(axis: [1, 0, 0], angleDegrees: 15) * Quatd(axis: [0, 0, 1], angleDegrees: 10))
         s.doc.objects[walker]?.kind = .mesh(.init(meshID: shoe.meshID, materialSlots: [nil], skinBinding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights)))
         let ground = s.add("Slope", slope, .cube(size: [6, 0.2, 6])), goal = s.add("Foot Goal", Transform(translation: home), .cube(size: [0.02, 0.02, 0.02]))
         rig.ikConstraints = [IKConstraint(name: "Leg", endEffectorJointID: ankle, chainLength: 2, targetObjectID: goal, poleTargetPosition: [0, 0.5, 3])]
         s.doc.skeletons[rig.id] = rig
         s.move(.objectTranslation(goal), [(0, .vec3([-0.05, 0.1, -0.1])), (48, .vec3([0.05, 0.1, 0.15]))])
-        let planted = try FootTilt.planting(SurfaceRule(), goal, in: s.doc, at: .init(clipID: nil, frame: 0))
+        let planted = try FootTilt.planting(SurfaceRule(), goal, on: ground, in: s.doc, at: .init(clipID: nil, frame: 0))
         XCTAssertEqual(planted.legs.count, 1)
         s.doc.objects[goal]?.constraints = [rule(.surface(planted.rule, on: ground))]
         s.doc.skeletons[rig.id]?.ikConstraints = planted.legs.map(\.goal)
@@ -115,8 +115,8 @@ final class ObjectRuleExchangeTests: XCTestCase {
             let instance = try XCTUnwrap(packet.instances.first { doc.objects[$0.objectID]?.kind.meshData?.skinBinding != nil }), mesh = try XCTUnwrap(packet.meshes[instance.contentKey]?.meshHandle)
             let world = try XCTUnwrap(packet.worldMatrices[instance.objectID])
             let points = withExtendedLifetime(mesh) { mesh.vertices.map { world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) } }
-            // The four corners of the sole are the ones nearest the slope.
-            return Array(points.sorted { above($0) < above($1) }.prefix(4))
+            // The sole is the lower half of the box. A file may hold every corner once for each face.
+            return Array(points.sorted { above($0) < above($1) }.prefix(points.count / 2))
         }
         func above(_ p: SIMD3<Double>) -> Double { slope.matrix.inverse.transformPoint(p).y - 0.1 }
         let report = GLBExporter.preflightGLBExport(snapshot: s.doc)

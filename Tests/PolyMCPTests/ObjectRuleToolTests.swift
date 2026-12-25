@@ -120,7 +120,7 @@ final class ObjectRuleToolTests: XCTestCase {
         var rig = SkeletonResource(name: "Leg Rig", joints: [
             JointNode(id: hip, name: "Thigh", restLocalTransform: Transform(translation: [0, 1, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 175)), boneLength: 0.45),
             JointNode(id: knee, name: "Shin", parentJointID: hip, restLocalTransform: Transform(translation: [0, 0.45, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 10)), boneLength: 0.45),
-            JointNode(id: ankle, name: "Foot", parentJointID: knee, restLocalTransform: Transform(translation: [0, 0.45, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -95)), boneLength: 0.2)])
+            JointNode(id: ankle, name: "Foot", parentJointID: knee, restLocalTransform: Transform(translation: [0, 0.45, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -85)), boneLength: 0.2)])
         rig.recomputeInverseBindMatrices()
         let slab = MeshHandle.cube(size: [6, 0.2, 6])
         let goal = SceneObject(name: "Foot Goal", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 0.15, 0]), kind: .empty)

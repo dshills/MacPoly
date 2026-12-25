@@ -34,7 +34,7 @@ extension MCPToolRegistry {
                 "length": S.number("keepDistance: meters between the two origins. Default the distance at 'frame'."),
                 "slide": S.string("keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).", enumValues: ["none", "x", "y", "z"]),
                 "gap": S.number("stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch."),
-                "level": S.number("stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0."),
+                "level": S.number("stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle for the goal of a foot."),
                 "leans": S.boolean("stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it."),
                 "width": S.number("stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot."),
                 "headroom": S.number("stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default)."),
@@ -161,9 +161,11 @@ extension MCPToolRegistry {
             case "stayOnSurface":
                 var value: SurfaceRule
                 if case .surface(let known, _) = old?.kind.rule { value = known } else {
-                    value = SurfaceRule()
+                    value = SurfaceRule(way: try given.choice("way", SurfaceRule.Way.self) ?? .rest)
+                    var ground: ObjectID?
+                    if case .object(let id) = follows { ground = id }
                     // The goal of a foot: its sole touches the ground and tilts with it, unless the agent wants something else.
-                    if try given.flag("leans") != false { (value, legs) = try FootTilt.planting(value, object.id, in: scene, at: moment) }
+                    if try given.flag("leans") != false { (value, legs) = try FootTilt.planting(value, object.id, on: ground, in: scene, at: moment) }
                 }
                 if let way = try given.choice("way", SurfaceRule.Way.self) { value.way = way }
                 if let gap = try given.number("gap") { value.gap = gap }

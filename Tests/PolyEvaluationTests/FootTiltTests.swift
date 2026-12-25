@@ -45,7 +45,7 @@ final class FootTiltTests: XCTestCase {
 
         /// What the canvas and the agents' tool do.
         mutating func plant(way: SurfaceRule.Way = .rest) throws {
-            let planted = try FootTilt.planting(SurfaceRule(way: way), goal, in: doc, at: still)
+            let planted = try FootTilt.planting(SurfaceRule(way: way), goal, on: ground, in: doc, at: still)
             XCTAssertEqual(planted.legs.count, 1)
             let commands = [DocumentCommand.addConstraint(objectID: goal, constraint: ObjectConstraint(kind: .rule(.surface(planted.rule, on: ground))))]
                 + planted.legs.map { .setIKConstraint(skeletonID: $0.rig, constraint: $0.goal) }
@@ -76,14 +76,15 @@ final class FootTiltTests: XCTestCase {
         }
     }
 
-    private static let steep = Transform(translation: [0, -0.2, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 15) * Quatd(axis: [0, 0, 1], angleDegrees: 10))
+    /// High enough for the leg, which is 0.8 m long, to reach everywhere.
+    private static let steep = Transform(translation: [0, 0, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 15) * Quatd(axis: [0, 0, 1], angleDegrees: 10))
     private static func slab() -> MeshHandle { .cube(size: [12, 0.2, 12]) }
     /// Height above the top of the slab, at a right angle to it.
     private func above(_ p: SIMD3<Double>, _ place: Transform) -> Double { place.matrix.inverse.transformPoint(p).y - 0.1 }
 
     /// Neither end of the foot lifts off or sinks in, on level ground and on a slope, standing and walking.
     func testHeelAndToeStayOnASlope() throws {
-        for place in [Transform(translation: [0, -0.1, 0]), Self.steep, Transform(translation: [0, -0.2, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -20))] {
+        for place in [.identity, Self.steep, Transform(translation: [0, 0, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -20))] {
             var w = Walker(ground: Self.slab(), at: place)
             try w.plant()
             guard case .rule(.surface(let rule, _)) = w.doc.objects[w.goal]?.constraints.first?.kind else { return XCTFail() }
@@ -103,13 +104,13 @@ final class FootTiltTests: XCTestCase {
 
     /// On soft hills the sole follows the ground as well as a flat sole can.
     func testTheFootFollowsUnevenGround() throws {
-        var w = Walker(ground: try ObjectRuleTests.hills(), at: Transform(translation: [0, -1.4, 0]))
+        var w = Walker(ground: try ObjectRuleTests.hills(), at: Transform(translation: [0, -1, 0]))
         try w.plant()
         w.move(.objectTranslation(w.goal), [(0, .vec3([-0.1, 0.1, -0.1])), (48, .vec3([0.1, 0.1, 0.15]))])
         for frame in stride(from: 0, through: 48, by: 6) {
             let sole = try w.sole(frame)
             for (name, p) in [("heel", sole.heel), ("toe", sole.toe)] {
-                XCTAssertEqual(p.y - (ObjectRuleTests.hill(p.x, p.z) - 1.4), 0, accuracy: 0.012, "\(name), frame \(frame)")
+                XCTAssertEqual(p.y - (ObjectRuleTests.hill(p.x, p.z) - 1), 0, accuracy: 0.012, "\(name), frame \(frame)")
             }
         }
     }
@@ -211,7 +212,7 @@ final class FootTiltTests: XCTestCase {
         var w = Walker(ground: Self.slab())
         XCTAssertEqual(FootTilt.feet(reachingFor: w.goal, in: w.doc).count, 1)
         XCTAssertEqual(FootTilt.feet(reachingFor: w.ground, in: w.doc).count, 0)
-        XCTAssertEqual(try FootTilt.planting(SurfaceRule(), w.ground, in: w.doc, at: w.still).rule, SurfaceRule())
+        XCTAssertEqual(try FootTilt.planting(SurfaceRule(), w.ground, on: w.goal, in: w.doc, at: w.still).rule, SurfaceRule())
         XCTAssertThrowsError(try FootTilt.tilting(IKConstraint(endEffectorJointID: w.foot), of: w.rig, in: w.doc, at: w.still))
         try w.plant()
         var goal = w.joints.ikConstraints[0]
@@ -251,20 +252,29 @@ final class FootTiltTests: XCTestCase {
         let ground = SceneObject(name: "Slope", collectionID: doc.rootCollectionID, transform: Transform(translation: slope.matrix.transformPoint([0, -0.1, 0]), rotation: slope.rotation),
                                  kind: .mesh(.init(meshID: slab.meshID)))
         doc = try DocumentReducer.apply(command: .addObject(object: ground, mesh: slab), to: doc, selection: .init()).get().snapshot
-        for leg in legs {
-            let goal = try XCTUnwrap(leg.targetObjectID, "The walk moves the goals.")
-            let planted = try FootTilt.planting(SurfaceRule(way: .ride), goal, in: doc, at: .init(clipID: walk, frame: clip.startFrame))
-            XCTAssertEqual(planted.legs.map(\.goal.id), [leg.id])
-            let commands = [DocumentCommand.addConstraint(objectID: goal, constraint: ObjectConstraint(kind: .rule(.surface(planted.rule, on: ground.id))))] + planted.legs.map { .setIKConstraint(skeletonID: $0.rig, constraint: $0.goal) }
-            doc = try DocumentReducer.apply(command: .batch(commands: commands, label: "Plant"), to: doc, selection: .init()).get().snapshot
-        }
-        let up = slope.matrix.transformDirection([0, 1, 0])
-        for frame in stride(from: clip.startFrame, through: clip.endFrame, by: 3) {
+        let start = doc, up = slope.matrix.transformDirection([0, 1, 0])
+        // Chosen at once, or first put on the ground and then switched to riding.
+        for way in [SurfaceRule.Way.ride, .rest] {
+            doc = start
             for leg in legs {
-                let before = try lowest(leg, rig.id, flat, walk, frame) { $0.y }, after = try lowest(leg, rig.id, doc, walk, frame) { simd_dot($0, up) }
-                XCTAssertEqual(after, before, accuracy: 0.012, "\(leg.name), frame \(frame)")
+                let goal = try XCTUnwrap(leg.targetObjectID, "The walk moves the goals.")
+                var planted = try FootTilt.planting(SurfaceRule(way: way), goal, on: ground.id, in: doc, at: .init(clipID: walk, frame: clip.startFrame))
+                XCTAssertEqual(planted.legs.map(\.goal.id), [leg.id])
+                planted.rule.way = .ride
+                let commands = [DocumentCommand.addConstraint(objectID: goal, constraint: ObjectConstraint(kind: .rule(.surface(planted.rule, on: ground.id))))] + planted.legs.map { .setIKConstraint(skeletonID: $0.rig, constraint: $0.goal) }
+                doc = try DocumentReducer.apply(command: .batch(commands: commands, label: "Plant"), to: doc, selection: .init()).get().snapshot
+            }
+            for frame in stride(from: clip.startFrame, through: clip.endFrame, by: 3) {
+                for leg in legs {
+                    let before = try lowest(leg, rig.id, flat, walk, frame) { $0.y }, after = try lowest(leg, rig.id, doc, walk, frame) { simd_dot($0, up) }
+                    XCTAssertEqual(after, before, accuracy: 0.012, "\(leg.name), \(way), frame \(frame)")
+                }
             }
         }
+        // Over a level floor without an object, the walk stays as high as it is.
+        let level = try FootTilt.planting(SurfaceRule(way: .ride), try XCTUnwrap(legs[0].targetObjectID), on: nil, in: start, at: .init(clipID: walk, frame: clip.startFrame)).rule
+        XCTAssertEqual(level.gap, 0)
+        XCTAssertEqual(level.level, 0)
     }
 
     /// The lowest point of the skin that follows a foot, on screen.

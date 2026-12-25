@@ -3459,7 +3459,7 @@ pub struct ObjectRuleSetTool<'a> {
     pub leans: Option<bool>,
     /// keepDistance: meters between the two origins. Default the distance at 'frame'.
     pub length: Option<f64>,
-    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
+    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle for the goal of a foot.
     pub level: Option<f64>,
     /// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
     pub members: Option<&'a Json>,

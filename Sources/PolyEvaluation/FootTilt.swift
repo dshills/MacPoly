@@ -50,8 +50,8 @@ public enum FootTilt {
         return result
     }
 
-    /// How high the ankle stands above the sole, and how long the foot is, in the world. Taken from the skin that follows the foot, or from its bones without one.
-    public static func sole(of goal: IKConstraint, on id: SkeletonID, in scene: DocumentSnapshot) -> (height: Double, length: Double)? {
+    /// How high the ankle stands above the sole, how long the foot is, and the height of the floor that it stands on at rest, in the world. Taken from the skin that follows the foot, or from its bones without one.
+    public static func sole(of goal: IKConstraint, on id: SkeletonID, in scene: DocumentSnapshot) -> (height: Double, length: Double, floor: Double)? {
         guard let rig = scene.skeletons[id] else { return nil }
         let rest = rig.restWorldMatrices()
         guard let ankle = rest[goal.endEffectorJointID]?.transformPoint(.zero) else { return nil }
@@ -84,13 +84,13 @@ public enum FootTilt {
         }
         guard let first = points.first else { return nil }
         let low = points.reduce(first, simd_min), high = points.reduce(first, simd_max)
-        let size = scene.rigPlace(of: rig).map { simd_length(SIMD3($0.columns.1.x, $0.columns.1.y, $0.columns.1.z)) } ?? 1
-        return (max(0, ankle.y - low.y) * size, max(high.x - low.x, high.z - low.z) * size)
+        let place = scene.rigPlace(of: rig) ?? matrix_identity_double4x4, size = simd_length(SIMD3(place.columns.1.x, place.columns.1.y, place.columns.1.z))
+        return (max(0, ankle.y - low.y) * size, max(high.x - low.x, high.z - low.z) * size, place.transformPoint([ankle.x, min(low.y, ankle.y), ankle.z]).y)
     }
 
     /// Prepares a new Stay on a Surface for the goal of a foot: the sole touches, the goal leans, and the foot tilts with it.
-    /// Nothing changes for other objects. `legs` belong into the same undo step.
-    public static func planting(_ rule: SurfaceRule, _ object: ObjectID, in scene: DocumentSnapshot, at moment: Moment) throws -> (rule: SurfaceRule, legs: [Leg]) {
+    /// Nothing changes for other objects. `legs` belong into the same undo step. `ground` is nil for a level floor.
+    public static func planting(_ rule: SurfaceRule, _ object: ObjectID, on ground: ObjectID?, in scene: DocumentSnapshot, at moment: Moment) throws -> (rule: SurfaceRule, legs: [Leg]) {
         let feet = feet(reachingFor: object, in: scene)
         guard let first = feet.first else { return (rule, []) }
         var rule = rule
@@ -100,6 +100,8 @@ public enum FootTilt {
             // A control with a shape of its own is measured from that, although the leg reaches for its pivot.
             let below = try Underside.of(object, in: scene, world: shown.world(object), seconds: 0)?.depth(shown.world(object)) ?? 0
             rule.gap = sole.height - below
+            // The keys of a walk hold the goal at the ankle already. Riding counts from there, or the ankle would be added twice.
+            if ground != nil { rule.level = sole.floor + rule.gap } else if rule.way == .ride { rule.gap = 0 }
             rule.width = max(0.01, sole.length)
         }
         return (rule, try feet.map { Leg(rig: $0.rig, goal: try tilting($0.goal, of: $0.rig, in: scene, at: moment)) })

@@ -2834,7 +2834,7 @@ type ObjectRuleSetTool struct {
 	Leans *bool `json:"leans,omitempty"`
 	// keepDistance: meters between the two origins. Default the distance at 'frame'.
 	Length *float64 `json:"length,omitempty"`
-	// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
+	// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle for the goal of a foot.
 	Level *float64 `json:"level,omitempty"`
 	// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
 	Members []ObjectRuleSetMembers `json:"members,omitempty"`

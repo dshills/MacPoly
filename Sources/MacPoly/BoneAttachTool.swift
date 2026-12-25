@@ -209,7 +209,7 @@ final class BoneAttachTool {
             var rule = try ObjectRuleSetup.make(choice, for: owner, following: leader, in: editor.snapshot, at: Self.moment(editor)), legs = [DocumentCommand]()
             if case .rule(.surface(let surface, let ground)) = rule.kind {
                 // The goal of a foot: its sole touches the ground and tilts with it.
-                let planted = try FootTilt.planting(surface, owner, in: editor.snapshot, at: Self.moment(editor))
+                let planted = try FootTilt.planting(surface, owner, on: ground, in: editor.snapshot, at: Self.moment(editor))
                 rule.kind = .rule(.surface(planted.rule, on: ground))
                 legs = planted.legs.map { .setIKConstraint(skeletonID: $0.rig, constraint: $0.goal) }
             }

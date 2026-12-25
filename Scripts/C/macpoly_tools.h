@@ -2488,7 +2488,7 @@ typedef struct {
     mp_vector largest; /* limitScale: largest scale [x, y, z]. */
     mp_flag leans; /* stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it. */
     mp_number length; /* keepDistance: meters between the two origins. Default the distance at 'frame'. */
-    mp_number level; /* stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0. */
+    mp_number level; /* stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle for the goal of a foot. */
     const char *members; /* JSON. followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
     const char *result; /* JSON. moveInStepWith: what the object does in answer. */
     const char *rule; /* The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith. */
