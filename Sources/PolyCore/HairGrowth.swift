@@ -108,6 +108,77 @@ struct HairGrowth {
     private var knot: SIMD3<Double> { HairHead.way(.pi, (style.cut == .ponytail ? 32.0 : style.cut == .bun ? 50 : -16) * .pi / 180) }
 
     mutating func locks() -> [HairLock] {
+        // The strands of a braid keep their places to each other. Its line is laid out as a whole.
+        shaped().map { style.cut == .braid && $0.part != .head || $0.part == .band ? $0 : laid($0) }
+    }
+
+    /// Lays a lock on the shoulders and the clothes with all of its width, not only with its middle.
+    private func laid(_ lock: HairLock) -> HairLock {
+        var lock = lock
+        let last = lock.points.count - 1
+        guard lock.points.contains(where: { $0.y < -0.35 }) else { return lock }
+        // A bob ends above the shoulders. Only a longer one lies on them.
+        if style.cut == .bob, style.length < 1.4 { return cutAboveTheShoulders(lock) }
+        // It turns flat to what it lies on, little by little.
+        var outs = lock.outs
+        for i in 1...last {
+            guard let ground = head.ground(lock.points[i]) else { continue }
+            let near = Self.ease((0.25 - ground.depth) / 0.25) * 0.75, mixed = lock.outs[i] * (1 - near) + ground.out * near
+            if simd_length(mixed) > 0.2 { outs[i] = simd_normalize(mixed) }
+        }
+        func soft(_ line: [SIMD3<Double>]) -> [SIMD3<Double>] {
+            line.indices.map { i in i == 0 ? line[0] : i == last ? (line[i] + line[i - 1]) / 2 : line[i] / 2 + (line[i - 1] + line[i + 1]) / 4 }
+        }
+        for _ in 0..<2 { outs = soft(outs) }
+        lock.outs = outs.enumerated().map { simd_length($1) > 0.2 ? simd_normalize($1) : lock.outs[$0] }
+        let plain = lock.points
+        var moved = [SIMD3<Double>](repeating: .zero, count: last + 1)
+        for pass in 0..<7 {
+            var pushes = moved.map { _ in SIMD3<Double>.zero }
+            for i in 1...last {
+                let share = Double(i) / Double(last), scale = 1 - (1 - lock.blunt) * pow(max(0, (share - 0.35) / 0.65), 1.6)
+                let way = simd_normalize(lock.points[min(i + 1, last)] - lock.points[i - 1]), raw = lock.outs[i] - way * simd_dot(lock.outs[i], way)
+                guard simd_length(raw) > 1e-6 else { continue }
+                let out = simd_normalize(raw), side = simd_cross(way, out) * lock.width * scale, under = out * lock.thickness * 0.45 * scale
+                var most = 0.0
+                for middle in [lock.points[i], (lock.points[i] + lock.points[i - 1]) / 2] {
+                    for across in [-1.0, -0.5, 0, 0.5, 1] {
+                        guard let ground = head.ground(middle + side * across - under) else { continue }
+                        let need = 0.012 - ground.depth
+                        if need > most, need < 0.3 { most = need; pushes[i] = ground.out * need }
+                    }
+                }
+            }
+            guard pushes.contains(where: { simd_length($0) > 0.002 }) else { break }
+            for i in 1...last { moved[i] += pushes[i] }
+            // The push spreads along the lock, so that it bends over a shoulder instead of folding there.
+            if pass < 5 { moved = soft(moved) }
+            for i in 1...last { lock.points[i] = plain[i] + moved[i] }
+        }
+        return lock
+    }
+
+    private func cutAboveTheShoulders(_ lock: HairLock) -> HairLock {
+        var lock = lock
+        let last = lock.points.count - 1, plain = lock, fine = 6
+        func at(_ line: [SIMD3<Double>], _ t: Double) -> SIMD3<Double> { let k = min(Int(t), last - 1); return line[k] + (line[k + 1] - line[k]) * (t - Double(k)) }
+        func isFree(_ t: Double) -> Bool {
+            let point = at(plain.points, t), k = min(Int(t), last - 1), way = simd_normalize(plain.points[k + 1] - plain.points[k]), up = at(plain.outs, t), raw = up - way * simd_dot(up, way)
+            guard point.y < -0.3, simd_length(raw) > 1e-6 else { return true }
+            let out = simd_normalize(raw), side = simd_cross(way, out) * lock.width
+            return [-1.0, -0.5, 0, 0.5, 1].allSatisfy { across in head.ground(point + side * across - out * lock.thickness * 0.45).map { $0.depth > 0.012 } ?? true }
+        }
+        guard let stop = (1...(last * fine)).first(where: { !isFree(Double($0) / Double(fine)) }) else { return lock }
+        let end = max(Double(stop - 1) / Double(fine), 1)
+        for i in 0...last {
+            let t = Double(i) / Double(last) * end
+            lock.points[i] = at(plain.points, t)
+            lock.outs[i] = simd_normalize(at(plain.outs, t))
+        }
+        return lock
+    }
+
+    private mutating func shaped() -> [HairLock] {
         switch style.cut {
         case .short, .swept, .spiky, .curly, .bob, .long: return grown()
         case .ponytail:
@@ -279,7 +350,8 @@ struct HairGrowth {
     /// Smooth locks from the hairline to the knot.
     private mutating func gathered(to knot: SIMD3<Double>) -> [HairLock] {
         let habit = habit, count = max(10, Int(((isFine ? 46 : 20) * style.density.squareRoot()).rounded())), end = knot * (head.radius(knot) + 0.02)
-        return wisps() + (0..<count).map { k in
+        // Solid locks this thin would look like leaves on the cheek.
+        return (style.finish == .locks ? [] : wisps()) + (0..<count).map { k in
             // Roots stand in two uneven rows and start inside the skin, so that no edge shows.
             let turn = (Double(k) + 0.5) / Double(count) * 2 * .pi, way = HairHead.way(turn, (low(turn) + (k % 2 == 0 ? -1 : 3) + next() * 1.2) * .pi / 180)
             var points: [SIMD3<Double>] = [], outs: [SIMD3<Double>] = []
@@ -288,7 +360,8 @@ struct HairGrowth {
                 let at = simd_length(mixed) > 0.05 ? simd_normalize(mixed) : HairHead.way(turn, .pi / 2)
                 let gap = i == 0 ? -0.012 : (0.012 + 0.05 * sin(share * .pi) * style.volume) * (1 + next() * 0.3 * style.mess)
                 points.append(i == habit.steps ? end : at * (head.radius(at) + gap))
-                outs.append(at)
+                // Flat to the head, or its edges would stand off behind the ears.
+                outs.append(simd_normalize(head.normal(at) + at * 0.3))
             }
             return HairLock(points: points, outs: outs, width: 0.105 / style.density.squareRoot().squareRoot(), thickness: habit.thickness, blunt: 0.35, root: 0.3)
         }
