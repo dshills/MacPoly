@@ -63,7 +63,7 @@ extension MCPToolRegistry {
                     "unlit": S.boolean("Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false."),
                     "blinking": S.boolean("Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
-                                         description: "Losses you accept, by the codes that game_asset_check reports."),
+                                         description: "Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost."),
                     "overwrite": S.boolean("Replace files that are already there. Default false."),
                     "allOrNothing": S.boolean("Write no file when one object is refused. Default false.")
                 ], required: ["objects", "engine"]))
@@ -326,7 +326,8 @@ extension MCPToolRegistry {
         let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: args["blinking"]?.boolValue == false ? await host.readSnapshot().withoutBlinking() : await host.readSnapshot())), notes: &notes)
         let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
-        let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
+        // As in the other exports: light, lenses and fine surface values may stay behind when nothing is said about it, moves and the order of parts may not.
+        let approved: Set<ExchangeLossCode> = args["allowLoss"].map(\.isNull) ?? true ? [.lighting, .optics, .materials] : try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
             guard let known = code.stringValue.flatMap(ExchangeLossCode.init(rawValue:)) else { throw Self.invalid("Unknown code in 'allowLoss'. Use \(ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")).") }
             return known
         })
@@ -357,7 +358,7 @@ extension MCPToolRegistry {
         }
 
         // Look at everything first, so that allOrNothing leaves no half set of files behind.
-        var ready = [(job: (url: URL, scene: DocumentSnapshot, ids: [ObjectID]), warnings: [String], isSampled: Bool)]()
+        var lost = [String](), ready = [(job: (url: URL, scene: DocumentSnapshot, ids: [ObjectID]), warnings: [String], isSampled: Bool)]()
         for job in jobs {
             guard overwrite || !FileManager.default.fileExists(atPath: job.url.path) else {
                 refuse(job.ids, MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there.", suggestedAction: "Pass overwrite, or choose another place."))
@@ -376,6 +377,7 @@ extension MCPToolRegistry {
                 continue
             }
             notes += Self.held(report)
+            lost += report.losses.filter { !$0.isSampledMotion }.map(\.message)
             ready.append((job, report.warnings.map(Self.sentence), report.losses.contains(where: \.isSampledMotion)))
         }
         if ready.isEmpty || args["allOrNothing"]?.boolValue == true, !refused.isEmpty { throw Self.nothingExported(refused) }
@@ -413,7 +415,7 @@ extension MCPToolRegistry {
         if !refused.isEmpty { notes.insert("\(refused.count) of \(ids.count) objects were not exported. See 'refused'.", at: 0) }
         // Every other loss of motion was refused above, so this is the only one left.
         return .json(.object(["files": .array(files), "refused": .array(refused.map(\.jsonValue)), "notes": .array(Self.unique(notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
-                              "warnings": .array(Self.unique(warnings).map { .string($0) })]))
+                              "lost": .array(Self.unique(lost).prefix(12).map { .string($0) }), "warnings": .array(Self.unique(warnings).map { .string($0) })]))
     }
 
     private static func describe(_ join: MaterialJoinReport, name: String? = nil) -> JSONValue {

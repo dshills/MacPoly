@@ -14,10 +14,9 @@ final class SettingCheckTests: XCTestCase {
         let before = await host.readSnapshot()
         let object = try XCTUnwrap(before.objects.values.first { $0.kind.meshData != nil })
         let place: JSONValue = .array([.int(1), .int(2), .int(3)])
-        let reply = try await call(host, "object_transform", ["object": .string(object.name), "position": place])
+        let reply = try await call(host, "object_transform", ["object": .string(object.name), "moveTo": place])
         XCTAssertTrue(reply.isError)
         XCTAssertTrue(reply.text.contains("UNKNOWN_SETTING"))
-        XCTAssertTrue(reply.text.contains("Use 'translation' instead of 'position'."), reply.text)
         let after = await host.readSnapshot()
         XCTAssertEqual(after.revision, before.revision)
 
@@ -25,6 +24,70 @@ final class SettingCheckTests: XCTestCase {
         XCTAssertFalse(moved.isError)
         let end = await host.readSnapshot()
         XCTAssertEqual(end.objects[object.id]?.transform.translation, [1, 2, 3])
+    }
+
+    /// An agent that learned one tool can use the same words with the others.
+    func testTheSameThingMayHaveItsOtherName() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let start = await host.readSnapshot()
+        let object = try XCTUnwrap(start.objects.values.first { $0.kind.meshData != nil })
+        let place: JSONValue = .array([.int(1), .int(2), .int(3)])
+        let moved = try await call(host, "object_transform", ["objectName": .string(object.name), "position": place])
+        XCTAssertFalse(moved.isError, moved.text)
+        let end = await host.readSnapshot()
+        XCTAssertEqual(end.objects[object.id]?.transform.translation, [1, 2, 3])
+        for (tool, settings) in [("object_add_light", ["kind": .string("point"), "translation": place]), ("camera_frame_subject", ["object": .string(object.name)])] as [(String, [String: JSONValue])] {
+            let reply = try await call(host, tool, settings)
+            XCTAssertFalse(reply.isError, reply.text)
+        }
+        let light = await host.readSnapshot().objects.values.first { if case .light = $0.kind { $0.transform.translation == [1, 2, 3] } else { false } }
+        XCTAssertNotNil(light)
+        XCTAssertEqual(MCPToolRegistry.inOwnWords("asset_library", ["action": .string("list"), "query": .string("oak")])["search"], .string("oak"))
+        // Two values for one setting, several objects for a single place and turns without a unit stay as they are, and are refused.
+        for (tool, settings) in [("object_transform", ["translation": place, "position": place]), ("object_transform", ["objects": .array([.string("A"), .string("B")])]),
+                                 ("object_transform", ["rotation": place])] as [(String, [String: JSONValue])] {
+            XCTAssertEqual(MCPToolRegistry.inOwnWords(tool, settings), settings)
+            XCTAssertThrowsError(try MCPToolRegistry.checkSettings(of: tool, in: settings))
+        }
+    }
+
+    func testUndoTakesBackAWholeWishOrNothing() async throws {
+        let host = InMemoryMCPDocumentHost(), start = await host.readSnapshot()
+        for name in ["Wall", "Roof", "Door"] {
+            let made = try await call(host, "object_add_primitive", ["kind": .string("cube"), "name": .string(name)])
+            XCTAssertFalse(made.isError, made.text)
+        }
+        let tooMany = try await call(host, "scene_undo", ["steps": .int(9)])
+        XCTAssertTrue(tooMany.text.contains("TOO_MANY_STEPS"), tooMany.text)
+        let still = await host.readSnapshot()
+        XCTAssertEqual(still.objects.count, start.objects.count + 3)
+        let one = try await call(host, "scene_undo", [:])
+        XCTAssertFalse(one.isError, one.text)
+        let two = try await call(host, "scene_undo", ["steps": .int(2)])
+        XCTAssertFalse(two.isError, two.text)
+        let end = await host.readSnapshot()
+        XCTAssertEqual(end.semanticHash(), start.semanticHash())
+        let wrong = try await call(host, "scene_undo", ["steps": .int(0)])
+        XCTAssertTrue(wrong.isError)
+    }
+
+    /// Exporting a simple thing works at the first try and says what stays behind. An empty list still means: lose nothing.
+    func testExportGoesAheadAndTellsWhatIsLost() async throws {
+        let host = InMemoryMCPDocumentHost(), folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let object = try await { try XCTUnwrap($0.objects.values.first { $0.kind.meshData != nil }) }(host.readSnapshot())
+        let file = folder.appendingPathComponent("cube.glb")
+        let strict = try await call(host, "export_glb", ["outputPath": .string(file.path), "allowLoss": .array([])])
+        XCTAssertTrue(strict.text.contains("UNAPPROVED_EXCHANGE_LOSS"), strict.text)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        for (tool, settings) in [("export_glb", ["outputPath": .string(file.path)]),
+                                 ("game_asset_export", ["engine": .string("unity"), "objects": .array([.string(object.name)]), "outputDirectory": .string(folder.path)])] as [(String, [String: JSONValue])] {
+            let reply = try await call(host, tool, settings)
+            XCTAssertFalse(reply.isError, reply.text)
+            let lost = try JSONDecoder().decode(JSONValue.self, from: Data(reply.text.utf8))["lost"]?.arrayValue ?? []
+            XCTAssertFalse(lost.isEmpty, reply.text)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     }
 
     func testHintsNameTheRightSetting() {
@@ -36,8 +99,8 @@ final class SettingCheckTests: XCTestCase {
                 XCTAssertTrue(hint.contains("Use '\(right)' instead of '\(wrong)'."), "\(tool): \(hint)")
             }
         }
-        XCTAssertThrowsError(try MCPToolRegistry.checkSettings(of: "scene_undo", in: ["steps": .int(2)])) {
-            XCTAssertEqual(($0 as? MCPToolError)?.suggestedAction, "scene_undo has no settings.")
+        XCTAssertThrowsError(try MCPToolRegistry.checkSettings(of: "scene_redo", in: ["steps": .int(2)])) {
+            XCTAssertEqual(($0 as? MCPToolError)?.suggestedAction, "scene_redo has no settings.")
         }
     }
 
@@ -46,7 +109,7 @@ final class SettingCheckTests: XCTestCase {
             let all = (schema.inputSchema["properties"]?.objectValue ?? [:]).mapValues { _ in JSONValue.int(1) }
             XCTAssertNoThrow(try MCPToolRegistry.checkSettings(of: schema.name, in: all), schema.name)
         }
-        XCTAssertNoThrow(try MCPToolRegistry.checkSettings(of: "scene_undo", in: ["steps": .null]))
+        XCTAssertNoThrow(try MCPToolRegistry.checkSettings(of: "scene_redo", in: ["steps": .null]))
     }
 
     func testSettingsThatToolsReadAreDescribed() {

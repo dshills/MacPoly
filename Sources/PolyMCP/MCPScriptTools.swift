@@ -44,6 +44,7 @@ public final class MCPScriptTools: ScriptTools {
         guard var given = try JSONDecoder().decode(JSONValue.self, from: settings).objectValue else {
             throw ScriptError(.invalidRequest, "'settings' must be an object.")
         }
+        given = MCPToolRegistry.inOwnWords(tool, given)
         do { try MCPToolRegistry.checkSettings(of: tool, in: given) } catch let error as MCPToolError { throw ScriptError(.invalidCommand, Self.words(error)) }
         // The script's copy of the project is gone when it ends, and a bake in the background with it.
         if tool == "volume_bake", given["wait"]?.boolValue == false {
