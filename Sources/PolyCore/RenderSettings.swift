@@ -202,6 +202,8 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
     case moonlightTeal
     /// V6.0 Golden Hour luxury editorial grade (champagne-gold highlights, honey midtones, soft violet shadows).
     case goldenHour
+    /// Quiet colors on cream paper, for drawn pictures.
+    case storybook
 
     public var shaderCode: UInt32 {
         switch self {
@@ -213,6 +215,7 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .fujiVelvia: return 5
         case .moonlightTeal: return 6
         case .goldenHour: return 7
+        case .storybook: return 8
         }
     }
 
@@ -226,6 +229,7 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .fujiVelvia: return "Fuji Velvia 50"
         case .moonlightTeal: return "Moonlight Teal"
         case .goldenHour: return "Golden Hour"
+        case .storybook: return "Storybook"
         }
     }
 }

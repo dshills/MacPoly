@@ -799,8 +799,14 @@ pub struct MaterialAnimeTool<'a> {
     pub accent_edge: Option<f64>,
     /// Draw a line where this material meets another one on the same object. Both materials have to allow it.
     pub borders: Option<bool>,
+    /// Warm light from the ground on the shadow side. From 0.0 to 1.0.
+    pub bounce: Option<f64>,
     /// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
     pub calm: Option<f64>,
+    /// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0.
+    pub contact: Option<f64>,
+    /// How far the soft shade reaches, in meters. From 0.001 to 10.0.
+    pub contact_size: Option<f64>,
     /// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
     pub fade: Option<f64>,
     /// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
@@ -815,7 +821,7 @@ pub struct MaterialAnimeTool<'a> {
     pub ink_color: Option<&'a [f64]>,
     /// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
     pub inner_line: Option<f64>,
-    /// 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.
+    /// 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
     pub inner_tint: Option<f64>,
     /// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
     pub lamp_light: Option<f64>,
@@ -861,7 +867,10 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("accentColor", &self.accent_color);
         out.optional("accentEdge", &self.accent_edge);
         out.optional("borders", &self.borders);
+        out.optional("bounce", &self.bounce);
         out.optional("calm", &self.calm);
+        out.optional("contact", &self.contact);
+        out.optional("contactSize", &self.contact_size);
         out.optional("fade", &self.fade);
         out.optional("foldShade", &self.fold_shade);
         out.optional("foldSize", &self.fold_size);
@@ -6272,7 +6281,7 @@ pub struct ConfigurePostProcessTool<'a> {
     pub bloom_threshold: Option<f64>,
     /// Radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
     pub chromatic_aberration: Option<f64>,
-    /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
+    /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook.
     pub color_look: Option<&'a str>,
     /// Optional camera exposure compensation in EV stops \[-6..6\].
     pub exposure_stops: Option<f64>,

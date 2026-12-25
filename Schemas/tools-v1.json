@@ -1503,8 +1503,20 @@
             "description" : "Draw a line where this material meets another one on the same object. Both materials have to allow it.",
             "type" : "boolean"
           },
+          "bounce" : {
+            "description" : "Warm light from the ground on the shadow side. From 0.0 to 1.0.",
+            "type" : "number"
+          },
           "calm" : {
             "description" : "Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "contact" : {
+            "description" : "Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "contactSize" : {
+            "description" : "How far the soft shade reaches, in meters. From 0.001 to 10.0.",
             "type" : "number"
           },
           "fade" : {
@@ -1540,7 +1552,7 @@
             "type" : "number"
           },
           "innerTint" : {
-            "description" : "0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.",
+            "description" : "0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.",
             "type" : "number"
           },
           "lampLight" : {
@@ -13129,7 +13141,8 @@
               "vintageSepia",
               "fujiVelvia",
               "moonlightTeal",
-              "goldenHour"
+              "goldenHour",
+              "storybook"
             ],
             "type" : "string"
           },

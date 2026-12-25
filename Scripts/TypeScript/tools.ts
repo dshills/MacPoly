@@ -463,8 +463,14 @@ export interface MaterialAnimeTool {
   readonly accentEdge?: number;
   /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
   readonly borders?: boolean;
+  /** Warm light from the ground on the shadow side. From 0.0 to 1.0. */
+  readonly bounce?: number;
   /** Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
   readonly calm?: number;
+  /** Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0. */
+  readonly contact?: number;
+  /** How far the soft shade reaches, in meters. From 0.001 to 10.0. */
+  readonly contactSize?: number;
   /** Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
   readonly fade?: number;
   /** Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
@@ -479,7 +485,7 @@ export interface MaterialAnimeTool {
   readonly inkColor?: readonly number[];
   /** Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
   readonly innerLine?: number;
-  /** 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0. */
+  /** 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
   readonly innerTint?: number;
   /** How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
   readonly lampLight?: number;
@@ -3664,7 +3670,7 @@ export interface ConfigurePostProcessTool {
   /** Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
   readonly chromaticAberration?: number;
   /** V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). */
-  readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour";
+  readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour" | "storybook";
   /** Optional camera exposure compensation in EV stops [-6..6]. */
   readonly exposureStops?: number;
   /** Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
