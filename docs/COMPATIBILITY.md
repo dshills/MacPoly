@@ -147,7 +147,7 @@ A calculated sky set to a time at night shows stars and a moon, and the project 
 
 Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
 
-Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
+Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. With gloves it also has `gloves.v1`. Earlier versions of MacPoly refuse to open such a project. Projects with gloves that were saved without `gloves.v1` still open, and get it with the next save.
 
 Imported objects remember the name of their file and how they looked when they came in, so that a changed file can replace them. The project then has the required feature `import-sources.v1`, and earlier versions of MacPoly refuse to open it. The folder of the file is not saved. Projects without imports, and those with imports from earlier versions, are written as before. Imported characters also remember short digests of their bones, skin weights, shape keys and moves, and so do other imported objects with shape keys. The project then has the required feature `import-figures.v1` as well.
 

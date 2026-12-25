@@ -86,6 +86,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
+    case gloves = "gloves.v1"
     case straps = "straps.v1"
     case importSources = "import-sources.v1"
     case importFigures = "import-figures.v1"
@@ -106,7 +107,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -145,6 +146,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles: return "Keep hairstyles adjustable."
         case .objectRules: return "Keep rules between objects, such as distances, ground to stand on and movements that drive others."
         case .outfits: return "Keep clothes adjustable."
+        case .gloves: return "Keep gloves adjustable."
         case .straps: return "Keep straps and lacing adjustable."
         case .importSources: return "Remember which file an object came from."
         case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
@@ -285,6 +287,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         // A tone lighter than its source came with drawn hair, and can outlast it.
         if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil || $0.hair?.swing != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
+        if snapshot.objects.values.contains(where: { $0.garment?.kind == .gloves }) { features.append(.gloves) }
         if snapshot.objects.values.contains(where: { $0.strap != nil }) { features.append(.straps) }
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
         if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil || $0.importSource?.shapes != nil }) { features.append(.importFigures) }
@@ -502,7 +505,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     static func validate(manifest: PackageManifest, snapshot: DocumentSnapshot, limits: StorageLimits) throws {
         let requirements = try requirements(for: snapshot, limits: limits)
-        guard manifest.requiredFeatures == requirements.features,
+        // Projects saved before gloves had a name of their own ask for outfits only.
+        var known = manifest.requiredFeatures
+        if known.contains(PackageFeature.outfits.rawValue), !known.contains(PackageFeature.gloves.rawValue), requirements.features.contains(PackageFeature.gloves.rawValue) {
+            known = (known + [PackageFeature.gloves.rawValue]).sorted()
+        }
+        guard known == requirements.features,
               let declared = SemanticVersion(parsing: manifest.minimumReaderVersion),
               let required = SemanticVersion(parsing: requirements.minimumReader),
               declared >= required else {
