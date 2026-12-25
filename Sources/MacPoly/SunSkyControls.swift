@@ -68,7 +68,7 @@ struct SunSkyControls: View {
         if sky.isNight {
             Toggle("Stars and Moon", isOn: Binding(get: { sky.starryNight }, set: { on in edit { $0.starryNight = on } }))
                 .toggleStyle(.switch).controlSize(.small)
-                .help("Stars, a full moon across from the sun, and soft blue moonlight")
+                .help("Stars, soft blue moonlight, and a moon across from the sun. It is always full, whatever the date.")
                 .accessibilityIdentifier("macpoly.sky.stars")
         }
         if case .moment(let moment) = sky.placement {
