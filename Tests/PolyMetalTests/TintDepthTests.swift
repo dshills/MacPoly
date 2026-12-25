@@ -148,7 +148,7 @@ final class TintDepthTests: XCTestCase {
         func rounds(_ eye: SIMD3<Double>) -> [String: Int] {
             let shot = packet(doc, from: eye, to: [0, 0.5, 0], lens: 40, aspect: 1.6)
             var found: [String: Int] = [:]
-            for (n, round) in LiveGlass.rounds(shot.instances, packet: shot).enumerated() { for instance in round.instances { found[instance.name] = n } }
+            for (n, round) in ClearOrder().rounds(shot.instances, packet: shot).enumerated() { for instance in round.instances { found[instance.name] = n } }
             return found
         }
         for eye: SIMD3<Double> in [[0, 0.6, 4], [0, 3, 3], [0, -1.5, 3.5], [2.6, 1.2, 2.6], [-2.6, 1.2, 2.6]] {
@@ -166,7 +166,7 @@ final class TintDepthTests: XCTestCase {
 
         // Panes one behind the other are as cheap as before.
         let panes = scene((0..<5).map { (.cube(size: [1, 1, 0.02]), Transform(translation: [0, 0, Double($0)]), glass) }, realistic: true)
-        let shot = packet(panes, from: [0, 0, 9], to: .zero, lens: 50, aspect: 1), row = LiveGlass.rounds(shot.instances, packet: shot)
+        let shot = packet(panes, from: [0, 0, 9], to: .zero, lens: 50, aspect: 1), row = ClearOrder().rounds(shot.instances, packet: shot)
         XCTAssertEqual(row.map(\.instances.count), [1, 1, 3])
         XCTAssertEqual(row.last?.instances.map { $0.worldBounds.center.z.rounded() }, [2, 3, 4])
     }
@@ -200,23 +200,52 @@ final class TintDepthTests: XCTestCase {
         XCTAssertLessThanOrEqual(green(dressed), green(bare) * 5 / 4 + 4, "The sign shows once")
     }
 
-    /// What the order costs. Prints times and only fails when it gets out of hand.
+    /// What the order costs while the camera turns, with a mesh of its own for each object. Prints times. The indexes are made only once.
     func testOrderOfClearThingsIsCheap() throws {
         let glass = MaterialResource(name: "Glass", transmissionFactor: 1)
-        let ball = MeshHandle.uvSphere(radius: 0.5, segments: 160, rings: 80)
-        func time(_ name: String, _ parts: [(MeshHandle, Transform, MaterialResource)]) -> Double {
-            let shot = packet(scene(parts, realistic: true), from: [0, 1, 6], to: .zero, lens: 50, aspect: 1.6)
-            _ = LiveGlass.rounds(shot.instances, packet: shot) // Makes the search indexes
-            let start = ContinuousClock.now
-            for _ in 0..<50 { _ = LiveGlass.rounds(shot.instances, packet: shot) }
-            let each = (ContinuousClock.now - start) / 50, ms = Double(each.components.attoseconds) / 1e15
-            print("DEPTH order of \(name): \(ms) ms")
-            return ms
+        func time(_ name: String, limit: Double, _ place: (Int) -> Transform) {
+            let doc = scene((0..<6).map { (.uvSphere(radius: 0.5, segments: 160 + $0, rings: 80), place($0), glass) }, realistic: true), order = ClearOrder(), live = ClearOrder()
+            let shots = (0..<50).map { n -> RenderPacket in
+                let turn = Double(n) * 0.1
+                return packet(doc, from: [6 * sin(turn), 1, 6 * cos(turn)], to: .zero, lens: 50, aspect: 1.6)
+            }
+            func each(_ order: ClearOrder, later: Bool) -> Double {
+                let start = ContinuousClock.now
+                for shot in shots { _ = order.rounds(shot.instances, packet: shot, later: later) }
+                let one = (ContinuousClock.now - start) / shots.count
+                return Double(one.components.seconds) * 1000 + Double(one.components.attoseconds) / 1e15
+            }
+            _ = order.rounds(shots[0].instances, packet: shots[0]) // Makes the search indexes
+            let waits = each(order, later: false), goesOn = each(live, later: true)
+            print("DEPTH order of \(name): \(waits) ms when it waits, \(goesOn) ms in the live view, \(order.indexesBuilt) indexes")
+            XCTAssertLessThanOrEqual(order.indexesBuilt, 6, "One index for each mesh, kept")
+            XCTAssertLessThan(waits, limit)
+            XCTAssertLessThan(goesOn, 2)
         }
-        let nested = (1...6).map { (ball, Transform(scale: SIMD3(repeating: Double($0) / 6)), glass) }
-        let apart = (0..<6).map { (ball, Transform(translation: [Double($0) * 1.1 - 2.75, 0, 0]), glass) }
-        XCTAssertLessThan(time("six inside each other", nested), 20)
-        XCTAssertLessThan(time("six side by side", apart), 2)
+        time("six inside each other", limit: 20) { Transform(scale: SIMD3(repeating: Double($0 + 1) / 6)) }
+        time("six side by side", limit: 20) { Transform(translation: [Double($0) * 1.1 - 2.75, 0, 0]) }
+    }
+
+    /// The live view starts with a guess, looks in the background, and then shows what a final picture shows.
+    func testLiveOrderSettlesOnTheExactOne() throws {
+        let glass = MaterialResource(name: "Jar", transmissionFactor: 1), honey = MaterialResource(name: "Honey", transmissionFactor: 1), drop = MaterialResource(name: "Drop", transmissionFactor: 1)
+        let doc = scene([(try jar(), .identity, glass), (try turned([[0, 0.07], [0.43, 0.07], [0.43, 0.7], [0, 0.7]]), .identity, honey),
+                         (.uvSphere(radius: 0.04, segments: 24, rings: 12), Transform(translation: [0, 0.5, 0.53]), drop)], realistic: true)
+        let live = ClearOrder()
+        func names(_ order: ClearOrder, _ shot: RenderPacket, later: Bool) -> [[String]] { order.rounds(shot.instances, packet: shot, later: later).map { $0.instances.map(\.name).sorted() } }
+        for eye: SIMD3<Double> in [[0, 0.6, 4], [0, 0.6, -4], [2.6, 1.2, 2.6]] {
+            let shot = packet(doc, from: eye, to: [0, 0.5, 0], lens: 40, aspect: 1.6), settled = expectation(description: "Settled")
+            settled.assertForOverFulfill = false
+            live.whenChanged { settled.fulfill() }
+            let first = names(live, shot, later: true)
+            XCTAssertEqual(first.flatMap { $0 }.sorted(), ["Drop", "Honey", "Jar"], "Nothing is missing before the answer is there")
+            let limit = Date().addingTimeInterval(20)
+            while live.isWorking, Date() < limit { Thread.sleep(forTimeInterval: 0.005) }
+            let exact = names(ClearOrder(), shot, later: false)
+            XCTAssertEqual(names(live, shot, later: true), exact, "From \(eye)")
+            XCTAssertFalse(live.isWorking, "Nothing moved, so nothing is searched")
+            if first != exact { wait(for: [settled], timeout: 5) } else { settled.fulfill(); wait(for: [settled], timeout: 5) }
+        }
     }
 
     /// Only draws pictures.

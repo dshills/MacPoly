@@ -147,6 +147,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private let fallbackShadowTexture: any MTLTexture
     private let fallbackSkyLight: any MTLTexture
     private let skyLight = SkyLight()
+    let clearOrder = ClearOrder()
     private let keptBrightTiles = OSAllocatedUnfairLock<(any MTLTexture)?>(uncheckedState: nil)
     private enum OverlayBatch { case depthLines, axisRibbons, editTriangles, editLines, editRibbons, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
@@ -749,7 +750,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         showsVolumes: Bool = true,
         volumePicture: Int? = nil,
         volumeRest: VolumeRest? = nil,
-        closeShadow: CloseShadow? = nil
+        closeShadow: CloseShadow? = nil,
+        ordersGlassLater: Bool = false
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
@@ -986,7 +988,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             behind.ground.w = frosted ? 1 : 0
             // Placed copies are not sorted, so they are drawn first and show only solid things.
             let hasBatches = !packet.instanceBatches.isEmpty
-            var rounds = LiveGlass.rounds(clear, packet: packet)
+            var rounds = clearOrder.rounds(clear, packet: packet, later: ordersGlassLater)
             if rounds.isEmpty, hasBatches { rounds = [.init()] }
             for (step, round) in rounds.enumerated() {
                 let group = round.instances

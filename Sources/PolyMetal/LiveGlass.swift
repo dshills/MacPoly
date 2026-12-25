@@ -17,109 +17,6 @@ enum SurfacePart { case solid, clear, blended }
 /// and where it leaves an object, and looks up what lies there in a copy of the picture so far.
 /// Scenes without clear materials never compile or copy anything.
 final class LiveGlass: @unchecked Sendable {
-    /// Objects are drawn from the back in at most this many rounds, each with a new copy, so that near glass shows the glass behind it.
-    static let steps = 3
-    /// The most rounds when clear objects stand inside each other, like a tube in the perfume of a bottle.
-    static let nestedSteps = 6
-    /// Finding out which of two objects lies behind the other takes a search index for each mesh. Above this it goes by their centers.
-    private static let mostTriangles = 400_000
-
-    /// Objects that are drawn at once, and the part of the picture they cover, from -1 to 1.
-    struct Round {
-        var instances: [RenderInstance] = []
-        var low = SIMD2<Float>(repeating: .infinity), high = SIMD2<Float>(repeating: -.infinity)
-    }
-
-    private struct Seen {
-        let instance: RenderInstance
-        var low = SIMD2<Float>(repeating: .infinity), high = SIMD2<Float>(repeating: -.infinity)
-        /// Where it starts and ends along the view.
-        var near = Double.infinity, far = -Double.infinity
-        let center: Double
-
-        init(_ instance: RenderInstance, packet: RenderPacket) {
-            self.instance = instance
-            let bounds = instance.worldBounds, camera = packet.activeCamera.cameraRelativeViewProjMatrix, forward = packet.activeCamera.forward
-            center = simd_dot(bounds.center - packet.cameraPositionWorld, forward)
-            var around = false
-            for corner in 0..<8 {
-                let place = SIMD3(corner & 1 == 0 ? bounds.min.x : bounds.max.x, corner & 2 == 0 ? bounds.min.y : bounds.max.y,
-                                  corner & 4 == 0 ? bounds.min.z : bounds.max.z) - packet.cameraPositionWorld
-                near = min(near, simd_dot(place, forward))
-                far = max(far, simd_dot(place, forward))
-                let clip = camera * SIMD4(SIMD3<Float>(place), 1)
-                guard clip.w > 1e-4 else { around = true; continue }
-                low = simd_min(low, SIMD2(clip.x, clip.y) / clip.w)
-                high = simd_max(high, SIMD2(clip.x, clip.y) / clip.w)
-            }
-            if around { (low, high) = (.init(repeating: -.infinity), .init(repeating: .infinity)) }
-        }
-
-        func covers(_ other: Seen) -> Bool { all(low .< other.high) && all(other.low .< high) }
-    }
-
-    /// Puts clear objects into rounds from the back to the front. Objects side by side in the picture share one.
-    /// Where two overlap in the picture and in depth, a few lines from the camera tell which one is seen through the other:
-    /// the honey through its jar, but a drop on the outside of the jar not.
-    static func rounds(_ instances: [RenderInstance], packet: RenderPacket) -> [Round] {
-        let items = instances.map { Seen($0, packet: packet) }.sorted { $0.center > $1.center }
-        guard items.count > 1 else { return items.map { Round(instances: [$0.instance], low: $0.low, high: $0.high) } }
-        // The objects that must be drawn before each one.
-        var before = [[Int]](repeating: [], count: items.count), nested = false
-        for b in items.indices {
-            for a in 0..<b where items[a].covers(items[b]) {
-                // `a` has the farther center.
-                var isBehind = true
-                if items[a].near < items[b].far {
-                    let through = hidden(items[a].instance, by: items[b].instance, packet: packet), back = hidden(items[b].instance, by: items[a].instance, packet: packet)
-                    if through > 0 || back > 0 { nested = true }
-                    isBehind = through >= back
-                }
-                if isBehind { before[b].append(a) } else { before[a].append(b) }
-            }
-        }
-        var step = [Int?](repeating: nil, count: items.count), order: [Int] = [], open = Set<Int>()
-        func place(_ i: Int) {
-            guard step[i] == nil, open.insert(i).inserted else { return }
-            for other in before[i] { place(other) }
-            // Three objects can each lie behind the next in a circle. The one that was reached first then comes last.
-            step[i] = (before[i].compactMap { step[$0] }.max() ?? -1) + 1
-            order.append(i)
-        }
-        for i in items.indices { place(i) }
-        let count = (step.compactMap { $0 }.max() ?? 0) + 1, most = nested ? nestedSteps : steps
-        var rounds = [Round](repeating: Round(), count: min(count, most))
-        for i in order {
-            // Too many: what stands inside something keeps its own round, and the things farthest away share one.
-            let n = nested ? max(0, step[i]! - max(0, count - most)) : min(step[i]!, most - 1)
-            rounds[n].instances.append(items[i].instance)
-            rounds[n].low = simd_min(rounds[n].low, items[i].low)
-            rounds[n].high = simd_max(rounds[n].high, items[i].high)
-        }
-        return rounds
-    }
-
-    /// The part of an object that the camera sees through another one, from 0 to 1.
-    private static func hidden(_ instance: RenderInstance, by cover: RenderInstance, packet: RenderPacket) -> Double {
-        guard let mesh = packet.meshes[instance.contentKey], let front = packet.meshes[cover.contentKey], front.triangleCount <= mostTriangles,
-              mesh.displayMesh.vertexCount > 0 else { return 0 }
-        let inverse = cover.worldMatrix.inverse
-        guard inverse.isFinite else { return 0 }
-        let eye = packet.cameraPositionWorld, forward = packet.activeCamera.forward, flat = packet.activeCamera.orthoWidth != nil
-        let count = mesh.displayMesh.vertexCount, lines = min(count, 24)
-        var behind = 0
-        for i in 0..<lines {
-            let point = mesh.displayMesh.vertices[(2 * i + 1) * count / (2 * lines)].position
-            let place = instance.worldMatrix.transformPoint(SIMD3(Double(point.x), Double(point.y), Double(point.z)))
-            let from = flat ? place - forward * (simd_dot(place - eye, forward)) : eye
-            // Distances stay comparable in the space of the cover when the line is measured there.
-            let start = inverse.transformPoint(from), end = inverse.transformPoint(place), way = simd_length(end - start)
-            guard way > 1e-9, let hit = front.meshHandle.raycast(origin: start, direction: (end - start) / way) else { continue }
-            if hit.distance < way * (1 - 1e-4) { behind += 1 }
-        }
-        return Double(behind) / Double(lines)
-    }
-
     struct Pictures {
         /// The picture so far, with smaller copies for frosted glass, and its depth.
         let color, depth: any MTLTexture
@@ -221,7 +118,7 @@ final class LiveGlass: @unchecked Sendable {
     }
 
     /// Copies the picture so far, or only what the last round changed. Returns false when that is not possible, and glass then shows only the sky.
-    func copy(_ color: any MTLTexture, _ depth: any MTLTexture, to pictures: Pictures, after last: Round? = nil, blurred: Bool, on commandBuffer: any MTLCommandBuffer) -> Bool {
+    func copy(_ color: any MTLTexture, _ depth: any MTLTexture, to pictures: Pictures, after last: ClearOrder.Round? = nil, blurred: Bool, on commandBuffer: any MTLCommandBuffer) -> Bool {
         guard let blit = commandBuffer.makeBlitCommandEncoder() else { return false }
         blit.label = "MacPoly.BehindGlass"
         var origin = MTLOrigin(), size = MTLSize(width: color.width, height: color.height, depth: 1)
