@@ -1,5 +1,5 @@
 import Foundation
-import PolyCore
+@testable import PolyCore
 import PolyEvaluation
 import simd
 import XCTest
@@ -306,6 +306,57 @@ final class FigureReplacementTests: XCTestCase {
         XCTAssertThrowsError(try replacement(file, scene).command())
         XCTAssertEqual(try reach(keys(run(replacement(file, scene, .init(edited: .keep)).command(), scene))[0]), 0.2, accuracy: 1e-5)
         XCTAssertEqual(try reach(keys(run(replacement(file, scene, .init(edited: .replace)).command(), scene))[0]), 0.3, accuracy: 1e-5)
+    }
+
+    /// Writes a human figure from MacPoly itself, with bones that have the usual names.
+    private func human(_ height: Double, legs: Double) throws -> URL {
+        var body = CharacterBody(.hero, detail: .lowPoly)
+        body.height = height
+        body.legs = legs
+        let empty = DocumentSnapshot.makeEmpty(name: "Human")
+        var doc = try run(empty.characterCommand(body, name: "Human", objectID: ObjectID(), moves: .init(moves: [])).command, empty)
+        for id in doc.skeletons.keys { doc.skeletons[id]?.ikConstraints = [] }
+        let losses = GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes, file = folder.appendingPathComponent("Human.glb")
+        try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: losses)).data.write(to: file)
+        return file
+    }
+
+    private func top(_ id: ObjectID, _ scene: DocumentSnapshot) throws -> Double {
+        let mesh = try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), world = scene.worldMatrix(objectID: id)
+        return try XCTUnwrap(mesh.vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)).y }.max())
+    }
+
+    func testClothesAndHairAreFittedAgain() throws {
+        var scene = try SceneImportPlan.add([read(human(1.7, legs: 0.47))], to: .makeEmpty(name: "Stage")).snapshot
+        let hero = try XCTUnwrap(scene.skeletons.keys.first.flatMap { scene.wearer(following: $0) })
+        let hair = try scene.hairCommand(HairStyle(), on: hero)
+        scene = try run(hair.command, scene)
+        let dress = try scene.dressCommand([Garment(.shirt, color: [0.8, 0.1, 0.1]), Garment(.trousers)], on: hero)
+        scene = try run(dress.command, scene)
+        let shirt = try XCTUnwrap(dress.pieces.first { $0.kind == .shirt }).id, trousers = try XCTUnwrap(dress.pieces.first { $0.kind == .trousers }).id
+        // The trousers get a shape of their own.
+        let made = try XCTUnwrap(scene.objects[trousers]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+        scene = try run(.replaceMesh(meshID: made.meshID, newMesh: made.rebuildingWithPositions(made.vertices.map { SIMD3(pgVec3d: $0.position) * SIMD3(1.05, 1, 1.05) }).get(), label: "Widen"), scene)
+
+        let result = try replacement(human(2, legs: 0.52), scene), next = try run(result.command(), scene), figure = try XCTUnwrap(result.figures.first)
+        XCTAssertTrue(result.left.isEmpty, "\(result.left)")
+        XCTAssertTrue(result.edited.isEmpty)
+        XCTAssertEqual(figure.refitted.count, 2, "\(figure)")
+        XCTAssertEqual(figure.movedAlong, [try XCTUnwrap(scene.objects[trousers]).name])
+        XCTAssertEqual(Set(next.objects.keys), Set(scene.objects.keys))
+        XCTAssertEqual(next.objects[shirt]?.garment?.color, scene.objects[shirt]?.garment?.color)
+        XCTAssertEqual(next.objects[shirt]?.kind.meshData?.materialSlots.first, scene.objects[shirt]?.kind.meshData?.materialSlots.first)
+        XCTAssertEqual(try top(hero, next) / top(hero, scene), 2 / 1.7, accuracy: 0.03)
+        XCTAssertEqual(try top(hair.objectID, next) - top(hero, next), try top(hair.objectID, scene) - top(hero, scene), accuracy: 0.03)
+        // The clothes are the ones that a new figure of this size would get.
+        var fresh = try SceneImportPlan.add([read(human(2, legs: 0.52))], to: .makeEmpty(name: "Stage")).snapshot
+        let other = try XCTUnwrap(fresh.skeletons.keys.first.flatMap { fresh.wearer(following: $0) }), same = try fresh.dressCommand(scene.wardrobe(on: hero), on: other)
+        fresh = try run(same.command, fresh)
+        XCTAssertEqual(try top(shirt, next), try top(XCTUnwrap(same.pieces.first { $0.kind == .shirt }).id, fresh), accuracy: 1e-4)
+        // The trousers keep the shape they were given, and go up with the longer legs.
+        XCTAssertEqual(next.objects[trousers]?.kind.meshData?.skinBinding?.vertexWeights, scene.objects[trousers]?.kind.meshData?.skinBinding?.vertexWeights)
+        XCTAssertEqual(try top(trousers, next) / top(trousers, scene), 2 * 0.52 / (1.7 * 0.47), accuracy: 0.06)
+        XCTAssertFalse(try replacement(human(2, legs: 0.52), next).changesAnything)
     }
 
     func testOtherSkeletonsAreRefusedWithAReason() throws {

@@ -16,7 +16,14 @@ struct RestCarry {
         var isSame: Bool { old == new && turn == .identity && above == .identity }
     }
 
-    private var bones = [JointID: Bone]()
+    /// Where a limb rests, before and now.
+    private struct Limb {
+        var from: SIMD3<Double>, to: SIMD3<Double>, swing: Quatd
+        /// The way to the next joint now, and how much longer it is than it was.
+        var way = SIMD3<Double>.zero, stretch = 1.0
+    }
+
+    private var bones = [JointID: Bone](), limbs = [JointID: Limb]()
 
     /// Whether anything has to be carried at all.
     var isNeeded: Bool { bones.values.contains { !$0.isSame } }
@@ -53,6 +60,12 @@ struct RestCarry {
                 }
             }
             swings[id] = swing
+            var limb = Limb(from: from, to: to, swing: swing)
+            if let next = children[id], next.count == 1, let a = place(oldPlaces, next[0]), let b = place(newPlaces, next[0]), let way = (b - to).normalized(), simd_distance(a, from) > 1e-6 {
+                limb.way = way
+                limb.stretch = simd_distance(b, to) / simd_distance(a, from)
+            }
+            limbs[id] = limb
             var bone = Bone(old: was.restLocalTransform, new: joint.restLocalTransform)
             let fit = (turn.inverse * swing * oldTurn).normalized() ?? .identity
             // Axes are chosen in quarter turns. Less than that comes from other proportions, and the pose says already where the limb points.
@@ -81,6 +94,15 @@ struct RestCarry {
 
     private static func translation(_ value: SIMD3<Double>, _ bone: Bone) -> SIMD3<Double> {
         bone.new.translation + bone.above.rotate(value - bone.old.translation) * bone.reach
+    }
+
+    /// Where a point of the old figure at rest belongs on the new one, if only this bone holds it.
+    func point(_ point: SIMD3<Double>, on id: JointID) -> SIMD3<Double> {
+        guard let limb = limbs[id] else { return point }
+        var way = limb.swing.rotate(point - limb.from)
+        let along = simd_dot(way, limb.way)
+        if along > 0 { way += limb.way * along * (limb.stretch - 1) }
+        return limb.to + way
     }
 
     /// Something that hangs on a bone.

@@ -2517,7 +2517,7 @@ typedef struct {
     const char *action; /* Default import. inspect reads the files and changes nothing. One of: import, inspect. */
     mp_flag add_new; /* With earlier replace, also add objects that only the file has now (default true). */
     const char *alembic_unit; /* What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters. */
-    const char *earlier; /* What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders. It does not cover characters that wear clothes or hair from MacPoly yet. One of: add, replace. */
+    const char *earlier; /* What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. One of: add, replace. */
     const char *edited_here; /* With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace. */
     mp_flag replace_scene; /* Replace the current document instead of adding to it (default false). */
     const char *root; /* Folder that linked images and layers may be read from. */

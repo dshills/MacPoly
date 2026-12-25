@@ -2843,7 +2843,7 @@ type ImportSceneTool struct {
 	AddNew *bool `json:"addNew,omitempty"`
 	// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
 	AlembicUnit *string `json:"alembicUnit,omitempty"`
-	// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders. It does not cover characters that wear clothes or hair from MacPoly yet. One of: add, replace.
+	// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. One of: add, replace.
 	Earlier *string `json:"earlier,omitempty"`
 	// With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace.
 	EditedHere *string `json:"editedHere,omitempty"`

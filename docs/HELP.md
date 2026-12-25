@@ -439,7 +439,7 @@ Objects remember the file they came from. When you change that file in another p
 
 **Add Another Copy** imports the file beside the first one. MacPoly remembers the name of the file, not its folder.
 
-**Characters** with bones can be replaced too. The window says how many bones match and which moves change. The body, the skin weights and the bones come from the file. Moves that you made or changed in MacPoly stay and are fitted to the new body: with longer arms, the hands reach further and nothing snaps back. Moves you never touched follow the file, and new ones are added. A sword in a hand stays there. If you changed the body here as well, MacPoly asks which version stays. Characters with clothes or hair from MacPoly cannot be replaced yet.
+**Characters** with bones can be replaced too. The window says how many bones match and which moves change. The body, the skin weights and the bones come from the file. Moves that you made or changed in MacPoly stay and are fitted to the new body: with longer arms, the hands reach further and nothing snaps back. Moves you never touched follow the file, and new ones are added. A sword in a hand stays there. If you changed the body here as well, MacPoly asks which version stays. Clothes and hair from MacPoly are made again for the new body, with the settings and colors you chose. A piece that you shaped by hand keeps its shape and only moves along with the bones, and the window names it, so look how it sits.
 
 **Shape keys** take their new form from the file. Their sliders, keyframes, face controls and blinking keep working, and shapes you made in MacPoly are fitted to the new mesh.
 

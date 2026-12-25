@@ -369,6 +369,11 @@ public extension ImportReplacement {
         /// Moves that the file no longer has. They stay.
         public internal(set) var goneMoves = [String]()
 
+        /// Clothes and hair that were made again for the new body.
+        public internal(set) var refitted = [String]()
+        /// Things on the same bones that were shaped by hand, and that were only moved along.
+        public internal(set) var movedAlong = [String]()
+
         public var changesAnything: Bool { hasNewBody || !updatedMoves.isEmpty || !newMoves.isEmpty }
     }
 }
@@ -462,9 +467,12 @@ extension DocumentSnapshot {
     private func whyFigureStays(_ rig: ImportedRig, _ why: (ObjectID) -> String?) -> (ObjectID, String)? {
         for id in rig.members { if let reason = why(id) { return (id, reason) } }
         let known = Set(rig.members), others = objectOrder.filter { !known.contains($0) && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig.mine.id }.compactMap { objects[$0] }
-        if others.contains(where: { $0.garment != nil }) { return (rig.members[0], "wears clothes that were made for this body, which cannot be fitted to a new one yet.") }
-        if others.contains(where: { $0.hair != nil }) { return (rig.members[0], "has hair that was made for this body, which cannot be fitted to a new one yet.") }
-        if let other = others.first { return (rig.members[0], "shares its bones with “\(other.name)”, which is not in the file.") }
+        // Clothes, hair and other things on the same bones go along with the new body.
+        for other in others {
+            if effectiveLocked(objectID: other.id) { return (rig.members[0], "wears “\(other.name)”, which is locked.") }
+            guard let mesh = other.kind.meshData?.meshID else { continue }
+            if sculpts[mesh] != nil || geometrySources[mesh] != nil || meshCaches[other.id] != nil { return (rig.members[0], "wears “\(other.name)”, which has sculpted detail, curves or recorded motion of its own.") }
+        }
         return nil
     }
 

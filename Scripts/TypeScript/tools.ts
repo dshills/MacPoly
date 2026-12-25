@@ -2059,7 +2059,7 @@ export interface ImportSceneTool {
   readonly addNew?: boolean;
   /** What one unit of an Alembic file is (default meters). */
   readonly alembicUnit?: "meters" | "centimeters" | "millimeters";
-  /** What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders. It does not cover characters that wear clothes or hair from MacPoly yet. */
+  /** What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. */
   readonly earlier?: "add" | "replace";
   /** With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. */
   readonly editedHere?: "ask" | "keep" | "replace";

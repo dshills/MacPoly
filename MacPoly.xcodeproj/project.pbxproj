@@ -926,6 +926,7 @@
 		72839EE544CDAE0916A1CDDA /* FileDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FA1945C0DE2EE8B847F7276 /* FileDrop.swift */; };
 		728B6A113D64E6C4098C47F8 /* MeshLayerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812B078B9A28A0558FB5C234 /* MeshLayerControls.swift */; };
 		729583049678B8901407B4E0 /* HandlerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EACE2A4949BDB36F612E624 /* HandlerSettings.swift */; };
+		72D959EDF7402D0900C5DBD0 /* ImportedOutfit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 694843C69645ECEE08B62849 /* ImportedOutfit.swift */; };
 		73391B2E8E70B625EC684F73 /* MissingLinkNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16BCDBB1701CF7E0B68C9C8 /* MissingLinkNote.swift */; };
 		7349BC830E84139AD2C08001 /* Isolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71BE6479D1777E733C75BF2 /* Isolation.swift */; };
 		738C89C689E886A4FDAB7566 /* ChildOfMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F8C81264BD9A3759EB1C82 /* ChildOfMotion.swift */; };
@@ -3425,6 +3426,7 @@
 		693AD61EA3A8F612ED0E5015 /* ForceField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceField.swift; sourceTree = "<group>"; };
 		693D978A537B4A80D843F1DC /* MCPToolGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPToolGuide.swift; sourceTree = "<group>"; };
 		69483576209927562FFDB4E9 /* pg_volume.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_volume.cpp; sourceTree = "<group>"; };
+		694843C69645ECEE08B62849 /* ImportedOutfit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportedOutfit.swift; sourceTree = "<group>"; };
 		6995757BE662249CA705CB3B /* SurfaceIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceIndex.swift; sourceTree = "<group>"; };
 		699FAFD685034B7294B47178 /* MCPBuilding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPBuilding.swift; sourceTree = "<group>"; };
 		69A51A4698CFC63A945D1F12 /* BoneAttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoneAttachmentTests.swift; sourceTree = "<group>"; };
@@ -6399,6 +6401,7 @@
 				72679A1E55AD36A77226CC86 /* HumanWeapons.swift */,
 				967B881D73DF50964236076F /* Identifiers.swift */,
 				417E0668500D490C5771FAEB /* ImportedFigure.swift */,
+				694843C69645ECEE08B62849 /* ImportedOutfit.swift */,
 				A9E1D47327B02EF553E5B769 /* ImportedShapes.swift */,
 				04F86BBDDF5413B3AAE51486 /* ImportReplacement.swift */,
 				6A68BAEC51E580DDBAC81E75 /* ImportSource.swift */,
@@ -8233,6 +8236,7 @@
 				51170DBC3DEED2B83DA1B6B2 /* ImportReplacement.swift in Sources */,
 				F429F3155D8C7F976158D824 /* ImportSource.swift in Sources */,
 				796CF01BE5C1F7AB7C356B7F /* ImportedFigure.swift in Sources */,
+				72D959EDF7402D0900C5DBD0 /* ImportedOutfit.swift in Sources */,
 				312A0F54FF948CD14D0A00EF /* ImportedShapes.swift in Sources */,
 				C85D6798CDD12F86381DAA29 /* InstalledPython.swift in Sources */,
 				150C81E2A0AA3B38E7DCEE12 /* JapaneseArchitectureGenerators.swift in Sources */,

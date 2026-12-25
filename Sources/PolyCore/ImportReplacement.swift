@@ -182,6 +182,10 @@ public extension DocumentSnapshot {
         if !fresh.isEmpty || !needed.isEmpty {
             result.added = try after.append(fresh, needing: needed, from: file, standIns: stand, matches: known.pairs, home: result.matched.first.flatMap { objects[$0]?.collectionID } ?? homeForNewObjects, rigs: rigs)
         }
+        for rig in rigs where rig.verdict == .take {
+            guard let i = result.figures.firstIndex(where: { $0.id == rig.members[0] }) else { continue }
+            try after.refitWorn(rig, before: self, &result.figures[i])
+        }
         result.snapshot = after
         return result
     }
