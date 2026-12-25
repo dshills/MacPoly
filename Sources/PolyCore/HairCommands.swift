@@ -27,9 +27,9 @@ public extension DocumentSnapshot {
             throw PolyCoreError.invalidOperation("“\(object.name)” follows no armature. Hair needs a character with a Head bone.")
         }
         let bones = try HumanBones(rig), world = matrix(of: id, asSeenBy: rig)
-        // Everything that hangs from the head bone counts as head, such as a jaw.
+        // Everything that hangs from the head bone counts as head, such as a jaw, but not hair or what hangs on it.
         var all = Set([bones.head])
-        for _ in 0..<8 { for bone in rig.joints { if let parent = bone.parentJointID, all.contains(parent) { all.insert(bone.id) } } }
+        for _ in 0..<8 { for bone in rig.joints where !HairSwing.isHairBone(bone.name) { if let parent = bone.parentJointID, all.contains(parent) { all.insert(bone.id) } } }
         let head = Set(rig.joints.indices.filter { all.contains(rig.joints[$0].id) })
         let back = world.inverse
         func axis(_ v: SIMD3<Double>) -> SIMD3<Double> { simd_normalize(back.transformDirection(v)) }

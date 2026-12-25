@@ -44,6 +44,15 @@ public enum HairLinePicture {
             for k in 0..<4 { stroke((Float(k) + next(0.1...0.9)) / 4, from: next(0.05...0.55), to: next(0.78...0.99), thick: next(1.6...3.4), shade: next(0.42...0.56), soft: 1.4) }
             for k in 0..<7 { let from = next(0.03...0.7); stroke((Float(k) + next(0.1...0.9)) / 8, from: from, to: min(0.98, from + next(0.2...0.5)), thick: next(0.8...1.5), shade: next(0.58...0.74), soft: 1.2) }
         }
+        for y in 0..<size {
+            let v = Float(y) / Float(size)
+            for x in 0..<size {
+                // Roots lie in shadow, which ends in points between the lines. The edges of a strip are dark, for strands that press on each other.
+                let across = Float(x % wide) / Float(wide), teeth = 0.13 + 0.07 * sin(across * 41) * sin(across * 23 + Float(x / wide)), root = max(0, min(1, (teeth - v) / 0.07 + 0.5))
+                let side = max(0, min(1, (0.028 - min(across, 1 - across)) / 0.012 + 0.5))
+                light[y * size + x] *= (1 - 0.30 * root) * (1 - 0.45 * side)
+            }
+        }
         return light.map { min(1, $0) }
     }
 

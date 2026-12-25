@@ -13,6 +13,28 @@ struct HairCurve {
         (points, self.marks, length) = (fine, marks, sum)
     }
 
+    /// How far the curve turns in all, in radians.
+    var turning: Double { turns.reduce(0, +) }
+    private var turns: [Double] {
+        let ways = zip(points, points.dropFirst()).map { $1 - $0 }.map { simd_length($0) > 1e-9 ? simd_normalize($0) : [0, -1, 0] }
+        return [0] + zip(ways, ways.dropFirst()).map { acos(min(1, max(-1, simd_dot($0, $1)))) }
+    }
+
+    /// Shares of the way that lie closer together where the curve turns more, so that few of them are enough. The last one is before the tip.
+    func rings(_ count: Int) -> [Double] {
+        guard length > 1e-9 else { return (0..<count).map { Double($0) / Double(count) } }
+        let turns = turns, steps = turns.indices.map { (marks[$0 + 1] - marks[$0]) / length + turns[$0] / 2.5 }
+        var sum = 0.0, at = [0.0]
+        for step in steps { sum += step; at.append(sum) }
+        var i = 0
+        return (0..<count).map { k in
+            let wanted = sum * pow(Double(k) / Double(count), 0.92)
+            while i < steps.count - 1, at[i + 1] < wanted { i += 1 }
+            let t = steps[i] > 1e-12 ? (wanted - at[i]) / steps[i] : 0
+            return (marks[i] + (marks[i + 1] - marks[i]) * t) / length
+        }
+    }
+
     func at(_ share: Double) -> SIMD3<Double> {
         let far = min(max(share, 0), 1) * length
         var low = 0, high = points.count - 1
@@ -87,7 +109,7 @@ struct HairLayerMesh {
             return (number, simd_normalize(facing * (1 - roundness) + raw * roundness), mark((line.0 + 1) / 2, t))
         }
         // Rings, closer together toward the tip. Those of the band of light do not run straight across.
-        var rings: [[Double]] = (0..<steps).map { Array(repeating: pow(Double($0) / Double(steps), 0.9), count: count) }
+        var rings: [[Double]] = curve.rings(steps).map { Array(repeating: $0, count: count) }
         var lit = -1
         if let glow, glow.at - glow.half * 1.3 > 0.03, glow.at + glow.half * 1.45 < 0.93 {
             let reach = 0.35 / Double(steps)
@@ -233,12 +255,12 @@ struct HairLayerGrowth {
         // Every lock shows another part of the picture, and a narrow one as many lines as fit it.
         mesh.strip = ((strip + 0.03 + next(0...1) * (0.94 - part)) / count, part / count)
         if !isFree { (mesh.span.start, mesh.span.end) = (from * share, share) }
-        mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 && wide > 0.03 ? 0.7 : 1), taper: layer.taper, steps: steps, slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair,
+        mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 && wide > 0.03 ? 0.7 : 1), taper: layer.taper, steps: min(40, max(7, Int(long * 7 + curve.turning * (wide < 0.03 ? 4 : 3.2)))) , slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair,
                  glow: isFree || isUnder || wide < layer.width * 0.6 ? nil : glow(curve, layer), twist: hand * layer.twist, dark: isFree || isUnder ? 0 : layer.depth * next(0.05...0.16), isFine: wide < layer.width * 0.6 || wide < 0.03)
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 14), wide = layer.width
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 18), wide = layer.width
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
             let at = curve.at(t), way = curve.way(t), raw = simd_normalize(SIMD3(at.x, 0, at.z + 0.25)), out = simd_normalize(raw - way * simd_dot(raw, way))
             return (at, simd_cross(way, out), out)
@@ -250,15 +272,15 @@ struct HairLayerGrowth {
             for i in 0...steps {
                 let t = Double(i) / Double(steps), q = 2 * .pi * (t * around + Double(k) / 3), (at, side, out) = frame(t), s = size(t)
                 // In front a strand comes from the edge to the middle, and it is plump there.
-                let front = -sin(2 * q), plump = 0.80 + 0.24 * max(0, front)
-                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.50 * s * front))
+                let front = -sin(2 * q), plump = 0.70 + 0.32 * max(0, front)
+                line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.62 * s * front))
                 outs.append(out + side * (0.55 * sin(q)))
                 sizes.append([wide * 0.60 * s * plump, layer.thickness * 0.85 * s * plump])
                 fronts.append(front)
             }
             // The lines of the picture begin and end where the strand dives below the others.
             let count = Double(HairLinePicture.strips)
-            mesh.strip = ((Double(k) + 0.03) / count, 0.94 / count)
+            mesh.strip = (Double(k) / count, 1 / count)
             strand(line, outs: outs, sizes: sizes, fronts: fronts, phase: Double(k) * 2 / 3, layer)
         }
         let (end, side, out) = frame(1), way = curve.way(1), thin = size(1)
@@ -292,10 +314,10 @@ struct HairLayerGrowth {
         for i in 0...last {
             let way = simd_normalize(line[min(i + 1, last)] - line[max(i - 1, 0)]), out = simd_normalize(outs[i] - way * simd_dot(outs[i], way)), side = simd_cross(way, out)
             let glow = 0.6 + 15 * layer.shine * open(fronts[i], 0.72)
-            let angles = layer.shine > 0 ? [-90, -46, -8 - glow, -8 + glow, 40, 90, 180] : [-90, -45, 0, 45, 90, 180]
+            let angles = layer.shine > 0 ? [-90, -46, -8 - glow, -8 + glow, 40, 90, 180] : [-95, -58, -20, 20, 58, 95, 180]
             let row = angles.map { angle -> (Int, SIMD3<Double>, SIMD2<Float>) in
                 let a = angle * .pi / 180
-                return (mesh.put(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)), at: Double(i) / Double(last)), simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), mesh.mark((angle + 90) / 180, Double(i) / Double(last) * layer.plaits * 2 + phase))
+                return (mesh.put(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)), at: Double(i) / Double(last)), simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), mesh.mark((angle + 95) / 190, Double(i) / Double(last) * layer.plaits * 2 + phase))
             }
             if i > 0 {
                 let front = max(fronts[i], prior)
