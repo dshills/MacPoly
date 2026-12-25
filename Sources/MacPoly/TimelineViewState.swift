@@ -42,7 +42,11 @@ final class TimelineViewState {
     func follow(_ frame: Int) {
         let x = axis.x(frame: Double(frame))
         guard width > 40, !(0...width).contains(x) else { return }
-        set(first: Double(frame) - Double(x < 0 ? width - Self.margin : Self.margin) * axis.framesPerPoint, scale: axis.framesPerPoint)
+        let margin = Double(Self.margin) * axis.framesPerPoint
+        var first = Double(frame) - margin
+        // A page back ends at the marker, but shows no empty time before the clip. Otherwise Play would turn two pages each time it starts over.
+        if x < 0 { first = max(Double(frame) + margin - Double(width) * axis.framesPerPoint, Double(min(frame, range.first)) - margin) }
+        set(first: first, scale: axis.framesPerPoint)
     }
 
     /// Stands behind the frame field: "of 119", or the range while the frame lies outside of it.
