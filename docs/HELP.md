@@ -205,6 +205,8 @@ Select a character and choose a hairstyle under **Hair** in the inspector. Lengt
 
 Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. Characters from a file can wear them too, whatever their bones are called. If MacPoly does not know an arm or a leg, the Outfit section says which bones to name. See [Outfits](OUTFITS.md).
 
+Pose the fingers of a detailed character under **Hands**, or close them around an object. See [Hands](HANDS.md).
+
 ### Make and animate faces
 
 Add a shape under **Shape Keys**, move its points, mirror it to the other side and animate it with sliders beside the face. See [Shape keys and faces](SHAPE_KEYS.md).

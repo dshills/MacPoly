@@ -56,9 +56,13 @@ struct BoneAttachHUD: View {
                     .accessibilityIdentifier("macpoly.boneAttach.cancel")
             }
             if !tool.choosesTarget {
-                Toggle("Move it onto the bone", isOn: Binding(get: { tool.place == .bone }, set: { tool.place = $0 ? .bone : .keep }))
-                    .toggleStyle(.switch).controlSize(.mini)
-                    .help("Off keeps the object exactly where it is")
+                Picker("Place", selection: Binding(get: { tool.place }, set: { tool.place = $0 })) {
+                    Text("Where It Is").tag(BoneAttachmentMotion.Place.keep)
+                    Text("In the Hand").tag(BoneAttachmentMotion.Place.hand)
+                    Text("On the Bone").tag(BoneAttachmentMotion.Place.bone)
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                    .help("In the Hand lays the handle into the closed hand, with the blade up. The origin of the object should be the middle of its handle.")
                     .accessibilityIdentifier("macpoly.boneAttach.place")
             }
         }

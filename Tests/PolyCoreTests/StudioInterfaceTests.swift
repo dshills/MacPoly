@@ -80,6 +80,17 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.mode = .sculpt }[0].contains("Drag on the surface"))
     }
 
+    func testDrawLocksKeepsItsStepsWhileItIsOn() {
+        let steps = guide { $0.subject = .mesh; $0.tool = "Move"; $0.drawsLocks = true }
+        XCTAssertTrue(steps[0].contains("Undo takes the last one back"))
+        XCTAssertEqual(steps.last, "Done")
+    }
+
+    func testShapeLocksOffersToRemoveOnlyAChosenLock() {
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.shapesLocks = false }, ["Drag a point to bend its lock", "Done"])
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.shapesLocks = true }, ["Drag a point to bend its lock", "Remove Lock", "Done"])
+    }
+
     func testAToolWithoutANumberDoesNotAskForOne() {
         let intersect = guide { $0.toolPreview = "Intersect"; $0.toolTakesValue = false; $0.toolHasChoices = true }
         XCTAssertEqual(intersect, ["Choose what Intersect does in the panel", "Apply", "Cancel"])

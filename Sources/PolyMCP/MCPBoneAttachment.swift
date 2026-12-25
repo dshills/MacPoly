@@ -15,7 +15,7 @@ extension MCPToolRegistry {
                 "object": S.string("Name or ID of the object to attach. Required except for list."),
                 "character": S.string("Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one."),
                 "bone": S.string("attach and pick_up: name or ID of the bone, such as Hand.R."),
-                "place": S.string("attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.", enumValues: BoneAttachmentMotion.Place.allCases.map(\.rawValue)),
+                "place": S.string("attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep.", enumValues: BoneAttachmentMotion.Place.allCases.map(\.rawValue)),
                 "clip": S.string("Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips."),
                 "frame": S.integer("pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.")
             ], required: ["action"]))]
@@ -72,7 +72,7 @@ extension MCPToolRegistry {
         }
 
         let object = try resolveObject(requireString("object", in: args), in: scene)
-        guard let place = try text("place").map(BoneAttachmentMotion.Place.init(rawValue:)) ?? .keep else { throw fail("There is no such place.", "Use keep or bone.") }
+        guard let place = try text("place").map(BoneAttachmentMotion.Place.init(rawValue:)) ?? .keep else { throw fail("There is no such place.", "Use keep, bone or hand.") }
         var used = scene, now = moment, setup: DocumentCommand?
         let change: BoneAttachmentChange
         do {

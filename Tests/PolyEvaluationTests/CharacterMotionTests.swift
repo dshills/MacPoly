@@ -73,7 +73,9 @@ final class CharacterMotionTests: XCTestCase {
     func testDetailedBodiesAreClosedAndMoveWell() throws {
         for build in CharacterBody.Build.allCases {
             let plain = try CharacterBody(build).make(name: "Rig"), body = try CharacterBody(build, detail: .medium).make(name: "Rig"), mesh = body.mesh, height = CharacterBody(build).height
-            XCTAssertEqual(body.skeleton.joints.map(\.name), plain.skeleton.joints.map(\.name) + ["Thumb.L", "Thumb Tip.L", "Thumb.R", "Thumb Tip.R"])
+            // The bones of the simple figure come first, and the fingers hang below them.
+            XCTAssertEqual(Array(body.skeleton.joints.map(\.name).prefix(plain.skeleton.joints.count)), plain.skeleton.joints.map(\.name))
+            XCTAssertEqual(body.skeleton.joints.count, plain.skeleton.joints.count + 32)
             struct Edge: Hashable { let a, b: UInt64 }
             var uses = [Edge: Int]()
             for face in mesh.faces { let ring = (0..<Int(face.cornerCount)).map { mesh.corners[Int(face.cornerStart) + $0].vertexID }
