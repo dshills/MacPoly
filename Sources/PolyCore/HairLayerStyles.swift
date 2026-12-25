@@ -65,7 +65,43 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             var braid = HairLayer("Braids", kind: .braid, guides: [[over(116, -8, 0.05), [0.395, -0.36, -0.02], [0.42, -0.58, 0.14], [0.41, -0.86, 0.36], [0.38, -1.18, 0.44], [0.37, -1.55, 0.42]]])
             (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.128, 0.098, 3.8, 0.62)
             return [nape, crown, sides, fringe, small, loose, braid]
-        case .flowing, .layered, .highPonytail: return [crown, sides, fringe, small, loose]
+        case .flowing:
+            // Long locks fall behind the shoulders and spread toward their tips.
+            var long = HairLayer("Long Locks", guides: [98.0, 114, 130, 147, 164, 180].enumerated().map { i, turn in
+                let a = turn * .pi / 180, wide = 0.50 + 0.05 * Double(i % 2), low = -1.45 - 0.16 * Double((i * 2) % 3)
+                func hang(_ y: Double, _ r: Double, _ extra: Double = 0) -> SIMD3<Double> { [sin(a + extra) * r, y, cos(a + extra) * r * 0.9 - 0.06] }
+                return [parting(1, 0.6), over(turn, 68, 0.13), over(turn, 38, 0.14), over(turn, 6, 0.12), hang(-0.36, 0.47), hang(-0.75, wide, 0.08), hang(-1.10, wide + 0.08, -0.06), hang(low, wide + 0.04, 0.10)]
+            })
+            (long.isMirrored, long.locks, long.width, long.thickness, long.spread, long.bunch, long.taper) = (true, 2, 0.120, 0.062, 0.08, 0.1, 0.5)
+            (long.bend, long.split, long.strays, long.shine, long.mess, long.seed) = (0.32, 3, 1, 0.9, 0.35, 5)
+            return [nape, long, sides, fringe, small, loose]
+        case .layered:
+            // Short locks lie over each other from the crown down and flick out at the ends.
+            func row(_ name: String, _ turns: [Double], _ top: Double, _ end: Double, _ lift: Double, _ seed: UInt64) -> HairLayer {
+                var layer = HairLayer(name, guides: turns.map { turn in [parting(1, 0.6), over(turn, 70, 0.12), over(turn, (top + end) / 2 + 12, 0.13 + lift), over(turn, end + 16, 0.12 + lift), over(turn - 4, end, 0.17 + lift)] })
+                (layer.isMirrored, layer.locks, layer.width, layer.thickness, layer.taper, layer.bend, layer.split, layer.shine, layer.mess, layer.seed) = (true, 1, 0.115, 0.058, 0.6, 0.25, 3, 0.9, 0.35, seed)
+                return layer
+            }
+            (sides.guides, sides.split) = (sides.guides.map { Array($0.dropLast(2)) + [$0[4] + [0.03, 0, 0.03]] }, 2)
+            return [nape, row("Lower Row", [82, 102, 122, 142, 162, 180], 60, -34, -0.02, 6), row("Upper Row", [92, 114, 136, 158, 180], 70, 2, 0.045, 7), sides, fringe, small, loose]
+        case .highPonytail:
+            // All hair runs up into one place high at the back, and falls from there.
+            let knot = over(180, 46, 0.09), away = simd_normalize(knot)
+            var pulled = HairLayer("Pulled Back", guides: [44.0, 66, 88, 110, 132, 154, 173].map { turn in
+                let low = turn < 60 ? 30.0 : turn < 80 ? 10 : turn < 120 ? -14 : -36
+                return [over(turn, low, 0.01), over(turn + (180 - turn) * 0.10, low + (48 - low) * 0.35, 0.07), over(turn + (180 - turn) * 0.42, low + (54 - low) * 0.75, 0.085), knot]
+            })
+            (pulled.isMirrored, pulled.locks, pulled.width, pulled.thickness, pulled.spread, pulled.bunch, pulled.taper, pulled.bend, pulled.shine, pulled.mess) = (true, 1, 0.125, 0.045, 0.02, 0.8, 0.15, 0.05, 0.9, 0.15)
+            var top = HairLayer("Pulled Over", guides: [-62.0, -38, -13, 13, 38, 62].map { turn in
+                [over(turn, 48, 0.02), over(turn, 66, 0.07), over(turn, 88, 0.075), over(180 - turn * 0.5, 66, 0.08), knot]
+            })
+            (top.locks, top.width, top.thickness, top.spread, top.taper, top.bend, top.shine, top.mess, top.seed) = (1, 0.115, 0.045, 0, 0.15, 0.04, 0.9, 0.15, 2)
+            var tail = HairLayer("Tail", guides: [(-0.10, 0.0), (0.10, 0.0), (0.0, 0.05), (-0.05, -0.06), (0.05, -0.06)].enumerated().map { i, way in
+                let (x, y) = way, back = knot.z - 0.30 + y
+                return [knot + [x * 0.3, y * 0.3, 0], knot + away * 0.17 + [x * 0.6, 0.03 + y, 0], [x * 1.3, knot.y + 0.02 + y, back], [x * 1.9, -0.05, back - 0.07], [x * 2.1, -0.60, back - 0.02], [x * 2.4 + 0.03, -1.08 - 0.12 * Double(i % 3), back - 0.09]]
+            })
+            (tail.locks, tail.width, tail.thickness, tail.spread, tail.bunch, tail.taper, tail.bend, tail.split, tail.strays, tail.shine, tail.seed, tail.hasRibbon) = (2, 0.095, 0.075, 0.05, 0.1, 0.5, 0.3, 3, 1, 0.9, 8, true)
+            return [pulled, top, tail, sides, fringe, small]
         }
     }
 }
