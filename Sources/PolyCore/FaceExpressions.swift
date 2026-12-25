@@ -152,7 +152,7 @@ struct FaceExpressions {
         let side = expression.side ?? (q.x < 0 ? -1 : 1)
         switch expression {
         case .eyeBlinkLeft, .eyeBlinkRight: return drawnLids(q, side, region, 1, 1)
-        case .eyeSquintLeft, .eyeSquintRight: return drawnLids(q, side, region, 0.26, 0.42)
+        case .eyeSquintLeft, .eyeSquintRight: return drawnLids(q, side, region, 0.36, 0.50)
         case .eyeLookUpLeft, .eyeLookUpRight: return look(q, side, region, [0, 0.10])
         case .eyeLookDownLeft, .eyeLookDownRight: return look(q, side, region, [0, -0.13])
         case .eyeLookInLeft, .eyeLookInRight: return look(q, side, region, [-0.26, 0])
@@ -162,11 +162,11 @@ struct FaceExpressions {
             guard region == .skin, q.z > 0.08 else { return .zero }
             let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.02, 0.02, q.x * side)
             let corner = bump(q.x * side - face.mouth.x - 0.004, q.y - face.mouth.y, 0.034, 0.036), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
-            let way = smiles ? V(side * 0.013, 0.019, -0.006) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.016, 0) * corner
+            let way = smiles ? V(side * 0.014, 0.024, -0.007) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
             return way * own
         default:
             let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) : 0
-            return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: 0.032) * share : .zero
+            return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: expression == .browDownLeft || expression == .browDownRight ? 0.050 : 0.036) * share : .zero
         }
     }
 
@@ -179,9 +179,9 @@ struct FaceExpressions {
         let down = (meet - (closes ? 0.003 * (1 - s * s) : 0) - top) * upper, up = (meet - bottom) * lower
         let move: Double
         switch region {
-        case .upperLash: move = down * (1 - ease(0.03, 0.09, y - top))
+        case .upperLash: move = down * (1 - ease(0.06, 0.13, y - top))
         case .lowerLash: move = up
-        default: move = y >= (top + bottom) / 2 ? down * (1 - ease(0.004, 0.075, y - top)) : up * (1 - ease(0.004, 0.045, bottom - y))
+        default: move = y >= (top + bottom) / 2 ? down * (1 - ease(0.004, min(0.075, max(0.024, face.brow.inner.y - e.y - top - 0.014)), y - top)) : up * (1 - ease(0.004, 0.045, bottom - y))
         }
         guard abs(move) > 1e-6 else { return .zero }
         // Around the middle of the ball, with a little room for the bend of the lid.
