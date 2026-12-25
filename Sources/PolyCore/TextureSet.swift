@@ -275,7 +275,11 @@ public struct TextureSetResult: Sendable {
         self.notes = notes
     }
 
-    public var objectIDs: [ObjectID] { sets.flatMap(\.objectIDs) }
+    /// Each object once, also when its materials went into different sets.
+    public var objectIDs: [ObjectID] {
+        var seen = Set<ObjectID>()
+        return sets.flatMap(\.objectIDs).filter { seen.insert($0).inserted }
+    }
     // The first set, which is the only one in most cases.
     public var materialID: MaterialID { sets[0].materialID }
     public var images: [String: ImageID] { sets[0].images }

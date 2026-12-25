@@ -34,7 +34,7 @@ public extension TextureSetMaker {
     ///   - moves: Whether the meshes get a new UV map, which more kinds of objects do not allow.
     ///   - splits: Whether objects whose materials cannot be one get a set of their own. Otherwise the largest group that fits together stays.
     static func plan(_ ids: [ObjectID], moves: Bool = true, splits: Bool = true, in snapshot: DocumentSnapshot) -> TextureSetPlan {
-        struct Unit { var ids = [ObjectID](), reasons = [ObjectID: String](), values = [ObjectID: [[Double]]]() }
+        struct Unit { var ids = [ObjectID](), reasons = [ObjectID: String](), values = [ObjectID: [[[Double]]]]() }
         var units = [Unit](), index = [MeshID: Int](), looks = [MaterialID?: Look](), slots = [MeshID: [Int]]()
         var seen = Set<ObjectID>()
         for id in ids where seen.insert(id).inserted {
@@ -62,15 +62,18 @@ public extension TextureSetMaker {
                 switch look {
                 case .bad(let reason): units[number].reasons[id] = reason
                 case .fine(let values):
-                    if let present = units[number].values[id], present != values {
-                        units[number].reasons[id] = "materials with a different \(Look.differences(present, values))"
-                    } else { units[number].values[id] = values }
+                    let present = units[number].values[id] ?? []
+                    guard !present.contains(values) else { continue }
+                    // Its faces can go to different sets only when they get a new map.
+                    if let first = present.first, !(splits && moves) { units[number].reasons[id] = "materials with a different \(Look.differences(first, values))" } else {
+                        units[number].values[id] = present + [values]
+                    }
                 }
             }
         }
         // Copies that look different could not stay together, so they do not count unless there is nothing else.
         func largest(_ units: [Unit]) -> [[Double]]? {
-            let all = units.filter(\.reasons.isEmpty).flatMap { unit in unit.ids.compactMap { unit.values[$0] } }
+            let all = units.filter(\.reasons.isEmpty).flatMap { unit in unit.ids.compactMap { unit.values[$0]?.first } }
             let sizes = Dictionary(all.map { ($0, 1) }, uniquingKeysWith: +), most = sizes.values.max()
             return all.first { sizes[$0] == most }
         }
@@ -79,7 +82,7 @@ public extension TextureSetMaker {
         for unit in units {
             var reasons = unit.reasons
             for id in unit.ids where reasons[id] == nil {
-                if !splits, let kept, let values = unit.values[id], values != kept { reasons[id] = "another \(Look.differences(kept, values))" }
+                if !splits, let kept, let values = unit.values[id]?.first, values != kept { reasons[id] = "another \(Look.differences(kept, values))" }
             }
             guard let first = unit.ids.first(where: { reasons[$0] != nil }) else { continue }
             for id in unit.ids {
@@ -92,21 +95,27 @@ public extension TextureSetMaker {
         var plan = TextureSetPlan(), different = [[[Double]]]()
         plan.misfits = causes + followers
         let out = Set(plan.misfits.map(\.id))
-        for unit in units { for id in unit.ids where !out.contains(id) { if let values = unit.values[id], !different.contains(values) { different.append(values) } } }
+        for unit in units { for id in unit.ids where !out.contains(id) { for values in unit.values[id] ?? [] where !different.contains(values) { different.append(values) } } }
         plan.sets = different.count
         plan.differences = Look.differences(among: different)
         return plan
     }
 
-    /// Parts whose materials can become one, in the order of the first of each group.
-    internal static func groups(_ parts: [TextureSetPart], images: [ImageID: ImageResource]) -> [[TextureSetPart]] {
-        var order = [[[Double]]](), groups = [[[Double]]: [TextureSetPart]](), looks = [MaterialID?: Look]()
-        for part in parts {
-            let slot = part.slots.first, key = slot.flatMap(part.look), look = looks[key] ?? Look(slot.flatMap { part.materials[$0] }, images: images)
-            looks[key] = look
-            let values: [[Double]] = if case .fine(let found) = look { found } else { [] }
-            if groups[values] == nil { order.append(values) }
-            groups[values, default: []].append(part)
+    /// Parts whose materials can become one, in the order of the first of each group. A mesh with several kinds of materials is cut into one part for each.
+    internal static func groups(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], images: [ImageID: ImageResource]) throws -> [[(part: TextureSetPart, uv: [SIMD2<Float>])]] {
+        var order = [[[Double]]](), groups = [[[Double]]: [(part: TextureSetPart, uv: [SIMD2<Float>])]](), looks = [MaterialID?: Look]()
+        for (part, uv) in zip(parts, coordinates) {
+            var kinds = [(values: [[Double]], slots: [Int])]()
+            for slot in part.slots {
+                let key = part.look(slot), look = looks[key] ?? Look(part.materials[slot], images: images)
+                looks[key] = look
+                let values: [[Double]] = if case .fine(let found) = look { found } else { [] }
+                if let i = kinds.firstIndex(where: { $0.values == values }) { kinds[i].slots.append(slot) } else { kinds.append((values, [slot])) }
+            }
+            for (number, kind) in kinds.enumerated() {
+                if groups[kind.values] == nil { order.append(kind.values) }
+                groups[kind.values, default: []].append(kinds.count == 1 ? (part, uv) : try TextureSetLayout.cut(part, uv: uv, slots: kind.slots, number: number, of: kinds.count))
+            }
         }
         return order.compactMap { groups[$0] }
     }

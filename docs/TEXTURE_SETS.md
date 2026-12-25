@@ -22,6 +22,8 @@ Combining the same objects again updates the material. It draws from the shared 
 
 One material has one clear coat, sheen, transmission, index of refraction, iridescence, subsurface, anisotropy and volume density, and is either see-through or solid. When the selected objects differ in these, MacPoly makes one set for each group, in the same undo step. The panel says how many there will be and why. The size you choose is for the fullest set. The others are as sharp and get smaller images when that is enough.
 
+One object can go into several sets. The glass of a lantern joins the glass of the others and its metal joins the metal, while the lantern stays one object with one mesh. It then has one material slot for each set, which is one draw call each in a game.
+
 Combining all of them again updates the same materials.
 
 ## From Detail
@@ -42,8 +44,7 @@ Agents see `textures` under `outOfDate` in `game_asset_check`, which then answer
 
 The panel lists every object that cannot join a set, with the reason, and **Leave Out** takes them out of the selection. Tools and scripts get the same list as an error before anything is drawn. These do not fit:
 
-* One object whose own materials differ in clear coat, transparency and the like. Separate its parts into objects first. Cut-out materials are fine, and different cutoffs are matched.
-* For **From Detail** with fewer than all maps, light models whose own materials differ in that way. A bake makes one set.
+* For **From Detail** with fewer than all maps, light models whose materials differ in clear coat, transparency and the like, among each other or on one object. A bake makes one set. Cut-out materials are fine, and different cutoffs are matched.
 * Materials with an HDR image.
 * Hair, objects with geometry nodes, and curves or text that are not a mesh yet.
 * Some of the objects that use one mesh. Choose all of them, or make the mesh unique. Copies with different materials are fine: each look gets a mesh of its own.

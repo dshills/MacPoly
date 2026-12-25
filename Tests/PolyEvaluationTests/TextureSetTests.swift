@@ -477,6 +477,59 @@ final class TextureSetTests: XCTestCase {
         XCTAssertNoThrow(try apply(TextureSetMaker.combine(ids, settings: once, in: scene.doc).command, scene.doc))
     }
 
+    /// The glass of a lantern goes to the glass of the others, and its metal to the metal, while it stays one object with one mesh.
+    func testMaterialsOfOneObjectGoToDifferentSets() throws {
+        var scene = Scene()
+        let dots = try image("Dots", srgb: true) { x, y in [UInt8(120 + x), UInt8(80 + y * 2), 60, 255] }
+        var brass = MaterialResource(name: "Brass", metallicFactor: 1, roughnessFactor: 0.3)
+        brass.baseColorTexture = TextureBinding(imageID: dots.id)
+        let iron = MaterialResource(name: "Iron", baseColorFactor: [0.2, 0.2, 0.25, 1], metallicFactor: 1, roughnessFactor: 0.6), wood = MaterialResource(name: "Wood", baseColorFactor: [0.5, 0.3, 0.1, 1])
+        var glass = MaterialResource(name: "Glass", baseColorFactor: [0.7, 0.9, 1, 0.3], roughnessFactor: 0.1)
+        glass.alphaMode = .blend
+        var amber = glass
+        (amber.id, amber.name, amber.baseColorFactor) = (MaterialID(), "Amber", [1, 0.6, 0.1, 0.4])
+        // Smooth, so that normals at the border of glass and metal come from both sides.
+        var round = try MeshHandle.uvSphere(radius: 1, segments: 16)
+        round = try round.setFaceAttributes(faceIDs: withExtendedLifetime(round) { round.faces.map(\.id) }, smooth: true).get().mesh
+        let (middle, foot) = withExtendedLifetime(round) {
+            let count = round.faces.count
+            return (round.faces.enumerated().filter { $0.offset >= count / 4 && $0.offset < count * 3 / 4 }.map(\.element.id), round.faces.suffix(count / 8).map(\.id))
+        }
+        round = try round.setFaceAttributes(faceIDs: middle, materialSlot: 1).get().mesh
+        round = try round.setFaceAttributes(faceIDs: foot, materialSlot: 2).get().mesh
+        let lantern = scene.add("Lantern", round, [brass, glass, iron], images: [dots]), twin = scene.add("Twin", round, [iron, amber, iron], at: Transform(translation: [3, 0, 0]))
+        let crate = scene.add("Crate", try fresh(cube()), [wood], at: Transform(translation: [6, 0, 0])), pane = scene.add("Pane", try fresh(cube()), [glass, wood], at: Transform(translation: [9, 0, 0]))
+        let ids = [lantern, twin, crate, pane], plan = TextureSetMaker.plan(ids, in: scene.doc)
+        XCTAssertEqual(plan.misfits, [])
+        XCTAssertEqual(plan.sets, 2)
+        XCTAssertEqual(plan.differences, "transparency")
+        XCTAssertEqual(TextureSetMaker.misfits([lantern], splits: false, in: scene.doc).map(\.reason), ["materials with a different transparency"])
+
+        for keeps in [true, false] {
+            let result = try TextureSetMaker.combine(ids, settings: settings(512) { $0.keepsMaps = keeps }, in: scene.doc), after = try apply(result.command, scene.doc)
+            XCTAssertEqual(result.sets.map(\.objectIDs), [[lantern, twin, crate], [lantern, twin, pane]])
+            XCTAssertEqual(result.objectIDs, ids, "Each object counts once.")
+            let solid = result.sets[0].materialID, clear = result.sets[1].materialID
+            XCTAssertEqual(after.materials[solid]?.alphaMode, .opaque)
+            XCTAssertEqual(after.materials[clear]?.alphaMode, .blend)
+            for id in [lantern, twin] {
+                let data = try XCTUnwrap(after.objects[id]?.kind.meshData), mesh = try XCTUnwrap(after.meshes[data.meshID])
+                XCTAssertEqual(data.materialSlots, [solid, clear, solid])
+                XCTAssertEqual(withExtendedLifetime(mesh) { Set(mesh.faces.map(\.materialSlot)) }, [0, 1], "One slot for each set.")
+                XCTAssertEqual(mesh.faceCount, round.faceCount)
+                XCTAssertEqual(mesh.vertexCount, round.vertexCount, "It stays in one piece.")
+                XCTAssertEqual(mesh.uvLayers.count, keeps ? round.uvLayers.count + 1 : 1)
+            }
+            XCTAssertEqual(after.objects[pane]?.kind.meshData?.materialSlots, [clear, clear])
+            XCTAssertNotEqual(after.objects[lantern]?.kind.meshData?.meshID, after.objects[twin]?.kind.meshData?.meshID)
+            for id in ids { XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id)), 0.03, scene.doc.objects[id]?.name ?? "") }
+
+            let again = try TextureSetMaker.combine(ids, settings: settings(512) { $0.keepsMaps = keeps }, in: after)
+            XCTAssertEqual(again.sets.map(\.materialID), [solid, clear])
+            XCTAssertEqual(try apply(again.command, after).materials.count, after.materials.count)
+        }
+    }
+
     // MARK: - Surface patterns
 
     private func patterned(_ pattern: ProceduralSurfacePattern, scale: Double = 0.6, color: SIMD4<Double> = [0.6, 0.45, 0.3, 1]) -> MaterialResource {

@@ -19,12 +19,13 @@ public enum TextureSetMaker {
         let found = try TextureSetLayout.parts(ids, in: snapshot, moves: true)
         try check(found, moves: true, splits: true, in: snapshot)
 
-        let groups = groups(found, images: snapshot.images), names = names(groups, settings.name, in: snapshot)
+        let all = try TextureSetLayout.pieces(found, settings: settings, in: snapshot, notes: &notes)
+        let cut = try groups(found, all, images: snapshot.images), groups = cut.map { $0.map(\.part) }, names = names(groups, settings.name, in: snapshot)
         var sets = [(settings: TextureSetSettings, pieces: [[SIMD2<Float>]], layout: TextureSetLayout.Arranged)]()
-        for (parts, name) in zip(groups, names) {
+        for (i, name) in names.enumerated() {
             var own = settings
             own.name = name
-            let pieces = try TextureSetLayout.pieces(parts, settings: own, in: snapshot, notes: &notes)
+            let parts = groups[i], pieces = cut[i].map(\.uv)
             sets.append((own, pieces, try TextureSetLayout.arrange(parts, pieces, settings: own, shares: own.sharesPlaces)))
             progress(0.2 * Double(sets.count) / Double(groups.count))
         }
@@ -50,6 +51,10 @@ public enum TextureSetMaker {
         }
         let cuts = sets.reduce(0) { $0 + $1.layout.cuts }
         if cuts > 0 { notes.append(seams(cuts)) }
+
+        var layouts = sets.map(\.layout)
+        try TextureSetLayout.join(&layouts, name: settings.name)
+        for i in sets.indices { sets[i].layout = layouts[i] }
 
         let library = SurfaceImages(snapshot.images)
         var drawn = [DrawnSet]()
@@ -292,7 +297,9 @@ public enum TextureSetMaker {
         for part in parts {
             // One material needs one slot. Fewer slots mean fewer draw calls in a game.
             var mesh = part.placed
-            let single = moves && part.slots != [0]
+            let single = moves && part.slots != [0] && part.piece == nil
+            // The first of several sets on one mesh changes it for all of them.
+            let leads = part.piece.map { $0.number == 0 } ?? true
             if single { mesh = try mesh.setFaceAttributes(faceIDs: withExtendedLifetime(mesh) { mesh.faces.map(\.id) }, materialSlot: 0).get().mesh }
             if moves, !settings.keepsMaps { for layer in mesh.uvLayers where layer.id != part.newLayer { mesh = try mesh.removingLayer(layer.id) } }
             // Baked color holds the painted point colors too. Colors left on the simple model would count twice.
@@ -301,7 +308,7 @@ public enum TextureSetMaker {
                 mesh = try mesh.replacingColorLayer(layer, colors: [SIMD4<Float>](repeating: .one, count: mesh.cornerCount))
                 notes.append("Painted point colors of the low-poly objects are part of the image now, so their points turned white.")
             }
-            if moves || painted {
+            if moves && leads || painted {
                 if part.isCopy, let first = part.ids.first {
                     copies.append(.makeMeshUnique(objectID: first, newMeshID: part.meshID, sharedWith: Array(part.ids.dropFirst())))
                 }
@@ -309,7 +316,8 @@ public enum TextureSetMaker {
             }
             for id in part.ids {
                 let count = snapshot.objects[id]?.kind.meshData?.materialSlots.count ?? 0
-                for slot in Set(part.slots).union(single ? Set(0..<max(1, count)) : []).sorted() {
+                let slots = part.piece.map { piece in Set([piece.number]).union(leads ? Set(min(piece.count, count)..<count) : []) }
+                for slot in (slots ?? Set(part.slots).union(single ? Set(0..<max(1, count)) : [])).sorted() {
                     assign.append(.assignMaterial(objectID: id, slotIndex: slot, materialID: material.id))
                 }
             }
@@ -420,12 +428,17 @@ struct SetTarget: @unchecked Sendable {
         self.part = part
         self.shape = shape
         self.detail = detail
-        let areas = try shape.areas(slot: nil, layer: part.newLayer, world: part.world)
+        // Other faces of the mesh can belong to another set.
+        var areas = (surface: 0.0, map: 0.0)
+        for slot in part.passes {
+            let some = try shape.areas(slot: slot, layer: part.newLayer, world: part.world)
+            areas = (areas.surface + some.surface, areas.map + some.map)
+        }
         guard areas.map > 0 else { throw PolyCoreError.invalidOperation("‘\(part.name)’ has no UV map. Unwrap it, or turn on packing.") }
         let spacing = (areas.surface / areas.map).squareRoot() / Double(size)
         self.spacing = spacing
         tangents = try shape.tangents(part.newLayer)
-        looks = own ? Dictionary(uniqueKeysWithValues: try shape.usedSlots.map { slot in
+        looks = own ? Dictionary(uniqueKeysWithValues: try (part.piece == nil ? shape.usedSlots : part.slots).map { slot in
             (slot, try SurfaceLook(part.materials[slot], slot: slot, shape: shape, layer: part.layer, world: part.world, spacing: spacing,
                                    library: library, images: images, purpose: "add it to the texture set"))
         }) : [:]
@@ -490,10 +503,10 @@ struct SetCanvas {
         try owner.withUnsafeMutableBufferPointer { owner in
             try glow.withUnsafeMutableBufferPointer { glow in
                 try counts.withUnsafeMutableBufferPointer { counts in
-                    for start in stride(from: 0, to: size, by: band) {
+                    for slot in target.part.passes { for start in stride(from: 0, to: size, by: band) {
                         try Task.checkCancellation()
                         let rows = start..<min(size, start + band)
-                        guard try sampler.read(slot: nil, size: size, rows: rows, masks: false, into: texels).covered > 0 else { continue }
+                        guard try sampler.read(slot: slot, size: size, rows: rows, masks: false, into: texels).covered > 0 else { continue }
                         // Every iteration writes only its own row.
                         nonisolated(unsafe) let owner = owner, glow = glow, counts = counts, texels = texels
                         DispatchQueue.concurrentPerform(iterations: rows.count) { row in
@@ -502,7 +515,7 @@ struct SetCanvas {
                             for x in 0..<size where texels[row * size + x].corner.0 != .max {
                                 if owner[y * size + x] == 0 { xs.append(x) } else if owner[y * size + x] != mark { tally.z += 1 }
                             }
-                            guard !xs.isEmpty else { counts[y] = tally; return }
+                            guard !xs.isEmpty else { counts[y] &+= tally; return }
                             var hits = [PGTraceHit]()
                             if let detail {
                                 hits = [PGTraceHit](repeating: PGTraceHit(), count: xs.count)
@@ -550,9 +563,9 @@ struct SetCanvas {
                                                ColorService.linearToUInt8(Float(n.z * 0.5 + 0.5)), 255)
                                 }
                             }
-                            counts[y] = tally
+                            counts[y] &+= tally
                         }
-                    }
+                    } }
                 }
             }
         }
