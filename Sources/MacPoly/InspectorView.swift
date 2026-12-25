@@ -193,6 +193,9 @@ public struct InspectorView: View {
                             objectHeaderSection(obj)
                             SharedEditingRow(editor: editorState)
                             materialSlotsSection(obj: obj, meshData: mData)
+                            if let id = mData.materialSlots.lazy.compactMap({ $0 }).first, let material = editorState.snapshot.materials[id] {
+                                AnimeLookSection(material: material, drawFigure: editorState.drawChosenFigure) { editorState.sharing.change(.updateMaterial(material: $0), in: editorState) }
+                            }
                         } else {
                             VStack(spacing: 8) {
                                 Image(systemName: "paintpalette")
