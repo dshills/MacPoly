@@ -68,10 +68,10 @@ def leaf(path, normal, width, shape=PLAIN, fold=.22, thick=.008, half=False, cur
                 q = []
                 for c in (a[i], a[i + 1], b[i + 1], b[i]):
                     if c not in q: q.append(c)
-                if len(q) > 2: m.face(q if flip else q[::-1], 0, True)
+                if len(q) > 2: m.face(q[::-1] if flip else q, 0, True)
     for end, flip in ((0, False),):
         q = [*face[end], *back[end][-2:0:-1]]
-        m.face(q, 0, True)
+        m.face(q[::-1], 0, True)
     return m
 
 
@@ -200,7 +200,7 @@ def torso():
     for y, w in CHEST_LEAF:
         flat = lambda x: chest_front(x, y) - emblem(x, y)
         rows.append([(-w, y, flat(-w) - .006), *((x, y, flat(x) + up) for x, up in ((-w * .97, .009), (-w * .5, .019), (0, .033), (w * .5, .019), (w * .97, .009))), (w, y, flat(w) - .006)])
-    m.grid(rows, flip=True)
+    m.grid(rows)
     return m
 
 
@@ -219,7 +219,7 @@ def strap():
         z = chest_front(x, y)
         n = unit((chest_front(x - .01, y) - chest_front(x + .01, y), chest_front(x, y - .01) - chest_front(x, y + .01), .02)); u = unit(cross(n, (-.228, -.255, 0)))
         rows.append([add((x, y, z), add(mul(u, a), mul(n, b))) for a, b in ((-.021, -.010), (-.018, .007), (.018, .007), (.021, -.010))])
-    m.grid(rows)
+    m.grid(rows, flip=True)
     p = box(.082, .088, .048, .014, 1); m.join(p, (-.128, .325, .098), (-4, -50, 0))
     m.join(box(.090, .040, .056, .012, 1), (-.129, .383, .099), (-4, -50, 0))
     return m
@@ -264,7 +264,8 @@ def glove(side):
     path = [between(l, h, t) for t in (.36, .30, .34, .60, .90)]
     m.join(tube(path[1:], [.076, .079, .060, .046], 16, caps=False), kind="bronze")
     inner = tube([between(l, h, .42), between(l, h, .30)], [.052, .076], 16, caps=False)
-    m.join(inner.set())
+    inner = inner.set(); inner.faces = [q[::-1] for q in inner.faces]  # seen from inside
+    m.join(inner)
     # the hand, in its own frame: Y toward the knuckles, X toward its back, Z along the bar
     def out(p): return hand_point(side, p)
     f = Mesh("glove")
@@ -276,7 +277,7 @@ def glove(side):
     base = len(m.points)
     m.join(f, scale=1.16)
     m.points[base:] = [out(p) for p in m.points[base:]]
-    if k < 0: m.faces = [q[::-1] if min(q) >= base else q for q in m.faces]
+    if k > 0: m.faces = [q[::-1] if min(q) >= base else q for q in m.faces]
     return m
 
 
@@ -314,8 +315,8 @@ def boot(side):
     rows = []
     for z, w, top in ((-.082, .036, .052), (-.066, .054, .078), (-.020, .062, .098), (.040, .067, .098), (.070, .073, .099), (.092, .078, .100), (.138, .071, .086), (.170, .042, .054)):
         rows.append([(x + k * .016 * smoothstep(-.02, .16, z) + w * cos(a) * (1 if sin(a) < .3 else .96), .018 + (top - .018) * max(0, sin(a)) ** .8, z) for a in (pi * i / 9 for i in range(10))])
-    ids = m.grid(rows, flip=True)
-    m.face(ids[0], 0, True); m.face(ids[-1][::-1], 0, True)
+    ids = m.grid(rows)
+    m.face(ids[0][::-1], 0, True); m.face(ids[-1], 0, True)
     m.now = ("sole", 0.0, 0.0)
     edge = [(-.092, .034), (-.074, .058), (-.020, .068), (.040, .073), (.070, .080), (.094, .085), (.144, .077), (.178, .046)]
     loop = [(k * .016 * smoothstep(-.02, .16, z) + w, z) for z, w in edge] + [(k * .016 * smoothstep(-.02, .16, z) - w, z) for z, w in edge[::-1]]
@@ -338,8 +339,8 @@ def cloak():
     m = Mesh("lining")
     reach = lambda t: lerp(92, 62, smoothstep(.05, .5, t))
     rows = [[drape(lerp(-reach(t), reach(t), i / 10), t) for i in range(11)] for t in (.02, .16, .34, .56, .78, .92)]
-    m.grid(rows, flip=True)
-    m.grid([[add(p, mul(unit((p[0], 0, p[2])), -.008)) for p in row] for row in rows], flip=False)
+    m.grid(rows)
+    m.grid([[add(p, mul(unit((p[0], 0, p[2])), -.008)) for p in row] for row in rows], flip=True)
     rng = random.Random(5)
     # three sizes: great leaves at the hem, middle ones above, small ones under the collar
     for row, (t, n, long, wide) in enumerate(((.67, 5, .42, .236), (.44, 6, .31, .168), (.27, 6, .24, .128), (.12, 6, .22, .112))):
@@ -373,9 +374,9 @@ def sword():
     rows = []
     for z, w, t in ((.060, .045, .012), (.150, .042, .012), (.280, .056, .010), (.370, .052, .009), (.440, .029, .007)):
         rows.append([(0, w, z), (t * .75, w * .62, z), (t, 0, z), (t * .75, -w * .62, z), (0, -w, z), (-t * .75, -w * .62, z), (-t, 0, z), (-t * .75, w * .62, z)])
-    ids = m.grid(rows, True, smooth=False)
-    tip = m.point((0, 0, .500))
-    for i in range(8): m.face((ids[-1][i], ids[-1][(i + 1) % 8], tip))
+    ids = m.grid(rows, True, smooth=False, flip=True)
+    tip = m.point((0, 0, .500)); m.face(ids[0])  # closed under the guard
+    for i in range(8): m.face((ids[-1][(i + 1) % 8], ids[-1][i], tip))
     m.join(tube([(0, -.092, .078), (0, -.066, .062), (0, 0, .054), (0, .066, .062), (0, .092, .078)], [.012, .016, .019, .016, .012], 8), kind="gold")
     m.join(tube([(0, 0, -.062), (0, 0, -.03), (0, 0, 0), (0, 0, .03), (0, 0, .055)], [.0135, .016, .0175, .016, .015], 8), kind="leather")
     m.join(sphere(.026, 10, 6), (0, 0, -.076), kind="gold")
@@ -702,7 +703,7 @@ TINT = {"leaf crest": ((.33, .60, .10), (.63, .86, .19), (.76, .90, .34)), "leaf
         "leaf middle": ((.13, .27, .08), (.28, .45, .13), (.51, .67, .24)), "leaf small": ((.10, .22, .08), (.22, .38, .12), (.44, .60, .23)), "leaf collar": ((.20, .38, .09), (.43, .63, .16), (.69, .84, .32)), "leaf skirt": ((.20, .31, .08), (.40, .51, .14), (.66, .74, .28))}
 #        dark hollow          main tone           worn edge          gloss (rough), metal
 STUFF = {"bronze": ((.27, .145, .10), (.63, .385, .205), (1.0, .80, .48), .46, .62), "gold": ((.40, .22, .09), (.86, .58, .22), (1.0, .90, .58), .36, .66),
-         "chest": ((.36, .19, .08), (.82, .54, .21), (1.0, .88, .54), .38, .66), "steel": ((.35, .425, .48), (.485, .56, .615), (.93, .98, 1.0), .66, 0), "leather": ((.13, .075, .052), (.36, .215, .13), (.60, .41, .26), .62, 0), "glove": ((.15, .085, .055), (.40, .245, .145), (.70, .50, .32), .64, 0),
+         "chest": ((.36, .19, .08), (.82, .54, .21), (1.0, .88, .54), .38, .66), "steel": ((.27, .325, .37), (.375, .44, .49), (.86, .92, .95), .60, 0), "leather": ((.13, .075, .052), (.36, .215, .13), (.60, .41, .26), .62, 0), "glove": ((.12, .068, .045), (.27, .165, .105), (.40, .26, .165), .64, 0),
          "sole": ((.07, .045, .035), (.19, .12, .085), (.44, .31, .21), .74, 0), "cloth": ((.075, .085, .055), (.20, .215, .135), (.36, .38, .25), .92, 0), "lining": ((.045, .075, .035), (.115, .175, .075), (.22, .31, .13), .92, 0),
          "wood": ((.20, .11, .065), (.53, .345, .195), (.84, .64, .42), .68, 0), "stem": ((.24, .26, .08), (.50, .56, .16), (.80, .86, .36), .60, 0), "dark": ((.010, .008, .008), (.026, .018, .016), (.05, .035, .03), .9, 0), "eye": ((1, 1, 1),) * 3 + (.4, 0)}
 

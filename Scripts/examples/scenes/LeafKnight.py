@@ -198,7 +198,7 @@ def cushion(m, x0, x1, y, front, deep, hang, seed):
             m.now = mix((.016, .034, .007), (.150, .225, .030), tip ** 1.3); row.append(m.point(gate_place(x, y + up + .010 * soft * end, z + .010 * soft * end)))
         rows.append(row)
     for a, b in zip(rows, rows[1:]):
-        for i in range(8): m.face((b[i], b[i + 1], a[i + 1]), 0, True); m.face((b[i], a[i + 1], a[i]), 0, True)
+        for i in range(8): m.face((a[i + 1], b[i + 1], b[i]), 0, True); m.face((a[i], a[i + 1], b[i]), 0, True)
 
 
 def moss():
