@@ -22,8 +22,14 @@ struct OutfitSection: View {
         let scene = editor.snapshot
         if object.garment != nil { return scene.wearer(ofGarment: object.id) }
         guard object.hair == nil, let rig = object.kind.meshData?.skinBinding?.skeletonID, scene.wearer(following: rig) == object.id,
-              let bones = scene.skeletons[rig], (try? HumanBones(bones)) != nil else { return nil }
+              let bones = scene.skeletons[rig], (try? HumanBones.found(in: bones)) != nil else { return nil }
         return object.id
+    }
+
+    /// Why a figure that is almost a person gets no clothes.
+    private var problem: String? {
+        guard object.garment == nil, object.hair == nil, let rig = object.kind.meshData?.skinBinding?.skeletonID, editor.snapshot.wearer(following: rig) == object.id else { return nil }
+        return editor.snapshot.skeletons[rig].flatMap(HumanBones.problem)
     }
 
     /// Takes too long to follow a slider. A detailed figure counts as slow until a fitting was quick on this Mac.
@@ -62,6 +68,8 @@ struct OutfitSection: View {
                 .disabled(object.locked || isBusy)
                 .overlay { if isBusy { ProgressView().controlSize(.small) } }
             }
+        } else if let problem {
+            StudioSection("Outfit", systemImage: "tshirt", identifier: "macpoly.inspector.outfit") { StudioHint(problem) }
         }
     }
 
@@ -249,7 +257,7 @@ enum OutfitDrag {
 
     /// The person under the pointer, also when that is their hair or clothes.
     static func wearer(_ id: ObjectID?, in scene: DocumentSnapshot) -> ObjectID? {
-        guard let id, let rig = scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID, let bones = scene.skeletons[rig], (try? HumanBones(bones)) != nil else { return nil }
+        guard let id, let rig = scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID, let bones = scene.skeletons[rig], (try? HumanBones.found(in: bones)) != nil else { return nil }
         return scene.wearer(following: rig)
     }
 
@@ -269,7 +277,7 @@ enum OutfitSample {
         try run(start.characterCommand(CharacterBody(.hero), name: "Model", objectID: id, turn: alone ? -25 : -20, moves: .init(moves: [])).command)
         try run(scene.dressCommand(pieces, on: id).command)
         // Arms hang down, so that the clothes fill the tile.
-        if let binding = scene.objects[id]?.kind.meshData?.skinBinding, let rig = scene.skeletons[binding.skeletonID], let bones = try? HumanBones(rig) {
+        if let binding = scene.objects[id]?.kind.meshData?.skinBinding, let rig = scene.skeletons[binding.skeletonID], let bones = try? HumanBones.found(in: rig) {
             for (side, turn) in [(bones.left, -1.25), (bones.right, 1.25)] {
                 guard let arm = rig.joints.first(where: { $0.id == side.upperArm }) else { continue }
                 var place = arm.restLocalTransform

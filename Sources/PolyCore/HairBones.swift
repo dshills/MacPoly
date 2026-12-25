@@ -10,7 +10,7 @@ extension DocumentSnapshot {
     /// Gives the armature the bones of this hair and takes away those that only the hair before it had, with their keys.
     /// Bones of the same name stay the same ones. A second piece of drawn hair on a figure follows the head instead, because its bones would have the names of the first.
     func layingHairBones(for style: HairStyle, instead old: HairStyle?, hair: ObjectID, on rig: SkeletonResource, place: simd_double4x4, lying skull: HairHead? = nil) throws -> (scene: DocumentSnapshot, chains: [HairSwing.Chain]) {
-        let body = try HumanBones(rig)
+        let body = try HumanBones.found(in: rig)
         func names(_ style: HairStyle) -> Set<String> { Set(HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig).flatMap { $0.bones.map(\.name) }) }
         /// The bones that a piece of hair has now, which are those of its layers that its skin follows.
         func bones(of id: ObjectID, _ style: HairStyle?) -> Set<JointID> {

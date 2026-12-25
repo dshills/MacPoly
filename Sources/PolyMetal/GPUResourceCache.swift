@@ -909,7 +909,7 @@ public final class GPUResourceCache: @unchecked Sendable {
            let tex = hdriTexture(for: img) {
             return tex
         }
-        return proceduralHDRITexture(preset: environment.preset)
+        return proceduralHDRITexture(preset: environment.preset, softAurora: environment.softAurora)
     }
 
     /// Paints and caches a calculated sky. Which light follows it makes no difference to the picture.
@@ -975,9 +975,9 @@ public final class GPUResourceCache: @unchecked Sendable {
     }
 
     /// Generates and caches a procedural equirectangular HDRI dome (`256×128`, `.rgba16Float`) keyed by `preset.rawValue`.
-    public func proceduralHDRITexture(preset: EnvironmentPreset) -> any MTLTexture {
+    public func proceduralHDRITexture(preset: EnvironmentPreset, softAurora: Bool = false) -> any MTLTexture {
         let effectivePreset: EnvironmentPreset = (preset == .transparent) ? .studio : preset
-        let cacheKey = effectivePreset.rawValue
+        let cacheKey = effectivePreset.rawValue + (softAurora && effectivePreset == .auroraNight ? ".soft" : "")
         let cached: TextureBox? = lock.withLock { s in
             if var entry = s.hdriCache[cacheKey] {
                 s.accessClock &+= 1
@@ -996,7 +996,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         let isHighResDome = (effectivePreset == .auroraNight || effectivePreset == .cosmicNebula || effectivePreset == .marsDustSky || effectivePreset == .emeraldForest || effectivePreset == .alpineDawn || effectivePreset == .imperialTwilight || effectivePreset == .tropicalLagoon || effectivePreset == .cyberRainStorm || effectivePreset == .andeanCloudSea || effectivePreset == .goldenSaharaDunes || effectivePreset == .bioluminescentTwilight || effectivePreset == .sunlitCoralAtoll || effectivePreset == .snowyMountainPeak || effectivePreset == .enchantedBiolumForest)
         let hdriW = isHighResDome ? 1024 : 256
         let hdriH = isHighResDome ? 512 : 128
-        let buffer = HDRILoader.generateProceduralHDRI(preset: effectivePreset, width: hdriW, height: hdriH)
+        let buffer = HDRILoader.generateProceduralHDRI(preset: effectivePreset, width: hdriW, height: hdriH, softAurora: softAurora)
         guard let tex = makeHDRITexture(from: buffer, label: "MacPoly.HDRI.Preset.\(effectivePreset.rawValue)") else {
             return fallbackHDRITexture
         }

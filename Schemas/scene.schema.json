@@ -2941,6 +2941,11 @@
           "type": "number",
           "default": 0.0
         },
+        "softAurora": {
+          "description": "Gentle northern lights, about a tenth as bright. Left out for the bright ones of older projects. Seen gentle ones need soft-aurora.v1.",
+          "type": "boolean",
+          "default": false
+        },
         "atmosphere": {
           "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",
           "type": "object",

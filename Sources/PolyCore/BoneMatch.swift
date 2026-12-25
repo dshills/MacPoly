@@ -94,11 +94,51 @@ public struct BodyParts: Sendable, Equatable {
         }
     }
 
+    /// The parts that clothes and hair need and that no bone was found for.
+    fileprivate var missing: [BodyPart] { HumanBones.needed.filter { bones[$0] == nil } }
+
     /// `HumanBones` finds parts by name only, so it is given a copy that carries the names it knows. IDs stay.
     public func human(_ rig: SkeletonResource) -> HumanBones? {
         var copy = rig
         for i in copy.joints.indices { copy.joints[i].name = part(of: copy.joints[i].id)?.plainName ?? "Other \(i)" }
         return try? HumanBones(copy)
+    }
+}
+
+public extension HumanBones {
+    /// The bones of a person for clothes and hair. Names decide, and where they say nothing, such as “leg_joint_L_1”, the shape of the skeleton does.
+    static func found(in rig: SkeletonResource) throws -> HumanBones {
+        if let named = try? HumanBones(rig) { return named }
+        let parts = BodyParts(rig)
+        if let person = parts.human(rig), person.isErect { return person }
+        throw PolyCoreError.invalidOperation(whyNot(rig, parts))
+    }
+
+    /// What keeps clothes and hair from a skeleton that is almost one of a person. Nil for a person, and for anything that is far from one.
+    static func problem(of rig: SkeletonResource) -> String? {
+        if (try? HumanBones(rig)) != nil { return nil }
+        let parts = BodyParts(rig)
+        // One that has all parts and does not stand is an animal.
+        if parts.human(rig) != nil { return nil }
+        return parts.missing.count <= needed.count / 2 ? whyNot(rig, parts) : nil
+    }
+
+    fileprivate static let needed: [BodyPart] = [.hips, .chest, .head] + BodyPart.leftArm + BodyPart.rightArm + BodyPart.leftLeg + BodyPart.rightLeg
+
+    /// The head is over the hips and not in front of them, as on an animal.
+    private var isErect: Bool {
+        let rest = skeleton.restWorldMatrices()
+        guard let top = rest[head]?.transformPoint(.zero), let base = rest[hips]?.transformPoint(.zero), let way = (top - base).normalized() else { return false }
+        return simd_dot(way, up) > 0.7
+    }
+
+    private static func whyNot(_ rig: SkeletonResource, _ parts: BodyParts) -> String {
+        let missing = parts.missing
+        guard !missing.isEmpty else { return "Clothes and hair fit a person who stands upright, and “\(rig.name)” does not. If it is a person, stand it up at rest first." }
+        let shown = missing.prefix(missing.count > 3 ? 2 : 3).map { "the \($0.title.lowercased())" }, more = missing.count - shown.count
+        let list = more > 0 ? "\(shown.joined(separator: ", ")) and \(more) more" : shown.count > 1 ? "\(shown.dropLast().joined(separator: ", ")) and \(shown.last!)" : shown[0]
+        let names = missing.prefix(2).map { "“\($0.plainName)”" }.joined(separator: " and ")
+        return "Clothes and hair fit a person with a head, two arms and two legs. In “\(rig.name)”, MacPoly does not know the bones for \(list). If they are there, name them as Add Human Rig does, such as \(names)."
     }
 }
 

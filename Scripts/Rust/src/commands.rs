@@ -1563,6 +1563,7 @@ impl Fields for RigGetFields<'_> {
 pub struct RigGetResult {
     pub name: String,
     pub bones: Vec<Json>,
+    pub groups: Vec<Json>,
     pub poses: Vec<Json>,
     pub ik: Vec<Json>,
     pub shapes: Vec<Json>,
@@ -1573,6 +1574,7 @@ impl FromJson for RigGetResult {
         Some(RigGetResult {
             name: needed(json, "name")?,
             bones: needed(json, "bones")?,
+            groups: needed(json, "groups")?,
             poses: needed(json, "poses")?,
             ik: needed(json, "ik")?,
             shapes: needed(json, "shapes")?,
@@ -1716,6 +1718,46 @@ impl FromJson for RigMirrorBoneResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(RigMirrorBoneResult {
             bones: needed(json, "bones")?,
+        })
+    }
+}
+
+/// The fields of rig.group.
+#[derive(Clone, Copy, Default)]
+pub struct RigGroupFields<'a> {
+    pub skeleton_id: &'a str,
+    /// add, update, remove, ready, colors, showAll
+    pub operation: Option<&'a str>,
+    pub group_id: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub bones: Option<&'a [&'a str]>,
+    /// blue, teal, violet, yellow, red, gray, none
+    pub group_color: Option<&'a str>,
+    pub visible: Option<bool>,
+}
+
+impl Fields for RigGroupFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("operation", &self.operation);
+        out.optional("groupID", &self.group_id);
+        out.optional("name", &self.name);
+        out.optional("bones", &self.bones);
+        out.optional("groupColor", &self.group_color);
+        out.optional("visible", &self.visible);
+    }
+}
+
+/// What rig.group returns.
+#[derive(Clone, Debug)]
+pub struct RigGroupResult {
+    pub groups: Vec<Json>,
+}
+
+impl FromJson for RigGroupResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigGroupResult {
+            groups: needed(json, "groups")?,
         })
     }
 }
@@ -3476,7 +3518,7 @@ impl Scene {
         self.command("object.detachFromBone", &fields)
     }
 
-    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    /// Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
     pub fn rig_get(&self, fields: RigGetFields) -> Result<RigGetResult> {
         self.command("rig.get", &fields)
     }
@@ -3509,6 +3551,11 @@ impl Scene {
     /// Copies a bone and those below it to the other side.
     pub fn rig_mirror_bone(&self, fields: RigMirrorBoneFields) -> Result<RigMirrorBoneResult> {
         self.command("rig.mirrorBone", &fields)
+    }
+
+    /// Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+    pub fn rig_group(&self, fields: RigGroupFields) -> Result<RigGroupResult> {
+        self.command("rig.group", &fields)
     }
 
     /// Deletes a saved pose.

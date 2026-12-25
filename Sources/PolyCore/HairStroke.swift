@@ -84,7 +84,7 @@ public extension DocumentSnapshot {
     func hairCanvas(of wearer: ObjectID, bone: (JointID) -> simd_double4x4?) throws -> (head: HairHead, world: simd_double4x4) {
         let head = try hairHead(of: wearer)
         guard let id = objects[wearer]?.kind.meshData?.skinBinding?.skeletonID, let rig = skeletons[id] else { throw PolyCoreError.invalidOperation("Choose a character to draw hair on.") }
-        let top = try HumanBones(rig).head
+        let top = try HumanBones.found(in: rig).head
         guard let joint = rig.joints.first(where: { $0.id == top }), let now = bone(top) else { throw PolyCoreError.invalidOperation("The head of this character is not shown.") }
         return (head, now * joint.inverseBindMatrix * matrix(of: wearer, asSeenBy: rig) * head.place)
     }

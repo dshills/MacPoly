@@ -80,6 +80,7 @@ extension PackageCodec {
             "northDegrees": .double(sky.northDegrees), "haze": .double(sky.haze),
             "sunLightID": sky.sunLightID.map { .string($0.uuidString) } ?? .null
         ]
+        if sky.starryNight { value["starryNight"] = .bool(true) }
         switch sky.placement {
         case .angles(let elevation, let azimuth):
             value["elevation"] = .double(elevation)
@@ -114,7 +115,12 @@ extension PackageCodec {
             guard let uuid = raw.stringValue.flatMap(UUID.init(uuidString:)) else { throw fail("Invalid sun light.") }
             sun = ObjectID(rawValue: uuid)
         }
-        let sky = SunSky(placement: placement, northDegrees: north, haze: haze, sunLightID: sun)
+        var starry = false
+        if let raw = value["starryNight"], !raw.isNull {
+            guard let on = raw.boolValue else { throw fail("Invalid starry night.") }
+            starry = on
+        }
+        let sky = SunSky(placement: placement, northDegrees: north, haze: haze, sunLightID: sun, starryNight: starry)
         do { try sky.validate() } catch { throw fail(error.localizedDescription) }
         return sky
     }

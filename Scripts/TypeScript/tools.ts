@@ -2038,6 +2038,8 @@ export interface SkyEditTool {
   readonly longitude?: number;
   /** Turns north clockwise from -Z, in degrees. East is +X at 0. */
   readonly north?: number;
+  /** Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees. */
+  readonly stars?: boolean;
   /** Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. */
   readonly sunLight?: string | null;
   /** Time on clocks there, as HH:MM from 00:00 to 23:59. */
@@ -3394,6 +3396,8 @@ export interface EnvironmentSetTool {
   readonly hdriVisibleInBackground?: boolean;
   /** Environment lighting preset. */
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
+  /** Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
+  readonly softAurora?: boolean;
 }
 
 export interface ClipActionTool {

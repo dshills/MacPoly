@@ -1011,12 +1011,13 @@ type RigGetFields struct {
 type RigGetResult struct {
 	Name   string           `json:"name"`
 	Bones  []map[string]any `json:"bones"`
+	Groups []map[string]any `json:"groups"`
 	Poses  []map[string]any `json:"poses"`
 	Ik     []map[string]any `json:"ik"`
 	Shapes []map[string]any `json:"shapes"`
 }
 
-// RigGet: Lists the bones, saved poses, IK chains and driven shapes of an armature.
+// RigGet: Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
 func (s *Scene) RigGet(fields RigGetFields) (RigGetResult, error) {
 	var result RigGetResult
 	err := s.Command("rig.get", fields, &result)
@@ -1114,6 +1115,29 @@ type RigMirrorBoneResult struct {
 func (s *Scene) RigMirrorBone(fields RigMirrorBoneFields) (RigMirrorBoneResult, error) {
 	var result RigMirrorBoneResult
 	err := s.Command("rig.mirrorBone", fields, &result)
+	return result, err
+}
+
+// RigGroupFields are the fields of rig.group.
+type RigGroupFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Operation  *string  `json:"operation,omitempty"` // add, update, remove, ready, colors, showAll
+	GroupID    *string  `json:"groupID,omitempty"`
+	Name       *string  `json:"name,omitempty"`
+	Bones      []string `json:"bones,omitempty"`
+	GroupColor *string  `json:"groupColor,omitempty"` // blue, teal, violet, yellow, red, gray, none
+	Visible    *bool    `json:"visible,omitempty"`
+}
+
+// RigGroupResult is what rig.group returns.
+type RigGroupResult struct {
+	Groups []map[string]any `json:"groups"`
+}
+
+// RigGroup: Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+func (s *Scene) RigGroup(fields RigGroupFields) (RigGroupResult, error) {
+	var result RigGroupResult
+	err := s.Command("rig.group", fields, &result)
 	return result, err
 }
 

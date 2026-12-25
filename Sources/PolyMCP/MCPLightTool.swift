@@ -46,6 +46,7 @@ extension MCPToolRegistry {
                     "time": S.string("Time on clocks there, as HH:MM from 00:00 to 23:59."),
                     "north": S.number("Turns north clockwise from -Z, in degrees. East is +X at 0."),
                     "haze": S.number("0 is mountain air, 1 a milky summer day. The default is 0.25."),
+                    "stars": S.boolean("Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees."),
                     "sunLight": optional("string", "Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.")
                 ], required: ["action"]))
         ]
@@ -76,7 +77,7 @@ extension MCPToolRegistry {
         guard !byAngle || !byMoment else { throw fail("Set the sun by elevation and azimuth, or by place, date and time, not both.") }
         if byAngle {
             let now = sky.sunAngles
-            sky.placement = .angles(elevation: try number("elevation") ?? now.elevation, azimuth: try number("azimuth") ?? now.azimuth)
+            sky.move(to: .angles(elevation: try number("elevation") ?? now.elevation, azimuth: try number("azimuth") ?? now.azimuth))
         }
         if byMoment {
             var moment: SunMoment
@@ -100,10 +101,15 @@ extension MCPToolRegistry {
                 }
                 moment.hour = Double(hour) + Double(minute) / 60
             }
-            sky.placement = .moment(moment)
+            sky.move(to: .moment(moment))
         }
         if let value = try number("north") { sky.northDegrees = value }
         if let value = try number("haze") { sky.haze = value }
+        if let raw = args["stars"] {
+            guard let on = raw.boolValue else { throw fail("Give 'stars' as true or false.") }
+            guard !on || sky.isNight else { throw fail("Stars need a night. Put the sun below -4 degrees.") }
+            sky.starryNight = on
+        }
         if args["sunLight"] == .null { sky.sunLightID = nil } else if let raw = args["sunLight"] {
             guard let name = raw.stringValue else { throw fail("Give 'sunLight' as the name of a sun light.") }
             sky.sunLightID = try resolveObject(name, in: snapshot).id
@@ -120,9 +126,10 @@ extension MCPToolRegistry {
         let sun = sky.sunAngles
         var value: [String: JSONValue] = [
             "sky": .string("sun and sky"), "elevation": .double(sun.elevation), "azimuth": .double(sun.azimuth), "north": .double(sky.northDegrees),
-            "haze": .double(sky.haze), "sunIsUp": .bool(sun.elevation > -0.8), "directionToSun": .from(sky.directionToSun),
+            "haze": .double(sky.haze), "sunIsUp": .bool(sun.elevation > -0.8), "stars": .bool(sky.starryNight), "directionToSun": .from(sky.directionToSun),
             "sunLight": sky.sunLightID.flatMap { snapshot.objects[$0]?.name }.map { .string($0) } ?? .null
         ]
+        if sky.starryNight { value["directionToMoon"] = .from(sky.directionToMoon) }
         if case .moment(let m) = sky.placement {
             let minutes = Int((m.hour * 60).rounded(.down))
             value["latitude"] = .double(m.latitude); value["longitude"] = .double(m.longitude); value["utcOffset"] = .double(m.utcOffsetHours)

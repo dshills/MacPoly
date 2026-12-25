@@ -1522,7 +1522,7 @@ public enum PackageCodec {
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess", "atmosphere", "sunSky"
+        "postProcess", "atmosphere", "sunSky", "softAurora"
     ]
 
     public static func encodeScene(
@@ -1761,6 +1761,7 @@ public enum PackageCodec {
             envObj["atmosphere"] = encodeHaze(snapshot.environment.atmosphere)
         }
         if let sky = snapshot.environment.sunSky { envObj["sunSky"] = encodeSunSky(sky) }
+        if snapshot.environment.softAurora { envObj["softAurora"] = .bool(true) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -2508,6 +2509,13 @@ public enum PackageCodec {
         if !captureUnknownKeys(from: envObj, knownKeys: environmentKnownKeys, prefix: "scene.environment:", into: &unknownOptionalJSON, limits: limits) {
             lossless = false
         }
+        var softAurora = false
+        if let stored = envObj["softAurora"], !stored.isNull {
+            guard let value = stored.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment.softAurora'.")
+            }
+            softAurora = value
+        }
         let environment = EnvironmentSettings(
             preset: preset,
             backgroundColor: bgColor,
@@ -2520,7 +2528,8 @@ public enum PackageCodec {
             hdriVisibleInBackground: hdriVisibleInBackground,
             postProcess: postProcess,
             atmosphere: try decodeHaze(envObj["atmosphere"], member: member),
-            sunSky: try decodeSunSky(envObj["sunSky"], member: member)
+            sunSky: try decodeSunSky(envObj["sunSky"], member: member),
+            softAurora: softAurora
         )
 
         // Resources index
