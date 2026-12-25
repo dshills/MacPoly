@@ -1295,6 +1295,23 @@ mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_wei
 
 typedef struct {
     const char *skeleton_id;
+    mp_texts bones;
+    mp_integer count; /* optional */
+} mp_rig_reduce_bones_fields;
+typedef struct {
+    long before;
+    long after;
+    long points;
+    const mp_json *removed;
+    const mp_json *shift; /* optional */
+    mp_texts notes;
+    const char *summary;
+} mp_rig_reduce_bones_result;
+/* Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused. */
+mp_rig_reduce_bones_result mp_cmd_rig_reduce_bones(mp_scene *scene, mp_rig_reduce_bones_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
     const char *bone_id;
     const char *parent_bone_id; /* optional */
 } mp_rig_parent_bone_fields;

@@ -2063,6 +2063,27 @@ impl Fields for RigSetWeightsTool<'_> {
     }
 }
 
+/// The settings of `Tools::rig_reduce_bones`.
+#[derive(Clone, Copy, Default)]
+pub struct RigReduceBonesTool<'a> {
+    /// Armature name or UUID.
+    pub skeleton: &'a str,
+    /// MacPoly picks the bones that show the least until each group is small enough.
+    pub limits: Option<&'a Json>,
+    /// Only say what would happen. Default false.
+    pub preview: Option<bool>,
+    /// Exactly these bones go.
+    pub remove: Option<&'a [&'a str]>,
+}
+impl Fields for RigReduceBonesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeleton", &self.skeleton);
+        out.optional("limits", &self.limits);
+        out.optional("preview", &self.preview);
+        out.optional("remove", &self.remove);
+    }
+}
+
 /// The settings of `Tools::character_add`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterAddTool<'a> {
@@ -13302,6 +13323,11 @@ impl Tools<'_> {
     /// Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
     pub fn rig_set_weights(&self, settings: RigSetWeightsTool) -> Result<ToolReply> {
         self.0.tool("rig_set_weights", &settings)
+    }
+
+    /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+    pub fn rig_reduce_bones(&self, settings: RigReduceBonesTool) -> Result<ToolReply> {
+        self.0.tool("rig_reduce_bones", &settings)
     }
 
     /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.

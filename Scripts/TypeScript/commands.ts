@@ -692,6 +692,24 @@ export interface RigSetWeightsResult {
   changed: number;
 }
 
+/** The fields of rig.reduceBones. */
+export interface RigReduceBonesFields {
+  skeletonID: string;
+  bones: readonly string[];
+  count?: number;
+}
+
+/** What rig.reduceBones returns. */
+export interface RigReduceBonesResult {
+  before: number;
+  after: number;
+  points: number;
+  removed: Json[];
+  shift?: Json;
+  notes: string[];
+  summary: string;
+}
+
 /** The fields of rig.parentBone. */
 export interface RigParentBoneFields {
   skeletonID: string;
@@ -2115,6 +2133,11 @@ export class Commands extends Session {
   /** Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
   async rigSetWeights(fields: RigSetWeightsFields): Promise<RigSetWeightsResult> {
     return (await this.command("rig.setWeights", fields)) as unknown as RigSetWeightsResult;
+  }
+
+  /** Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused. */
+  async rigReduceBones(fields: RigReduceBonesFields): Promise<RigReduceBonesResult> {
+    return (await this.command("rig.reduceBones", fields)) as unknown as RigReduceBonesResult;
   }
 
   /** Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */

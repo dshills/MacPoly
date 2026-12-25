@@ -1522,6 +1522,22 @@ static inline mp_tool_reply mp_tool_rig_set_weights(mp_scene *scene, mp_tool_rig
 }
 
 typedef struct {
+    const char *skeleton; /* Required. Armature name or UUID. */
+    const char *limits; /* JSON. MacPoly picks the bones that show the least until each group is small enough. */
+    mp_flag preview; /* Only say what would happen. Default false. */
+    mp_texts remove; /* Exactly these bones go. */
+} mp_tool_rig_reduce_bones_settings;
+/* Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones. */
+static inline mp_tool_reply mp_tool_rig_reduce_bones(mp_scene *scene, mp_tool_rig_reduce_bones_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_json(&w, "limits", settings.limits);
+    mp_set_flag(&w, "preview", settings.preview);
+    mp_set_texts(&w, "remove", settings.remove);
+    return mp_tool(scene, "rig_reduce_bones", mp_end(&w));
+}
+
+typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
     mp_flag blinks; /* Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
