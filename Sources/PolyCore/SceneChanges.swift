@@ -82,6 +82,7 @@ public struct SceneChanges: Sendable {
             lines.append("Changed the animation")
         }
         if old.renderSettings != new.renderSettings { lines.append("Changed the picture settings") }
+        if old.compositeGraph != new.compositeGraph { lines.append(new.compositeGraph == nil ? "Removed the compositing" : "Changed the compositing") }
         if lines.isEmpty, !changes.properties.isEmpty { lines.append("Changed the project") }
         return lines
     }

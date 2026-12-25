@@ -101,7 +101,7 @@ extension MCPToolRegistry {
         if action == "inspect" {
             return .json(particleReport(targets.isEmpty ? snapshot.objectOrder.filter { snapshot.objects[$0]?.particles != nil } : targets, in: snapshot))
         }
-        let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }, (frames, fps) = snapshot.effectFrames
+        let clip = snapshot.shownClip, (frames, fps) = snapshot.effectFrames
         if action == "add" {
             guard !input.has("objects") else { throw EffectArguments.fail("add makes a new object. Use apply for objects that exist.") }
             guard let starter = try input.choice("starter", ParticleStarter.self) else { throw EffectArguments.fail("Give the 'starter' to add.", code: "MISSING_PARAM") }
@@ -166,8 +166,11 @@ extension MCPToolRegistry {
     }
 
     private func particleReport(_ ids: [ObjectID], in snapshot: DocumentSnapshot) -> JSONValue {
-        .object(["revision": .int(Int64(snapshot.revision)), "objects": .array(ids.map { id in
+        let shown = snapshot.shownFrames
+        return .object(["revision": .int(Int64(snapshot.revision)),
+                        "timeline": .object(["startFrame": .int(Int64(shown.lowerBound)), "endFrame": .int(Int64(shown.upperBound))]), "objects": .array(ids.map { id in
             var entry: [String: JSONValue] = ["name": .string(snapshot.objects[id]?.name ?? ""), "objectID": .string(id.uuidString), "particles": .null]
+            entry["note"] = snapshot.timelineNote(particles: id).map { .string($0) }
             guard let p = snapshot.objects[id]?.particles else { return .object(entry) }
             var look: [String: JSONValue]
             switch p.look {

@@ -222,38 +222,44 @@ public struct StudioRootView: View {
 
     private var renderStudio: some View {
         HStack(spacing: 0) {
-            ViewportContainerView(editorState: editorState, chrome: chrome)
-                .overlay(alignment: .bottomLeading) {
-                    HStack(spacing: 10) {
-                        Label(editorState.currentPacket?.activeCamera.name ?? "Shot", systemImage: "video")
-                        Text("Frame \(editorState.currentFrame)")
-                        if editorState.renderPreviewShading == .pathTraced && editorState.tracingStopped {
-                            Button { editorState.onRetryTracing?() } label: {
-                                Label(ViewportContainerView.tracingStopped(editorState), systemImage: "arrow.clockwise")
-                                    .multilineTextAlignment(.leading)
-                            }
-                            .buttonStyle(.plain)
-                            .help(ViewportContainerView.tracingStoppedHelp)
-                            .accessibilityIdentifier("macpoly.render.tracingStoppedButton")
-                        } else if editorState.renderPreviewShading == .pathTraced && editorState.tracingReset.isShown {
-                            Label(editorState.tracingReset.text, systemImage: "arrow.clockwise")
-                                .accessibilityIdentifier("macpoly.render.tracingResetNotice")
-                        } else if editorState.renderPreviewShading == .pathTraced {
-                            Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
-                        }
-                    }
-                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    .padding(.horizontal, 11).padding(.vertical, 6).frame(minHeight: 28)
-                    .studioGlassPanel(cornerRadius: 9)
-                    .padding(10)
-                }
-                .modifier(StudioCanvasCard())
-                .padding(.horizontal, AppleStudioMetrics.gutter)
+            Group {
+                if chrome.showsCompositing { CompositeEditor(editor: editorState) { chrome.showsCompositing = false } } else { renderShot }
+            }
+            .modifier(StudioCanvasCard())
+            .padding(.horizontal, AppleStudioMetrics.gutter)
             if !chrome.hidesRenderControls {
                 RenderWorkspaceView(editorState: editorState, jobManager: jobManager, chrome: chrome)
                     .frame(width: min(400, max(320, editorState.preferences.inspectorWidth)))
             }
         }
+    }
+
+    private var renderShot: some View {
+        ViewportContainerView(editorState: editorState, chrome: chrome)
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 10) {
+                    Label(editorState.currentPacket?.activeCamera.name ?? "Shot", systemImage: "video")
+                    Text("Frame \(editorState.currentFrame)")
+                    if editorState.renderPreviewShading == .pathTraced && editorState.tracingStopped {
+                        Button { editorState.onRetryTracing?() } label: {
+                            Label(ViewportContainerView.tracingStopped(editorState), systemImage: "arrow.clockwise")
+                                .multilineTextAlignment(.leading)
+                        }
+                        .buttonStyle(.plain)
+                        .help(ViewportContainerView.tracingStoppedHelp)
+                        .accessibilityIdentifier("macpoly.render.tracingStoppedButton")
+                    } else if editorState.renderPreviewShading == .pathTraced && editorState.tracingReset.isShown {
+                        Label(editorState.tracingReset.text, systemImage: "arrow.clockwise")
+                            .accessibilityIdentifier("macpoly.render.tracingResetNotice")
+                    } else if editorState.renderPreviewShading == .pathTraced {
+                        Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
+                    }
+                }
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .padding(.horizontal, 11).padding(.vertical, 6).frame(minHeight: 28)
+                .studioGlassPanel(cornerRadius: 9)
+                .padding(10)
+            }
     }
 
     @ViewBuilder

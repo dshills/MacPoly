@@ -408,6 +408,8 @@ pub enum Parts<'a> {
     Faces(&'a [usize]),
     Edges(&'a [usize]),
     Vertices(&'a [usize]),
+    /// In words, such as "top rim" or "vertical edges". Still right after the shape changed.
+    Named(&'a str),
 }
 
 /// `Extrude`, `Bevel`, `Inset` or another operation for `Object::edit`.
@@ -521,6 +523,7 @@ impl<'a> Object<'a> {
             Parts::Faces(numbers) => fields.faces = Some(numbers),
             Parts::Edges(numbers) => fields.edges = Some(numbers),
             Parts::Vertices(numbers) => fields.vertices = Some(numbers),
+            Parts::Named(words) => fields.part = Some(words),
         }
         self.scene.mesh_edit(fields).map(|_| ())
     }

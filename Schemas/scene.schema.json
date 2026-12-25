@@ -188,7 +188,14 @@
             "type": "object", "required": ["name", "node", "format"],
             "properties": { "format": { "enum": ["viewer", "png", "exr"] } }
           }
-        }
+        },
+        "isActive": { "type": "boolean", "description": "Use the graph in renders." },
+        "layout": { "type": "object", "description": "Places of cards by node ID.",
+          "additionalProperties": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } },
+        "muted": { "type": "array", "items": { "type": "string", "format": "uuid" }, "uniqueItems": true },
+        "sources": { "type": "object", "maxProperties": 64,
+          "additionalProperties": { "type": "object", "minProperties": 1, "maxProperties": 1,
+            "properties": { "render": { "type": "object" }, "picture": { "type": "object" } }, "additionalProperties": false } }
       }
     },
     "shaderAOVs": {
@@ -2945,6 +2952,13 @@
           "description": "Gentle northern lights, about a tenth as bright. Left out for the bright ones of older projects. Seen gentle ones need soft-aurora.v1.",
           "type": "boolean",
           "default": false
+        },
+        "waterLight": {
+          "description": "Strength of the lines of sunlight under water. Left out when it is 0, as in older projects. Anything else needs water-light.v1.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "atmosphere": {
           "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",

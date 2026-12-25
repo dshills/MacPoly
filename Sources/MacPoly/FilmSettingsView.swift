@@ -6,8 +6,6 @@ import PolyCore
 struct FilmSettingsView: View {
     @Bindable var editor: DocumentEditorState
 
-    @State private var showingGraph = false
-
     var body: some View {
         Group {
             VStack(alignment: .leading, spacing: 8) {
@@ -46,8 +44,6 @@ struct FilmSettingsView: View {
                         Button("Use Standard Color") { _ = editor.commit(.setFilmColor(nil)) }
                     }
                 }
-                Button("Compositor…") { showingGraph = true }
-                    .sheet(isPresented: $showingGraph) { CompositeStudio(editor: editor) }
                 Text("Renders use the color profile saved in the project. EXR files keep the raw light values.")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading)

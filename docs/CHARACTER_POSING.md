@@ -89,6 +89,8 @@ New characters come with colored groups: body, arms, legs and fingers. Choose **
 - Select some bones and choose **New Group** to make your own. The **…** menu renames a group, changes its bones or deletes it. Deleting a group keeps its bones.
 - **Make Groups** adds the ready groups to an imported armature. Groups that are already there stay as they are. **Add Colors** appears while no group has a color.
 
+**Helpers** holds bones that move by themselves, such as the one that turns the forearm with the hand. It starts hidden. Goals and controls stay in sight, in the group of the arm or leg they move.
+
 A bone in two groups takes the color of the first one, and is hidden as soon as one of them is.
 
 ## Motion trails and ghosts
@@ -110,7 +112,7 @@ Some bones always stay, and MacPoly says why: those that hold an object, belong 
 
 ## Files
 
-- GLB and FBX store the finished motion as keys. USD stores a single pose, and names the bones it cannot animate without baking.
+- GLB, FBX and USD store the finished motion as keys. Held feet, goals and bones that follow others arrive as plain motion of the bones. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 - `.blend` files name each bone constraint they cannot store.
 - `.blend` files keep bone groups and which of them are hidden, but not their colors. In Blender a bone shows as soon as one of its groups does. GLB, FBX and USD have no bone groups. All bones are written, hidden or not.
 - Projects with colored or hidden bone groups need MacPoly 1.17 or newer.

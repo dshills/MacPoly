@@ -16,8 +16,16 @@ internal final class MCPRenderEngine: Sendable {
     private let rendererLock = OSAllocatedUnfairLock<OffscreenRenderer?>(initialState: nil)
     private let pathTracerLock = OSAllocatedUnfairLock<MetalPathTracer?>(initialState: nil)
 
-    init(evaluator: SceneEvaluator = SceneEvaluator()) {
+    /// Renders with the project's compositing graph.
+    let compositor: CompositeRenderer
+    /// Pictures without a graph that need a region or motion blur.
+    private let plain: SceneFilmSource
+
+    init(evaluator: SceneEvaluator = SceneEvaluator(), compositeFilms: (any FrameFilmSource)? = nil) {
         self.evaluator = evaluator
+        let source = SceneFilmSource(evaluator: evaluator)
+        plain = source
+        compositor = CompositeRenderer(films: compositeFilms ?? source, resolve: source, evaluator: evaluator)
     }
 
     private func withRenderer<T>(_ body: (OffscreenRenderer) throws -> T) throws -> T {
@@ -53,6 +61,22 @@ internal final class MCPRenderEngine: Sendable {
         }
     }
 
+    /// The picture as an ordinary render shows it, when the project uses its compositing graph in renders. Nil when it does not.
+    private func composited(_ snapshot: DocumentSnapshot, _ clip: ClipID?, _ camera: ObjectID?, _ packet: RenderPacket, _ width: Int, _ height: Int, _ engine: RenderEngineKind,
+                            _ tracing: PathTracerSettings, _ samples: Int, _ transparent: Bool, _ region: FilmRegion?) throws -> (data: Data, milliseconds: Double)? {
+        let graph = snapshot.compositeGraph.flatMap { $0.isActive == true ? $0 : nil }
+        // The direct routes of the engines know no region and no motion blur, so those also go through linear light.
+        guard graph != nil || region != nil || tracing.motionBlurShutter > 0 else { return nil }
+        let start = Date()
+        var request = FrameFilmRequest(snapshot: snapshot, clip: clip, tick: packet.evaluatedTick, camera: camera ?? packet.activeCamera.objectID, width: width, height: height,
+                                       engine: engine, tracing: tracing, region: region, isTransparent: transparent)
+        request.tracing.enableAOVExport = false
+        request.samplesPerPixel = samples
+        request.packet = packet
+        let data = if let graph { try compositor.png(graph, of: request) { Task.isCancelled } } else { try plain.png(request, packet: packet) { Task.isCancelled } }
+        return (data, Date().timeIntervalSince(start) * 1000)
+    }
+
     // MARK: - Single Frame Render
 
     struct SingleFrameOutput: Sendable {
@@ -77,7 +101,8 @@ internal final class MCPRenderEngine: Sendable {
         height: Int,
         samples: Int,
         shadingMode: ShadingMode,
-        transparent: Bool
+        transparent: Bool,
+        region: FilmRegion? = nil
     ) throws -> SingleFrameOutput {
         let settings = RenderSettings(
             width: width,
@@ -99,6 +124,14 @@ internal final class MCPRenderEngine: Sendable {
         )
 
         let effectiveShading: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
+        guard region == nil || effectiveShading == .sceneLit else {
+            throw MCPToolError(code: "INVALID_REGION", message: "A render region shows the finished picture. Use shadingMode sceneLit, or remove region.")
+        }
+        // Views that show something else than the finished picture, such as wireframes, stay without the graph.
+        if effectiveShading == .sceneLit, let png = try composited(snapshot, clipID, cameraObjectID, packet, width, height, .raster, .init(), samples, transparent, region) {
+            return SingleFrameOutput(pngData: png.data, width: width, height: height, samples: samples, transparent: transparent, shadingMode: shadingMode,
+                                     cameraName: packet.activeCamera.name, renderTimeMs: png.milliseconds, visibleTriangles: packet.stats.visibleTriangleCount, sceneBounds: packet.sceneBounds)
+        }
         let output = try withRenderer { renderer in
             try renderer.renderFrame(
                 packet: packet,
@@ -146,7 +179,8 @@ internal final class MCPRenderEngine: Sendable {
         width: Int,
         height: Int,
         pathTracerSettings: PathTracerSettings,
-        transparent: Bool
+        transparent: Bool,
+        region: FilmRegion? = nil
     ) throws -> PathTracedFrameOutput {
         guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width) else {
             throw MCPToolError(
@@ -171,6 +205,13 @@ internal final class MCPRenderEngine: Sendable {
             aspectRatio: aspect
         )
 
+        let finished = try composited(snapshot, clipID, cameraObjectID, packet, width, height, .pathTracer, pathTracerSettings, 1, transparent, region)
+        if let finished, !pathTracerSettings.enableAOVExport {
+            return PathTracedFrameOutput(pngData: finished.data, width: width, height: height, samplesRendered: pathTracerSettings.samplesPerPixel, usedHardwareRayTracing: true,
+                                         transparent: transparent, cameraName: packet.activeCamera.name, renderTimeMs: finished.milliseconds,
+                                         visibleTriangles: packet.stats.visibleTriangleCount, sceneBounds: packet.sceneBounds, aovs: nil)
+        }
+        // Raw passes come from the engine's own render.
         let output = try withPathTracer { tracer in
             try tracer.renderFrame(
                 packet: packet,
@@ -183,7 +224,7 @@ internal final class MCPRenderEngine: Sendable {
         }
 
         return PathTracedFrameOutput(
-            pngData: output.pngData,
+            pngData: finished?.data ?? output.pngData,
             width: output.width,
             height: output.height,
             samplesRendered: output.samplesRendered,

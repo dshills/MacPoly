@@ -204,6 +204,7 @@ internal struct PTFrameUniforms: Sendable {
     var cameraWorld: SIMD4<Float> = .zero
     var nextViewProjMatrix: simd_float4x4 = matrix_identity_float4x4
     /// Exposure and film curve, or -1 where a view of its own replaces the curve. Drawn surfaces behind glass and in mirrors undo it.
+    /// z = strength of light patterns under water, w = seconds.
     var film = SIMD4<Float>(1, -1, 0, 0)
 }
 
@@ -505,6 +506,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let cleaner: (filter: FilmDenoiser, scale: FilmScale)?
         /// Whether the color next to other passes has ink lines too. Mixing lights starts from the light alone.
         let linesInColor: Bool
+        /// 2 takes every other sample, for one of the two halves that the filter compares.
+        let sampleStride: Int
     }
 
     /// The picture with the ink lines of drawn materials.
@@ -519,7 +522,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     /// post processing see absolute film coordinates, textures stay tile-local.
     public func renderTiles(
         packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
-        nextCameraViewProjMatrix: simd_float4x4? = nil, linesInColor: Bool = true,
+        nextCameraViewProjMatrix: simd_float4x4? = nil, linesInColor: Bool = true, sampleStride: Int = 1,
         checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in },
         consume: (PathTraceTile) throws -> Void
@@ -590,7 +593,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let lease = try resourceCache.resourceBroker.acquire(.init(cpuScratchBytes: cpu, gpuResidencyBytes: gpu),
                 priority: .background, documentID: packet.documentID)
             defer { lease.release() }
-            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner, linesInColor: linesInColor)
+            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner, linesInColor: linesInColor, sampleStride: sampleStride)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
             let resets = recovery.total
@@ -844,6 +847,11 @@ public final class MetalPathTracer: @unchecked Sendable {
             return FilmHalf(color: read(accumBeauty, .zero), albedo: read(aovAlbedo, SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
                             normal: read(aovNormal, SIMD4<Float16>.zero).map { SIMD4<Float>($0) }, depth: read(aovDepth, 0))
         }
+        /// The average goes by the number of samples so far, and the random path by the number in the whole picture.
+        func number(_ uniforms: inout PTFrameUniforms, _ sample: Int) {
+            uniforms.sampleIndex = UInt32(sample)
+            if let tile { uniforms.passInfo.z = UInt32(tile.plan.sampleStart + sample * (tile.sampleStride - 1)) }
+        }
         var sampleIdx = 0
         // One batch may still be running, so the lost sample is only certain two batches later.
         var repeatedUntil = 0
@@ -861,7 +869,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     let end = min(row + rows, height)
                     cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd).Rows.\(row)..\(end)"
                     for s in sampleIdx..<batchEnd {
-                        frameUniforms.sampleIndex = UInt32(s)
+                        number(&frameUniforms, s)
                         try encodePathTraceSample(
                             commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
                             accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
@@ -876,12 +884,12 @@ public final class MetalPathTracer: @unchecked Sendable {
                     // fresh commands. Primary-only work is cheaper than transport
                     // but the size is bounded even on dense geometry.
                     let dense = pixelBudget <= 64 * 64
-                    let step = dense ? 1 : max(1, min(8, pixelBudget * 4 / (width * rows)))
+                    let step = dense || (tile?.sampleStride ?? 1) > 1 ? 1 : max(1, min(8, pixelBudget * 4 / (width * rows)))
                     let rowsPerBuffer = dense ? rows : max(1, pixelBudget * 8 / (step * width))
                     var expected = 0
                     for sample in stride(from: first, to: batchEnd, by: step) {
                         var uniforms = frameUniforms
-                        uniforms.sampleIndex = UInt32(sample)
+                        number(&uniforms, sample)
                         for start in stride(from: 0, to: height, by: rowsPerBuffer) {
                             guard !isCancelled() else { throw CancellationError() }
                             guard let buffer = commandQueue.makeCommandBuffer() else {
@@ -945,16 +953,22 @@ public final class MetalPathTracer: @unchecked Sendable {
         var tileColor: any MTLTexture = accumBeauty
         // The filter only reads the traced textures, so after a reset it can simply run again.
         let finalLinearBeauty: any MTLTexture = try recovery.run(cancelled: isCancelled) {
-            guard let postCmdBuf = commandQueue.makeCommandBuffer() else {
-                throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for denoise/resolve.")
+            // One command buffer for each step, so that a large picture never holds the graphics processor for long.
+            func post(_ encode: (any MTLCommandBuffer) throws -> any MTLTexture) throws -> any MTLTexture {
+                guard !isCancelled() else { throw CancellationError() }
+                guard let commands = commandQueue.makeCommandBuffer() else {
+                    throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for denoise/resolve.")
+                }
+                commands.label = "MacPoly.PT.DenoiseAndResolve"
+                let result = try encode(commands)
+                commands.commit()
+                try finish(commands) { $0 }
+                return result
             }
-            postCmdBuf.label = "MacPoly.PT.DenoiseAndResolve"
 
-            var finalLinearBeauty: any MTLTexture
+            var finalLinearBeauty: any MTLTexture = cleaned ?? accumBeauty
             tileColor = accumBeauty
-            if let cleaned {
-                finalLinearBeauty = cleaned
-            } else if settings.enableDenoiser {
+            if cleaned == nil, settings.enableDenoiser {
                 let denoiseA = try makeTexture(
                     pixelFormat: .rgba32Float,
                     width: width,
@@ -971,55 +985,52 @@ public final class MetalPathTracer: @unchecked Sendable {
                     storage: .private,
                     label: "MacPoly.PT.DenoiseB"
                 )
-                finalLinearBeauty = encodeAtrousDenoiser(
-                    commandBuffer: postCmdBuf,
-                    inputBeauty: accumBeauty,
-                    pingTexture: denoiseA,
-                    pongTexture: denoiseB,
-                    aovAlbedo: aovAlbedo,
-                    aovNormal: aovNormal,
-                    aovDepth: aovDepth,
-                    stepSizes: [1, 2, 4, 8, 16]
-                )
-            } else {
-                finalLinearBeauty = accumBeauty
+                let steps: [Int32] = [1, 2, 4, 8, 16]
+                for pass in steps.indices {
+                    finalLinearBeauty = try post {
+                        encodeAtrousDenoiser(commandBuffer: $0, inputBeauty: accumBeauty, pingTexture: denoiseA, pongTexture: denoiseB,
+                                             aovAlbedo: aovAlbedo, aovNormal: aovNormal, aovDepth: aovDepth, stepSizes: steps, only: pass)
+                    }
+                }
             }
             if prepared.maps.hasInk, tile?.plan.transport.panoramic != true, tile?.plan.transport.eye ?? .mono == .mono {
                 let part = tile.map { InkPart(left: $0.left, top: $0.top, width: width, height: height, fullWidth: $0.plan.width, fullHeight: $0.plan.height) }
                     ?? InkPart(finalLinearBeauty)
                 let isRaw = finalLinearBeauty === accumBeauty
-                finalLinearBeauty = try drawInk(InkRenderer(), over: finalLinearBeauty, part: part, packet: packet, commands: postCmdBuf)
+                let source = finalLinearBeauty
+                finalLinearBeauty = try post { try drawInk(InkRenderer(), over: source, part: part, packet: packet, commands: $0) }
                 // The color among the extra outputs of a tile is the traced light, with the same lines.
                 if let tile, tile.linesInColor, settings.enableAOVExport {
-                    tileColor = isRaw ? finalLinearBeauty : try drawInk(InkRenderer(), over: accumBeauty, part: part, packet: packet, commands: postCmdBuf)
+                    tileColor = isRaw ? finalLinearBeauty : try post { try drawInk(InkRenderer(), over: accumBeauty, part: part, packet: packet, commands: $0) }
                 }
             }
+            let linear = finalLinearBeauty
 
-            encodeResolveSRGB(
-                commandBuffer: postCmdBuf,
-                linearBeauty: finalLinearBeauty,
-                outputSRGB: outRGBA8,
-                exposureStops: packet.environment.exposureStops,
-                transparentBackground: effectiveTransparent,
-                applyToneMap: true,
-                encodeSRGB: true,
-                toneMapper: packet.environment.postProcess.toneMapper,
-                anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
-                chromaticAberration: packet.environment.postProcess.chromaticAberration,
-                vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
-                colorLook: packet.environment.postProcess.colorLook,
-                filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
-            )
-
-            postCmdBuf.commit()
-            try finish(postCmdBuf) { $0 }
-            return finalLinearBeauty
+            _ = try post { commands in
+                encodeResolveSRGB(
+                    commandBuffer: commands,
+                    linearBeauty: linear,
+                    outputSRGB: outRGBA8,
+                    exposureStops: packet.environment.exposureStops,
+                    transparentBackground: effectiveTransparent,
+                    applyToneMap: true,
+                    encodeSRGB: true,
+                    toneMapper: packet.environment.postProcess.toneMapper,
+                    anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
+                    chromaticAberration: packet.environment.postProcess.chromaticAberration,
+                    vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
+                    colorLook: packet.environment.postProcess.colorLook,
+                    filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
+                )
+                return outRGBA8
+            }
+            return linear
         }
 
         guard !isCancelled() else { throw CancellationError() }
         if let tile {
             let elapsed = (ProcessInfo.processInfo.systemUptime - postStart) * 1000
-            return .tile(readTile(tile, beauty: settings.enableAOVExport ? tileColor : finalLinearBeauty, albedo: aovAlbedo,
+            return .tile(readTile(tile, beauty: settings.enableAOVExport || !tile.linesInColor ? tileColor : finalLinearBeauty, albedo: aovAlbedo,
                                   normal: aovNormal, depth: aovDepth, display: outRGBA8, passes: passes), elapsed)
         }
         // Read back resolved 8-bit sRGB RGBA bytes and encode color-tagged PNG
@@ -1912,6 +1923,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             Float(min(max(atmo.fogMaxOpacity, 0.0), 1.0))
         )
 
+        let water = FrameUniforms.waterLight(packet)
         return PTFrameUniforms(
             invViewProjMatrix: invViewProjFloat,
             nextInvViewProjMatrix: nextInvViewProjFloat,
@@ -1936,7 +1948,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse,
-            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, 0, 0)
+            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds)
         )
     }
 
@@ -1951,7 +1963,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovNormal: any MTLTexture,
         aovDepth: any MTLTexture,
         rowRange: Range<Int>? = nil, passes: PTTransportPasses? = nil,
-        audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false
+        audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false, counting: FirstHitCounts? = nil
     ) throws {
         let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
         var needs: TracingKernel.Needs = prepared.hasOverlaps ? .settlingTies : []
@@ -1984,6 +1996,11 @@ public final class MetalPathTracer: @unchecked Sendable {
         var visibilityMode: UInt32 = audit == nil ? 0 : (verifySamples > 0 ? 2 : 1)
         encoder.setBuffer(audit?.buffer ?? dummyPasses.buffer, offset: audit == nil ? 0 : 256, index: 11)
         encoder.setBuffer(audit?.buffer ?? dummyPasses.buffer, offset: 0, index: 12)
+        if let counting {
+            visibilityMode = 3
+            encoder.setBuffer(counting.chosen, offset: 0, index: 11)
+            encoder.setBuffer(counting.counts, offset: 0, index: 12)
+        }
         encoder.setBytes(&visibilityMode, length: 4, index: 13)
         var firstRow = UInt32(rowRange?.lowerBound ?? 0)
         encoder.setBytes(&firstRow, length: MemoryLayout<UInt32>.stride, index: 8)
@@ -2022,12 +2039,35 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
 
         let tg = Self.tileThreadgroupSize(for: pipeline)
-        let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: max(1, verifySamples))
+        let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: max(1, counting?.samples ?? verifySamples))
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
     }
 
-    private func encodeAtrousDenoiser(
+    /// Prepares a scene for counting what the camera sees first. The result encodes some rows and samples of it.
+    func firstHits(packet: RenderPacket, width: Int, height: Int, area: FilmRegion, lens: PathTracerSettings, recovery: TraceRecovery,
+                   isCancelled: @Sendable () -> Bool) throws -> (_ commands: any MTLCommandBuffer, _ rows: Range<Int>, _ start: Int, _ counting: FirstHitCounts) throws -> Void {
+        let prepared = try prepareScene(packet: packet, forRender: true, recovery: recovery, isCancelled: isCancelled)
+        let lens = lens.focused(by: packet.activeCamera)
+        // Bound, but neither read nor written while counting.
+        func unused(_ format: MTLPixelFormat) throws -> any MTLTexture {
+            try makeTexture(pixelFormat: format, width: 1, height: 1, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.Unused")
+        }
+        let color = try unused(.rgba32Float), albedo = try unused(.rgba16Float), normal = try unused(.rgba16Float), depth = try unused(.r32Float)
+        var uniforms = buildFrameUniforms(packet: packet, prepared: prepared, width: area.width, height: area.height, maxBounces: 1, apertureFStop: lens.apertureFStop,
+                                          focusDistance: lens.focusDistance, transparentBackground: true, seed: 0x9E37_79B9)
+        uniforms.tileInfo = SIMD4(UInt32(area.x), UInt32(area.y), UInt32(width), UInt32(height))
+        uniforms.cameraWorld.w = 0
+        (uniforms.shutterParams.y, uniforms.shutterParams.z, uniforms.shutterParams.w) = (0, 0, 0)
+        return { [self] commands, rows, start, counting in
+            var uniforms = uniforms
+            uniforms.passInfo = [0, UInt32(area.width * area.height), UInt32(start), PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)]
+            try encodePathTraceSample(commandBuffer: commands, prepared: prepared, frameUniforms: uniforms, accumBeauty: color, aovAlbedo: albedo, aovNormal: normal,
+                                      aovDepth: depth, rowRange: rows, counting: counting)
+        }
+    }
+
+    func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
         pingTexture: any MTLTexture,
@@ -2035,7 +2075,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovAlbedo: any MTLTexture,
         aovNormal: any MTLTexture,
         aovDepth: any MTLTexture,
-        stepSizes: [Int32]
+        stepSizes: [Int32],
+        only: Int? = nil
     ) -> any MTLTexture {
         let width = inputBeauty.width
         let height = inputBeauty.height
@@ -2054,6 +2095,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 currentOutput = pingTexture
             }
 
+            if let only, only != passIdx { continue }
             guard let encoder = commandBuffer.makeComputeCommandEncoder() else { break }
             encoder.label = "MacPoly.PT.AtrousDenoise.Step\(step)"
             encoder.setComputePipelineState(denoisePipeline)

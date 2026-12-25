@@ -147,6 +147,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private let fallbackShadowTexture: any MTLTexture
     private let fallbackSkyLight: any MTLTexture
     private let skyLight = SkyLight()
+    let clearOrder = ClearOrder()
     private let keptBrightTiles = OSAllocatedUnfairLock<(any MTLTexture)?>(uncheckedState: nil)
     private enum OverlayBatch { case depthLines, axisRibbons, editTriangles, editLines, editRibbons, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
@@ -240,7 +241,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         jitterPixels: SIMD2<Float> = .zero,
         forRender: Bool = false,
         highContrast: Bool = false,
-        keptShadows: [SIMD4<Float>] = []
+        keptShadows: KeptShadows? = nil
     ) -> (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool) {
         let env = packet.environment
         let useStudioRig = (shadingMode == .materialPreview) || env.studioPreviewOverride
@@ -503,6 +504,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             frame.placeShadows(ShadowSpace(direction: dir, bounds: packet.sceneBounds), packet: packet, forRender: forRender, kept: keptShadows)
         }
         frame.shadowUse.z = packet.materials.values.contains(where: ClearShadows.lets) ? 1 : 0
+        let water = FrameUniforms.waterLight(packet)
+        frame.waterLight = SIMD4(Float(packet.cameraPositionWorld.x), Float(packet.cameraPositionWorld.z), water.seconds, water.strength)
 
         return (frame, gpuLights, enableShadows)
     }
@@ -749,7 +752,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         showsVolumes: Bool = true,
         volumePicture: Int? = nil,
         volumeRest: VolumeRest? = nil,
-        closeShadow: CloseShadow? = nil
+        closeShadow: CloseShadow? = nil,
+        ordersGlassLater: Bool = false
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
@@ -874,6 +878,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true) {
             surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
         }
+        // The same for sunlight under water. If that fails, the light falls evenly.
+        let rippled = !studio && frame.waterLight.w > 0
+        if rippled, let wet = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, rippled: true) {
+            surface = wet
+        }
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
         func bindScene() -> MaterialBinder {
@@ -903,7 +912,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
         let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, rippled: rippled)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
@@ -914,7 +923,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Glass and water wait until everything they may show is drawn.
         let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, rippled: rippled) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0
@@ -971,7 +980,6 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         draw(visibleInstances, .solid)
         if let glass {
-            let forward = packet.activeCamera.forward
             var frosted = !packet.instanceBatches.isEmpty
             let clear = visibleInstances.filter { instance in
                 guard let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes) else { return false }
@@ -981,17 +989,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     if surface.part(glassApart: true) == .clear { found = true; frosted = frosted || surface.isFrosted }
                 }
                 return found
-            }.sorted { simd_dot($0.worldBounds.center, forward) > simd_dot($1.worldBounds.center, forward) }
+            }
             var behind = ClearScene()
             if let stage { behind.ground = SIMD4(stage.uniforms.ground.w, 1, 1, 0) } else if backdrop != nil && !transparentBg && !forRender { behind.ground.z = 1 }
             behind.ground.w = frosted ? 1 : 0
-            let order = LiveGlass.order(clear, packet: packet), steps = (order.max() ?? 0) + 1
             // Placed copies are not sorted, so they are drawn first and show only solid things.
             let hasBatches = !packet.instanceBatches.isEmpty
-            for step in 0..<steps where !clear.isEmpty || hasBatches {
-                let group = zip(clear, order).filter { $0.1 == step }.map(\.0)
+            var rounds = clearOrder.rounds(clear, packet: packet, later: ordersGlassLater)
+            if rounds.isEmpty, hasBatches { rounds = [.init()] }
+            for (step, round) in rounds.enumerated() {
+                let group = round.instances
                 encoder.endEncoding()
-                let copied = glass.kind.copy(colorTarget, depthTarget, to: glass.pictures, blurred: frosted, on: commandBuffer)
+                let copied = glass.kind.copy(colorTarget, depthTarget, to: glass.pictures, after: step == 0 || (step == 1 && hasBatches) ? nil : rounds[step - 1],
+                                             blurred: frosted, on: commandBuffer)
                 let exits = MTLRenderPassDescriptor()
                 exits.colorAttachments[0].texture = glass.pictures.exitNormal
                 exits.colorAttachments[0].loadAction = .clear

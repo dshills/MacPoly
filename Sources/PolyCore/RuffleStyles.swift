@@ -48,7 +48,10 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
             (skirt.length, skirt.fullness, skirt.depth, skirt.evenness, skirt.gathers, skirt.waves, skirt.seed) = (1.3, 2, 1, 0, 0.6, 0.6, 7)
             return skirt
         case .collar: return Ruffle(.neck, length: 0.5, isStitched: false, color: cream)
-        case .sleeves: return Ruffle(.sleeves, layers: 2, length: 1.35, depth: 0.5, evenness: 0.4, flare: 0.32, color: cream)
+        case .sleeves:
+            var sleeves = Ruffle(.sleeves, layers: 1, length: 1.2, depth: 0.5, evenness: 0.2, flare: 0.5, gathers: 0.6, color: cream)
+            sleeves.creases = 1
+            return sleeves
         case .cuffs: return Ruffle(.wrists, color: cream)
         }
     }

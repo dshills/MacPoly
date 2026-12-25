@@ -129,7 +129,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             menuItem.toolTip = now.disabledReason ?? command.tooltip
             return now.isEnabled && window?.attachedSheet == nil
         }
-        if menuItem.action == #selector(assetCommand(_:)) {
+        if menuItem.action == #selector(assetCommand(_:)) || menuItem.action == #selector(compositingAction(_:)) {
             guard let id = menuItem.representedObject as? String, window?.attachedSheet == nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
         }
@@ -694,7 +694,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             name: state.makeUniqueName("Directional Light"),
             collectionID: state.snapshot.rootCollectionID,
             transform: Transform(translation: SIMD3<Double>(4, 6, 4), rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-45, 35, 0))),
-            kind: .light(LightData(kind: .directional, intensity: 5.0))
+            kind: .light(state.snapshot.asNewLight(LightData(kind: .directional, intensity: 5.0)))
         )
         _ = state.commit(.addObject(object: obj))
     }
@@ -704,7 +704,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             name: state.makeUniqueName("Point Light"),
             collectionID: state.snapshot.rootCollectionID,
             transform: Transform(translation: SIMD3<Double>(2, 3, 2)),
-            kind: .light(LightData(kind: .point, intensity: 40.0, range: 15.0))
+            kind: .light(state.snapshot.asNewLight(LightData(kind: .point, intensity: 40.0, range: 15.0)))
         )
         _ = state.commit(.addObject(object: obj))
     }
@@ -714,7 +714,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             name: state.makeUniqueName("Spot Light"),
             collectionID: state.snapshot.rootCollectionID,
             transform: Transform(translation: SIMD3<Double>(3, 4, 3), rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-45, 45, 0))),
-            kind: .light(LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 35), intensity: 60.0, range: 20.0))
+            kind: .light(state.snapshot.asNewLight(LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 35), intensity: 60.0, range: 20.0)))
         )
         _ = state.commit(.addObject(object: obj))
     }
@@ -892,6 +892,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func shadingSolidAction(_ sender: Any?) { state.shadingMode = .solid; state.reevaluateScene() }
     @objc public func shadingMaterialAction(_ sender: Any?) { state.shadingMode = .materialPreview; state.reevaluateScene() }
     @objc public func shadingLitAction(_ sender: Any?) { state.shadingMode = .sceneLit; state.reevaluateScene() }
+    @objc public func compositingAction(_ sender: Any?) { state.executeCommand(id: "render.compositing") }
     @objc public func quickRenderPreview(_ sender: Any?) {
         guard let window, state.isMetalAvailable else { return }
         if let previewPanel {

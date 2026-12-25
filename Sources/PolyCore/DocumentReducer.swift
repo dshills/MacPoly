@@ -1297,7 +1297,10 @@ public enum DocumentReducer {
                     next.realisticSurfaces = enabled
 
                 case .setCompositeGraph(let graph):
-                    try graph?.validate()
+                    try graph?.validateStructure()
+                    if let gone = graph?.imageIDs.first(where: { next.images[$0] == nil }) {
+                        throw CompositeError("The compositing graph uses a picture that is not in the project (\(gone.uuidString)). Import it first or choose another one.")
+                    }
                     next.compositeGraph = graph
 
                 case .setPropertyAnimation(let animation):
@@ -2644,6 +2647,7 @@ public enum DocumentReducer {
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             next.reconcileNodeGroups()
             next.pruneAssets()
+            next.pruneKeySets()
             next.separateGroupsOfNewObjects(since: snapshot)
             if next.usesPhysics {
                 next.prunePhysics()
@@ -3069,6 +3073,7 @@ public enum DocumentReducer {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
         if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
+        if before.keySets != after.keySets { bytes += (before.keySets + after.keySets).reduce(0) { $0 + 128 + $1.targets.count * 40 } }
         if before.nodeGroups != after.nodeGroups { bytes += 4096 * (before.nodeGroups.count + after.nodeGroups.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {

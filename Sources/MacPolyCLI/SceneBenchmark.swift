@@ -60,6 +60,7 @@ enum SceneBenchmark {
 
             if !RenderCommand.isForceNoMetalEnabled(), let device = MTLCreateSystemDefaultDevice() {
                 let renderer = try measure("rendererSetup", count: 1) { _ in try OffscreenRenderer(device: device) }!
+                renderer.ordersGlassLikeLiveView = true
                 func draw(_ packet: RenderPacket, _ mode: ShadingMode) throws {
                     _ = try renderer.renderRGBA8SRGB(packet: packet, width: 1920, height: 1080,
                                                      shadingMode: mode, forRender: false)

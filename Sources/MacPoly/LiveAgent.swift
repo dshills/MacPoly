@@ -48,7 +48,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     }
 
     func answer(_ message: String) async -> String? {
-        let server = self.server ?? MacPolyMCPServer(host: self)
+        let server = self.server ?? MacPolyMCPServer(host: self, kept: LiveAgents.kept)
         self.server = server
         return await server.handleJSONRPCMessage(message)
     }
@@ -95,6 +95,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func disconnect() {
         isConnected = false
+        // What it asked for is finished all the same, and its program may come back for the answer.
+        server?.callerIsGone()
         isChanging = false
         isWaiting = false
         stopScript()
@@ -258,6 +260,11 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         if !hadProject, LiveAgents.shared.isBack(session.name) { hadProject = true }
     }
 
+    func agentName() -> String { session.name }
+    func didStop() { session.didStop() }
+    /// Never joins a project, unlike a look at the scene.
+    func sceneMark() -> SceneMark? { document.map { SceneMark($0.editorState.committedSnapshot) } }
+
     /// Takes back a question that no one waits for any more. A script that runs goes on until the program has ended.
     func leave() {
         hasLeft = true
@@ -378,6 +385,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
             }
         }
         if name.isEmpty { name = session.current?.text ?? "Edit" }
+        try ServedCall.current?.mayApply()
         let result = try editor.executeCommand(command, label: "\(session.name): \(name)", author: session.name,
                                                joiningPrevious: session.joinsLastStep)
         session.didApply(result.snapshot)
@@ -392,6 +400,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let editor = try project().editorState
         try session.stays(in: editor.committedSnapshot.documentID)
         try mayStep(editor.history.undoAuthor, editor.canUndo, "undo")
+        try ServedCall.current?.mayApply()
         let result = try editor.performUndoThrowing()
         session.didStep(to: result.snapshot)
         return result
@@ -401,6 +410,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let editor = try project().editorState
         try session.stays(in: editor.committedSnapshot.documentID)
         try mayStep(editor.history.redoAuthor, editor.canRedo, "redo")
+        try ServedCall.current?.mayApply()
         let result = try editor.performRedoThrowing()
         session.didStep(to: result.snapshot)
         return result
@@ -419,6 +429,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         try mayStep(editor.history.undoAuthor, true, "change")
         session.didRead(editor.committedSnapshot)
         let next = try values.reduce(action) { try $0.setting($1.0, to: $1.1) }
+        try ServedCall.current?.mayApply()
         try editor.correct(next, step: step)
         session.didApply(editor.committedSnapshot)
         return next
@@ -447,6 +458,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let crossed = count < now ? authors.undo.suffix(now - max(0, count)) : authors.redo.prefix(count - now)
         for author in crossed { try mayStep(author, true, count < now ? "undo" : "redo") }
         guard session.control.agentMayBuild else { throw AgentSession.personInControl }
+        try ServedCall.current?.mayApply()
         editor.goToHistory(step: count, byAgent: true)
         session.didStep(to: editor.committedSnapshot)
         guard history.undoCount == count else { throw PolyCoreError.invalidOperation("Stopped at step \(history.undoCount).") }
@@ -464,6 +476,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) throws {
         defer { if let document { session.moves(to: document.editorState.committedSnapshot.documentID) } }
         guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
+        try ServedCall.current?.mayApply()
         if let file = fileURL?.standardizedFileURL {
             if let open = controller.documents.lazy.compactMap({ $0 as? MacPolyDocument }).first(where: { $0.fileURL?.standardizedFileURL == file }) {
                 open.windowControllers.first?.window?.orderFrontRegardless()
@@ -589,6 +602,8 @@ final class LiveAgents {
         let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
         return AgentScripts(libraries: resources.appending(path: "Scripting"), examples: resources.appending(path: "Examples/Scripting"))
     }()
+    /// Shared, so that an agent whose program started again still gets the answer it missed.
+    nonisolated static let kept = KeptWork()
     static let approvals = ApprovedScripts(defaults: UserPreferences.shared.defaults)
     private(set) var all: [LiveAgent] = []
     @ObservationIgnored private var exits: [Int32: any DispatchSourceProcess] = [:]
@@ -606,6 +621,8 @@ final class LiveAgents {
         exits[process] = exit
         return agent
     }
+
+    func known(_ process: Int32) -> LiveAgent? { all.first { $0.id == process } }
 
     private func remove(_ process: Int32) {
         exits.removeValue(forKey: process)?.cancel()

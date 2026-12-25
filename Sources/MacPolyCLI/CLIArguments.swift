@@ -2,6 +2,7 @@ import Foundation
 import PolyCore
 import PolyMetal
 import PolyExchange
+import PolyMetal
 
 // MARK: - Parsed CLI Commands
 
@@ -84,6 +85,9 @@ internal struct RenderOptions: Sendable, Equatable {
     let pathTracerSPP: Int?
     let pathTracerBounces: Int?
     let pathTracerDenoise: Bool?
+    let pathTracerShutter: Double?
+    /// Left, top, width and height of the part to render, from 0 to 1.
+    var region: [Double]? = nil
     let pathTracerApertureFStop: Double?
     let pathTracerFocusDistance: Double?
     let aovDirectoryPath: String?
@@ -579,6 +583,8 @@ internal enum CLIArgumentParser {
         var pathTracerSPP: Int?
         var pathTracerBounces: Int?
         var pathTracerDenoise: Bool?
+        var pathTracerShutter: Double?
+        var region: [Double]?
         var pathTracerApertureFStop: Double?
         var pathTracerFocusDistance: Double?
         var aovDirectoryPath: String?
@@ -802,6 +808,33 @@ internal enum CLIArgumentParser {
                     }
                     pathTracerDenoise = false
 
+                case "--shutter":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Double(val), parsed == 0 || (0.1...1).contains(parsed) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_shutter",
+                            message: "Invalid '--shutter' value '\(val)'. Expected 0 for no motion blur, or 0.1...1.",
+                            suggestedAction: "Specify the part of a frame that the shutter stays open, such as '--shutter 0.5'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerShutter = parsed
+
+                case "--region":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    let parts = val.split(separator: ",", omittingEmptySubsequences: false).map { Double($0) ?? .nan }
+                    do { _ = try FilmRegion.part(typed: parts, width: 100, height: 100) } catch {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_region",
+                            message: "Invalid '--region' value '\(val)'. \(error.localizedDescription)",
+                            suggestedAction: "Specify a part of the picture, such as '--region 0.25,0.25,0.5,0.5'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    region = parts
+
                 case "--dof-fstop":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
                     guard let parsed = Double(val), parsed.isFinite, parsed >= 0.0 else {
@@ -916,6 +949,27 @@ internal enum CLIArgumentParser {
             )
         }
 
+        if (pathTracerShutter ?? 0) > 0, let reason = engine.motionBlurRefusal {
+            throw CLIUsageError(
+                command: .render,
+                code: "cli.shutter_requires_pathtracer",
+                message: reason,
+                suggestedAction: "Pass '--engine pathtracer' with '--shutter', or remove '--shutter'.",
+                jsonRequested: json || jsonHint
+            )
+        }
+
+        let isSingle = if case .single = frameSelection { true } else { false }
+        if region != nil, !isSingle || format.isMovie {
+            throw CLIUsageError(
+                command: .render,
+                code: "cli.region_requires_frame",
+                message: "A render region works for single pictures only.",
+                suggestedAction: "Use '--region' with '--frame', or remove '--region'.",
+                jsonRequested: json || jsonHint
+            )
+        }
+
         if format.isMovie {
             if resume {
                 throw CLIUsageError(
@@ -969,6 +1023,8 @@ internal enum CLIArgumentParser {
             pathTracerSPP: pathTracerSPP,
             pathTracerBounces: pathTracerBounces,
             pathTracerDenoise: pathTracerDenoise,
+            pathTracerShutter: pathTracerShutter,
+            region: region,
             pathTracerApertureFStop: pathTracerApertureFStop,
             pathTracerFocusDistance: pathTracerFocusDistance,
             aovDirectoryPath: aovDirectoryPath,
@@ -1205,7 +1261,8 @@ internal enum CLIArgumentParser {
                    (--frame <N> | --range <start:end>) --output <path>
                    [--engine <raster|pathtracer>] [--format <png|mp4|hevc|prores|prores4444>]
                    [--camera <name|uuid>] [--size <HD|4K|8K|16K> | --width <W> --height <H>]
-                   [--samples <1|4>] [--estimate] [--spp <N>] [--bounces <N>] [--no-denoise]
+                   [--samples <1|4>] [--estimate] [--spp <N>] [--bounces <N>] [--no-denoise] [--shutter <F>]
+                   [--region <x,y,w,h>]
                    [--dof-fstop <F>] [--focus-distance <meters>] [--aov-dir <dir>]
                    [--transparent] [--view-light <name>] [--resume | --overwrite] [--prefix <name>] [--json]
 
@@ -1229,6 +1286,10 @@ internal enum CLIArgumentParser {
               --spp <N>                 Path tracer samples per pixel (1...4096, default: the project's, or 32).
               --bounces <N>             Path tracer maximum light bounces (1...16, default: the project's, or 6).
               --no-denoise              Path tracer: keep the noise instead of cleaning the picture.
+              --shutter <F>             Path tracer motion blur: part of a frame that the shutter is open
+                                        (0.1...1, 0 = off, default: the project's). Blurs moving objects and cameras.
+              --region <x,y,w,h>        Render only a part of a single picture: left, top, width and height,
+                                        each from 0 to 1.
               --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: the camera's).
               --focus-distance <m>      Thin-lens focus distance in meters (default: the camera's).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,

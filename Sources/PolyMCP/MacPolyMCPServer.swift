@@ -13,12 +13,14 @@ public final class MacPolyMCPServer: Sendable {
 
     /// Lists every tool instead of the everyday ones. Each tool can be called either way.
     private let listsAllTools: Bool
+    private let calls = ServedCalls()
 
-    public init(host: any MCPDocumentHost, listsAllTools: Bool = false) {
+    /// Servers that share `kept` know an agent again after its program or connection started anew.
+    public init(host: any MCPDocumentHost, listsAllTools: Bool = false, kept: KeptWork = KeptWork()) {
         self.host = host
         self.listsAllTools = listsAllTools
         self.renderEngine = MCPRenderEngine()
-        self.toolRegistry = MCPToolRegistry(host: host, renderEngine: renderEngine)
+        self.toolRegistry = MCPToolRegistry(host: host, renderEngine: renderEngine, kept: kept)
         self.resourcePromptRegistry = MCPResourcePromptRegistry(host: host, tools: toolRegistry)
     }
 
@@ -42,6 +44,47 @@ public final class MacPolyMCPServer: Sendable {
 
     /// The helper sends this when the agent closes its input.
     static let leaving = "notifications/macpoly/leaving"
+    static let cancelled = "notifications/cancelled"
+    /// The answer to a call could not be delivered.
+    static let unheard = "notifications/macpoly/unheard"
+
+    static func unheardNotice(for request: String) -> String? {
+        guard let id = (try? JSONDecoder().decode(JSONValue.self, from: Data(request.utf8)))?["id"] else { return nil }
+        return JSONValue.object(["jsonrpc": .string("2.0"), "method": .string(unheard), "params": .object(["requestId": id])]).toCompactJSONString()
+    }
+
+    /// A message that expects no answer.
+    public static func isNotice(_ message: String) -> Bool {
+        guard message.contains("notifications"), let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)) else { return false }
+        return parsed["method"] != nil && parsed["id"] == nil
+    }
+
+    /// The call that a cancel notice is about, or nil for any other message.
+    static func cancelledID(in message: String) -> JSONValue? {
+        guard message.contains("cancelled"), let notice = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)),
+              notice["id"] == nil, notice["method"]?.stringValue == cancelled else { return nil }
+        return notice["params"]?["requestId"]
+    }
+
+    /// Programs send the same notice for a cancel and for a timeout. Only the words tell them apart.
+    /// Work that merely took too long goes on, so that a repeat finds it done.
+    static func isTimeout(_ reason: String?) -> Bool {
+        guard let reason = reason?.lowercased() else { return false }
+        return ["timed out", "timeout", "time out", "-32001", "deadline"].contains { reason.contains($0) }
+    }
+
+    private func giveUp(_ params: JSONValue?, stops: Bool) {
+        let id: JSONRPCID
+        switch params?["requestId"] {
+        case .int(let number): id = .int(number)
+        case .string(let text): id = .string(text)
+        default: return
+        }
+        calls.giveUp(id, stops: stops && !Self.isTimeout(params?["reason"]?.stringValue))
+    }
+
+    /// The program that sent the calls has ended.
+    public func callerIsGone() { calls.giveUpAll() }
 
     // MARK: - JSON-RPC 2.0 Message Handling
 
@@ -102,7 +145,12 @@ public final class MacPolyMCPServer: Sendable {
 
         // Notifications (no id) never return a JSON-RPC response
         if requestID == nil {
-            if method == Self.leaving { await (host as? any AgentAwareHost)?.leave() }
+            switch method {
+            case Self.leaving: await (host as? any AgentAwareHost)?.leave()
+            case Self.cancelled: giveUp(params, stops: true)
+            case Self.unheard: giveUp(params, stops: false)
+            default: break
+            }
             return nil
         }
 
@@ -124,7 +172,7 @@ public final class MacPolyMCPServer: Sendable {
                     "name": .string("MacPoly"),
                     "version": .string(PolyMCPModule.version)
                 ]),
-                "instructions": .string("MacPoly is a 3D studio on this Mac. A person may be watching you build, and may pause you or change things by hand. Start with scene_inspect. Build in small, named steps, or several at once with build_steps, and say what comes next with session_say. For loops and math, script_run runs a script after the person has read it. Look at your work with render_frame. The listed tools are the everyday ones: tools_find searches several hundred more, and tools_run runs them. If a tool answers PERSON_IN_CONTROL, call session_wait. Keep what the person changed.")
+                "instructions": .string("MacPoly is a 3D studio on this Mac. A person may be watching you build, and may pause you or change things by hand. Start with scene_inspect. Build in small, named steps, or several at once with build_steps, and say what comes next with session_say. For loops and math, script_run runs a script after the person has read it. Look at your work with render_frame. The listed tools are the everyday ones: tools_find searches several hundred more, and tools_run runs them. If a tool answers PERSON_IN_CONTROL, call session_wait. Keep what the person changed. If the answer to a call never came, send the same call again: work that was finished is not done twice.")
             ])
             return encodeResponse(JSONRPCResponse(id: responseID, result: result))
 
@@ -148,7 +196,11 @@ public final class MacPolyMCPServer: Sendable {
                 ))
             }
             let toolArgs = paramsObj["arguments"]?.objectValue ?? [:]
-            let toolResult = await toolRegistry.serve(toolName, toolArgs)
+            // A cancelled call gets no answer.
+            guard let call = calls.begin(responseID) else { return nil }
+            let toolResult = await call.run { [toolRegistry] in await toolRegistry.serve(toolName, toolArgs) }
+            calls.end(call)
+            guard !call.isGivenUp else { return nil }
             return encodeResponse(JSONRPCResponse(id: responseID, result: toolResult.jsonValue))
 
         case "resources/list":
@@ -224,8 +276,12 @@ public final class MacPolyMCPServer: Sendable {
 
     public func runStdioLoop() async {
         Self.logStderr("MacPoly MCP server v\(PolyMCPModule.version) (protocol \(PolyMCPModule.protocolVersion)) ready on stdio.")
-        let reader = POSIXLineReader(fd: STDIN_FILENO)
-        while let line = await reader.readNextLine() {
+        let reader = LinesAhead(fd: STDIN_FILENO, hears: { line in
+            guard Self.cancelledID(in: line) != nil, let notice = try? JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)) else { return false }
+            self.giveUp(notice["params"], stops: true)
+            return true
+        })
+        for await line in reader.lines {
             if let response = await handleJSONRPCMessage(line) {
                 Self.writeLineToStdout(response)
             }
@@ -245,10 +301,12 @@ public final class MacPolyMCPServer: Sendable {
         return str
     }
 
-    internal static func writeLineToStdout(_ line: String) {
+    /// False when nobody reads any more.
+    @discardableResult
+    internal static func writeLineToStdout(_ line: String) -> Bool {
         let payload = Data((line + "\n").utf8)
-        payload.withUnsafeBytes { rawBuf in
-            guard let base = rawBuf.baseAddress else { return }
+        return payload.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return true }
             var totalWritten = 0
             while totalWritten < payload.count {
                 let n = Darwin.write(STDOUT_FILENO, base.advanced(by: totalWritten), payload.count - totalWritten)
@@ -257,9 +315,10 @@ public final class MacPolyMCPServer: Sendable {
                 } else if n < 0 && errno == EINTR {
                     continue
                 } else {
-                    break
+                    return false
                 }
             }
+            return true
         }
     }
 
@@ -271,39 +330,23 @@ public final class MacPolyMCPServer: Sendable {
     }
 }
 
-// MARK: - Non-Blocking Cooperative POSIX Line Reader
+// MARK: - Reading Ahead
 
-/// Reads ahead, so that the end of the input is known while a call is still running.
+/// Reads ahead, so that a cancel and the end of the input are known while a call is still running.
 struct LinesAhead {
     let lines: AsyncStream<String>
 
-    init(fd: Int32, atEnd: @escaping @Sendable () -> Void) {
+    /// `hears` gets each line as soon as it arrives and returns true for one that is not to be passed on.
+    init(fd: Int32, hears: @escaping @Sendable (String) -> Bool, atEnd: @escaping @Sendable () -> Void = {}) {
         let (stream, feed) = AsyncStream.makeStream(of: String.self)
         lines = stream
         let thread = Thread {
             var reader = LineReader(fd: fd)
-            while let line = try? reader.next() { feed.yield(line) }
+            while let line = try? reader.next() { if !hears(line) { feed.yield(line) } }
             atEnd()
             feed.finish()
         }
         thread.name = "MacPoly agent input"
         thread.start()
-    }
-}
-
-internal final class POSIXLineReader: @unchecked Sendable {
-    private var lines: LineReader
-    private let ioQueue = DispatchQueue(label: "com.macpoly.mcp.stdin", qos: .userInitiated)
-
-    init(fd: Int32) {
-        lines = LineReader(fd: fd)
-    }
-
-    func readNextLine() async -> String? {
-        await withCheckedContinuation { continuation in
-            ioQueue.async { [self] in
-                continuation.resume(returning: try? lines.next())
-            }
-        }
     }
 }

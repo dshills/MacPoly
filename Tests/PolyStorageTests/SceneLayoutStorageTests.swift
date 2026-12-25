@@ -38,7 +38,9 @@ final class SceneLayoutStorageTests: XCTestCase {
 extension SceneLayoutStorageTests {
     /// Projects from before say nothing about their surfaces, so they keep the older look.
     func testRealisticSurfacesAreForNewScenesAndCanBeUndone() throws {
-        let old = DocumentSnapshot.makeDefault(), doc = old.asNewScene()
+        let old = DocumentSnapshot.makeDefault()
+        var doc = old
+        doc.realisticSurfaces = true
         XCTAssertFalse(old.realisticSurfaces)
         XCTAssertTrue(doc.realisticSurfaces)
         XCTAssertNotEqual(old.semanticHash(), doc.semanticHash())

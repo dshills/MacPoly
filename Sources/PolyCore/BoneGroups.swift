@@ -51,7 +51,20 @@ public extension SkeletonResource {
         // Animals of MacPoly name their legs front and hind.
         let isAnimal = words.contains { $0.word.hasPrefix("front") } && words.contains { $0.word.hasPrefix("hind") }
 
+        /// Goals often hang from nothing, so their name says which part of the body they move. Nil leaves it to the bone above.
+        func handle(_ i: Int) -> ReadyBoneGroup? {
+            let name = words[i], has = { (parts: [String]) in parts.contains(where: name.word.contains) }
+            if isAnimal { return has(["front"]) ? .frontLegs : has(["hind"]) ? .hindLegs : has(["tail"]) ? .tail : has(["head", "ear", "jaw", "eye"]) ? .head : nil }
+            if name.side != .none {
+                if has(["foot", "leg", "knee", "ankle", "toe", "heel", "thigh", "shin", "calf"]) { return name.side == .left ? .leftLeg : .rightLeg }
+                if name.finger != nil || has(["finger"]) { return .fingers }
+                if has(["hand", "arm", "elbow", "wrist", "shoulder", "clavicle"]) { return name.side == .left ? .leftArm : .rightArm }
+            }
+            return has(["eye", "jaw"]) ? .face : nil
+        }
         func own(_ i: Int) -> ReadyBoneGroup? {
+            // Nothing that a person poses may start hidden.
+            if words[i].isHandle { return handle(i) }
             if words[i].isHelper { return .helpers }
             if words[i].word.hasPrefix("tail") { return .tail }
             if isAnimal {
@@ -93,7 +106,7 @@ public extension SkeletonResource {
         }
     }
 
-    /// Adds the ready groups next to the ones that are there, which stay as they are. Helpers start hidden.
+    /// Adds the ready groups next to the ones that are there, which stay as they are. Helpers start hidden: they move by themselves, or not at all.
     mutating func addReadyGroups() throws {
         var rig = rigAuthoring ?? RigAuthoring(mode: .pose)
         let ready = readyGroups().filter { item in !rig.collections.contains { $0.name == item.group.rawValue && Set($0.joints) == Set(item.joints) } }

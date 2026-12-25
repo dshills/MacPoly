@@ -142,6 +142,7 @@ public extension DocumentSnapshot {
             commands += hiding(inside, on: id, data)
         }
         let step = label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")
+        commands += try layingStraps(on: wearer, after: commands)
         if var shared = palette, !created.isEmpty {
             // New clothes take the colors of the project, unless they were given their own.
             var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: step), to: self, selection: .init()).get().snapshot

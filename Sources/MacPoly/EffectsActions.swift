@@ -27,11 +27,7 @@ extension DocumentEditorState: EffectsHost {
     }
 
     /// The frames that playing shows. Without a clip that is the length a physics run would have.
-    var effectFrames: ClosedRange<Int> {
-        if let clip = activeClip, clip.startFrame <= clip.endFrame { return clip.startFrame...clip.endFrame }
-        let world = snapshot.physics?.world ?? PhysicsWorld()
-        return world.startFrame...max(world.startFrame, world.endFrame)
-    }
+    var effectFrames: ClosedRange<Int> { snapshot.effectFrames.range }
 
     // MARK: - Particles
 

@@ -82,7 +82,7 @@ struct RuffleSection: View {
         if ruffle.print == .cardSuits { symbols(piece, ruffle, wearer) }
         DisclosureGroup("More", isExpanded: $showsMore) {
             VStack(alignment: .leading, spacing: 8) {
-                sliders(["evenness", "rise", "opening", "points", "facing", "slit", "spread", "top", "start", "over"] + (isSkirt ? ["gathers", "stiffness", "lift", "swirl"] : ruffle.place == .sleeves ? ["gathers"] : []), piece, ruffle, wearer)
+                sliders(["evenness", "rise", "opening", "points", "facing", "slit", "spread", "top", "start", "over"] + (isSkirt ? ["gathers", "stiffness", "lift", "swirl"] : ruffle.place == .sleeves ? ["creases", "gathers"] : []) + (ruffle.edge == .lace ? ["laceDepth"] : []), piece, ruffle, wearer)
                 Toggle("Stitches", isOn: Binding(get: { ruffle.isStitched }, set: { value in change(piece, wearer) { $0.isStitched = value } })).font(.system(size: 12))
                 if ruffle.place == .waist {
                     Toggle("Bloomers", isOn: Binding(get: { ruffle.hasBloomers }, set: { value in change(piece, wearer) { $0.hasBloomers = value } })).font(.system(size: 12))
@@ -192,11 +192,11 @@ struct RuffleSection: View {
 
     private func put(_ ruffle: Ruffle, on wearer: ObjectID, new: ObjectID = ObjectID(), replacing old: ObjectID? = nil, then: @escaping @MainActor () -> Void = {}) {
         guard old == nil || editor.committedSnapshot.objects[old!]?.ruffle != ruffle || draft == nil else { return draft = nil }
-        editor.gather(on: wearer, selecting: object.id, busy: { isBusy = $0; if !$0 { draft = nil } }, then: then) { try $0.ruffleCommand(ruffle, on: wearer, id: new, replacing: old).command }
+        editor.gather(on: wearer, selecting: object.id, busy: { isBusy = $0; if !$0 { draft = nil } }, then: then) { let made = try $0.ruffleCommand(ruffle, on: wearer, id: new, replacing: old); return (made.command, made.newBones) }
     }
 
     private func remove(_ piece: ObjectID, _ wearer: ObjectID) {
-        editor.gather(on: wearer, selecting: object.id == piece ? wearer : object.id, busy: { isBusy = $0 }, then: { chosen = nil }) { try $0.ruffleRemovalCommand(piece) }
+        editor.gather(on: wearer, selecting: object.id == piece ? wearer : object.id, busy: { isBusy = $0 }, then: { chosen = nil }) { (try $0.ruffleRemovalCommand(piece), 0) }
     }
 
     private func color(_ title: String, _ value: SIMD3<Double>, _ key: String, _ set: @escaping (SIMD3<Double>) -> Void) -> some View {
@@ -259,16 +259,19 @@ private struct RuffleSymbolMap: View {
 
 extension DocumentEditorState {
     /// Changes the ruffles of a figure in one undo step, with the swing of its skirts in every clip. The window stays free meanwhile.
-    func gather(on wearer: ObjectID, selecting: ObjectID, busy: @escaping @MainActor (Bool) -> Void, then: @escaping @MainActor () -> Void, _ make: @escaping @Sendable (DocumentSnapshot) throws -> DocumentCommand) {
+    func gather(on wearer: ObjectID, selecting: ObjectID, busy: @escaping @MainActor (Bool) -> Void, then: @escaping @MainActor () -> Void, _ make: @escaping @Sendable (DocumentSnapshot) throws -> (command: DocumentCommand, newBones: Int)) {
         let scene = committedSnapshot
         guard let rig = scene.objects[wearer]?.kind.meshData?.skinBinding?.skeletonID else { return }
         busy(true)
         Task {
             defer { busy(false) }
             do {
-                let command = try await Task.detached(priority: .userInitiated) { try HairMotion.adding(to: make(scene), of: rig, in: scene) }.value
+                let (command, newBones) = try await Task.detached(priority: .userInitiated) { let made = try make(scene); return (try HairMotion.adding(to: made.command, of: rig, in: scene), made.newBones) }.value
                 guard committedSnapshot.revision == scene.revision else { return reportTransientError("The scene changed while the cloth was being gathered. Try again.") }
-                if sharing.run(.batch(commands: [command, .selectObjects(ids: [selecting])], label: command.undoLabel), in: self) { then() }
+                if sharing.run(.batch(commands: [command, .selectObjects(ids: [selecting])], label: command.undoLabel), in: self) {
+                    then()
+                    if newBones > 0 { reportTransientError("This change gave the skirt \(newBones) \(newBones == 1 ? "bone" : "bones") that it did not have before. Undo brings back how it was.") }
+                }
             } catch { reportTransientError(error.localizedDescription) }
         }
     }
