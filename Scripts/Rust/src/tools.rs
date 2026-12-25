@@ -1539,6 +1539,39 @@ impl Fields for DetailBakeTool<'_> {
     }
 }
 
+/// The settings of `Tools::light_bake`.
+#[derive(Clone, Copy, Default)]
+pub struct LightBakeTool<'a> {
+    /// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
+    pub objects: &'a [&'a str],
+    /// How often light passes on from surface to surface, 0 to 16 (default 3).
+    pub bounces: Option<i64>,
+    /// Name of the image and the UV map (default Light).
+    pub name: Option<&'a str>,
+    /// Pixels kept free around each piece (default 4).
+    pub padding: Option<i64>,
+    /// Take baked light away from the objects instead (default false).
+    pub remove: Option<bool>,
+    /// Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer.
+    pub samples: Option<i64>,
+    /// Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
+    pub size: Option<i64>,
+    /// Even out noise without crossing edges (default true).
+    pub smooth: Option<bool>,
+}
+impl Fields for LightBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("bounces", &self.bounces);
+        out.optional("name", &self.name);
+        out.optional("padding", &self.padding);
+        out.optional("remove", &self.remove);
+        out.optional("samples", &self.samples);
+        out.optional("size", &self.size);
+        out.optional("smooth", &self.smooth);
+    }
+}
+
 /// The settings of `Tools::scene_reference_picture`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneReferencePictureTool<'a> {
@@ -2001,7 +2034,7 @@ impl Fields for MotionCheckTool<'_> {
 pub struct CharacterHairTool<'a> {
     /// Name or UUID of the character, its armature or its hair.
     pub character: &'a str,
-    /// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+    /// Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.
     pub color: Option<&'a str>,
     /// 0 straight to 1 curly.
     pub curl: Option<f64>,
@@ -2035,6 +2068,48 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("seed", &self.seed);
         out.optional("style", &self.style);
         out.optional("volume", &self.volume);
+    }
+}
+
+/// The settings of `Tools::character_dress`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterDressTool<'a> {
+    /// Name or UUID of the character, its armature or a piece of its clothing.
+    pub character: &'a str,
+    /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+    pub color: Option<&'a str>,
+    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+    pub length: Option<f64>,
+    /// 0 close to the body to 1 wide.
+    pub looseness: Option<f64>,
+    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+    pub outfit: Option<&'a str>,
+    /// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+    pub pieces: Option<&'a [&'a str]>,
+    /// True takes off everything that is not named here. Default false.
+    pub replace: Option<bool>,
+    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+    pub sleeves: Option<f64>,
+    /// Pieces to take off.
+    pub take_off: Option<&'a [&'a str]>,
+    /// A limit for all clothes together. If it is too small, the reply names the smallest that works.
+    pub triangles: Option<i64>,
+    /// The color of collars, cuffs, soles and hat bands.
+    pub trim: Option<&'a str>,
+}
+impl Fields for CharacterDressTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("length", &self.length);
+        out.optional("looseness", &self.looseness);
+        out.optional("outfit", &self.outfit);
+        out.optional("pieces", &self.pieces);
+        out.optional("replace", &self.replace);
+        out.optional("sleeves", &self.sleeves);
+        out.optional("takeOff", &self.take_off);
+        out.optional("triangles", &self.triangles);
+        out.optional("trim", &self.trim);
     }
 }
 
@@ -2454,7 +2529,7 @@ pub struct ObjectPhysicsTool<'a> {
     pub shape: Option<&'a str>,
     /// Resistance to skewing, 0 to 1.
     pub shear: Option<f64>,
-    /// Stay still until something touches it.
+    /// Stay still until something touches it or a force is strong enough to move it.
     pub starts_asleep: Option<bool>,
     /// Resistance to stretching, 0 to 1.
     pub stretch: Option<f64>,
@@ -2611,6 +2686,210 @@ impl Fields for PhysicsSimulateTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
         out.optional("sourceClip", &self.source_clip);
+    }
+}
+
+/// The settings of `Tools::object_particles`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectParticlesTool<'a> {
+    /// Operation One of: add, apply, remove, inspect, solve.
+    pub action: &'a str,
+    /// Speed kept by a bounce, 0 to 1.
+    pub bounce: Option<f64>,
+    /// Particles born at once at the start of the first frame.
+    pub burst: Option<i64>,
+    /// \[life, red, green, blue, alpha\] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material.
+    pub color_over_life: Option<&'a Json>,
+    /// How quickly particles take on the speed of the air, per second. At 0 wind does not move them.
+    pub drag: Option<f64>,
+    /// False keeps the settings and makes no particles.
+    pub enabled: Option<bool>,
+    /// Last frame in which particles are born.
+    pub end_frame: Option<i64>,
+    /// solve: the frame to solve up to. Default: the last frame in which particles are born.
+    pub frame: Option<i64>,
+    /// 0 to 10.
+    pub friction: Option<f64>,
+    /// Share of the scene's gravity. Negative rises.
+    pub gravity: Option<f64>,
+    /// What happens at physics obstacles, falling bodies and the floor. One of: ignore, bounce, stick, die.
+    pub hit: Option<&'a str>,
+    /// How much of the emitter's own motion particles keep.
+    pub inherit: Option<f64>,
+    /// Seconds.
+    pub life: Option<f64>,
+    /// How much life differs between particles, 0 to 1.
+    pub life_variation: Option<f64>,
+    /// ball: round balls in the emitter's first material. Or use lookObjects or lookCollection. One of: ball.
+    pub look: Option<&'a str>,
+    /// Name or UUID of a collection whose meshes the particles are copies of.
+    pub look_collection: Option<&'a str>,
+    /// Mesh objects that the particles are copies of, 1 to 64.
+    pub look_objects: Option<&'a [&'a str]>,
+    /// add: name of the new object. By default the starter.
+    pub name: Option<&'a str>,
+    /// Mesh object names or UUIDs. Required for apply, remove and solve.
+    pub objects: Option<&'a [&'a str]>,
+    /// faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh. One of: faces, points, volume.
+    pub origin: Option<&'a str>,
+    /// add: world position of the new object. By default just above the ground, and snow high up.
+    pub position: Option<Vector>,
+    /// Particles per second.
+    pub rate: Option<f64>,
+    /// Another seed gives another pattern.
+    pub seed: Option<i64>,
+    /// Draw the emitting mesh as well.
+    pub show_emitter: Option<bool>,
+    /// Meters across.
+    pub size: Option<f64>,
+    /// \[life, factor\] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size.
+    pub size_over_life: Option<&'a Json>,
+    /// How much size differs between particles, 0 to 1.
+    pub size_variation: Option<f64>,
+    /// Meters per second along the surface normal.
+    pub speed: Option<f64>,
+    /// How much speed differs between particles, 0 to 1.
+    pub speed_variation: Option<f64>,
+    /// 0 leaves straight out of the surface, 180 in every direction.
+    pub spread_degrees: Option<f64>,
+    /// First frame in which particles are born. May lie before the clip, to have some in the air already.
+    pub start_frame: Option<i64>,
+    /// Settings that look right at once, scaled to each object. Other fields change them further. One of: sparks, droplets, snow, bubbles, embers, burst.
+    pub starter: Option<&'a str>,
+    /// Steps per frame, 1 to 64.
+    pub substeps: Option<i64>,
+    /// Degrees per second about an axis of each particle's own.
+    pub turn: Option<f64>,
+    /// How much turn differs between particles, 0 to 1.
+    pub turn_variation: Option<f64>,
+}
+impl Fields for ObjectParticlesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bounce", &self.bounce);
+        out.optional("burst", &self.burst);
+        out.optional("colorOverLife", &self.color_over_life);
+        out.optional("drag", &self.drag);
+        out.optional("enabled", &self.enabled);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("frame", &self.frame);
+        out.optional("friction", &self.friction);
+        out.optional("gravity", &self.gravity);
+        out.optional("hit", &self.hit);
+        out.optional("inherit", &self.inherit);
+        out.optional("life", &self.life);
+        out.optional("lifeVariation", &self.life_variation);
+        out.optional("look", &self.look);
+        out.optional("lookCollection", &self.look_collection);
+        out.optional("lookObjects", &self.look_objects);
+        out.optional("name", &self.name);
+        out.optional("objects", &self.objects);
+        out.optional("origin", &self.origin);
+        out.optional("position", &self.position);
+        out.optional("rate", &self.rate);
+        out.optional("seed", &self.seed);
+        out.optional("showEmitter", &self.show_emitter);
+        out.optional("size", &self.size);
+        out.optional("sizeOverLife", &self.size_over_life);
+        out.optional("sizeVariation", &self.size_variation);
+        out.optional("speed", &self.speed);
+        out.optional("speedVariation", &self.speed_variation);
+        out.optional("spreadDegrees", &self.spread_degrees);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("starter", &self.starter);
+        out.optional("substeps", &self.substeps);
+        out.optional("turn", &self.turn);
+        out.optional("turnVariation", &self.turn_variation);
+    }
+}
+
+/// The settings of `Tools::force_field`.
+#[derive(Clone, Copy, Default)]
+pub struct ForceFieldTool<'a> {
+    /// Operation One of: add, update, remove, list.
+    pub action: &'a str,
+    /// What it moves. Default all of them.
+    pub affects: Option<&'a [&'a str]>,
+    /// add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright.
+    pub direction: Option<Vector>,
+    /// How it fades toward the radius, 0 to 10. 0 is even all the way.
+    pub falloff: Option<f64>,
+    /// Name or UUID of the force object. Required for update and remove.
+    pub force: Option<&'a str>,
+    /// remove: true leaves a plain empty object. Default false.
+    pub keep_object: Option<bool>,
+    /// Required for add. One of: wind, vortex, attraction, turbulence.
+    pub kind: Option<&'a str>,
+    /// add: name of the new object. By default the kind.
+    pub name: Option<&'a str>,
+    /// add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X.
+    pub near: Option<&'a str>,
+    /// add: world position. Default \[0, 1, 0\].
+    pub position: Option<Vector>,
+    /// Meters. Nothing is felt further away. null or 0 has no end. `Json::Null` clears it.
+    pub radius: Option<&'a Json>,
+    /// Turbulence: another seed gives other swirls.
+    pub seed: Option<i64>,
+    /// Meters per second of moving air. For attraction, meters per second squared.
+    pub strength: Option<f64>,
+    /// Turbulence: meters across one swirl.
+    pub swirl_size: Option<f64>,
+}
+impl Fields for ForceFieldTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("affects", &self.affects);
+        out.optional("direction", &self.direction);
+        out.optional("falloff", &self.falloff);
+        out.optional("force", &self.force);
+        out.optional("keepObject", &self.keep_object);
+        out.optional("kind", &self.kind);
+        out.optional("name", &self.name);
+        out.optional("near", &self.near);
+        out.optional("position", &self.position);
+        out.optional("radius", &self.radius);
+        out.optional("seed", &self.seed);
+        out.optional("strength", &self.strength);
+        out.optional("swirlSize", &self.swirl_size);
+    }
+}
+
+/// The settings of `Tools::object_shatter`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectShatterTool<'a> {
+    /// Operation One of: run, strength, mass, restore, select, inspect.
+    pub action: &'a str,
+    /// World position that gets the smallest pieces. By default they are all about the same size.
+    pub focus: Option<Vector>,
+    /// 0 is even, 1 puts most pieces at the focus. Default 0.7.
+    pub focus_strength: Option<f64>,
+    /// Pieces stay together until something hits them or a strong force breaks them apart. Default true.
+    pub hold: Option<bool>,
+    /// Material name or UUID for the broken faces. By default a new one.
+    pub inside_material: Option<&'a str>,
+    /// Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
+    pub mass: Option<f64>,
+    /// Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
+    pub object: Option<&'a str>,
+    /// 2 to 500. Default 20.
+    pub pieces: Option<i64>,
+    /// Another seed breaks along other lines.
+    pub seed: Option<i64>,
+    /// How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+    pub strength: Option<f64>,
+}
+impl Fields for ObjectShatterTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("focus", &self.focus);
+        out.optional("focusStrength", &self.focus_strength);
+        out.optional("hold", &self.hold);
+        out.optional("insideMaterial", &self.inside_material);
+        out.optional("mass", &self.mass);
+        out.optional("object", &self.object);
+        out.optional("pieces", &self.pieces);
+        out.optional("seed", &self.seed);
+        out.optional("strength", &self.strength);
     }
 }
 
@@ -2836,7 +3115,7 @@ impl Fields for CameraEditTool<'_> {
 /// The settings of `Tools::shape_key_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct ShapeKeyEditTool<'a> {
-    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, limit, copy, clear, remove.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -2844,8 +3123,12 @@ pub struct ShapeKeyEditTool<'a> {
     pub shape_key: &'a str,
     /// Share to blend. Default 1.
     pub amount: Option<f64>,
-    /// For move_points without points: middle of the area, in the object's space.
+    /// For move_points without points, or limit without group: middle of the area, in the object's space.
     pub center: Option<Vector>,
+    /// For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+    pub group: Option<&'a str>,
+    /// For limit: true to work everywhere but in the area. Default false.
+    pub inverted: Option<bool>,
     /// Highest weight for range, up to 10. Default: as it is.
     pub maximum: Option<f64>,
     /// Lowest weight for range, from -10. Default: as it is.
@@ -2854,7 +3137,7 @@ pub struct ShapeKeyEditTool<'a> {
     pub name: Option<&'a str>,
     /// How far the middle of the area moves.
     pub offset: Option<Vector>,
-    /// For mute and solo. Default true.
+    /// For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
     pub on: Option<bool>,
     /// Other shape key for build_on and blend. Leave out for the base shape.
     pub other: Option<&'a str>,
@@ -2862,7 +3145,7 @@ pub struct ShapeKeyEditTool<'a> {
     pub place: Option<i64>,
     /// For move_points: offsets by vertex ID, as {"12": \[0, 0.1, 0\]}.
     pub points: Option<&'a Json>,
-    /// Size of that area. The move fades out toward its edge.
+    /// Size of that area. It fades out toward its edge. limit makes a vertex group from it.
     pub radius: Option<f64>,
     /// Objects that get the key with copy. They need the same points.
     pub targets: Option<&'a [&'a str]>,
@@ -2874,6 +3157,8 @@ impl Fields for ShapeKeyEditTool<'_> {
         out.field("shapeKey", &self.shape_key);
         out.optional("amount", &self.amount);
         out.optional("center", &self.center);
+        out.optional("group", &self.group);
+        out.optional("inverted", &self.inverted);
         out.optional("maximum", &self.maximum);
         out.optional("minimum", &self.minimum);
         out.optional("name", &self.name);
@@ -3056,6 +3341,8 @@ pub struct AssetLibraryTool<'a> {
     pub catalog: Option<&'a str>,
     /// mark and unmark: name or ID of a collection.
     pub collection: Option<&'a str>,
+    /// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
+    pub group: Option<&'a str>,
     /// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
     pub library: Option<&'a str>,
     /// mark and unmark: name or ID of a material.
@@ -3066,7 +3353,7 @@ pub struct AssetLibraryTool<'a> {
     pub nodes: Option<&'a str>,
     /// use: direction the surface there faces. Default is up.
     pub normal: Option<Vector>,
-    /// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
+    /// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
     /// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
     pub picture: Option<bool>,
@@ -3094,6 +3381,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("author", &self.author);
         out.optional("catalog", &self.catalog);
         out.optional("collection", &self.collection);
+        out.optional("group", &self.group);
         out.optional("library", &self.library);
         out.optional("material", &self.material);
         out.optional("method", &self.method);
@@ -3147,7 +3435,7 @@ impl Fields for ObjectAttachToBoneTool<'_> {
 pub struct GameAssetSetTool<'a> {
     /// Mesh objects to set up alike.
     pub objects: &'a [&'a str],
-    /// Collision shapes, up to 64. Replaces the present shapes, and \[\] removes them. Several boxes or hulls suit a shape with hollows.
+    /// Collision shapes, up to 64. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
     pub collision: Option<&'a Json>,
     /// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
     pub hide_below: Option<f64>,
@@ -3205,6 +3493,8 @@ pub struct GameAssetExportTool<'a> {
     pub format: Option<&'a str>,
     /// Freeze this frame instead of including the clips.
     pub frame: Option<i64>,
+    /// Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.
+    pub join_colors: Option<bool>,
     /// Folder for one file per object. Made when it is not there.
     pub output_directory: Option<&'a str>,
     /// One file for all objects, ending in the format's own extension.
@@ -3223,9 +3513,28 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("clips", &self.clips);
         out.optional("format", &self.format);
         out.optional("frame", &self.frame);
+        out.optional("joinColors", &self.join_colors);
         out.optional("outputDirectory", &self.output_directory);
         out.optional("outputPath", &self.output_path);
         out.optional("overwrite", &self.overwrite);
+    }
+}
+
+/// The settings of `Tools::game_asset_hollow`.
+#[derive(Clone, Copy, Default)]
+pub struct GameAssetHollowTool<'a> {
+    /// Mesh objects, each fitted on its own.
+    pub objects: &'a [&'a str],
+    /// Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.
+    pub keep_others: Option<bool>,
+    /// Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough.
+    pub limit: Option<i64>,
+}
+impl Fields for GameAssetHollowTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("keepOthers", &self.keep_others);
+        out.optional("limit", &self.limit);
     }
 }
 
@@ -3706,7 +4015,7 @@ impl Fields for ModifierCopyTool<'_> {
 /// The settings of `Tools::group_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct GroupEditTool<'a> {
-    /// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+    /// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. One of: list, assign, fill, soften, rename, remove.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -3736,6 +4045,8 @@ pub struct GroupEditTool<'a> {
     pub vertex_i_ds: Option<&'a [usize]>,
     /// assign: from 0 to 1 (default 1). 0 takes vertices out.
     pub weight: Option<f64>,
+    /// soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
+    pub width: Option<f64>,
 }
 impl Fields for GroupEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -3754,6 +4065,7 @@ impl Fields for GroupEditTool<'_> {
         out.optional("uvLayer", &self.uv_layer);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("weight", &self.weight);
+        out.optional("width", &self.width);
     }
 }
 
@@ -5718,6 +6030,8 @@ pub struct ConfigurePostProcessTool<'a> {
     pub fxaa_enabled: Option<bool>,
     /// Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
     pub preset: Option<&'a str>,
+    /// Physically right reflections in final pictures. New scenes have it on.
+    pub realistic_surfaces: Option<bool>,
     /// Enable real-time depth-based Screen-Space Ambient Occlusion.
     pub ssao_enabled: Option<bool>,
     /// SSAO strength \[0..2\].
@@ -5741,6 +6055,7 @@ impl Fields for ConfigurePostProcessTool<'_> {
         out.optional("filmGrain", &self.film_grain);
         out.optional("fxaaEnabled", &self.fxaa_enabled);
         out.optional("preset", &self.preset);
+        out.optional("realisticSurfaces", &self.realistic_surfaces);
         out.optional("ssaoEnabled", &self.ssao_enabled);
         out.optional("ssaoIntensity", &self.ssao_intensity);
         out.optional("ssaoRadius", &self.ssao_radius);
@@ -12345,7 +12660,7 @@ impl Tools<'_> {
         self.0.tool("geo_nodes_key_input", &settings)
     }
 
-    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    /// List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof.
     pub fn geo_group_list(&self) -> Result<ToolReply> {
         self.0.tool("geo_group_list", &NoFields)
     }
@@ -12525,6 +12840,11 @@ impl Tools<'_> {
         self.0.tool("detail_bake", &settings)
     }
 
+    /// Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+    pub fn light_bake(&self, settings: LightBakeTool) -> Result<ToolReply> {
+        self.0.tool("light_bake", &settings)
+    }
+
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
     pub fn scene_reference_picture(&self, settings: SceneReferencePictureTool) -> Result<ToolReply> {
         self.0.tool("scene_reference_picture", &settings)
@@ -12565,7 +12885,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12588,6 +12908,11 @@ impl Tools<'_> {
     /// Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
     pub fn character_hair(&self, settings: CharacterHairTool) -> Result<ToolReply> {
         self.0.tool("character_hair", &settings)
+    }
+
+    /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+    pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
+        self.0.tool("character_dress", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
@@ -12650,6 +12975,21 @@ impl Tools<'_> {
         self.0.tool("physics_simulate", &settings)
     }
 
+    /// Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.
+    pub fn object_particles(&self, settings: ObjectParticlesTool) -> Result<ToolReply> {
+        self.0.tool("object_particles", &settings)
+    }
+
+    /// Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force.
+    pub fn force_field(&self, settings: ForceFieldTool) -> Result<ToolReply> {
+        self.0.tool("force_field", &settings)
+    }
+
+    /// Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+    pub fn object_shatter(&self, settings: ObjectShatterTool) -> Result<ToolReply> {
+        self.0.tool("object_shatter", &settings)
+    }
+
     /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
     pub fn scene_volume(&self, settings: SceneVolumeTool) -> Result<ToolReply> {
         self.0.tool("scene_volume", &settings)
@@ -12695,7 +13035,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    /// Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }
@@ -12710,7 +13050,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_set", &settings)
     }
 
-    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
     pub fn game_asset_check(&self, settings: GameAssetCheckTool) -> Result<ToolReply> {
         self.0.tool("game_asset_check", &settings)
     }
@@ -12718,6 +13058,11 @@ impl Tools<'_> {
     /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
     pub fn game_asset_export(&self, settings: GameAssetExportTool) -> Result<ToolReply> {
         self.0.tool("game_asset_export", &settings)
+    }
+
+    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+    pub fn game_asset_hollow(&self, settings: GameAssetHollowTool) -> Result<ToolReply> {
+        self.0.tool("game_asset_hollow", &settings)
     }
 
     /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
@@ -12780,7 +13125,7 @@ impl Tools<'_> {
         self.0.tool("modifier_copy", &settings)
     }
 
-    /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    /// List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     pub fn group_edit(&self, settings: GroupEditTool) -> Result<ToolReply> {
         self.0.tool("group_edit", &settings)
     }
@@ -14140,7 +14485,7 @@ impl Tools<'_> {
         self.0.tool("object_add_hair_fur", &settings)
     }
 
-    /// Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.
+    /// Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.
     pub fn object_add_particle_emitter(&self, settings: ObjectAddParticleEmitterTool) -> Result<ToolReply> {
         self.0.tool("object_add_particle_emitter", &settings)
     }

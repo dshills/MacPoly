@@ -29,7 +29,8 @@ struct StudioCanvasControls<Notices: View>: View {
                         Spacer(minLength: 0)
                         if editor.isMetalAvailable {
                             ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit && !stacked ? 640 : editor.sculptTool.owns(editor) ? 560 : 420))
-                            ViewControls(editor: editor, chrome: chrome, labels: wide)
+                                .keepsFaceSlidersClear("shading", editor)
+                            ViewControls(editor: editor, chrome: chrome, labels: wide).keepsFaceSlidersClear("view", editor)
                         }
                     }
                     Spacer(minLength: 0)
@@ -44,6 +45,7 @@ struct StudioCanvasControls<Notices: View>: View {
                                 .frame(width: 44)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
+                        .keepsFaceSlidersClear("tools", editor)
                         Spacer(minLength: 0)
                     }
                     .padding(.top, stacked && editor.selection.mode == .edit ? 104 : 46)
@@ -55,6 +57,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         LookBar(editor: editor, chrome: chrome, labels: true)
                         LookBar(editor: editor, chrome: chrome, labels: false)
                     }
+                    .keepsFaceSlidersClear("look", editor)
                 }
             }
             .padding(10)
@@ -255,8 +258,8 @@ private struct ShadingControl: View {
             }
             StudioHairlineDivider(length: 18)
             if BeautifulView.shared.look != nil {
-                StudioDockIconButton(systemImage: "sparkles", label: editor.showsWorkingView ? "Show the Beautiful View" : "Show the Plain View for Working",
-                                     isActive: !editor.showsWorkingView, size: 26) { editor.toggleBeautifulView() }
+                let button = editor.beautifulButton
+                StudioDockIconButton(systemImage: button.symbol, label: button.label, isActive: button.isOn, size: 26) { editor.toggleBeautifulView() }
                 .accessibilityIdentifier("macpoly.toolbar.beautifulView")
                 .padding(.leading, 3)
             }

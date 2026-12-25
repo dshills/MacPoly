@@ -222,6 +222,12 @@ struct ViewportContainerView: View {
                    help: "Click to turn off. [ and ] change the reach.") { editorState.toggleProportionalEditing() }
                 .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
         }
+        if case .solving(let done) = editorState.effects.state(in: editorState.snapshot) {
+            notice("Solving particles, \(ParticleRunState.percent(done))", "sparkles", help: "Click to stop. Particles, on the right, goes on with it.") {
+                editorState.effects.stopParticles()
+            }
+            .accessibilityIdentifier("macpoly.viewport.particlesBadge")
+        }
         if editorState.rig.trails.isOn {
             notice("Motion Trails", "point.topleft.down.to.point.bottomright.curvepath", help: "Click to turn off") { editorState.rig.run("animate.motionTrails", editor: editorState) }
                 .accessibilityIdentifier("macpoly.viewport.trailsBadge")

@@ -96,8 +96,8 @@ enum AutomationVolumes {
     }
 }
 
-/// The settings of one script command. An unknown name is refused rather than dropped.
-private struct ScriptedVolumeSettings: VolumeSettingsSource {
+/// The settings of one script command, also of those for particles, forces and shattering. An unknown name is refused rather than dropped.
+struct ScriptedVolumeSettings: VolumeSettingsSource {
     private let values: [String: AutomationValue]
 
     init(_ values: [String: AutomationValue]?, known: [ScriptingAPI.Field], context: String) throws {
@@ -107,7 +107,7 @@ private struct ScriptedVolumeSettings: VolumeSettingsSource {
         throw AutomationError("\(context): unknown setting '\(extra.prefix(64))'. Supported: \(names.sorted().joined(separator: ", ")).")
     }
 
-    private func read<T>(_ key: String, _ what: String, _ get: (AutomationValue) -> T?) throws -> T? {
+    func read<T>(_ key: String, _ what: String, _ get: (AutomationValue) -> T?) throws -> T? {
         guard let value = values[key] else { return nil }
         guard let found = get(value) else { throw VolumeRefusal("Give '\(key)' as \(what).") }
         return found

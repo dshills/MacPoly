@@ -468,7 +468,8 @@ final class PaintTool {
         guard stroke != nil, job == nil else { return }
         let showed = ready?.rehearsal != nil
         stroke = nil
-        if showed { editor?.paintSceneChanged() } else { editor?.onRequestViewportRedraw?() }
+        // Particles that were solved during the stroke are waiting to be shown.
+        if showed || editor?.currentPacket?.awaitsParticles == true { editor?.paintSceneChanged() } else { editor?.onRequestViewportRedraw?() }
     }
 
     /// Option-click on the surface.

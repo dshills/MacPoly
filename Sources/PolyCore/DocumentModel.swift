@@ -190,12 +190,30 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { volumeApart = Apart(newValue) }
     }
     private var volumeApart: Apart<SceneVolume>
+    /// Particles that this mesh gives off. Nil on ordinary objects.
+    public var particles: ParticleEmitter? {
+        get { particlesApart.value }
+        set { particlesApart = Apart(newValue) }
+    }
+    private var particlesApart: Apart<ParticleEmitter>
+    /// The force that this empty object puts into the scene. Nil on ordinary objects.
+    public var forceField: ForceField? {
+        get { forceApart.value }
+        set { forceApart = Apart(newValue) }
+    }
+    private var forceApart: Apart<ForceField>
     /// The settings that made this hair, so that they can be changed. Nil on everything else.
     public var hair: HairStyle? {
         get { hairApart.value }
         set { hairApart = Apart(newValue) }
     }
     private var hairApart: Apart<HairStyle>
+    /// The settings that made this piece of clothing, so that it can be fitted again. Nil on everything else.
+    public var garment: Garment? {
+        get { garmentApart.value }
+        set { garmentApart = Apart(newValue) }
+    }
+    private var garmentApart: Apart<Garment>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -213,7 +231,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         surfaceWear: SurfaceWear? = nil,
         physics: ObjectPhysics? = nil,
         volume: SceneVolume? = nil,
-        hair: HairStyle? = nil
+        particles: ParticleEmitter? = nil,
+        forceField: ForceField? = nil,
+        hair: HairStyle? = nil,
+        garment: Garment? = nil
     ) {
         self.id = id
         self.name = name
@@ -230,12 +251,16 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.wearApart = Apart(surfaceWear)
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
+        self.particlesApart = Apart(particles)
+        self.forceApart = Apart(forceField)
         self.hairApart = Apart(hair)
+        self.garmentApart = Apart(garment)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume, hair
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
+        case particles, forceField, hair, garment
     }
 
     public init(from decoder: any Decoder) throws {
@@ -255,7 +280,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
+        particlesApart = Apart(try c.decodeIfPresent(ParticleEmitter.self, forKey: .particles))
+        forceApart = Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField))
         hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
+        garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -275,7 +303,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(surfaceWear, forKey: .surfaceWear)
         try c.encodeIfPresent(physics, forKey: .physics)
         try c.encodeIfPresent(volume, forKey: .volume)
+        try c.encodeIfPresent(particles, forKey: .particles)
+        try c.encodeIfPresent(forceField, forKey: .forceField)
         try c.encodeIfPresent(hair, forKey: .hair)
+        try c.encodeIfPresent(garment, forKey: .garment)
     }
 }
 
@@ -296,12 +327,17 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
     public var palettes: [ProjectPalette] = []
+    /// Groups of geometry nodes that the library offers, with those inside them. Objects have copies of their own.
+    public var nodeGroups: [GeometryNodeGroup] = []
     /// What other projects can use from this one.
     public var assets: [AssetMark]
     public var drawing: DrawingProject?
     public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
     public var calibratedLighting: Bool
+    /// Final pictures reflect light the physically right way. New scenes have it. Files from before keep their look.
+    /// Real-world light units bring it along, whatever this says.
+    public var realisticSurfaces: Bool
     public var compositeGraph: CompositeGraph?
     public var propertyAnimation: PropertyAnimation?
     public var tracking: TrackingProject?
@@ -312,6 +348,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
     public var meshMotions: [ObjectID: MeshMotion]
+    /// What holds the pieces of shattered objects together.
+    public var shatterGroups: [ShatterGroup]
     /// Baked smoke and fire. They play at their own frames, whichever clip is active.
     public var volumeBakes: [ObjectID: VolumeBake]
     /// Recorded or imported points. They play with the timeline, whichever clip is active.
@@ -353,6 +391,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
+        realisticSurfaces: Bool = false,
         compositeGraph: CompositeGraph? = nil,
         propertyAnimation: PropertyAnimation? = nil,
         tracking: TrackingProject? = nil,
@@ -360,6 +399,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         paintStacks: [MaterialID: PaintStack] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
+        shatterGroups: [ShatterGroup] = [],
         volumeBakes: [ObjectID: VolumeBake] = [:],
         meshCaches: [ObjectID: MeshCache] = [:],
         objects: [ObjectID: SceneObject] = [:],
@@ -395,6 +435,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
         self.calibratedLighting = calibratedLighting
+        self.realisticSurfaces = realisticSurfaces
         self.compositeGraph = compositeGraph
         self.propertyAnimation = propertyAnimation
         self.tracking = tracking
@@ -402,6 +443,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.paintStacks = paintStacks
         self.physics = physics
         self.meshMotions = meshMotions
+        self.shatterGroups = shatterGroups
         self.volumeBakes = volumeBakes
         self.meshCaches = meshCaches
         self.objects = objects
@@ -516,6 +558,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
             environment: EnvironmentSettings(),
             renderSettings: renderSettings
         )
+    }
+
+    /// The same scene with what every new project starts with. Tests and helpers that only need a container leave it out.
+    public func asNewScene() -> Self {
+        var scene = self
+        scene.realisticSurfaces = true
+        return scene
     }
 
     /// Empty scene template with only a root collection.
@@ -844,6 +893,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("palettes.v1")
             if let data = try? LibraryCoding.data(palette) { hasher.update(data: data) }
         }
+        for group in nodeGroups {
+            feedTag("node-groups.v1")
+            if let data = try? LibraryCoding.data(group) { hasher.update(data: data) }
+        }
         for mark in assets {
             feedTag("asset-marks.v1")
             feedString(mark.id.uuidString)
@@ -872,6 +925,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
         }
         if calibratedLighting { feedTag("calibrated-lighting.v1") }
+        if realisticSurfaces { feedTag("realistic-surfaces.v1") }
         if let filmColor {
             feedTag("film-color.v1")
             for (key, value) in filmColor.metadata.sorted(by: { $0.key < $1.key }) {
@@ -901,6 +955,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("mesh-motion.v1")
             feedString(id.uuidString)
             feedString(meshMotions[id]!.digest)
+        }
+        for group in shatterGroups {
+            feedTag("shatter-group.v1")
+            if let data = try? LibraryCoding.data(group) { hasher.update(data: data) }
         }
         for id in volumeBakes.keys.sorted() {
             feedTag("volume-bake.v1")
@@ -1066,6 +1124,14 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("objectPhysics")
                 if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
             }
+            if let particles = o.particles {
+                feedTag("objectParticles")
+                if let data = try? LibraryCoding.data(particles) { hasher.update(data: data) }
+            }
+            if let force = o.forceField {
+                feedTag("objectForceField")
+                if let data = try? LibraryCoding.data(force) { hasher.update(data: data) }
+            }
 
             if let volume = o.volume {
                 feedTag("sceneVolume")
@@ -1075,6 +1141,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let hair = o.hair {
                 feedTag("hairStyle")
                 if let data = try? LibraryCoding.data(hair) { hasher.update(data: data) }
+            }
+
+            if let garment = o.garment {
+                feedTag("garment")
+                if let data = try? LibraryCoding.data(garment) { hasher.update(data: data) }
             }
 
             switch o.kind {
@@ -1120,6 +1191,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     if shape.usesShapeTools {
                         feedTag("morphTools"); feedDouble(shape.range.lowerBound); feedDouble(shape.range.upperBound)
                         feedBool(shape.isMuted); feedBool(shape.isSolo); feedString(shape.basis?.uuidString ?? "")
+                        if let area = shape.area { feedTag("morphArea"); feedString(area.group.uuidString); feedBool(area.inverted) }
                     }
                 }
                 for control in m.faceControls {
@@ -1292,11 +1364,20 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTexture(mat.normalTexture)
             feedTexture(mat.occlusionTexture)
             feedTexture(mat.emissiveTexture)
+            if let light = mat.bakedLight {
+                feedTag("bakedLight")
+                feedTexture(light.texture)
+                feedDouble(light.strength)
+            }
             if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
                 feedTag("closure")
                 feedDouble(mat.anisotropy)
                 feedDouble(mat.volumeDensity)
                 feedDouble(mat.hairRoughness)
+            }
+            if let link = mat.colorLink {
+                feedTag("color link \(link.material.uuidString)")
+                feedDouble(link.shade)
             }
             if let size = mat.realSize {
                 feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")

@@ -796,6 +796,118 @@ func (s *Scene) VolumeRemoveSource(fields VolumeRemoveSourceFields) error {
 	return s.Command("volume.removeSource", fields, nil)
 }
 
+// ParticlesSetFields are the fields of particles.set.
+type ParticlesSetFields struct {
+	ID       string  `json:"id"`
+	Starter  *string `json:"starter,omitempty"` // sparks, droplets, snow, bubbles, embers, burst
+	Settings any     `json:"settings,omitempty"`
+}
+
+// ParticlesSet: Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.
+func (s *Scene) ParticlesSet(fields ParticlesSetFields) error {
+	return s.Command("particles.set", fields, nil)
+}
+
+// ParticlesRemoveFields are the fields of particles.remove.
+type ParticlesRemoveFields struct {
+	ID string `json:"id"`
+}
+
+// ParticlesRemove: Stops a mesh from giving off particles.
+func (s *Scene) ParticlesRemove(fields ParticlesRemoveFields) error {
+	return s.Command("particles.remove", fields, nil)
+}
+
+// ForceAddFields are the fields of force.add.
+type ForceAddFields struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	Kind     string  `json:"kind"` // wind, vortex, attraction, turbulence
+	NearID   *string `json:"nearID,omitempty"`
+	Settings any     `json:"settings,omitempty"`
+}
+
+// ForceAddResult is what force.add returns.
+type ForceAddResult struct {
+	ID string `json:"id"`
+}
+
+// ForceAdd: Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.
+func (s *Scene) ForceAdd(fields ForceAddFields) (ForceAddResult, error) {
+	var result ForceAddResult
+	err := s.Command("force.add", fields, &result)
+	return result, err
+}
+
+// ForceSetFields are the fields of force.set.
+type ForceSetFields struct {
+	ID       string  `json:"id"`
+	Kind     *string `json:"kind,omitempty"` // wind, vortex, attraction, turbulence
+	Settings any     `json:"settings,omitempty"`
+}
+
+// ForceSet: Changes a force, or turns an empty object into one.
+func (s *Scene) ForceSet(fields ForceSetFields) error {
+	return s.Command("force.set", fields, nil)
+}
+
+// ForceRemoveFields are the fields of force.remove.
+type ForceRemoveFields struct {
+	ID string `json:"id"`
+}
+
+// ForceRemove: Makes a force a plain empty object again.
+func (s *Scene) ForceRemove(fields ForceRemoveFields) error {
+	return s.Command("force.remove", fields, nil)
+}
+
+// ShatterBreakFields are the fields of shatter.break.
+type ShatterBreakFields struct {
+	ID       string `json:"id"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// ShatterBreakResult is what shatter.break returns.
+type ShatterBreakResult struct {
+	Pieces []string `json:"pieces"`
+	Mass   float64  `json:"mass"`
+}
+
+// ShatterBreak: Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
+func (s *Scene) ShatterBreak(fields ShatterBreakFields) (ShatterBreakResult, error) {
+	var result ShatterBreakResult
+	err := s.Command("shatter.break", fields, &result)
+	return result, err
+}
+
+// ShatterSetFields are the fields of shatter.set.
+type ShatterSetFields struct {
+	ID       string `json:"id"`
+	Settings any    `json:"settings"`
+}
+
+// ShatterSet: Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.
+func (s *Scene) ShatterSet(fields ShatterSetFields) error {
+	return s.Command("shatter.set", fields, nil)
+}
+
+// ShatterRestoreFields are the fields of shatter.restore.
+type ShatterRestoreFields struct {
+	ID string `json:"id"`
+}
+
+// ShatterRestoreResult is what shatter.restore returns.
+type ShatterRestoreResult struct {
+	ID string `json:"id"`
+}
+
+// ShatterRestore: Deletes the pieces and brings the original back as it was.
+func (s *Scene) ShatterRestore(fields ShatterRestoreFields) (ShatterRestoreResult, error) {
+	var result ShatterRestoreResult
+	err := s.Command("shatter.restore", fields, &result)
+	return result, err
+}
+
 // RigsListResult is what rigs.list returns.
 type RigsListResult struct {
 	Rigs []map[string]any `json:"rigs"`
@@ -1091,6 +1203,53 @@ type CharacterHairResult struct {
 func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
 	var result CharacterHairResult
 	err := s.Command("character.hair", fields, &result)
+	return result, err
+}
+
+// CharacterBlinkFields are the fields of character.blink.
+type CharacterBlinkFields struct {
+	ID      string `json:"id"`
+	Enabled *bool  `json:"enabled,omitempty"`
+}
+
+// CharacterBlinkResult is what character.blink returns.
+type CharacterBlinkResult struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+}
+
+// CharacterBlink: Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
+func (s *Scene) CharacterBlink(fields CharacterBlinkFields) (CharacterBlinkResult, error) {
+	var result CharacterBlinkResult
+	err := s.Command("character.blink", fields, &result)
+	return result, err
+}
+
+// CharacterDressFields are the fields of character.dress.
+type CharacterDressFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Outfit     *string  `json:"outfit,omitempty"` // everyday, explorer, rider, winter
+	Pieces     []string `json:"pieces,omitempty"`
+	TakeOff    []string `json:"takeOff,omitempty"`
+	Looseness  *float64 `json:"looseness,omitempty"`
+	Length     *float64 `json:"length,omitempty"`
+	Sleeves    *float64 `json:"sleeves,omitempty"`
+	Color      *Color   `json:"color,omitempty"`
+	Trim       *Color   `json:"trim,omitempty"`
+	Triangles  *int     `json:"triangles,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterDressResult is what character.dress returns.
+type CharacterDressResult struct {
+	Pieces    []map[string]any `json:"pieces"`
+	Triangles int              `json:"triangles"`
+}
+
+// CharacterDress: Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+func (s *Scene) CharacterDress(fields CharacterDressFields) (CharacterDressResult, error) {
+	var result CharacterDressResult
+	err := s.Command("character.dress", fields, &result)
 	return result, err
 }
 
@@ -1605,6 +1764,39 @@ func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, err
 	var result TexturesBakeResult
 	err := s.Command("textures.bake", fields, &result)
 	return result, err
+}
+
+// TexturesBakeLightFields are the fields of textures.bakeLight.
+type TexturesBakeLightFields struct {
+	IDs      []string `json:"ids"`
+	Name     *string  `json:"name,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesBakeLightResult is what textures.bakeLight returns.
+type TexturesBakeLightResult struct {
+	ImageID     string   `json:"imageID"`
+	MaterialIDs []string `json:"materialIDs"`
+	Width       int      `json:"width"`
+	Height      int      `json:"height"`
+	Notes       []string `json:"notes"`
+}
+
+// TexturesBakeLight: Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
+func (s *Scene) TexturesBakeLight(fields TexturesBakeLightFields) (TexturesBakeLightResult, error) {
+	var result TexturesBakeLightResult
+	err := s.Command("textures.bakeLight", fields, &result)
+	return result, err
+}
+
+// TexturesRemoveLightFields are the fields of textures.removeLight.
+type TexturesRemoveLightFields struct {
+	IDs []string `json:"ids"`
+}
+
+// TexturesRemoveLight: Takes baked light and its UV map away again.
+func (s *Scene) TexturesRemoveLight(fields TexturesRemoveLightFields) error {
+	return s.Command("textures.removeLight", fields, nil)
 }
 
 // ModifiersListFields are the fields of modifiers.list.

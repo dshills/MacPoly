@@ -10,7 +10,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "asset_library",
-            description: "Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.",
+            description: "Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.",
             inputSchema: S.object(properties: [
                 "action": S.string("list finds assets, use adds one here, mark offers something of this project, unmark takes that back.", enumValues: ["list", "use", "mark", "unmark"]),
                 "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
@@ -20,12 +20,13 @@ extension MCPToolRegistry {
                 "method": S.string("use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.", enumValues: AssetMethod.allCases.map(\.rawValue)),
                 "position": S.vec3("use: point in world meters that a model stands on. Default is the middle of the ground."),
                 "normal": S.vec3("use: direction the surface there faces. Default is up."),
-                "object": S.string("use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object."),
+                "object": S.string("use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object."),
                 "slot": S.integer("use: material slot of the object, from 0. Default 0."),
                 "collection": S.string("mark and unmark: name or ID of a collection."),
                 "material": S.string("mark and unmark: name or ID of a material."),
                 "pose": S.string("mark and unmark: name or ID of a saved pose of an armature."),
                 "nodes": S.string("mark and unmark: object whose geometry nodes are meant."),
+                "group": S.string("mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it."),
                 "skeleton": S.string("use: armature that gets a pose, by name or ID. Otherwise the one that moves object."),
                 "world": S.boolean("mark and unmark: true for the sky, light and finish of the scene."),
                 "tags": S.array(items: S.string("Tag"), description: "mark: words to find it by."),
@@ -97,8 +98,8 @@ extension MCPToolRegistry {
                     guard skeleton != nil else { throw fail("“\(object.name)” has no armature.", "Give a character that is bound to one, or the armature as 'skeleton'.") }
                 } else { throw fail("“\(entry.name)” is a pose and needs an armature.", "Give 'skeleton', or the character as 'object'.") }
             }
-            if entry.target.kind == .nodes {
-                guard let name = try text("object") else { throw fail("“\(entry.name)” is a set of geometry nodes and needs an object.", "Give the mesh object that gets it as 'object'.") }
+            if entry.target.kind == .nodes || entry.target.kind == .group {
+                guard let name = try text("object") else { throw fail("“\(entry.name)” \(entry.target.kind == .group ? "is a group of nodes" : "is a set of geometry nodes") and needs an object.", "Give the mesh object that gets it as 'object'.") }
                 slot = .init(objectID: try resolveMeshObject(name, in: snapshot).0.id, index: 0)
             }
             if entry.target.kind == .material {
@@ -125,7 +126,7 @@ extension MCPToolRegistry {
             }.value
             let after = try await host.applyCommand(made.command, label: nil).snapshot
             var result: [String: JSONValue] = ["revision": .int(Int64(after.revision)), "asset": Self.assetReport(entry), "notes": .array(made.notes.map { .string($0) })]
-            if entry.target.kind == .nodes, let id = slot?.objectID {
+            if entry.target.kind == .nodes || entry.target.kind == .group, let id = slot?.objectID {
                 result["objectID"] = .string(id.uuidString); result["objectName"] = .string(after.objects[id]?.name ?? "")
             } else if let id = made.objectID { result["objectID"] = .string(id.uuidString); result["objectName"] = .string(after.objects[id]?.name ?? "") }
             if let chosen { result["skeletonID"] = .string(chosen.uuidString); result["skeletonName"] = .string(after.skeletons[chosen]?.name ?? "") }
@@ -147,6 +148,7 @@ extension MCPToolRegistry {
                 guard let graph = object.kind.meshData?.geometryGraph else { throw fail("“\(object.name)” has no geometry nodes.", "Give an object that has some.") }
                 targets.append(.nodes(graph.id))
             }
+            if let name = try text("group") { targets.append(.group(try geometryGroup(name, among: snapshot.geometryGroupSource()).id)) }
             if let name = try text("pose") {
                 let poses = snapshot.skeletons.values.flatMap { $0.rigAuthoring?.poses ?? [] }
                 let matches = Set(poses.filter { $0.name == name || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }.map(\.id))
@@ -157,12 +159,12 @@ extension MCPToolRegistry {
             }
             if args["world"]?.boolValue == true { targets.append(.world) }
             guard targets.count == 1, let target = targets.first else {
-                throw fail("\(action) needs exactly one thing.", "Give one of object, collection, material, pose, nodes or world.")
+                throw fail("\(action) needs exactly one thing.", "Give one of object, collection, material, pose, nodes, group or world.")
             }
             if action == "unmark" {
                 guard snapshot.asset(target) != nil else { throw fail("“\(snapshot.assetName(target) ?? "")” is not an asset.", "Use action list to see what is.") }
                 let after = try await host.applyCommand(AssetMark.remove([target], in: snapshot), label: nil).snapshot
-                return .json(.object(["revision": .int(Int64(after.revision)), "assetID": .string(target.id.uuidString), "name": .string(after.assetName(target) ?? "")]))
+                return .json(.object(["revision": .int(Int64(after.revision)), "assetID": .string(target.id.uuidString), "name": .string(snapshot.assetName(target) ?? "")]))
             }
             if let raw = args["picture"], !raw.isNull, raw.boolValue == nil { throw fail("'picture' is not true or false.", "Give 'picture' as true or false.") }
             var picture: ImageResource?, trouble: String?

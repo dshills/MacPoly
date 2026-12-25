@@ -66,7 +66,7 @@ public final class ViewportMTKView: MTKView {
         installLaunchMeasurement()
         self.wantsLayer = true
         self.allowedTouchTypes = [.indirect]
-        registerForDraggedTypes([.fileURL, AssetDrag.type])
+        registerForDraggedTypes([.fileURL, AssetDrag.type, .string])
         self.setAccessibilityElement(true)
         self.setAccessibilityRole(.group)
         self.setAccessibilityIdentifier("macpoly.viewport")
@@ -129,13 +129,16 @@ public final class ViewportMTKView: MTKView {
         renderer.isShotPreview = editorState.workspace == .render
         renderer.shadingMode = editorState.displayedShading
         renderer.xRayEnabled = !renderer.isShotPreview && editorState.xRayEnabled
+        renderer.showsBakedLight = editorState.showsBakedLight
         var overlays = editorState.buildOverlayContext()
         let light = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
         let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop
         overlays.backdrop = ViewportBackdrop(top: backdrop.top, bottom: backdrop.bottom)
-        overlays.physics = editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop)
         BeautifulView.shared.dress(renderer, overlays: &overlays, packet: editorState.currentPacket, isDark: !light,
                                    showsSkeletons: editorState.worksOnSkeleton)
+        // Its colors depend on the canvas that is really shown.
+        overlays.physics = editorState.effectsCanvas.overlay(over: editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop),
+                                                             in: editorState, backdrop: overlays.backdrop)
         if editorState.hidesSkeletons { overlays.showsSkeletons = false }
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
@@ -510,6 +513,17 @@ public final class ViewportMTKView: MTKView {
                 let pressure = tablet ? Double(event.pressure) : 1.0
                 let tilt = tablet ? SIMD2(Double(event.tilt.x), Double(event.tilt.y)) : .zero
                 editorState.beginSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure, tilt: tilt)
+            }
+            return
+        }
+
+        // The next click is where the object breaks.
+        if editorState.effectsCanvas.isChoosingPoint(in: editorState) {
+            dragMode = .none
+            switch renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token, useGPUIDPass: false) {
+            case .hit(let hit): editorState.effectsCanvas.setPoint((hit.objectID, hit.worldPoint), in: editorState)
+            case .empty: editorState.effectsCanvas.setPoint(nil, in: editorState)
+            case .stale: break
             }
             return
         }
@@ -1029,6 +1043,10 @@ public final class ViewportMTKView: MTKView {
             editorState.references.stopMarking(in: editorState)
             return
         }
+        if keyCode == 53 && editorState.effectsCanvas.isChoosingPoint(in: editorState) {
+            editorState.effectsCanvas.stopChoosing(in: editorState)
+            return
+        }
         if keyCode == 53 && editorState.isPickingVolumeSource {
             editorState.volumeCanvas.stopPicking()
             return
@@ -1330,6 +1348,7 @@ public final class ViewportMTKView: MTKView {
         return CanvasClick.hit(adding: toggle) {
             switch $0 {
             case .joint: editorState.physicsCanvas.pick(at: point, size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState)
+            case .force: editorState.effectsCanvas.pick(at: point, toggle: toggle, in: editorState)
             case .volume: volumeView().map { editorState.pickVolume(at: point, $0, toggle: toggle) } ?? false
             case .picture: pickReference(at: pt, overModel: true, token: token)
             case .model: performClickPick(at: pt, toggle: toggle, token: token)
@@ -1620,7 +1639,7 @@ public final class ViewportMTKView: MTKView {
             case "a":
                 editorState.closePieMenu()
                 let defaultMat = editorState.snapshot.materials.keys.sorted().first
-                _ = editorState.commit(.addPrimitive(kind: .cube(), materialID: defaultMat))
+                _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
                 return true
             case "f": editorState.closePieMenu(); editorState.frameSelection(); return true
             case "t": editorState.closePieMenu(); editorState.toggleTurntable(); return true

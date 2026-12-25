@@ -176,6 +176,9 @@ final class ObjectLinkTests: XCTestCase {
         let input = GeometryGraphInput(id: "source", name: "Source", kind: .object, value: .string(crate.uuidString), targets: [.init(fed.id, key: "object")])
         try change(vine) { $0.geometryGraph = GeometryNodeGraph(nodes: nodes, inputs: [input], inputValues: ["source": .string(self.crate.uuidString)], groups: [deep, outer]) }
 
+        scene.objects[pond]?.particles = ParticleEmitter(look: .objects([rug, crate]))
+        scene.shatterGroups = [ShatterGroup(original: crate, bonds: [.init(a: pond, b: vine, area: 1)])]
+
         var rig = SkeletonResource.makeTwoBoneRig()
         let tip = rig.joints[2].id
         rig.name = "Arm"
@@ -212,7 +215,7 @@ final class ObjectLinkTests: XCTestCase {
         let after = history.committedSnapshot
         for (what, isNamed) in try [("objects", names(crate, Array(after.objects.values))), ("rigs", names(crate, Array(after.skeletons.values))),
                                     ("collections", names(crate, Array(after.collections.values))), ("clips", names(crate, Array(after.clips.values))),
-                                    ("settings", names(crate, after.renderSettings)), ("keys", names(crate, after.propertyAnimation ?? .init()))] {
+                                    ("settings", names(crate, after.renderSettings)), ("pieces", names(crate, after.shatterGroups)), ("keys", names(crate, after.propertyAnimation ?? .init()))] {
             XCTAssertFalse(isNamed, "\(what) still point to the deleted object")
         }
         XCTAssertNotEqual(after.semanticHash(), hash)
@@ -226,6 +229,7 @@ final class ObjectLinkTests: XCTestCase {
         XCTAssertEqual(back.semanticHash(), hash)
         XCTAssertEqual(back.objects, before.objects)
         XCTAssertEqual(back.skeletons, before.skeletons)
+        XCTAssertEqual(back.shatterGroups, before.shatterGroups)
         XCTAssertEqual(back.propertyAnimation, before.propertyAnimation)
         XCTAssertNotNil(try history.redo().get())
         XCTAssertEqual(history.committedSnapshot.semanticHash(), after.semanticHash())
@@ -237,7 +241,8 @@ final class ObjectLinkTests: XCTestCase {
         XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor, .hold]))
         let text = DocumentSnapshot.sentences(about: links)
         XCTAssertEqual(text, ["2 objects no longer follow ‘Crate’.", "10 modifiers go too, because they used ‘Crate’.", "‘Arm’ no longer reaches for ‘Crate’.",
-                              "2 modifiers no longer start at ‘Crate’.", "‘Arm’ no longer bends toward ‘Crate’.", "The nodes on ‘Vine’ no longer read ‘Crate’."])
+                              "2 modifiers no longer start at ‘Crate’.", "‘Arm’ no longer bends toward ‘Crate’.", "The nodes on ‘Vine’ no longer read ‘Crate’.",
+                              "The particles of ‘Pond’ no longer look like ‘Crate’."])
         XCTAssertEqual(try delete([crate]).diagnostics.map(\.message), [text.joined(separator: " ")])
         // A bone of the crate that holds something refuses the deletion, so only somebody who asks beforehand hears about it.
         for name in ["Sword", "Shield"] {

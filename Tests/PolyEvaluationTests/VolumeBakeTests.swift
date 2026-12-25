@@ -264,6 +264,73 @@ final class VolumeBakeTests: XCTestCase {
         XCTAssertNoThrow(try scene.bake())
     }
 
+    /// A figure that gives off smoke goes on with its own clip while the scene shows another. Every key of its bones counts, scale too.
+    func testSmokeFollowsTheOwnClipOfAFigure() throws {
+        var scene = Scene()
+        let cube = MeshHandle.cube(size: .one), figure = scene.add("Figure", cube, at: [0, 1, 0])
+        var rig = SkeletonResource.makeTwoBoneRig(), stranger = SkeletonResource.makeTwoBoneRig(name: "Stranger")
+        func clip(_ id: ClipID, _ rig: SkeletonResource, up: Double, size: Double) -> AnimationClip {
+            let bone = rig.joints[0].id
+            return AnimationClip(id: id, name: "Own", fps: 24, startFrame: 0, endFrame: 10, tracks: [
+                track(.jointTranslation(rig.id, bone), [(0, .vec3([0, up, 0]))]), track(.jointScale(rig.id, bone), [(0, .vec3([size, size, size]))])])
+        }
+        let own = ClipID(), theirs = ClipID()
+        rig.carrier = RigCarrier(objectID: figure, clipID: own)
+        stranger.carrier = RigCarrier(objectID: figure, clipID: theirs)
+        (scene.doc.skeletons[rig.id], scene.doc.skeletons[stranger.id]) = (rig, stranger)
+        scene.doc.objects[figure]?.kind = .mesh(.init(meshID: cube.meshID, skinBinding: MeshSkinBinding(skeletonID: rig.id,
+            vertexWeights: Dictionary(uniqueKeysWithValues: cube.vertices.map { ($0.id, VertexSkinInfluence()) }))))
+        scene.emit(figure)
+        scene.play([])
+        func look(up: Double = 0, size: Double = 1, stranger other: Double = 0) throws -> (digest: String, low: Double, high: Double) {
+            var doc = scene.doc
+            (doc.clips[own], doc.clips[theirs]) = (clip(own, rig, up: up, size: size), clip(theirs, stranger, up: other, size: 1))
+            let setup = try VolumeSetup(scene.smoke, in: doc)
+            var shapes = try VolumeShapes(setup)
+            let heights = try XCTUnwrap(shapes.frame(0).shapes.first).points.map(\.y)
+            return (try setup.digest(), try XCTUnwrap(heights.min()), try XCTUnwrap(heights.max()))
+        }
+        let still = try look(), raised = try look(up: 0.5), grown = try look(size: 2), beside = try look(stranger: 0.5)
+        XCTAssertEqual(raised.high - still.high, 4, accuracy: 1e-3, "Half a metre, in cells: 24 of them on 3 metres")
+        XCTAssertEqual(grown.high - grown.low, 2 * (still.high - still.low), accuracy: 1e-3)
+        XCTAssertEqual(Set([still.digest, raised.digest, grown.digest]).count, 3)
+        XCTAssertEqual(beside.digest, still.digest, "Bones that shape nothing here")
+        XCTAssertEqual(beside.high, still.high)
+    }
+
+    /// Smoke rises from what the node graph of its source reads.
+    func testSmokeNoticesWhatANodeGraphReads() throws {
+        var scene = Scene()
+        let coal = scene.add("Coal", .cube(size: .one), at: [0, 1, 0]), pot = scene.add("Pot", .cube(size: .one))
+        let mesh = scene.doc.objects[pot]!.kind.meshData!.meshID
+        func read(_ settings: [String: NodeValue]) {
+            scene.doc.objects[pot]?.kind = .mesh(.init(meshID: mesh, geometryGraph: GraphSketch(
+                nodes: [("Read", .objectInfo, ["object": .string(coal.uuidString), "asInstance": .bool(false)].merging(settings) { $1 }, nil), ("Out", .groupOutput, [:], nil)],
+                links: ["Read.Geometry > Out.Geometry"]).graph()))
+        }
+        read([:])
+        scene.emit(pot)
+        func top() throws -> Double {
+            var shapes = try VolumeShapes(VolumeSetup(scene.smoke, in: scene.doc))
+            return try XCTUnwrap(shapes.frame(0).shapes.first?.points.map(\.y).max())
+        }
+        let before = try VolumeSetup(scene.smoke, in: scene.doc).digest(), low = try top()
+        scene.doc.objects[coal]?.transform.translation.y = 2
+        XCTAssertNotEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), before)
+        XCTAssertEqual(try top() - low, 8, accuracy: 1e-6, "One metre, in cells: 24 of them on 3 metres")
+
+        // In its own space, the coal may stand anywhere, but its shape counts.
+        read(["space": .string("original")])
+        let own = try VolumeSetup(scene.smoke, in: scene.doc).digest(), still = try top()
+        scene.doc.objects[coal]?.transform.translation = [7, 1, 0]
+        XCTAssertEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), own)
+        XCTAssertEqual(try top(), still)
+        let wide = MeshHandle.cube(size: [1, 2, 1])
+        scene.doc.meshes[wide.meshID] = wide
+        scene.doc.objects[coal]?.kind = .mesh(.init(meshID: wide.meshID))
+        XCTAssertNotEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), own)
+    }
+
     func testSmokeRisesInTheWorldWhenTheBoxLiesOnItsSide() throws {
         // Local x points up.
         var scene = Scene(cells: 20, size: [2, 2, 2], turned: turn(90, about: [0, 0, 1])) { $0.openSides = [] }

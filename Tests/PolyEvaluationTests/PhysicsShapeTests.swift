@@ -336,6 +336,12 @@ final class PhysicsShapeTests: XCTestCase {
         expectMass(rod, volume: volume, moments: V(side, along, side) / volume, 1e-6)
     }
 
+    func testFittedHullsFollowScaleAndMirror() throws {
+        let corners = (0..<8).map { V($0 & 1 == 0 ? 0 : 1, $0 & 2 == 0 ? 0 : 1, $0 & 4 == 0 ? 0 : 1) }
+        let made = try PhysicsColliders.make(.gameAsset, isObstacle: false, points: [], triangles: [], gameAsset: [.init(geometry: .fittedHull(points: corners))], scale: [2, 1, -3])
+        expectMass(made, volume: 6, moments: V(1 + 9, 4 + 9, 4 + 1) / 12, center: [1, 0.5, -1.5], 1e-9)
+    }
+
     func testJoinedMassCountsOverlapsOnce() throws {
         func shape(_ g: CollisionGeometry, _ p: V = .zero, _ q: Quatd = .identity) -> CollisionShape { .init(geometry: g, transform: .init(translation: p, rotation: q)) }
         func make(_ s: [CollisionShape], _ scale: V = [1, 1, 1]) throws -> any PhysicsCollider {
