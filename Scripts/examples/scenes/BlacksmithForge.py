@@ -289,7 +289,8 @@ def props(s):
 
 
 def fire(s):
-    s.tool("scene_volume", action="add", kind="fire", name="Forge Fire", position=[HX, 1.50, -1.82], size=[.92, 1.36, .74], cells=44, startFrame=0, endFrame=35,
+    # It starts to burn 30 frames early, so a big fire stands in the hearth when the project opens at frame 0.
+    s.tool("scene_volume", action="add", kind="fire", name="Forge Fire", position=[HX, 1.50, -1.82], size=[.92, 1.36, .74], cells=44, startFrame=-30, endFrame=35,
            emitters=[{"object": "Fire Source", "smoke": .8, "heat": 12, "fuel": 30, "speed": .9}], obstacles=[],
            buoyancy=9, swirl=1.2, turbulence=2.5, cooling=.9, fade=1.4, burn=2.0, density=5, glow=42, temperature=1780, flameDetail=.75, color=[.42, .40, .38], seed=5)
     s.tool("volume_bake", action="run", object="Forge Fire")
@@ -329,10 +330,10 @@ def build(s):
         for f in range(0, 36, 3):
             k = 1.0 if f in (0, 30) else rng.uniform(.80, 1.14)
             s.tool("keyframe_insert", object=name, channel="lightIntensity", frame=f, value=base * k, interpolation="linear")
-    for name, start, size in (("Sparks 1", 0, 1.0), ("Sparks 2", 5, 1.45)):
+    for name, start, size in (("Sparks 1", 6, 1.0), ("Sparks 2", 11, 1.45)):
+        if start == 11: s.tool("keyframe_insert", object=name, channel="scale", frame=0, value=[size * (.12 + .50 / 3)] * 3, interpolation="linear")      # one frame into a burst
         for f in range(-12 + start, 36, 12):
             for d, k in ((0, .12), (3, .62), (6, 1.0), (11, 1.34)):
                 if 0 <= f + d < 36: s.tool("keyframe_insert", object=name, channel="scale", frame=f + d, value=[size * k] * 3, interpolation="step" if d == 11 else "linear")
     s.usdz_animation = False
-    s.frame = 30
     s.spp, s.denoise = 300, False
