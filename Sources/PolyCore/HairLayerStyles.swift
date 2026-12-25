@@ -19,7 +19,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         let brows = min(0.08, max(-0.20, head.brow - 0.025))
         func front(_ x: Double, _ y: Double, _ off: Double) -> SIMD3<Double> { let bend = max(0, 1 - pow(x / (face * 1.12), 2)); return [x, y, face * bend.squareRoot() + off] }
         // Hair leaves a clear parting a little to the left of the middle, rises from it and falls in arcs.
-        func parting(_ share: Double, _ side: Double) -> SIMD3<Double> { over(12 - share * 6, 54 + share * 34, 0.055 / close) + [side * 0.010, 0, 0] }
+        func parting(_ share: Double, _ side: Double) -> SIMD3<Double> { over(12 - share * 6, 54 + share * 34, 0.075 / close) + [side * 0.010, 0, 0] }
         /// A lock of the fringe: where it leaves the parting, how high it arches, and where its tip ends.
         func sweep(_ back: Double, _ side: Double, _ rise: Double, _ x: Double, _ y: Double, _ curve: Double) -> [SIMD3<Double>] {
             let y = y + brows, root = parting(0.35 + back * 0.8, side), tip = front(x, y, 0.055), high = over((root.x * 0.35 + x * 0.65) * 165, 52 - back * 6, 0.10 + rise), low = front(x * 1.10 + side * curve, y + (0.30 - y) * 0.40, 0.105)
@@ -27,19 +27,19 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         }
         // Two wide locks on each side begin in one line along the parting and cover the roots of all others.
         var cover = HairLayer("Parting", guides: [
-            [over(-7, 64, 0.080 / close), over(20, 67, 0.135), over(46, 46, 0.150), over(62, 22, 0.125), over(68, 2, 0.095)],
-            [over(-60, 84, 0.080 / close), over(58, 79, 0.140), over(80, 56, 0.150), over(88, 30, 0.135), over(92, 6, 0.105)]
+            [over(-7, 64, 0.095 / close), over(20, 67, 0.115), over(46, 46, 0.135), over(62, 22, 0.125), over(68, 2, 0.095)],
+            [over(-60, 84, 0.095 / close), over(58, 79, 0.128), over(80, 56, 0.140), over(88, 30, 0.135), over(92, 6, 0.105)]
         ])
         (cover.isMirrored, cover.locks, cover.width, cover.thickness, cover.taper, cover.split, cover.shine, cover.depth, cover.bend, cover.mess, cover.seed) = (true, 1, 0.165, 0.045, 0.5, 2, 0.9, 0, 0.1, 0.1, 9)
 
         // One lock runs back over the end of the parting.
-        var swept = HairLayer("Crown", guides: [[over(10, 62, 0.085 / close), over(4, 78, 0.120), over(180, 82, 0.135), over(180, 60, 0.150), over(180, 34, 0.145), over(180, 10, 0.125)]])
-        (swept.locks, swept.width, swept.thickness, swept.taper, swept.bend, swept.split, swept.shine, swept.depth, swept.mess, swept.seed) = (1, 0.17, 0.034, 0.45, 0.12, 2, 0.9, 0, 0.1, 21)
+        var swept = HairLayer("Crown", guides: [[over(10, 62, 0.100 / close), over(4, 78, 0.128), over(180, 82, 0.138), over(180, 60, 0.150), over(180, 34, 0.145), over(180, 10, 0.125)]])
+        (swept.locks, swept.width, swept.thickness, swept.taper, swept.bend, swept.split, swept.shine, swept.depth, swept.mess, swept.seed) = (1, 0.22, 0.034, 0.45, 0.12, 2, 0.9, 0, 0.1, 21)
 
         // Slim locks leave one point of the parting and fan out: down to the brows in the middle, to the cheeks at the temples.
         var fringe = HairLayer("Fringe", guides: [
-            sweep(0.02, -1, 0.030, -0.030, -0.125, -0.05), sweep(0.07, -1, 0.040, -0.120, -0.085, 0.01), sweep(0.13, -1, 0.045, -0.205, -0.165, 0.02), sweep(0.21, -1, 0.050, -0.285, -0.235, 0.03), sweep(0.32, -1, 0.055, -0.340, -0.430, 0.04),
-            sweep(0.05, 1, 0.035, 0.085, -0.090, 0.03), sweep(0.11, 1, 0.040, 0.180, -0.155, 0.02), sweep(0.20, 1, 0.050, 0.270, -0.185, 0.02), sweep(0.31, 1, 0.055, 0.340, -0.380, 0.04)])
+            sweep(0.02, -1, 0.030, -0.030, -0.125, -0.05), sweep(0.07, -1, 0.040, -0.105, -0.060, 0.01), sweep(0.13, -1, 0.045, -0.195, -0.025, 0.02), sweep(0.21, -1, 0.050, -0.285, -0.235, 0.03), sweep(0.32, -1, 0.055, -0.340, -0.430, 0.04),
+            sweep(0.05, 1, 0.035, 0.080, -0.075, 0.03), sweep(0.11, 1, 0.040, 0.180, -0.025, 0.02), sweep(0.20, 1, 0.050, 0.270, -0.185, 0.02), sweep(0.31, 1, 0.055, 0.340, -0.380, 0.04)])
         (fringe.locks, fringe.width, fringe.thickness, fringe.spread, fringe.bunch, fringe.taper, fringe.mess) = (1, 0.092, 0.046, 0, 0, 0.55, 0.1)
         (fringe.bend, fringe.split, fringe.strays, fringe.shine, fringe.depth) = (0.32, 2, 0, 0.9, 0)
 
@@ -62,7 +62,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
 
         // The back falls in long locks. With braids they part in the middle and run into them.
         let isBraided = self == .twinBraids
-        var crown = HairLayer("Back", guides: [98.0, 118, 138, 158, 175].map { turn in
+        var crown = HairLayer("Back", guides: [84.0, 102, 120, 138, 158, 175].map { turn in
             func to(_ share: Double) -> Double { isBraided ? turn + (122 - turn) * share : turn }
             return [parting(0.74, 0.3), over(turn, 74, 0.150), over(turn, 40, 0.14), over(to(0.12), 12, 0.13), over(to(0.45), -12, 0.11), over(to(0.85), -26, 0.10)] + (isBraided ? [[0.345, -0.32, -0.13]] : [over(turn, -48, 0.06)])
         })
@@ -78,6 +78,12 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         })
         (nape.isMirrored, nape.locks, nape.width, nape.thickness, nape.spread, nape.taper, nape.bend, nape.split, nape.shine, nape.mess, nape.seed) = (true, 1, 0.095, 0.045, 0.02, isBraided ? 0.2 : 0.6, isBraided ? 0.05 : 0.3, isBraided ? 1 : 2, 0, isBraided ? 0.1 : 0.5, 3)
 
+        // Short wisps end the hair softly on the neck.
+        var wisps = HairLayer("Nape Wisps", guides: [96.0, 116, 135, 153, 171].enumerated().map { i, turn in
+            [over(turn, -20, 0.040), over(turn, -40, 0.065), over(turn - 3, -58, 0.065), over(turn - 6, i % 2 == 0 ? -72 : -66, 0.060)]
+        })
+        (wisps.isMirrored, wisps.locks, wisps.width, wisps.thickness, wisps.taper, wisps.bend, wisps.split, wisps.shine, wisps.depth, wisps.mess, wisps.seed) = (true, 1, 0.075, 0.03, 0.75, 0.3, 2, 0, 0, 0.3, 17)
+
         var loose = HairLayer("Loose Strands", guides: [
             [parting(0.3, 1), over(44, 66, 0.14), over(58, 34, 0.15), front(0.34, -0.02, 0.07), [0.41, -0.20, 0.28], [0.33, -0.38, 0.35]],
             [parting(0.7, 1), over(84, 58, 0.17), over(92, 16, 0.17), [0.47, -0.25, 0.06], [0.52, -0.44, 0.12], [0.44, -0.66, 0.20]],
@@ -92,7 +98,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         case .twinBraids:
             var braid = HairLayer("Braids", kind: .braid, guides: [[over(126, 4, 0.0), over(127, -16, 0.035), [0.315, -0.36, -0.14], [0.345, -0.58, 0.10], [0.355, -0.84, 0.38], [0.335, -1.16, 0.50], [0.33, -1.55, 0.50]]])
             (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.108, 0.086, 3.2, 0.58)
-            return plain([nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
+            return plain([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
         case .flowing:
             // Long locks fall behind the shoulders and spread toward their tips.
             var long = HairLayer("Long Locks", guides: [100.0, 121, 142, 162, 180].enumerated().map { i, turn in
@@ -109,11 +115,11 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             // Short locks lie over each other from the crown down and flick out at the ends.
             func row(_ name: String, _ turns: [Double], _ top: Double, _ end: Double, _ lift: Double, _ seed: UInt64) -> HairLayer {
                 var layer = HairLayer(name, guides: turns.map { turn in [parting(1, 0.6), over(turn, 70, 0.12), over(turn, (top + end) / 2 + 12, 0.13 + lift), over(turn, end + 16, 0.12 + lift), over(turn - 4, end, 0.17 + lift)] })
-                (layer.isMirrored, layer.locks, layer.width, layer.thickness, layer.taper, layer.bend, layer.split, layer.shine, layer.mess, layer.seed) = (true, 1, 0.115, 0.058, 0.6, 0.25, 3, 0.9, 0.35, seed)
+                (layer.isMirrored, layer.locks, layer.width, layer.thickness, layer.taper, layer.bend, layer.split, layer.shine, layer.mess, layer.seed) = (true, 1, 0.135, 0.058, 0.55, 0.2, 2, 0.9, 0.2, seed)
                 return layer
             }
             (sides.guides, sides.split) = (sides.guides.map { Array($0.prefix(4)) + [$0[4] + [0.03, 0, 0.03]] }, 2)
-            return plain([nape, row("Lower Row", [82, 102, 122, 142, 162, 180], 60, -34, -0.02, 6), row("Upper Row", [92, 114, 136, 158, 180], 70, 2, 0.045, 7), sides, cover, swept, below, fringe, small, loose])
+            return plain([wisps, nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -34, -0.02, 6), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 2, 0.045, 7), sides, cover, swept, below, fringe, small, loose])
         case .highPonytail:
             // All hair runs up into one place high at the back, and falls from there.
             let knot = over(180, 46, 0.09), away = simd_normalize(knot)
