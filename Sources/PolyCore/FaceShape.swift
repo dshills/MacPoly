@@ -334,7 +334,7 @@ extension DetailedBody {
             let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0025 * (0.30 + 0.70 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0017 * exp(-pow((abs(s) - 0.94) / 0.05, 2))
             return (SIMD2(s * f.mouth.x * 1.08, y - half), SIMD2(s * f.mouth.x * 1.08, y + half))
         }
-        mark(.glints, f.lipColor > 0.25 ? 0.0034 : -0.006) { t in
+        mark(.glints, f.lipColor > 0.25 && f.lipLow > 0.011 ? 0.0034 : -0.006) { t in
             let x = mixd(-0.34, 0.16, t) * f.mouth.x, half = f.lipLow * 0.13 * f.lipColor * lens(t) + 0.0001
             return (SIMD2(x, f.mouth.y - f.lipLow * 0.52 - half), SIMD2(x, f.mouth.y - f.lipLow * 0.52 + half))
         }
@@ -393,9 +393,9 @@ extension DetailedBody {
         /// On the ball, or on the skin where the ball has already sunk into the head.
         func skin(_ x: Double, _ y: Double, _ grow: Double) -> V {
             var q = e.onBall(x, y, grow)
-            if x > e.wide * 0.7 || grow > 1.06 {
+            if abs(x) > e.wide * 0.7 || grow > 1.06 {
                 let on = hit(shape.head, [(e.x + x) * u, shape.s.chin + (e.y + y) * u, 0], [0, 0, 1], u).z / u + (grow - 1.03) * 0.16
-                q.z = mixd(q.z, max(q.z, on), grow > 1.06 ? 1 : ease(0.7, 0.95, x / e.wide))
+                q.z = mixd(q.z, max(q.z, on), grow > 1.06 ? 1 : ease(0.7, 0.95, abs(x) / e.wide))
             }
             return world(q)
         }
@@ -404,7 +404,7 @@ extension DetailedBody {
             let s = mixd(-0.99, 1.22, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
             let base = SIMD2(s * e.wide, e.top(on) + out * e.wide * (0.50 + 0.12 * f.lash))
             let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.10, -0.72, s) * (1 - ease(0.78, 1.24, s)) + 0.0002)
-            return (skin(base.x, base.y - 0.0012, 1.056), skin(base.x + thick * 0.25 * ease(0.2, 1, s), base.y + thick, 1.090))
+            return (skin(base.x, base.y - 0.0012, 1.056), skin(base.x + thick * 0.25 * ease(0.2, 1, s), base.y + thick, mixd(1.061, 1.090, ease(-0.98, -0.60, s))))
         }
         ribbon(&parts.upperLash, above, .lashes, from: middle, thick: u * 0.004)
         // A few single lashes at the outside, the last one the longest. At their lowest they hide in the line.
