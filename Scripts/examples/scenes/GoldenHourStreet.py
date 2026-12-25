@@ -393,7 +393,7 @@ def build(s):
     s.tool("object_add_light", name="Cafe Glow", kind="point", position=list(add(cafe.world(4.2, 2.5, .7), (0, .3, 0))), color=[1, .62, .28], intensity=3.5, castsShadows=False)
     for i, z in enumerate((-6.5, -17.5)):
         s.tool("object_add_light", name=f"Bounced Gold {i + 1}", kind="point", position=[-.4, ground(z) + 6.4, z], color=[1, .60, .27], intensity=110, castsShadows=False)
-    s.tool("configure_atmosphere", fogDensity=.022, fogColor=[3.1, 1.0, .12], fogHeightFalloff=.2, fogBaseHeight=1, fogStartDistance=7, fogMaxOpacity=.72)
+    # No haze: the finished look was chosen without it, because saved scenes used to lose it.
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="goldenHour", filmGrain=.01, bloomIntensity=.11, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.4)
     s.tool("object_add_camera", name="Street View", position=[.5, 1.62 + ground(7.2), 7.2], target=[.42, 1.62 + ground(7.2) + .55, -9], focalLengthMM=35, setActive=True)
     s.camera, s.fstop, s.focus = "Street View", 5.6, 10.0

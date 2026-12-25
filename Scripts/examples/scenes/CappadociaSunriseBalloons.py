@@ -36,7 +36,7 @@ def build(s):
     s.tool("environment_set", hdriRotationDegrees=168, ambientIntensity=.5)
     s.tool("object_add_light", name="Sky Fill", kind="directional", position=[8, 14, 20], target=[0, 6, -14], color=[1, .80, .74], intensity=.9, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", anamorphicGlare=.15, chromaticAberration=.05, vignetteIntensity=.2)
-    s.tool("configure_atmosphere", fogDensity=.010, fogColor=[.72, .46, .36], fogHeightFalloff=.09, fogBaseHeight=1.5, fogStartDistance=18.0, fogMaxOpacity=.62)
+    # No haze: the finished look was chosen without it, because saved scenes used to lose it.
     s.material("TuffCream", (.64, .45, .32), .92, surfacePattern="venetianPlaster", patternScale=.9)
     s.material("TuffRose", (.50, .26, .18), .92, surfacePattern="venetianPlaster", patternScale=.7)
     s.material("CapRock", (.22, .14, .11), .9, surfacePattern="venetianPlaster", patternScale=2.0)
