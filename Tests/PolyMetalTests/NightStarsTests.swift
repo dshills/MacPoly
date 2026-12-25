@@ -2,6 +2,7 @@ import Metal
 import PolyCore
 import PolyEvaluation
 import XCTest
+import simd
 @testable import PolyMetal
 
 final class NightStarsTests: XCTestCase {
@@ -180,14 +181,16 @@ final class NightStarsTests: XCTestCase {
                 }
             }
             let shot = packet(scene, width, height)
-            var frames = [("live", try raster.renderFrame(packet: shot, settings: RenderSettings(width: width, height: height)))]
+            let live = try raster.renderFrame(packet: shot, settings: RenderSettings(width: width, height: height))
+            var frames = [(kind: "live", png: live.pngData, bytes: live.rgba8SRGBBytes)]
             if let tracer {
-                frames.append(("final", try tracer.renderFrame(packet: shot, width: width, height: height,
-                                                               settings: PathTracerSettings(samplesPerPixel: 64, maxBounces: 3, enableDenoiser: false))))
+                let final = try tracer.renderFrame(packet: shot, width: width, height: height,
+                                                   settings: PathTracerSettings(samplesPerPixel: 64, maxBounces: 3, enableDenoiser: false))
+                frames.append((kind: "final", png: final.pngData, bytes: final.rgba8SRGBBytes))
             }
-            for (kind, frame) in frames {
-                if let folder { try frame.pngData.write(to: folder.appendingPathComponent("\(name)-\(kind).png")) }
-                let light = brightness(frame.rgba8SRGBBytes)
+            for (kind, png, bytes) in frames {
+                if let folder { try png.write(to: folder.appendingPathComponent("\(name)-\(kind).png")) }
+                let light = brightness(bytes)
                 let balls = shot.instances.map { instance -> Int in
                     let p = Self.project(simd_normalize(SIMD3<Double>(instance.worldMatrix.columns.3.x, instance.worldMatrix.columns.3.y, instance.worldMatrix.columns.3.z)), shot)
                     return light[Int(p.y * Double(height)) * width + Int(p.x * Double(width))]
