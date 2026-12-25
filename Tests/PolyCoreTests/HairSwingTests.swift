@@ -70,7 +70,7 @@ final class HairSwingTests: XCTestCase {
             before = now
         }
         XCTAssertEqual(chain.influence(at: 0, indices: indices, head: 7).jointIndices[0], 7)
-        XCTAssertEqual(chain.influence(at: 2, indices: indices, head: 7).jointIndices[0], 54)
+        XCTAssertEqual(chain.influence(at: 2, indices: indices, head: 7).jointIndices[0], UInt16(49 + chain.bones.count))
         XCTAssertEqual(chain.share(near: chain.points[2]), chain.marks[2], accuracy: 1e-6)
     }
 
@@ -143,7 +143,7 @@ final class HairSwingTests: XCTestCase {
         let motion = f.move(chain, frames, loops: true)
         XCTAssertEqual(motion, f.move(chain, frames, loops: true))
         let clip = AnimationClip(name: "Turn", fps: 24, startFrame: 3, endFrame: 26, terminalKeyFrame: 27), tracks = HairSwing.tracks(motion, of: chain, skeleton: f.rig.id, clip: clip)
-        XCTAssertEqual(tracks.count, 5)
+        XCTAssertEqual(tracks.count, chain.bones.count)
         for (i, track) in tracks.enumerated() {
             XCTAssertEqual(track.target, .jointRotation(f.rig.id, chain.bones[i].id))
             XCTAssertEqual(track.keyframes.first?.tick, clip.startTick)

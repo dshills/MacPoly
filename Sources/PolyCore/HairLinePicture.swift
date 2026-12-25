@@ -26,11 +26,11 @@ public enum HairLinePicture {
             let left = strip * wide
             /// A stroke that swells and ends in points. `soft` is how far its edge fades.
             func stroke(_ at: Float, from: Float, to: Float, thick: Float, shade: Float, soft: Float) {
-                let sway = next(-5...5), phase = next(0...6.28)
+                let sway = next(-15...15), phase = next(0...6.28)
                 for y in 0..<size {
                     let v = Float(y) / Float(size), t = (v - from) / (to - from)
                     guard t > 0, t < 1 else { continue }
-                    let x = at * Float(wide) + sway * sin(phase + v * 4), half = thick * pow(sin(.pi * pow(t, 0.8)), 0.6)
+                    let x = at * Float(wide) + sway * (sin(phase + v * 3.4) - sin(phase)), half = thick * pow(sin(.pi * pow(t, 0.8)), 0.6)
                     for column in max(0, Int(x - half - soft - 1))...min(wide - 1, max(0, Int(x + half + soft + 1))) {
                         let far = abs(Float(column) + 0.5 - x), cover = max(0, min(1, (half - far) / soft + 0.5)) * min(1, half)
                         guard cover > 0 else { continue }
@@ -41,16 +41,16 @@ public enum HairLinePicture {
             }
             // Broad, quiet tones first, then lines from wide to fine.
             for k in 0..<5 { stroke((Float(k) + next(0.2...0.8)) / 5, from: next(-0.05...0.25), to: next(0.7...1), thick: next(7...17), shade: k % 2 == 0 ? next(0.86...0.92) : 1.03, soft: 5) }
-            for k in 0..<4 { stroke((Float(k) + next(0.1...0.9)) / 4, from: next(0.05...0.55), to: next(0.78...0.99), thick: next(1.6...3.4), shade: next(0.42...0.56), soft: 1.4) }
-            for k in 0..<7 { let from = next(0.03...0.7); stroke((Float(k) + next(0.1...0.9)) / 8, from: from, to: min(0.98, from + next(0.2...0.5)), thick: next(0.8...1.5), shade: next(0.58...0.74), soft: 1.2) }
+            for k in 0..<3 { stroke((Float(k) + next(0.2...0.8)) / 3, from: next(0.05...0.55), to: next(0.78...0.99), thick: next(1.6...3.4), shade: next(0.42...0.56), soft: 1.4) }
+            for k in 0..<4 { let from = next(0.03...0.7); stroke((Float(k) + next(0.1...0.9)) / 4, from: from, to: min(0.98, from + next(0.2...0.5)), thick: next(0.8...1.5), shade: next(0.58...0.74), soft: 1.2) }
         }
         for y in 0..<size {
             let v = Float(y) / Float(size)
             for x in 0..<size {
                 // Roots lie in shadow, which ends in points between the lines. The edges of a strip are dark, for strands that press on each other.
                 let across = Float(x % wide) / Float(wide), teeth = 0.13 + 0.07 * sin(across * 41) * sin(across * 23 + Float(x / wide)), root = max(0, min(1, (teeth - v) / 0.07 + 0.5))
-                let side = max(0, min(1, (0.028 - min(across, 1 - across)) / 0.012 + 0.5))
-                light[y * size + x] *= (1 - 0.30 * root) * (1 - 0.45 * side)
+                let side = max(0, min(1, (0.050 - min(across, 1 - across)) / 0.020 + 0.5))
+                light[y * size + x] *= (1 - 0.30 * root) * (1 - 0.50 * side)
             }
         }
         return light.map { min(1, $0) }

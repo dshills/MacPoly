@@ -262,7 +262,7 @@ struct HairLayerGrowth {
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 20), wide = layer.width
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 26), wide = layer.width
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
             let at = curve.at(t), way = curve.way(t), raw = simd_normalize(SIMD3(at.x, 0, at.z + 0.25)), out = simd_normalize(raw - way * simd_dot(raw, way))
             return (at, simd_cross(way, out), out)
@@ -320,10 +320,10 @@ struct HairLayerGrowth {
         for i in 0...last {
             let way = simd_normalize(line[min(i + 1, last)] - line[max(i - 1, 0)]), out = simd_normalize(outs[i] - way * simd_dot(outs[i], way)), side = simd_cross(way, out)
             let glow = 0.6 + 15 * layer.shine * open(fronts[i], 0.72)
-            let angles = layer.shine > 0 ? [-90, -46, -8 - glow, -8 + glow, 40, 90, 180] : [-100, -62, -22, 22, 62, 100]
+            let angles = layer.shine > 0 ? [-90, -46, -8 - glow, -8 + glow, 40, 90, 180] : [-105, -72, -38, 0, 38, 72, 105]
             let row = angles.map { angle -> (Int, SIMD3<Double>, SIMD2<Float>) in
                 let a = angle * .pi / 180
-                return (mesh.put(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)), at: Double(i) / Double(last)), simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), mesh.mark((angle + 100) / 200, Double(i) / Double(last) * layer.plaits * 2 + phase))
+                return (mesh.put(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)), at: Double(i) / Double(last)), simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), mesh.mark((angle + 105) / 210, Double(i) / Double(last) * layer.plaits * 2 + phase))
             }
             if i > 0 {
                 let front = max(fronts[i], prior)
