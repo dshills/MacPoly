@@ -149,7 +149,7 @@ def build(s):
     s.material("Water Drop", (.96, 1, 1, .98 if CRYSTAL else 1), .02, transmission=1.0, ior=1.33, clearcoat=1.0, clearcoatRoughness=.03)
     s.material("Champagne Gold", (.93, .66, .40), .16, 1.0)
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
-    s.material("Ornament Gold", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
+    s.material("Ornament Gold", (.80, .47, .15), .20, 1.0, emissive=[.09, .042, .010])
     s.material("Dip Tube", (.86, .84, .78), .15, transmission=0 if CRYSTAL else .3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
     s.material("Wet Stone", (1, 1, 1), 1.0, emissive=[1, 1, 1])
     s.material("Dark Rock", (.62, .66, .64), .74)
