@@ -4683,7 +4683,7 @@ inline float inkContact(texture2d<uint, access::read> guide, int2 at, InkPlace h
         float size = length(way);
         closed += saturate(dot(here.normal, way) / max(size, 1e-6f) * 1.25f - 0.15f) * smoothstep(a.contactSize * 1.6f, a.contactSize * 0.4f, size);
     }
-    return saturate(closed / 8.0f * 4.5f) * a.contact;
+    return saturate(closed / 8.0f * 4.5f) * min(a.contact, 1.0f);
 }
 
 kernel void ink_edges_kernel(
@@ -4832,7 +4832,13 @@ kernel void ink_lines_kernel(
     // A line inside a shape runs on through its surroundings. Dots do not, and fade. Its ends get a finer point as well.
     if (cover > 0.0f && outer < 0.95f && (guide.read(uint2(clamp(best, int2(0), size - 1))).w & 0x800000u) == 0u) cover *= smoothstep(0.8f, 1.6f, company / float(2 * reach + 1));
     uint owned = inkLook(guide.read(uint2(clamp(near, int2(0), size - 1))).w);
-    if (closed > 0.0f && owned != 0u) color.rgb *= mix(float3(1.0f), animeLook(owned, tiles).shadow, closed / (looked * 255.0f));
+    if (closed > 0.0f && owned != 0u) {
+        AnimeLook a = animeLook(owned, tiles);
+        float deep = closed / (looked * 255.0f);
+        color.rgb *= mix(float3(1.0f), a.shadow, deep);
+        // Above 1 the deepest places go on to the accent, as the dark gaps between strands of hair.
+        if (a.contact > 1.0f) color.rgb *= mix(float3(1.0f), a.accent, (a.contact - 1.0f) * smoothstep(0.30f, 0.75f, deep));
+    }
     float valley = 0.0f;
     uint own = 0u, other = 0u;
     for (uint k = 0u; k < ink.size.z; ++k) {

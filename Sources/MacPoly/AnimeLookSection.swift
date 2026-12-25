@@ -79,3 +79,13 @@ struct AnimeLookSection: View {
         }
     }
 }
+
+extension DocumentEditorState {
+    /// Draws everything that belongs to the chosen objects.
+    func drawChosenFigure() {
+        do {
+            if let command = try snapshot.animeFigureCommand(AnimeFigure(of: selection.selectedObjectIDs, in: snapshot)) { _ = commit(command) }
+            else { statusBannerMessage = "Everything here is drawn already." }
+        } catch { reportTransientError(error.localizedDescription) }
+    }
+}

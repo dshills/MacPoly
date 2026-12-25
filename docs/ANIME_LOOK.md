@@ -6,7 +6,7 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 
 **For scripts and agents:** `material_anime` with `materials`, `action` (`set`, `remove`, `inspect`), a `preset` and any of the settings below. `set` changes only what you pass.
 
-**A whole character in one step:** choose it and press *Draw Whole Character* in the same section, or call `material_anime` with `figures` in place of `materials`. Skin, eyes, hair, clothes, leather and metal each get the preset that fits, also on hair, clothes and gear that move with the bones. Colors stay, clear glass stays clear, and parts that are drawn already keep their settings unless you pass `again`. One undo takes it all back. A drawn head of hair on a realistic face looks like two pictures glued together, so draw the character as a whole.
+**A whole character in one step:** choose it and press *Draw Whole Character* in the same section, which is also in the Model stage's Material tab, or call `material_anime` with `figures` in place of `materials`. Skin, eyes, hair, clothes, leather and metal each get the preset that fits, also on hair, clothes and gear that move with the bones. Colors stay, clear glass stays clear, and parts that are drawn already keep their settings unless you pass `again`. One undo takes it all back. A drawn head of hair on a realistic face looks like two pictures glued together, so draw the character as a whole.
 
 **A lantern that glows:** give its pane the preset `flat` and a `glow` of about 2, then switch on bloom with `configure_post_process` (`bloomEnabled`, `bloomIntensity` 2, `bloomSpread` 0.12). `bloomSpread` is how far the halo reaches as a share of the picture's height, so it looks the same at every size. In the app it is *Reach* under *Glow around bright areas*.
 
@@ -31,7 +31,7 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 | `sharpLines` | Draw an inner line along every edge that is marked as sharp. |
 | `bounce` | Warm light from the ground on the shadow side. From 0.0 to 1.0. |
 | `calm` | Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. |
-| `contact` | Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0. |
+| `contact` | Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 the deepest grooves go on to the accent color, as between strands of hair. From 0.0 to 2.0. |
 | `contactSize` | How far the soft shade reaches, in meters. From 0.001 to 10.0. |
 | `fade` | Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. |
 | `foldShade` | Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. |
@@ -69,7 +69,7 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 
 **Paint the shadow.** The fourth value of a painted corner color moves the shadow edge and leaves the color alone: 1 is neutral, lower values pull the shadow over that place. Scripts pass four values per corner in `colors`.
 
-**Limits.** Exported game files carry the plain material, and the export report says so. Drawn surfaces do not appear with lines in reflections or behind glass, and pictures for 360° or stereo have no lines.
+**Limits.** Exported game files carry the plain material, and the export report says so. Ray traced pictures keep the lines in mirrors and behind clear glass, a little softer the farther away the thing in the mirror is. The working view shows no lines there, and rough metal and frosted glass blur them away. Pictures for 360° or stereo have no lines.
 
 ## Your own lines
 
