@@ -85,7 +85,8 @@ struct USDCharacters {
     /// Meshes that a skeleton cannot carry, with the reason.
     private(set) var refused = [ObjectID: Obstacle]()
 
-    static let maximumSamples = 16_000_000
+    static let maximumSamples = 16_000_000, maximumFrames = 100_000
+    private static var tooLong: ExchangeError { .invalidInput("The motion of the characters is too long to write. Shorten the clip or export fewer characters.") }
 
     /// Meshes with an armature. Everything else in a scene is written as it always was.
     static func members(of scene: DocumentSnapshot, in ids: Set<ObjectID>) -> Set<ObjectID> {
@@ -134,7 +135,12 @@ struct USDCharacters {
 
         // Without a clip there is one pose, the one that the app shows. It becomes the start of the skeleton, without any motion.
         let live = clip.flatMap { scene.clips[$0.id] }
-        frames = live.map { Array($0.startFrame...max($0.startFrame, $0.endFrame, $0.terminalKeyFrame ?? $0.endFrame)) } ?? [0]
+        frames = [0]
+        if let live {
+            let end = max(live.startFrame, live.endFrame, live.terminalKeyFrame ?? live.endFrame), (span, overflow) = end.subtractingReportingOverflow(live.startFrame)
+            guard !overflow, span < Self.maximumFrames else { throw Self.tooLong }
+            frames = Array(live.startFrame...end)
+        }
         func pose(_ frame: Int) throws -> (pose: EvaluatedPose, worlds: [ObjectID: simd_double4x4]) {
             let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: live?.id, tick: live?.tick(atFrame: frame) ?? 0)
             guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
@@ -322,9 +328,7 @@ struct USDCharacters {
                                  pose: (Int) throws -> (pose: EvaluatedPose, worlds: [ObjectID: simd_double4x4])) throws -> Set<ObjectID> {
         guard !figures.isEmpty || !faces.isEmpty else { return [] }
         let numbers = Int128(frames.count) * Int128(rigs.values.reduce(0) { $0 + $1.joints.count } * 3 + figures.values.reduce(0) { $0 + $1.shapes.count })
-        guard frames.count <= 100_000, numbers <= Int128(Self.maximumSamples) else {
-            throw ExchangeError.invalidInput("The motion of the characters is too long to write. Shorten the clip or export fewer characters.")
-        }
+        guard numbers <= Int128(Self.maximumSamples) else { throw Self.tooLong }
         let order = figures.keys.sorted(), before = Dictionary(uniqueKeysWithValues: order.map { ($0, offset(of: $0, scene, start)) })
         var drifting = Set<ObjectID>(), weights = [ObjectID: [[Double]]]()
         for id in order { weights[id] = figures[id]!.shapes.map { _ in [] } }
