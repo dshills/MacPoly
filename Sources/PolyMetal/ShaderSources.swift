@@ -3933,7 +3933,7 @@ fragment float4 pbr_fragment_instanced(
     }
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
-    const float3 patternPos = in.localPos + own.slide * (kCopySlide / mat.patternScale);
+    const float3 patternPos = in.localPos + own.slide * (kCopySlide / max(mat.patternScale, 0.01f));
     uint procPatternCode = kPlainSurface ? 0u : (mat.flags >> 8u) & 0xFFu;
     float3 procEmissive = float3(0.0f);
     if (procPatternCode != 0u) {
