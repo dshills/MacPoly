@@ -84,6 +84,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case farPictures = "far-pictures.v1"
     case pointLight = "point-light.v1"
     case projectPalette = "project-palette.v1"
+    case keySets = "key-sets.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
     case gloves = "gloves.v1"
@@ -107,11 +108,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .hairLayers, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -162,6 +163,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
         case .animeLook: return "Draw materials with clean tones and ink lines."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
+        case .keySets: return "Keep the key sets that were made in the project."
         case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
         case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
@@ -333,6 +335,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.palettes.isEmpty {
             try ProjectPalette.validate(snapshot.palettes)
             features.append(.projectPalette)
+        }
+        if !snapshot.keySets.isEmpty {
+            try KeySet.validate(snapshot.keySets)
+            features.append(.keySets)
         }
         if let resource = snapshot.drawing {
             try resource.validate()

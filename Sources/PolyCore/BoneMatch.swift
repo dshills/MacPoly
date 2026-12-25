@@ -152,6 +152,8 @@ struct BoneWords: Equatable {
     var isTwist: Bool { word.contains("twist") || word.contains("roll") }
     /// Goals, poles and controls are no part of the body.
     var isHelper: Bool { isTwist || parts.contains { ["ik", "ctrl", "control", "target", "pole", "mch", "org", "goal", "end", "nub", "site"].contains($0) } }
+    /// A goal, pole or control that a person moves. Its mechanism moves by itself.
+    var isHandle: Bool { parts.contains { ["ik", "ctrl", "control", "target", "pole", "goal"].contains($0) } && !parts.contains { ["mch", "org"].contains($0) } }
     private var parts = [String]()
 
     private static let prefixes: Set<String> = ["bip", "bip01", "bip001", "biped", "j", "def", "cc", "base", "jnt", "joint", "bone", "bind", "mixamorig", "character", "rig", "sk", "b", "valvebiped"]

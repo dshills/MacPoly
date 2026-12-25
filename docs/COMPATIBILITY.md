@@ -127,6 +127,8 @@ A rig whose elbows or knees aim at an object that moves has the required feature
 
 A project where an object keeps a distance, stays on a surface, matches another object, follows a mix, moves in step with something or has a limit for its size has the required feature `object-rules.v1`. Orbiting a bone needs it too. Any object that follows or aims at a bone has `bone-attachments.v1`. A character whose feet tilt with the ground has `tilting-feet.v1`. All three need reader 1.17.0, and earlier versions of MacPoly refuse to open such a project. Characters posed earlier have no tilt until someone turns it on, and are written as before. In a `.blend` file, the keys of the foot hold the finished tilt, but it no longer follows its goal.
 
+A project with key sets of its own has the required feature `key-sets.v1`, needs reader 1.17.0, and earlier versions of MacPoly refuse to open it. The ready-made key sets are part of MacPoly and are not saved, so projects without own sets are written as before.
+
 A skeleton with a bone group that has a color or is hidden has the required feature `bone-groups.v1`, which needs reader 1.17.0. Earlier versions of MacPoly refuse to open such a project. New characters start with colored groups. Bone groups without a color that are all shown are written as before.
 
 A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
@@ -318,6 +320,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **426 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **428 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

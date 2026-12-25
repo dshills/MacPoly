@@ -9,7 +9,7 @@ struct RigHUD: View {
     let room: CGFloat
     @Environment(\.studioColors) private var colors
     @State private var panel: Panel?
-    enum Panel: Identifiable { case library, between, constraints, trails, groups, tools, moves; var id: Self { self } }
+    enum Panel: Identifiable { case library, between, shape, constraints, trails, groups, tools, moves; var id: Self { self } }
 
     private var tool: RigTool { editor.rig }
 
@@ -17,9 +17,11 @@ struct RigHUD: View {
         ViewThatFits(in: .horizontal) {
             content(narrow: false)
             if tool.stage == .pose, hiddenGroups > 0 { content(narrow: false, short: true) }
+            if tool.stage == .pose { content(narrow: false, split: true) }
             content(narrow: true)
             if tool.stage == .pose {
                 if hiddenGroups > 0 { content(narrow: true, short: true) }
+                content(narrow: true, short: true, split: true, dense: true)
                 content(narrow: true, short: true, split: true)
             }
         }
@@ -44,13 +46,14 @@ struct RigHUD: View {
 
     private var hiddenGroups: Int { tool.rig(editor)?.hiddenGroupCount ?? 0 }
 
-    /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons their own row.
-    private func content(narrow: Bool, short: Bool = false, split: Bool = false) -> some View {
+    /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons, or the switches of the wide bar, their own row,
+    /// `dense` puts the switches beside the title.
+    private func content(narrow: Bool, short: Bool = false, split: Bool = false, dense: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             if let job = tool.job { running(job) }
             if tool.owns(editor) {
                 switch tool.stage {
-                case .pose: pose(narrow, short, split)
+                case .pose: pose(narrow, short, split, dense)
                 case .weights: weights(narrow)
                 case .area: area(narrow)
                 case .human: human(narrow)
@@ -105,20 +108,23 @@ struct RigHUD: View {
 
     // MARK: Pose
 
-    private func pose(_ narrow: Bool, _ short: Bool, _ split: Bool) -> some View {
+    private func pose(_ narrow: Bool, _ short: Bool, _ split: Bool, _ dense: Bool) -> some View {
         let rig = tool.rig(editor), chosen = tool.bones.count
         let name = rig?.joints.first { $0.id == tool.activeBone }?.name
         let heading = title("Pose", chosen == 0 ? "Click a bone" : chosen == 1 ? name ?? "1 bone" : "\(chosen) bones", "figure.arms.open")
         return Group {
             if narrow {
-                HStack(spacing: 8) { heading; done }
-                HStack(spacing: 8) { clipboard(chosen) }
-                HStack(spacing: 8) { switches }
+                HStack(spacing: 8) { heading; if dense { switches } else { done } }
+                HStack(spacing: 8) { clipboard(chosen); if dense { done } }
+                if !dense { HStack(spacing: 8) { switches } }
                 HStack(spacing: 8) { panels; if !split { morePanels(short) } }
                 if split { HStack(spacing: 8) { morePanels(short) } }
             } else {
                 HStack(spacing: 8) { heading; clipboard(chosen); done }
-                HStack(spacing: 8) { switches; panels; morePanels(short) }
+                if split {
+                    HStack(spacing: 8) { switches }
+                    HStack(spacing: 8) { panels; morePanels(short) }
+                } else { HStack(spacing: 8) { switches; panels; morePanels(short) } }
             }
         }
     }
@@ -149,6 +155,7 @@ struct RigHUD: View {
     @ViewBuilder private var panels: some View {
         opens("Poses", .library, "Saved poses, and blending toward them", id: "library")
         opens("In-Between", .between, "Set a pose between the keys on both sides", id: "inBetween")
+        opens("Relax or Push", .shape, "Settle the pose, make it stronger, or carry it forward to later keys", id: "shape")
         opens("Constraints", .constraints, "Rules that move a bone by themselves", id: "constraints")
     }
 
@@ -294,6 +301,7 @@ struct RigPanel: View {
             switch kind {
             case .library: PoseLibraryPanel(editor: editor)
             case .between: InBetweenPanel(editor: editor)
+            case .shape: PoseShapingPanel(editor: editor)
             case .constraints: BoneConstraintPanel(editor: editor)
             case .trails: TrailPanel(editor: editor)
             case .groups: BoneGroupPanel(editor: editor)

@@ -43,7 +43,7 @@ public struct TimelineWorkspaceView: View {
                     Image(systemName: "key.fill").foregroundStyle(.orange)
                     Text(warn).font(.caption)
                     Spacer()
-                    Button("Add Key") { editorState.insertKeyframeForActiveSelection() }
+                    Button("Add Key") { editorState.insertKeyframeForActiveSelection(as: .standard) }
                         .controlSize(.mini)
                         .buttonStyle(.studioPrimary)
                     Button("Dismiss") { editorState.pendingTemporaryPoseWarning = nil }
@@ -189,9 +189,10 @@ public struct TimelineWorkspaceView: View {
                     StudioKeycap("K")
                 }
             }
-            .help("Remember the pose of the selected object at this frame")
+            .help(editorState.keyChoice == .standard ? "Remember the pose of the selected object at this frame" : "Add a key for \(editorState.snapshot.name(of: editorState.keyChoice)) at this frame")
             .accessibilityLabel("Add Key")
             .accessibilityIdentifier("macpoly.timeline.insertKey")
+            KeyChoiceMenu(editor: editorState)
 
             Toggle(isOn: $editorState.autoKeyEnabled) {
                 Label("Record", systemImage: "record.circle")
