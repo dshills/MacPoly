@@ -2895,14 +2895,14 @@ export interface CompositeGraphTool {
   readonly path?: string;
   /** For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
   readonly picture?: string;
-  /** Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
+  /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
   readonly region?: readonly number[];
   /** For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
   readonly samples?: number;
   /** For source: scene name or UUID. */
   readonly scene?: string;
   readonly settings?: Json;
-  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** For render: see-through background. Default false. */
   readonly transparent?: boolean;
@@ -2949,7 +2949,7 @@ export interface DeliverShotsTool {
   readonly samples?: number;
   /** For create. */
   readonly shots?: readonly ({ readonly end: number; readonly start: number; readonly camera?: string; readonly clip?: string; readonly cuts?: readonly ({ readonly camera: string; readonly frame: number; })[]; readonly drawing?: boolean; readonly image?: "png" | "exr"; readonly layer?: string; readonly movie?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444"; readonly name?: string; readonly passes?: boolean; readonly scene?: string; })[];
-  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
@@ -3728,11 +3728,11 @@ export interface PoseEvaluateTool {
 }
 
 export interface RenderFrameTool {
-  /** Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+  /** Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff. */
   readonly aovDir?: string;
-  /** f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's. */
+  /** Depth of field (0 = all sharp). Default from the camera, then the project. */
   readonly apertureFStop?: number;
-  /** Path tracer bounces (1-16, default 6). */
+  /** Path tracer: 1-16, default 6. */
   readonly bounces?: number;
   /** Camera name or UUID. */
   readonly camera?: string;
@@ -3740,39 +3740,39 @@ export interface RenderFrameTool {
   readonly clip?: string;
   /** Path tracer: remove noise (default true). */
   readonly denoise?: boolean;
-  /** Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). */
+  /** raster (default, fast) or pathtracer (realistic). */
   readonly engine?: "raster" | "pathtracer";
-  /** Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
+  /** Only tell the time and memory for a picture above 4096 pixels. Ask before a large one. */
   readonly estimateOnly?: boolean;
-  /** Focus distance in meters. Defaults to the camera's, then the project's. */
+  /** Meters. Default as for apertureFStop. */
   readonly focusDistance?: number;
-  /** Animation frame to render (default 0). */
+  /** Default 0. */
   readonly frame?: number;
-  /** Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+  /** Pixels, like width. */
   readonly height?: number;
   /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
-  /** Optional file path to save the rendered PNG. */
+  /** File path for the PNG. */
   readonly outputPath?: string;
-  /** Path tracer quality for this picture. spp, bounces and denoise still win. */
+  /** Path tracer quality. spp, bounces and denoise still win. */
   readonly quality?: "draft" | "good" | "final";
-  /** Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
+  /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
   readonly region?: readonly number[];
-  /** Raster samples: 1 or 4 (default 1). */
+  /** For raster: 1 or 4 (default 1). */
   readonly samples?: number;
-  /** Shading mode (default sceneLit). */
+  /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
-  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
-  /** Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. */
+  /** Instead of width and height. */
   readonly size?: "HD" | "4K" | "8K" | "16K";
-  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+  /** Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
   readonly spp?: number;
-  /** Transparent background (default false). */
+  /** Transparent background. */
   readonly transparent?: boolean;
-  /** Light a scene that has no lights or sky of its own with one of the app's looks. */
+  /** A look of the app that lights a scene without lights or sky of its own. */
   readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
-  /** Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+  /** Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath. */
   readonly width?: number;
 }
 
@@ -3826,7 +3826,7 @@ export interface RenderMovieTool {
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
-  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
@@ -8871,7 +8871,7 @@ export class Tools {
     return this.session.tool("pose_evaluate", settings);
   }
 
-  /** Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
+  /** Render a picture of the scene, quickly or realistically, and return it with its details for you to look at. */
   renderFrame(settings: RenderFrameTool = {}): Promise<ToolReply> {
     return this.session.tool("render_frame", settings);
   }

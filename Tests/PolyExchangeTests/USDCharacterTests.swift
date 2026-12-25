@@ -191,7 +191,14 @@ final class USDCharacterTests: XCTestCase {
         let moving = swings(before, rigID, bones)
         XCTAssertGreaterThan(moving, 4)
         XCTAssertEqual(swings(clip, rig.id, arrived), moving)
-        try compare(doc, file, ["Hero", skirt], note: "swinging skirt")
+        try compare(doc, file, [skirt], note: "swinging skirt")
+        // Skin below the skirt is left out. The scene decides that anew in poses that bend a face far, so there the edge of the hidden skin moves a little,
+        // while the file keeps one edge. The body is compared with all of its skin.
+        guard var data = doc.objects[id]?.kind.meshData else { return XCTFail("The body is missing.") }
+        XCTAssertFalse(data.modifiers.isEmpty)
+        data.modifiers = []
+        doc.objects[id]?.kind = .mesh(data)
+        try compare(doc, USDImporter.importUSD(data: Data(text(doc).utf8)).snapshot, ["Hero", skirt], note: "body below a swinging skirt")
     }
 
     func testEveryKindOfFileHoldsTheCharacter() throws {

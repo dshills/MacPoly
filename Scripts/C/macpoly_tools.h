@@ -3505,11 +3505,11 @@ typedef struct {
     const char *operation; /* Operation type from the operations action, such as glare or colorBalance. */
     const char *path; /* PNG file to write, for render. */
     const char *picture; /* For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
-    mp_doubles region; /* Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
+    mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
     const char *scene; /* For source: scene name or UUID. */
     const char *settings; /* JSON. */
-    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_flag transparent; /* For render: see-through background. Default false. */
     mp_integer width; /* For render. Default is the render width of the project. */
     mp_number x; /* Place of the card. For pick: place in the picture, 0 at the left to 1. */
@@ -3573,7 +3573,7 @@ typedef struct {
     mp_flag resume; /* For run: continue earlier work. Default false. */
     mp_integer samples; /* Raster samples: 1 or 4. */
     const char *shots; /* JSON. For create. */
-    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent background. Default is the setting of the project. */
     const char *version; /* Name of the output folder. Default Review-01. */
@@ -4561,31 +4561,31 @@ static inline mp_tool_reply mp_tool_pose_evaluate(mp_scene *scene, mp_tool_pose_
 }
 
 typedef struct {
-    const char *aov_dir; /* Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
-    mp_number aperture_f_stop; /* f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's. */
-    mp_integer bounces; /* Path tracer bounces (1-16, default 6). */
+    const char *aov_dir; /* Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff. */
+    mp_number aperture_f_stop; /* Depth of field (0 = all sharp). Default from the camera, then the project. */
+    mp_integer bounces; /* Path tracer: 1-16, default 6. */
     const char *camera; /* Camera name or UUID. */
     const char *clip; /* Clip name or UUID. */
     mp_flag denoise; /* Path tracer: remove noise (default true). */
-    const char *engine; /* Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer. */
-    mp_flag estimate_only; /* Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
-    mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's, then the project's. */
-    mp_integer frame; /* Animation frame to render (default 0). */
-    mp_integer height; /* Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+    const char *engine; /* raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer. */
+    mp_flag estimate_only; /* Only tell the time and memory for a picture above 4096 pixels. Ask before a large one. */
+    mp_number focus_distance; /* Meters. Default as for apertureFStop. */
+    mp_integer frame; /* Default 0. */
+    mp_integer height; /* Pixels, like width. */
     mp_flag include_base64_image; /* Return the picture itself (default true). */
-    const char *output_path; /* Optional file path to save the rendered PNG. */
-    const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
-    mp_doubles region; /* Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
-    mp_integer samples; /* Raster samples: 1 or 4 (default 1). */
-    const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
-    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
-    const char *size; /* Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K. */
-    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
-    mp_flag transparent; /* Transparent background (default false). */
-    const char *view_light; /* Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
-    mp_integer width; /* Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
+    const char *output_path; /* File path for the PNG. */
+    const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
+    mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
+    mp_integer samples; /* For raster: 1 or 4 (default 1). */
+    const char *shading_mode; /* Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+    const char *size; /* Instead of width and height. One of: HD, 4K, 8K, 16K. */
+    mp_integer spp; /* Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
+    mp_flag transparent; /* Transparent background. */
+    const char *view_light; /* A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
+    mp_integer width; /* Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath. */
 } mp_tool_render_frame_settings;
-/* Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
+/* Render a picture of the scene, quickly or realistically, and return it with its details for you to look at. */
 static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "aovDir", settings.aov_dir);
@@ -4654,7 +4654,7 @@ typedef struct {
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
-    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+    mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_integer start_frame; /* Start frame (defaults to clip startFrame or 0). */
     mp_integer width; /* Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */

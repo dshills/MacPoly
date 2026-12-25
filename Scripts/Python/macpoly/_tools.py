@@ -2022,10 +2022,10 @@ class Tools:
         operation: Operation type from the operations action, such as glare or colorBalance.
         path: PNG file to write, for render.
         picture: For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
-        region: Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+        region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
         scene: For source: scene name or UUID.
-        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
         transparent: For render: see-through background. Default false.
         width: For render. Default is the render width of the project.
         x: Place of the card. For pick: place in the picture, 0 at the left to 1.
@@ -2053,7 +2053,7 @@ class Tools:
         resume: For run: continue earlier work. Default false.
         samples: Raster samples: 1 or 4.
         shots: For create.
-        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background. Default is the setting of the project.
         version: Name of the output folder. Default Review-01.
@@ -2612,31 +2612,31 @@ class Tools:
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
     def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
-        """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+        """Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
 
-        aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
-        aperture_f_stop: f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
-        bounces: Path tracer bounces (1-16, default 6).
+        aov_dir: Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.
+        aperture_f_stop: Depth of field (0 = all sharp). Default from the camera, then the project.
+        bounces: Path tracer: 1-16, default 6.
         camera: Camera name or UUID.
         clip: Clip name or UUID.
         denoise: Path tracer: remove noise (default true).
-        engine: Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).
-        estimate_only: Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
-        focus_distance: Focus distance in meters. Defaults to the camera's, then the project's.
-        frame: Animation frame to render (default 0).
-        height: Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+        engine: raster (default, fast) or pathtracer (realistic).
+        estimate_only: Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.
+        focus_distance: Meters. Default as for apertureFStop.
+        frame: Default 0.
+        height: Pixels, like width.
         include_base64_image: Return the picture itself (default true).
-        output_path: Optional file path to save the rendered PNG.
-        quality: Path tracer quality for this picture. spp, bounces and denoise still win.
-        region: Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
-        samples: Raster samples: 1 or 4 (default 1).
-        shading_mode: Shading mode (default sceneLit).
-        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
-        size: Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.
-        spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
-        transparent: Transparent background (default false).
-        view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
-        width: Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+        output_path: File path for the PNG.
+        quality: Path tracer quality. spp, bounces and denoise still win.
+        region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
+        samples: For raster: 1 or 4 (default 1).
+        shading_mode: Default sceneLit.
+        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+        size: Instead of width and height.
+        spp: Path tracer samples per pixel, 1-4096. Default from the project, or 32.
+        transparent: Transparent background.
+        view_light: A look of the app that lights a scene without lights or sky of its own.
+        width: Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
         """
         return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "region": region, "samples": samples, "shadingMode": shading_mode, "shutter": shutter, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
@@ -2672,7 +2672,7 @@ class Tools:
         quality: Path tracer quality. spp, bounces and denoise still win.
         samples: Samples per pixel: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
-        shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         start_frame: Start frame (defaults to clip startFrame or 0).
         width: Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).

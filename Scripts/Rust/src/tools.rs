@@ -4875,14 +4875,14 @@ pub struct CompositeGraphTool<'a> {
     pub path: Option<&'a str>,
     /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
     pub picture: Option<&'a str>,
-    /// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+    /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
     pub region: Option<&'a [f64]>,
     /// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
     pub samples: Option<i64>,
     /// For source: scene name or UUID.
     pub scene: Option<&'a str>,
     pub settings: Option<&'a Json>,
-    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
     /// For render: see-through background. Default false.
     pub transparent: Option<bool>,
@@ -4969,7 +4969,7 @@ pub struct DeliverShotsTool<'a> {
     pub samples: Option<i64>,
     /// For create.
     pub shots: Option<&'a Json>,
-    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
@@ -6322,11 +6322,11 @@ impl Fields for PoseEvaluateTool<'_> {
 /// The settings of `Tools::render_frame`.
 #[derive(Clone, Copy, Default)]
 pub struct RenderFrameTool<'a> {
-    /// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+    /// Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.
     pub aov_dir: Option<&'a str>,
-    /// f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
+    /// Depth of field (0 = all sharp). Default from the camera, then the project.
     pub aperture_f_stop: Option<f64>,
-    /// Path tracer bounces (1-16, default 6).
+    /// Path tracer: 1-16, default 6.
     pub bounces: Option<i64>,
     /// Camera name or UUID.
     pub camera: Option<&'a str>,
@@ -6334,39 +6334,39 @@ pub struct RenderFrameTool<'a> {
     pub clip: Option<&'a str>,
     /// Path tracer: remove noise (default true).
     pub denoise: Option<bool>,
-    /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
+    /// raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
-    /// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+    /// Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.
     pub estimate_only: Option<bool>,
-    /// Focus distance in meters. Defaults to the camera's, then the project's.
+    /// Meters. Default as for apertureFStop.
     pub focus_distance: Option<f64>,
-    /// Animation frame to render (default 0).
+    /// Default 0.
     pub frame: Option<i64>,
-    /// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+    /// Pixels, like width.
     pub height: Option<i64>,
     /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
-    /// Optional file path to save the rendered PNG.
+    /// File path for the PNG.
     pub output_path: Option<&'a str>,
-    /// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
-    /// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+    /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
     pub region: Option<&'a [f64]>,
-    /// Raster samples: 1 or 4 (default 1).
+    /// For raster: 1 or 4 (default 1).
     pub samples: Option<i64>,
-    /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
+    /// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
-    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
-    /// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+    /// Instead of width and height. One of: HD, 4K, 8K, 16K.
     pub size: Option<&'a str>,
-    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+    /// Path tracer samples per pixel, 1-4096. Default from the project, or 32.
     pub spp: Option<i64>,
-    /// Transparent background (default false).
+    /// Transparent background.
     pub transparent: Option<bool>,
-    /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+    /// A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
     pub view_light: Option<&'a str>,
-    /// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+    /// Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
     pub width: Option<i64>,
 }
 impl Fields for RenderFrameTool<'_> {
@@ -6463,7 +6463,7 @@ pub struct RenderMovieTool<'a> {
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
     pub shading_mode: Option<&'a str>,
-    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
@@ -14676,7 +14676,7 @@ impl Tools<'_> {
         self.0.tool("pose_evaluate", &settings)
     }
 
-    /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+    /// Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
     pub fn render_frame(&self, settings: RenderFrameTool) -> Result<ToolReply> {
         self.0.tool("render_frame", &settings)
     }
