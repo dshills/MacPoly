@@ -1,0 +1,50 @@
+import PolyCore
+@testable import PolyMCP
+import XCTest
+
+final class RuffleToolTests: XCTestCase {
+    private let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty())
+    private lazy var tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+
+    @discardableResult
+    private func call(_ tool: String, _ settings: String, fails: Bool = false, line: UInt = #line) async throws -> JSONValue {
+        let given = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(settings.utf8)).objectValue)
+        let result = await tools.callTool(name: tool, arguments: given)
+        XCTAssertEqual(result.isError, fails, "\(tool): \(result.content)", line: line)
+        guard case .text(let text) = result.content.first else { throw PolyCoreError.invalidOperation("No reply") }
+        return fails ? .string(text) : try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    func testAddChangeListRemoveAndUndo() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
+        let bare = await host.readSnapshot()
+        let made = try await call("character_ruffle", ##"{"character":"Hero","action":"add","place":"waist","layers":3,"rise":0.3,"color":"#ffffff"}"##)
+        XCTAssertEqual(made["ruffle"]?.stringValue, "Hero Skirt")
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), bare.semanticHash(), "one step takes it off")
+        _ = try await host.redo()
+        try await call("character_ruffle", #"{"character":"Hero","action":"add","place":"waist","layers":1,"opening":0.4}"#)
+        let changed = try await call("character_ruffle", #"{"character":"Hero Rig","action":"change","ruffle":"Hero Skirt","fullness":3,"triangles":100000}"#)
+        XCTAssertEqual(changed["layers"]?.intValue, 3, "what is left out stays")
+        XCTAssertEqual(changed["fullness"]?.doubleValue, 3)
+        XCTAssertEqual(changed["limit"]?.intValue, 100_000)
+        let listed = try await call("character_ruffle", #"{"character":"Hero","action":"list"}"#)
+        XCTAssertEqual(listed["ruffles"]?.arrayValue?.compactMap { $0["ruffle"]?.stringValue }, ["Hero Skirt", "Hero Skirt 2"])
+        let left = try await call("character_ruffle", #"{"character":"Hero","action":"remove","ruffle":"Hero Skirt 2"}"#)
+        XCTAssertEqual(left["ruffles"]?.arrayValue?.count, 1)
+    }
+
+    func testWrongSettingsAreRefusedAndChangeNothing() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":[]}"#)
+        let before = await host.readSnapshot()
+        for settings in [#"{"character":"Hero","action":"add"}"#, #"{"character":"Hero","action":"add","place":"knee"}"#, #"{"character":"Hero","action":"add","place":"neck","volume":2}"#,
+                         #"{"character":"Hero","action":"add","place":"neck","fullness":9}"#, #"{"character":"Hero","action":"add","place":"neck","layers":0}"#, #"{"character":"Hero","action":"change","ruffle":"Hero"}"#,
+                         #"{"character":"Hero","action":"add","place":"waist","triangles":10}"#, #"{"character":"Hero","action":"add","place":"waist","color":"red"}"#, #"{"character":"Hero","action":"sew"}"#] {
+            let reply = try await call("character_ruffle", settings, fails: true)
+            XCTAssertTrue(reply.stringValue?.contains("Nothing was changed") == true, "\(settings) \(reply)")
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), before.semanticHash())
+    }
+}

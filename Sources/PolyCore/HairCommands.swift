@@ -62,9 +62,12 @@ public extension DocumentSnapshot {
         guard style.reachesShoulders, style.layers == nil, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
         let made = try style.make(on: after, meshID: data.meshID)
         guard made.mesh.contentHashHex != old.contentHashHex || made.groom != nil else { return [] }
+        // Clothes move no bones, so locks go on following the ones they have.
+        let place = matrix(of: wearer(following: rig.id) ?? id, asSeenBy: rig) * made.place
+        let chains = try layingHairBones(for: style, instead: style, hair: id, on: rig, place: place).chains.filter { chain in chain.bones.allSatisfy { bone in rig.joints.contains { $0.id == bone.id } } }
         var commands: [DocumentCommand] = grooms[id] != nil ? [.setGroom(objectID: id, groom: nil)] : []
         commands += [.replaceMesh(meshID: data.meshID, newMesh: made.mesh, label: "Lay Hair"),
-                     .bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: try Self.hairPulls(made, on: rig, [], []), useDualQuaternion: binding.useDualQuaternion))]
+                     .bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: try Self.hairPulls(made, on: rig, chains, style.layers ?? []), useDualQuaternion: binding.useDualQuaternion))]
         if let groom = made.groom { commands.append(.setGroom(objectID: id, groom: groom)) }
         return commands
     }
