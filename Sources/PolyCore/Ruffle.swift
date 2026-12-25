@@ -388,7 +388,7 @@ extension Ruffle {
                 let soft = layer == 0 && place == .waist ? 0.34 : 0.06
                 let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) * (1 - 0.94 * slanted) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
                 // Folds of a single layer that flies get flatter toward its end, which is what makes a ribbon of it.
-                let flat = place == .waist && layers == 1 ? 1 - 0.6 * min(1, lift * 1.6) * ease((t0 - 0.45) / 0.55) : 1
+                let flat = place == .waist && layers == 1 ? 1 - (0.6 + 0.3 * waves) * min(1, lift * 1.6) * ease((t0 - 0.45) / 0.55) : 1
                 return (half * between(sizes, at) * grown * flat, wave, grown * flat)
             }
             func laid(_ k: Int, _ t: Double, lift rise: Double = 0, more: Double = 0, isSmooth: Bool = false) -> (V, Double, Double) {
@@ -432,7 +432,17 @@ extension Ruffle {
                 let rolled = isOverskirt ? min(1, lift * 1.6) * 1.8 * max(0.12, 0.55 + 0.6 * sin(base * 2 + Double(seed) * 0.7)) : 0
                 let turned = middle + (base - middle) * (1 - 0.2 * narrow) + aside / max(out, 1e-9) + swirl * 0.9 * pow(far1, 1.4)
                 // Where a hem curls, it turns out and shows the inside.
-                let rest = held(flown, low, turned, rolled: isOverskirt ? 0 : waves * min(long, drop * 0.4) * 0.5 * c * max(0, bend))
+                var rest = held(flown, low, turned, rolled: isOverskirt ? 0 : waves * min(long, drop * 0.4) * 0.5 * c * max(0, bend))
+                if isOverskirt, waves > 0 {
+                    // Toward its hem an overskirt runs in a few long folds that lean over like an S, so that its inside shows again and again. They only rise from the cloth, because there is more of it below.
+                    let round: Double = x / Double(folds), begin = Double(seed)
+                    let count: Double = max(2, (reach * ring.radius(base, drop * 0.5) / (drop * 0.62)).rounded())
+                    let swell: Double = drop * 0.18 * waves * pow(ease((far1 - 0.15) / 0.85), 1.2)
+                    let uneven: Double = 0.5 * sin(round * 9 + begin), fold: Double = round * count * 2 * .pi + far1 * 1.4 + begin * 0.9 + uneven
+                    let up: V = ring.direction(turned) * cos(bow) - ring.way * sin(bow), side: V = ring.direction(turned + .pi / 2)
+                    let rise: Double = swell * (1 - cos(fold)), over: Double = swell * 0.75 * sin(2 * fold) + rise * 0.55
+                    rest.0 += up * rise + side * over
+                }
                 guard rolled > 0, t0 > 0.5 else { return rest }
                 // The last half bends along a circle that closes toward the end.
                 let past = (t0 - 0.5) * long, turn = rolled * pow((t0 - 0.5) * 2, 1.3), size1 = past / max(1e-6, turn), lean = min(1.35, bow + 0.45), ahead = ring.way * cos(lean) + ring.direction(turned) * sin(lean), above = ring.direction(turned) * cos(lean) - ring.way * sin(lean)
