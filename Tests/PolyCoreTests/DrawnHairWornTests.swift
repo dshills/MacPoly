@@ -20,12 +20,12 @@ final class DrawnHairWornTests: XCTestCase {
 
     private func hidden(_ id: ObjectID, _ scene: DocumentSnapshot) -> Set<UInt64> { scene.objects[id]?.kind.meshData?.coveredPoints ?? [] }
 
-    /// Of the points of all braids below the chin, how many lie deeper in the clothes than a third of a braid.
+    /// Of the points of all braids below the chin, how many lie deep in the clothes. Where a piece has ended, its hem far away does not count.
     private func sunk(_ hair: ObjectID, on hero: ObjectID, _ scene: DocumentSnapshot, in clothes: [ObjectID]) throws -> Double {
         let head = try scene.hairHead(of: hero), back = head.place.inverse, size = simd_length(head.place.transformDirection([0, 1, 0]))
         let cloths = try clothes.map { try mesh($0, scene).makeSurfaceIndex().get() }
         let low = try mesh(hair, scene).vertices.map { SIMD3<Double>(pgVec3d: $0.position) }.filter { back.transformPoint($0).y < -0.5 }
-        let inside = low.filter { p in cloths.contains { cloth in cloth.nearest(to: p).map { simd_dot(p - $0.point, simd_normalize($0.normal)) < -0.05 * size } ?? false } }
+        let inside = low.filter { p in cloths.contains { cloth in cloth.nearest(to: p).map { simd_dot(p - $0.point, simd_normalize($0.normal)) < -0.05 * size && simd_distance(p, $0.point) < 0.3 * size } ?? false } }
         return low.isEmpty ? 0 : Double(inside.count) / Double(low.count)
     }
 

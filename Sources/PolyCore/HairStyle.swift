@@ -210,7 +210,7 @@ public struct HairHead: Sendable {
     }
 
     /// Moves a point out of the head, and out of the shoulders below it.
-    func clear(_ point: SIMD3<Double>, by gap: Double) -> SIMD3<Double> {
+    func clear(_ point: SIMD3<Double>, by gap: Double, ofClothes: Bool = true) -> SIMD3<Double> {
         var point = point
         let distance = simd_length(point)
         guard distance > 1e-6 else { return point }
@@ -219,7 +219,7 @@ public struct HairHead: Sendable {
             let skin = radius(way) + gap
             if distance < skin { point = way * skin }
         } else if let hit = surface(body, near: point), hit.depth < gap { point += hit.out * (gap - hit.depth) }
-        if point.y < Self.collar {
+        if ofClothes, point.y < Self.collar {
             for cloth in clothes { if let hit = surface(cloth, near: point), hit.depth < gap { point += hit.out * (gap - hit.depth) } }
         }
         return point

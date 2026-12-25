@@ -62,25 +62,30 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
 
         // The back falls in long locks. With braids they part in the middle and run into them.
         let isBraided = self == .twinBraids
+        /// Strands run together where a braid begins, lie around its first links and end there in points.
+        func gathered(_ turn: Double) -> [SIMD3<Double>] {
+            let side = (turn - 84) / 91, around = (side - 0.5) * 0.10
+            return [[0.375 - side * 0.09, -0.28 - side * 0.07, -0.20 - side * 0.05], [0.362 - around * 0.6, -0.42, -0.145 - around * 0.5], [0.352 - around * 0.3, -0.56, 0.01]]
+        }
         var crown = HairLayer("Back", guides: [84.0, 102, 120, 138, 158, 175].map { turn in
             func to(_ share: Double) -> Double { isBraided ? turn + (122 - turn) * share : turn }
-            return [parting(0.74, 0.3), over(turn, 74, 0.150), over(turn, 40, 0.14), over(to(0.12), 12, 0.13), over(to(0.45), -12, 0.11), over(to(0.85), -26, 0.10)] + (isBraided ? [[0.345, -0.32, -0.13]] : [over(turn, -48, 0.06)])
+            return [parting(0.74, 0.3), over(turn, 74, 0.150), over(turn, 40, 0.14), over(to(0.12), 12, 0.13), over(to(0.45), -12, 0.11)] + (isBraided ? [] : [over(turn, -26, 0.10)]) + (isBraided ? gathered(turn) : [over(turn, -48, 0.06)])
         })
-        (crown.isMirrored, crown.locks, crown.width, crown.thickness, crown.spread, crown.bunch, crown.taper) = (true, 1, 0.125, 0.062, 0.03, 0.5, isBraided ? 0.2 : 0.45)
-        (crown.bend, crown.split, crown.strays, crown.shine, crown.mess) = (0.18, 2, 0, 0.9, 0.15)
+        (crown.isMirrored, crown.locks, crown.width, crown.thickness, crown.spread, crown.bunch, crown.taper) = (true, 1, 0.125, 0.062, 0.03, isBraided ? 0.9 : 0.5, isBraided ? 0.75 : 0.45)
+        (crown.bend, crown.split, crown.strays, crown.shine, crown.mess) = (isBraided ? 0.12 : 0.18, isBraided ? 1 : 2, 0, 0.9, isBraided ? 0.08 : 0.15)
 
         // Shorter locks lie over the nape, below the parted back.
         var nape = HairLayer("Nape", guides: [128.0, 146, 163, 180].map { turn in
             // With braids they run into them as well.
             func to(_ share: Double) -> Double { turn + (126 - turn) * share }
-            return isBraided ? [over(turn, 16, 0.05), over(to(0.06), -14, 0.085), over(to(0.28), -36, 0.080), over(to(0.72), -45, 0.060), [0.315, -0.36, -0.15]]
+            return isBraided ? [over(turn, 16, 0.05), over(to(0.06), -14, 0.085), over(to(0.28), -36, 0.080), over(to(0.72), -45, 0.060), [0.335, -0.44, -0.12], [0.345, -0.55, 0.0]]
                 : [over(turn, 22, 0.05), over(turn, -2, 0.085), over(turn, -24, 0.085), over(turn - 3, -42, 0.075), over(turn - 6, -58, 0.085)]
         })
-        (nape.isMirrored, nape.locks, nape.width, nape.thickness, nape.spread, nape.taper, nape.bend, nape.split, nape.shine, nape.mess, nape.seed) = (true, 1, 0.095, 0.045, 0.02, isBraided ? 0.2 : 0.6, isBraided ? 0.05 : 0.3, isBraided ? 1 : 2, 0, isBraided ? 0.1 : 0.5, 3)
+        (nape.isMirrored, nape.locks, nape.width, nape.thickness, nape.spread, nape.taper, nape.bend, nape.split, nape.shine, nape.mess, nape.seed) = (true, 1, 0.095, 0.045, 0.02, isBraided ? 0.7 : 0.6, isBraided ? 0.05 : 0.3, isBraided ? 1 : 2, 0, isBraided ? 0.1 : 0.5, 3)
 
         // Short wisps end the hair softly on the neck.
         var wisps = HairLayer("Nape Wisps", guides: [96.0, 116, 135, 153, 171].enumerated().map { i, turn in
-            [over(turn, -20, 0.040), over(turn, -40, 0.065), over(turn - 3, -58, 0.065), over(turn - 6, i % 2 == 0 ? -72 : -66, 0.060)]
+            [over(turn, -20, 0.040), over(turn, -40, 0.065), over(turn - 3, -58, 0.065), over(turn - 6, isBraided ? [-73, -68, -77, -66, -74][i] : i % 2 == 0 ? -72 : -66, 0.060)]
         })
         (wisps.isMirrored, wisps.locks, wisps.width, wisps.thickness, wisps.taper, wisps.bend, wisps.split, wisps.shine, wisps.depth, wisps.mess, wisps.seed) = (true, 1, 0.075, 0.03, 0.75, 0.3, 2, 0, 0, 0.3, 17)
 
@@ -96,8 +101,8 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         func plain(_ layers: [HairLayer]) -> [HairLayer] { layers.map { var layer = $0; layer.shine = 0; return layer } }
         switch self {
         case .twinBraids:
-            var braid = HairLayer("Braids", kind: .braid, guides: [[over(126, 4, 0.0), over(127, -16, 0.035), [0.315, -0.36, -0.14], [0.345, -0.58, 0.10], [0.355, -0.84, 0.38], [0.335, -1.16, 0.50], [0.33, -1.55, 0.50]]])
-            (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.118, 0.095, 4.5, 0.58)
+            var braid = HairLayer("Braids", kind: .braid, guides: [[[0.318, -0.30, -0.205], [0.330, -0.42, -0.135], [0.345, -0.58, 0.07], [0.355, -0.84, 0.38], [0.335, -1.16, 0.50], [0.33, -1.55, 0.50]]])
+            (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.118, 0.095, 4.2, 0.58)
             return plain([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
         case .flowing:
             // Long locks fall behind the shoulders and spread toward their tips.

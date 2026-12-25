@@ -3,30 +3,39 @@ import simd
 
 /// Drawn hair with a hat and clothes: it lies flat under the one and on top of the others.
 extension HairHead {
-    /// A guide laid over the clothes, from its root on. Without clothes in its way it stays as it was drawn.
+    /// Whether anything is worn that hair has to give way to.
+    var isDressed: Bool { hasHat || !clothes.isEmpty }
+
+    /// A guide as it runs with a hat and clothes on. Without them it stays as it was drawn.
     func laying(_ guide: [SIMD3<Double>], _ layer: HairLayer) -> [SIMD3<Double>] {
-        guard !clothes.isEmpty, guide.count > 1, guide.contains(where: { $0.y < Self.shoulders }) else { return guide }
-        let curve = HairCurve(guide), last = min(48, max(16, Int(curve.length * 20))), isBraid = layer.kind == .braid
+        guard isDressed, guide.count > 1 else { return guide }
+        let curve = HairCurve(guide), count = min(48, max(16, Int(curve.length * 20)))
+        return laying((0...count).map { curve.at(Double($0) / Double(count)) }, wide: layer.width, thick: layer.thickness, isBraid: layer.kind == .braid)
+    }
+
+    /// A line of hair with a hat and clothes on: it leaves the hat close to the head, and lies on top of the clothes.
+    func laying(_ line: [SIMD3<Double>], wide: Double, thick: Double, isBraid: Bool) -> [SIMD3<Double>] {
+        let line = hasHat ? line.map { fromHat($0) } : line, last = line.count - 1
+        guard !clothes.isEmpty, last > 0, line.contains(where: { $0.y < Self.shoulders }) else { return line }
         // The back of the hair may sink into the cloth a little, which makes it look heavy.
-        let room = layer.thickness * (isBraid ? 1 : 0.6) + 0.015
-        var line = [SIMD3<Double>](), outs = line, lifts = [Double]()
-        for i in 0...last {
-            let t = Double(i) / Double(last), at = curve.at(t), way = curve.way(t)
-            let raw = isBraid ? HairLayerMesh.sides(at: at, way: way).out : HairLayerMesh.round(at), flat = raw - way * simd_dot(raw, way)
-            let out = simd_length(flat) > 1e-4 ? simd_normalize(flat) : raw, side = simd_cross(way, out) * layer.width * 0.7
-            line.append(at)
+        let room = thick * (isBraid ? 1 : 0.6) + 0.015, steps = zip(line, line.dropFirst()).map { simd_distance($0, $1) }
+        var outs = [SIMD3<Double>](), lifts = [Double]()
+        for (i, at) in line.enumerated() {
+            let raw = isBraid ? nil : HairLayerMesh.round(at), course = line[min(i + 1, last)] - line[max(i - 1, 0)], way = simd_length(course) > 1e-9 ? simd_normalize(course) : [0, -1, 0]
+            let out = raw.map { raw in let flat = raw - way * simd_dot(raw, way); return simd_length(flat) > 1e-4 ? simd_normalize(flat) : raw } ?? HairLayerMesh.sides(at: at, way: way).out
+            let side = simd_cross(way, out) * wide * 0.7
             outs.append(out)
             lifts.append(at.y > Self.shoulders ? 0 : [-1.0, 0, 1].map { top(over: at + side * $0, out) }.max()! + room)
         }
-        guard lifts.contains(where: { $0 > 0 }) else { return guide }
-        let step = curve.length / Double(last)
+        guard lifts.contains(where: { $0 > 0 }) else { return line }
         // It rises to a fold of the clothes little by little, and down again.
         var lifted = lifts.map { max(0, $0) }
-        for i in 1...last { lifted[i] = max(lifted[i], lifted[i - 1] - step * 0.45) }
-        for i in (0..<last).reversed() { lifted[i] = max(lifted[i], lifted[i + 1] - step * 0.45) }
+        for i in 1...last { lifted[i] = max(lifted[i], lifted[i - 1] - steps[i - 1] * 0.45) }
+        for i in (0..<last).reversed() { lifted[i] = max(lifted[i], lifted[i + 1] - steps[i] * 0.45) }
         for _ in 0..<3 { lifted = lifted.indices.map { i in max(lifts[i], (lifted[max(i - 1, 0)] + 2 * lifted[i] + lifted[min(i + 1, last)]) / 4) } }
         // The root stays where it grows.
-        return line.indices.map { i in let grow = min(1, Double(i) * step / 0.25); return line[i] + outs[i] * (lifted[i] * grow * grow * (3 - 2 * grow)) }
+        var far = 0.0
+        return line.indices.map { i in if i > 0 { far += steps[i - 1] }; let grow = min(1, far / 0.25); return line[i] + outs[i] * (lifted[i] * grow * grow * (3 - 2 * grow)) }
     }
 
     /// Clothes begin here, below the chin.
@@ -38,13 +47,19 @@ extension HairHead {
         return clothes.compactMap { $0.raycast(origin: from, direction: way) }.map { simd_dot(back.transformPoint($0.point) - point, out) }.max() ?? -far
     }
 
-    /// Presses a point to the head inside a hat. What lay on top stays on top, and below the brim the hair opens up again.
-    func underHat(_ point: SIMD3<Double>) -> SIMD3<Double> {
+    /// Where a line of hair runs that comes out of a hat: close to the head at the brim, and as drawn again at the chin.
+    private func fromHat(_ point: SIMD3<Double>) -> SIMD3<Double> { pressed(point, from: -0.62) }
+
+    /// Presses a point to the head inside a hat, so that nothing comes through its crown.
+    func underHat(_ point: SIMD3<Double>) -> SIMD3<Double> { pressed(point, from: -0.10) }
+
+    /// What lay on top stays on top. `from` is how far below the hat it begins.
+    private func pressed(_ point: SIMD3<Double>, from low: Double) -> SIMD3<Double> {
         let far = simd_length(point), high = HatLine(self).rise(point)
-        guard far > 1e-6, high > -0.16 else { return point }
+        guard far > 1e-6, high > low else { return point }
         let way = point / far, skin = radius(way), over = far - skin
         guard over > 0 else { return point }
-        let t = min(1, (high + 0.16) / 0.15), press = t * t * (3 - 2 * t), flat = 0.035 * over / (over + 0.035)
+        let t = min(1, (high - low) / (-0.01 - low)), press = t * t * (3 - 2 * t), flat = 0.045 * over / (over + 0.045)
         return way * (skin + over * (1 - press) + flat * press)
     }
 }

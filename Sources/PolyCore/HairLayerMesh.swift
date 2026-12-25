@@ -204,10 +204,10 @@ struct HairLayerGrowth {
             random = (layer.seed &+ (flip < 0 ? 911 : 0)) &* 0x9E37_79B9_7F4A_7C15 | 1
             for (i, guide) in layer.laid.enumerated() where guide.count > 1 {
                 mesh.span = (number, i, flip < 0, 0, 1)
-                let line = head.laying(guide.map { SIMD3($0.x * flip, $0.y, $0.z) }, layer)
+                let line = guide.map { SIMD3($0.x * flip, $0.y, $0.z) }
                 switch layer.kind {
                 case .locks: bundle(line, layer)
-                case .braid: braid(line, layer)
+                case .braid: braid(head.laying(line, layer), layer)
                 }
             }
             if layer.kind == .locks, layer.hasRibbon, !layer.guides.isEmpty {
@@ -275,6 +275,7 @@ struct HairLayerGrowth {
                 }
             }
         }
+        if head.isDressed { line = head.laying(line, wide: wide, thick: layer.thickness, isBraid: false) }
         let long = middle.length * share * (1 - from)
         let curve = HairCurve(line), count = Double(HairLinePicture.columns), part = min(0.94, max(0.12, wide / 0.12)), strip = Double(Int(next(0...(Double(HairLinePicture.strips) - 0.01))))
         // Every lock shows another part of the picture, and a narrow one as many lines as fit it.
@@ -296,12 +297,12 @@ struct HairLayerGrowth {
             // Out to one side and back past the middle, more so toward the tip.
             let swing = hand * layer.bend * 0.11 * long * sin(t * 1.65 * .pi) * (0.35 + t * 0.65)
             let here = at + side * (off * close * (0.35 + 0.65 * min(1, t * 3)) + ring * sin(turn) + sway * t * t + swing + away * own * own) + up * (ring * 0.8 * (1 - cos(turn)) - low + lift * own)
-            return isFree ? here : head.clear(here, by: (0.02 + layer.thickness * 0.3) * min(1, t * 7) * (from > 0 ? 0.6 + 0.4 * own : 1))
+            return isFree ? here : head.clear(here, by: (0.02 + layer.thickness * 0.3) * min(1, t * 7) * (from > 0 ? 0.6 + 0.4 * own : 1), ofClothes: false)
         }
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * (12 + 12 * layer.roundness)), wide = layer.width, turn = mesh.span.isFlipped ? -layer.twist : layer.twist
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * (12 + 10 * layer.roundness)), wide = layer.width, turn = mesh.span.isFlipped ? -layer.twist : layer.twist
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
             let at = curve.at(t), way = curve.way(t), (side, out) = HairLayerMesh.sides(at: at, way: way, turn: turn)
             return (at, side, out)
@@ -342,8 +343,8 @@ struct HairLayerGrowth {
             for (i, turn) in HairLayerMesh.looseTurns.enumerated() {
                 mesh.looseEnd = i
                 let off = side * sin(turn) + out * cos(turn), long = layer.tuft * (1 - 0.12 * Double(i)), sway = side * (aside * long)
-                bundle(head.laying([end - way * 0.03 + off * wide * 0.15, end + way * long * 0.3 + off * wide * 0.55 - sway * 0.03, end + way * long * 0.65 + off * wide * 0.60 + sway * 0.06, end + way * long * 0.90 + off * wide * 0.25 + sway * (0.20 + 0.05 * Double(i)),
-                        end + way * long + sway * (0.32 + 0.07 * Double(i))], loose), loose, isFree: true)
+                bundle([end - way * 0.03 + off * wide * 0.15, end + way * long * 0.3 + off * wide * 0.55 - sway * 0.03, end + way * long * 0.65 + off * wide * 0.60 + sway * 0.06, end + way * long * 0.90 + off * wide * 0.25 + sway * (0.20 + 0.05 * Double(i)),
+                        end + way * long + sway * (0.32 + 0.07 * Double(i))], loose, isFree: true)
             }
         }
         guard layer.hasRibbon else { return }
