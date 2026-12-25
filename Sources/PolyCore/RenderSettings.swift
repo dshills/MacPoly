@@ -575,6 +575,47 @@ public enum MovieOutputFormat: String, CaseIterable, Codable, Sendable, Hashable
     }
 }
 
+/// A file name and a format that do not belong together.
+public struct FileEndingError: Error, Equatable, Sendable, LocalizedError {
+    public let message, suggestion: String
+    public var errorDescription: String? { message }
+}
+
+extension MovieOutputFormat {
+    /// Endings of pictures and movies that MacPoly does not render to. Any other unknown ending may be part of a name, such as "Shot.v2".
+    private static let foreignEndings: Set<String> = [
+        "jpg", "jpeg", "heic", "heif", "webp", "gif", "bmp", "tga", "tif", "tiff", "exr", "hdr", "dng", "psd",
+        "avi", "mkv", "webm", "m4v", "mpg", "mpeg", "wmv", "flv", "3gp", "ogv"
+    ]
+
+    /// The format for this file: the one asked for, or else the one its ending stands for. Nil when neither says anything.
+    public static func chosen(_ asked: Self?, for path: String, among allowed: [Self] = allCases) throws(FileEndingError) -> Self? {
+        let ending = (path as NSString).pathExtension.lowercased()
+        let usual: [Self] = [.pngSequence, .mp4H264, .proRes422, .mp4HEVC, .proRes4444]
+        let endings = usual.filter(allowed.contains).map(\.fileExtension).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let list = endings.map { ".\($0)" }.joined(separator: " or ")
+        guard let named = usual.first(where: { $0.fileExtension == ending }) else {
+            guard foreignEndings.contains(ending) else { return asked }
+            throw FileEndingError(message: "MacPoly cannot render to a .\(ending) file.", suggestion: "End the file name in \(asked.map { ".\($0.fileExtension)" } ?? list).")
+        }
+        if let asked {
+            guard asked.fileExtension == ending else {
+                if asked == .pngSequence {
+                    throw FileEndingError(message: "The file name ends in .\(ending), but PNG was asked for.",
+                                          suggestion: "Use a .png file or a folder, or leave out the format to go by the file name.")
+                }
+                throw FileEndingError(message: "The file name ends in .\(ending), but \(asked.displayName) is written as .\(asked.fileExtension).",
+                                      suggestion: "End the file name in .\(asked.fileExtension), or leave out the format to go by the file name.")
+            }
+            return asked
+        }
+        guard allowed.contains(named) else {
+            throw FileEndingError(message: "The file name ends in .\(ending), but this makes a \(list) file.", suggestion: "End the file name in \(list).")
+        }
+        return named
+    }
+}
+
 public enum RenderEngineKind: String, CaseIterable, Codable, Sendable, Hashable {
     case raster
     case pathTracer

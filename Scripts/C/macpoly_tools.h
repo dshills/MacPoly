@@ -4511,7 +4511,7 @@ typedef struct {
     const char *camera; /* Optional camera object name or UUID. */
     const char *clip; /* Clip name or UUID (defaults to active clip). */
     mp_integer end_frame; /* End frame inclusive (defaults to clip endFrame or 23). */
-    const char *format; /* Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
+    const char *format; /* Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
     mp_integer height; /* Movie height in pixels (default 360, even for H.264/HEVC). */
     mp_flag overwrite; /* Overwrite existing output file (default true). */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */

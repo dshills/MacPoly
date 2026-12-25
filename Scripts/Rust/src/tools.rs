@@ -6251,7 +6251,7 @@ pub struct RenderMovieTool<'a> {
     pub clip: Option<&'a str>,
     /// End frame inclusive (defaults to clip endFrame or 23).
     pub end_frame: Option<i64>,
-    /// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
+    /// Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
     pub format: Option<&'a str>,
     /// Movie height in pixels (default 360, even for H.264/HEVC).
     pub height: Option<i64>,

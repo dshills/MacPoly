@@ -13127,7 +13127,7 @@
             "type" : "integer"
           },
           "format" : {
-            "description" : "Output movie format (default mp4H264).",
+            "description" : "Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.",
             "enum" : [
               "mp4H264",
               "mp4HEVC",

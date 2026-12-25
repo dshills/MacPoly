@@ -3684,7 +3684,7 @@ export interface RenderMovieTool {
   readonly clip?: string;
   /** End frame inclusive (defaults to clip endFrame or 23). */
   readonly endFrame?: number;
-  /** Output movie format (default mp4H264). */
+  /** Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. */
   readonly format?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444";
   /** Movie height in pixels (default 360, even for H.264/HEVC). */
   readonly height?: number;

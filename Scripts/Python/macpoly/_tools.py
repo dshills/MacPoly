@@ -2593,7 +2593,7 @@ class Tools:
         camera: Optional camera object name or UUID.
         clip: Clip name or UUID (defaults to active clip).
         end_frame: End frame inclusive (defaults to clip endFrame or 23).
-        format: Output movie format (default mp4H264).
+        format: Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.
         height: Movie height in pixels (default 360, even for H.264/HEVC).
         overwrite: Overwrite existing output file (default true).
         samples: Samples per pixel: 1 or 4 (default 1).

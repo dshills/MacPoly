@@ -5364,7 +5364,7 @@ type RenderMovieTool struct {
 	Clip *string `json:"clip,omitempty"`
 	// End frame inclusive (defaults to clip endFrame or 23).
 	EndFrame *int `json:"endFrame,omitempty"`
-	// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
+	// Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
 	Format *string `json:"format,omitempty"`
 	// Movie height in pixels (default 360, even for H.264/HEVC).
 	Height *int `json:"height,omitempty"`
