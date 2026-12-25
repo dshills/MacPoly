@@ -567,7 +567,8 @@ final class TextureSetTests: XCTestCase {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let shader = root.appending(path: "Sources/PolyMetal/Shaders/MacPolyShaders.metal"), copy = root.appending(path: "Sources/PolyGeometry/src/pg_surface_pattern_shader.hpp")
         guard FileManager.default.fileExists(atPath: shader.path) else { throw XCTSkip("The source is not on this Mac.") }
-        let metal = try String(contentsOf: shader, encoding: .utf8)
+        // This line only tells the Metal compiler how exact its math must be. It is no part of the pattern, and C++ has no use for it.
+        let metal = try String(contentsOf: shader, encoding: .utf8).replacingOccurrences(of: "#pragma METAL fp math_mode(relaxed)\n", with: "")
         let functions = try String(contentsOf: copy, encoding: .utf8).components(separatedBy: "\n}\n").map { $0 + "\n}\n" }.dropLast()
         XCTAssertEqual(functions.count, 7)
         for function in functions {

@@ -290,7 +290,7 @@ public extension DocumentSnapshot {
         for (id, object) in objects {
             guard var data = object.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty, let sculpt = sculpts[data.meshID], let cage = meshes[data.meshID] else { continue }
             data.skinBinding = data.skinBinding.map { sculpt.carrying($0, cage: cage, onto: sculpt.surface) }
-            data.shapeKeys = sculpt.carrying(data.shapeKeys, cage: cage, onto: sculpt.surface)
+            data.shapeKeys = sculpt.carrying(data.shownShapeKeys(), cage: cage, onto: sculpt.surface)
             result.objects[id]?.kind = .mesh(data)
             result.meshes[data.meshID] = sculpt.surface
             result.sculpts[data.meshID] = nil

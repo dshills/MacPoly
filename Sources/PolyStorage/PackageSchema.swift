@@ -570,7 +570,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink", "bakedLightStrength"
     ]
 
     public static func encodeMaterial(
@@ -630,6 +630,10 @@ public enum PackageCodec {
         try addTexture("normal", material.normalTexture, colorSpace: "linear")
         try addTexture("occlusion", material.occlusionTexture, colorSpace: "linear")
         try addTexture("emissive", material.emissiveTexture, colorSpace: "srgb")
+        if let light = material.bakedLight {
+            try addTexture("bakedLight", light.texture, colorSpace: "srgb")
+            obj["bakedLightStrength"] = .double(light.strength)
+        }
 
         if !texturesObj.isEmpty {
             obj["textures"] = .object(texturesObj)
@@ -672,6 +676,7 @@ public enum PackageCodec {
         if material.anisotropy != 0 { obj["anisotropy"] = .double(material.anisotropy) }
         if material.volumeDensity != 0 { obj["volumeDensity"] = .double(material.volumeDensity) }
         if material.hairRoughness != 0 { obj["hairRoughness"] = .double(material.hairRoughness) }
+        if let link = material.colorLink { obj["colorLink"] = .object(["material": .string(link.material.uuidString), "shade": .double(link.shade)]) }
         if let size = material.realSize {
             var fields: [String: CanonicalJSONValue] = [
                 "meters": .double(size.meters), "spread": .string(size.spread.rawValue),
@@ -848,6 +853,10 @@ public enum PackageCodec {
         let normTex = try decodeBinding("normal")
         let occTex = try decodeBinding("occlusion")
         let emissiveTex = try decodeBinding("emissive")
+        let light = try decodeBinding("bakedLight")
+        guard (light == nil) == (dict["bakedLightStrength"] == nil) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Baked light needs an image and a strength.")
+        }
 
         // Extended PBR 2.0 optional fields (default to v1.0 values if omitted)
         let clearcoatFactor: Double
@@ -1038,6 +1047,13 @@ public enum PackageCodec {
             anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
             hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
+        if let raw = dict["colorLink"], !raw.isNull {
+            guard let fields = raw.objectValue, fields.count == 2, let source = fields["material"]?.stringValue.flatMap(UUID.init(uuidString:)), let shade = fields["shade"]?.doubleValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'colorLink'.")
+            }
+            material.colorLink = ColorLink(MaterialID(source), shade: shade)
+        }
+        if let light { material.bakedLight = BakedLight(texture: light, strength: try factor("bakedLightStrength")) }
         if let raw = dict["realSize"], !raw.isNull {
             guard let fields = raw.objectValue, let meters = fields["meters"]?.doubleValue,
                   let spread = fields["spread"]?.stringValue.flatMap(RealSize.Spread.init(rawValue:)),
@@ -1423,9 +1439,9 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "palettes", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
+        "textBlocks", "referencePictures", "palettes", "nodeGroups", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting", "realisticSurfaces",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1438,7 +1454,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1545,6 +1561,7 @@ public enum PackageCodec {
             if let particles = o.particles { oObj["particles"] = try encodeEffect(particles, member: member, limits: limits) }
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
+            if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -1738,6 +1755,7 @@ public enum PackageCodec {
                 data: JSONEncoder().encode(snapshot.shaderAOVs), memberName: member, limits: limits)
         }
         if snapshot.calibratedLighting { sceneObj["calibratedLighting"] = .bool(true) }
+        if snapshot.realisticSurfaces { sceneObj["realisticSurfaces"] = .bool(true) }
         if !snapshot.textBlocks.isEmpty {
             try TextBlock.validate(snapshot.textBlocks)
             sceneObj["textBlocks"] = .array(snapshot.textBlocks.map { text in
@@ -1752,6 +1770,9 @@ public enum PackageCodec {
         if !snapshot.palettes.isEmpty {
             try ProjectPalette.validate(snapshot.palettes)
             sceneObj["palettes"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.palettes), memberName: member, limits: limits)
+        }
+        if !snapshot.nodeGroups.isEmpty {
+            sceneObj["nodeGroups"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.nodeGroups), memberName: member, limits: limits)
         }
         if !snapshot.assets.isEmpty {
             try snapshot.validateAssets()
@@ -1821,12 +1842,14 @@ public enum PackageCodec {
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
         let palettes: [ProjectPalette]
+        let nodeGroups: [GeometryNodeGroup]
         let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
         let shaderAOVs: [ShaderAOV]
         let calibratedLighting: Bool
+        let realisticSurfaces: Bool
         let compositeGraph: CompositeGraph?
         let propertyAnimation: PropertyAnimation?
         let tracking: TrackingProject?
@@ -2260,6 +2283,17 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed hair settings on \(oName).")
                 }
             }
+            let garment = try oObj["garment"].map { value in
+                do {
+                    let garment = try JSONDecoder().decode(Garment.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard garment.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Clothing settings out of range.") }
+                    return garment
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed clothing settings on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2279,7 +2313,8 @@ public enum PackageCodec {
                 volume: volume,
                 particles: particles,
                 forceField: force,
-                hair: hair
+                hair: hair,
+                garment: garment
             )
             objectOrder.append(oid)
 
@@ -2508,6 +2543,9 @@ public enum PackageCodec {
         if let flag = dict["calibratedLighting"], flag.boolValue == nil {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid lighting units.")
         }
+        if let flag = dict["realisticSurfaces"], flag.boolValue == nil {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid choice of realistic surfaces.")
+        }
         if let item = dict["compositeGraph"] {
             do {
                 let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
@@ -2639,6 +2677,18 @@ public enum PackageCodec {
                 return palettes
             } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The project palette is damaged. \(error.localizedDescription)") }
         } ?? []
+        let nodeGroups: [GeometryNodeGroup] = try dict["nodeGroups"].map { value in
+            let groups: [GeometryNodeGroup]
+            let again: CanonicalJSONValue
+            do {
+                groups = try JSONDecoder().decode([GeometryNodeGroup].self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                again = try CanonicalJSONParser.parse(data: JSONEncoder().encode(groups), memberName: member, limits: limits)
+            } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The groups of nodes in the library are damaged. \(error.localizedDescription)") }
+            guard !groups.isEmpty else { throw StorageError.schemaValidationFailed(member: member, detail: "The library holds an empty list of groups.") }
+            // Saving would drop what a newer version added.
+            if hasUnknownFields(value, comparedTo: again) { lossless = false }
+            return groups
+        } ?? []
         return DecodedScenePayload(
             sequenceTimeline: sequenceTimeline,
             name: name,
@@ -2650,10 +2700,12 @@ public enum PackageCodec {
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
             palettes: palettes,
+            nodeGroups: nodeGroups,
             assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
+            realisticSurfaces: dict["realisticSurfaces"]?.boolValue ?? false,
             compositeGraph: compositeGraph,
             propertyAnimation: propertyAnimation,
             tracking: tracking,
@@ -3496,7 +3548,7 @@ public enum PackageCodec {
             }
         }
         return ShapeKey(id: id, name: name, weight: weight, vertexDeltas: deltas, range: tools.range,
-                        isMuted: tools.muted, isSolo: tools.solo, basis: tools.basis)
+                        isMuted: tools.muted, isSolo: tools.solo, basis: tools.basis, area: tools.area)
     }
 
     // MARK: - Procedural Node Graph Codecs (V1.6 / Track C)
@@ -3759,20 +3811,6 @@ public enum PackageCodec {
                                       inputs: inputs, inputValues: inputValues, groups: groups)
         graph.inputColors = inputColors
         let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
-        // Protect nested additions by newer readers, including socket defaults
-        // and group definitions that Codable would otherwise drop on resave.
-        func hasUnknown(_ input: CanonicalJSONValue, _ output: CanonicalJSONValue) -> Bool {
-            switch (input, output) {
-            case (.array(let a), .array(let b)):
-                return a.count != b.count || zip(a,b).contains { hasUnknown($0, $1) }
-            case (.object(let a), .object(let b)):
-                return a.contains { key, value in
-                    guard let known = b[key] else { return true }
-                    return hasUnknown(value, known)
-                }
-            default: return false
-            }
-        }
         var normalized = obj
         if version == 1 { normalized["formatVersion"] = nil }
         normalized["nodes"] = .array(nodesArr.map { value in
@@ -3780,8 +3818,23 @@ public enum PackageCodec {
             node["muted"] = nil
             return .object(node)
         })
-        if hasUnknown(.object(normalized), encoded) { lossless = false }
+        if hasUnknownFields(.object(normalized), comparedTo: encoded) { lossless = false }
         return graph
+    }
+
+    /// Protects nested additions by newer readers, including socket defaults
+    /// and group definitions that Codable would otherwise drop on resave.
+    private static func hasUnknownFields(_ input: CanonicalJSONValue, comparedTo output: CanonicalJSONValue) -> Bool {
+        switch (input, output) {
+        case (.array(let a), .array(let b)):
+            return a.count != b.count || zip(a,b).contains { hasUnknownFields($0, comparedTo: $1) }
+        case (.object(let a), .object(let b)):
+            return a.contains { key, value in
+                guard let known = b[key] else { return true }
+                return hasUnknownFields(value, comparedTo: known)
+            }
+        default: return false
+        }
     }
 
     private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph, limits: StorageLimits) throws -> CanonicalJSONValue {

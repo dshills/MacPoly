@@ -277,6 +277,7 @@ private extension DocumentCommand {
         case .setFilmColor: return "Set Film Color"
         case .setShaderAOVs: return "Change Separate Layers"
         case .setCalibratedLighting: return "Change Lighting Units"
+        case .setRealisticSurfaces: return "Change Realistic Surfaces"
         case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
         case .setTracking: return "Edit Tracking and Masks"
@@ -328,6 +329,7 @@ private extension DocumentCommand {
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle: return "Edit Hair"
+        case .setGarment: return "Edit Clothes"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"

@@ -243,6 +243,8 @@ public final class DocumentEditorState {
     }
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
+    /// Shows baked light instead of the lamps, in the view with scene light.
+    var showsBakedLight = false
     /// Nothing is drawn over the work while an agent builds and the person watches.
     var shownOverlays: OverlayOptions {
         if agent?.isQuiet == true { return .none }
@@ -378,6 +380,7 @@ public final class DocumentEditorState {
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
     let textureSets = TextureSetSession()
+    let lightBakes = LightBakeSession()
     @ObservationIgnored private var showedPaint = false
     /// The copy an agent's script is working on. The canvas shows it, and the project stays as it is.
     @ObservationIgnored var scriptDraft: DocumentSnapshot? {
@@ -731,6 +734,7 @@ public final class DocumentEditorState {
         cancelMapBake()
         wear.cancel()
         textureSets.cancel()
+        lightBakes.cancel()
         physics.close()
         effects.close()
         volumes.close()
@@ -4190,7 +4194,12 @@ public final class DocumentEditorState {
         guard !graphs.isEmpty else { return false }
         let lost = snapshot.geometryKeysLost(to: snapshot.followingGroupEdits(graphs))
         if let lost, !confirmRemovingKeys(lost.names) { return false }
-        return commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil))
+        let before = snapshot
+        guard commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil)) else { return false }
+        if let name = before.libraryGroupLeftBehind(by: graphs) {
+            statusBannerMessage = "This object has its own version of “\(name)”. The one in the library stays as it was."
+        }
+        return true
     }
 
     private func confirmRemovingKeys(_ names: [String]) -> Bool {
@@ -4553,6 +4562,7 @@ public final class DocumentEditorState {
             if let id = selection.activeObjectID ?? selection.selectedObjectIDs.first { editAsset(.object(id)) }
         case "asset.addPose": addPoseAsset()
         case "asset.addNodes": addNodesAsset()
+        case "asset.addGroup": addGroupAsset()
         case "asset.browse": onBrowseAssets?()
         case "edit.batchRename":
             Task { @MainActor [weak self] in

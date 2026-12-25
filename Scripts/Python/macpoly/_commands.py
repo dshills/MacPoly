@@ -302,6 +302,14 @@ class Commands:
         """Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."""
         return self.command('character.hair', **{"id": id, "skeletonID": skeleton_id, "style": style, "finish": finish, "length": length, "volume": volume, "parting": parting, "curl": curl, "mess": mess, "density": density, "seed": seed, "color": color})
 
+    def character_blink(self, *, id: str, enabled: bool | None = None) -> dict:
+        """Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."""
+        return self.command('character.blink', **{"id": id, "enabled": enabled})
+
+    def character_dress(self, *, skeleton_id: str, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[str] | None = None, take_off: Sequence[str] | None = None, looseness: float | None = None, length: float | None = None, sleeves: float | None = None, color: Color | None = None, trim: Color | None = None, triangles: int | None = None, replace: bool | None = None) -> dict:
+        """Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear."""
+        return self.command('character.dress', **{"skeletonID": skeleton_id, "outfit": outfit, "pieces": pieces, "takeOff": take_off, "looseness": looseness, "length": length, "sleeves": sleeves, "color": color, "trim": trim, "triangles": triangles, "replace": replace})
+
     def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
         """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters."""
         return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
@@ -433,6 +441,14 @@ class Commands:
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
+
+    def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
+        return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
+
+    def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
+        """Takes baked light and its UV map away again."""
+        return self.command('textures.removeLight', **{"ids": ids})
 
     def modifiers_list(self, *, id: str) -> dict:
         """Lists the modifiers of an object, first to last."""

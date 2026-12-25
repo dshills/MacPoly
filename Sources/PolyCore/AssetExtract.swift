@@ -39,7 +39,11 @@ public struct AssetExtract: Sendable {
         var next = DocumentSnapshot(documentID: source.documentID, generation: source.generation, name: source.name,
                                     displayUnit: source.displayUnit, rootCollectionID: source.rootCollectionID,
                                     collections: [source.rootCollectionID: CollectionNode(id: source.rootCollectionID, name: name)])
-        var root: ObjectID?, holder: ObjectID?
+        var root: ObjectID?, holder: ObjectID?, host: ObjectID?
+        if target.kind == .group {
+            let worn = try source.wearing(group: NodeGroupID(rawValue: target.id), dressed: true)
+            (source, host) = (worn.scene, worn.host)
+        }
         switch target.kind {
         case .material:
             try next.take(materials: [MaterialID(target.id)], from: source)
@@ -50,8 +54,8 @@ public struct AssetExtract: Sendable {
             let id = ObjectID(target.id)
             let own = source.family(of: [id])
             root = try next.take(objects: own, tops: [id], name: name, wrapper: ObjectID(Self.wrapperID(target.id)), from: source) { _ in source.rootCollectionID }
-        case .nodes:
-            guard let host = source.geometryGraphHost(NodeGraphID(rawValue: target.id)) else { throw LibraryError("These geometry nodes are no longer in their project.") }
+        case .nodes, .group:
+            guard let host = host ?? source.geometryGraphHost(NodeGraphID(rawValue: target.id)) else { throw LibraryError("These geometry nodes are no longer in their project.") }
             let top = try next.take(objects: [host], tops: [host], name: name, wrapper: ObjectID(Self.wrapperID(target.id)), from: source) { _ in source.rootCollectionID }
             holder = top == host ? nil : top
         case .pose:
@@ -94,7 +98,7 @@ public struct AssetExtract: Sendable {
         try next.validateLibraryClosure()
         self.target = target
         self.name = name
-        self.snapshot = next
+        self.snapshot = try RealMaterialLibrary.finish(next)
         self.root = root
         self.holder = holder
     }

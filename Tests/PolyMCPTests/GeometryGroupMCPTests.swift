@@ -22,6 +22,34 @@ final class GeometryGroupMCPTests: XCTestCase {
 
     private func step(_ values: [String: JSONValue]) -> JSONValue { .object(values) }
 
+    /// An agent keeps a group, edits it when no object uses it, puts it on an object and takes it out again.
+    func testAnAgentKeepsAGroupInTheLibrary() async throws {
+        let (host, tools) = try setUp()
+        let marked = await tools.callTool(name: "asset_library", arguments: ["action": "mark", "group": "roof", "catalog": "Houses", "tags": .array(["roof"])])
+        XCTAssertFalse(marked.isError, "\(marked)")
+        let list = await tools.callTool(name: "geo_group_list", arguments: [:])
+        XCTAssertTrue("\(list)".contains("inLibrary"))
+        let edited = await tools.callTool(name: "geo_group_edit", arguments: ["group": "Gable Roof", "name": "Barn Roof"])
+        XCTAssertFalse(edited.isError, "\(edited)")
+        var scene = await host.readSnapshot()
+        XCTAssertEqual(scene.nodeGroups.map(\.name), ["Barn Roof"])
+        XCTAssertTrue(scene.objects(usingGeometryGroup: scene.nodeGroups[0].id).isEmpty)
+
+        let lost = await tools.callTool(name: "asset_library", arguments: ["action": "use", "asset": "Barn Roof"])
+        XCTAssertTrue(lost.isError)
+        XCTAssertTrue("\(lost)".contains("needs an object"), "\(lost)")
+        let used = await tools.callTool(name: "asset_library", arguments: ["action": "use", "asset": "Barn Roof", "object": "Barn"])
+        XCTAssertFalse(used.isError, "\(used)")
+        let barn = try await graph("Barn", host)
+        XCTAssertEqual(barn.groups.map(\.name), ["Barn Roof"])
+
+        let gone = await tools.callTool(name: "asset_library", arguments: ["action": "unmark", "group": "Barn Roof"])
+        XCTAssertFalse(gone.isError, "\(gone)")
+        scene = await host.readSnapshot()
+        XCTAssertTrue(scene.nodeGroups.isEmpty)
+        XCTAssertEqual(scene.geometryGroups.map(\.name), ["Barn Roof"], "The barn still has it.")
+    }
+
     func testOneRoofServesTwoHouses() async throws {
         let (host, tools) = try setUp()
         let list = await tools.callTool(name: "geo_group_list", arguments: [:])

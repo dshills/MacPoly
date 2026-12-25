@@ -2,6 +2,7 @@ import Foundation
 import os
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 
 /// Many steps in one call, with the same commands that scripts use. Agents may write names where a command wants an ID.
 struct BuildSteps {
@@ -249,7 +250,7 @@ extension MCPToolRegistry {
                 // "result" means parts of the project it was made in.
                 if session.project != scene.documentID { session = (scene.documentID, LiveSession(permissions: Set(ScriptingAPI.permissions))) }
                 return try session.live.plan(data, label: String(label.prefix(80)), snapshot: scene, selection: selection,
-                                             services: .evaluated(), cancelled: { Task.isCancelled })
+                                             services: .traced(), cancelled: { Task.isCancelled })
             }
         } catch let error as ScriptError {
             let place = error.command.map { $0 < steps.count ? BuildSteps.place($0, steps, in: scene) + ": " : "" } ?? ""
@@ -304,6 +305,7 @@ extension MCPToolRegistry {
         if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
         if names.contains(where: { $0.hasPrefix("material.") || $0 == "objects.material" }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
         if names.contains("textures.combine") { reply["combineSettings"] = BuildSteps.description["combineSettings"] }
+        if names.contains("textures.bakeLight") { reply["lightBakeSettings"] = BuildSteps.description["lightBakeSettings"] }
         if names.contains("textures.bake") { reply["bakeSettings"] = BuildSteps.description["bakeSettings"] }
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
         if names.contains("volume.add") || names.contains("volume.set") { reply["volumeSettings"] = BuildSteps.description["volumeSettings"] }

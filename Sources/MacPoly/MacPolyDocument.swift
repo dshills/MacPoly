@@ -50,7 +50,7 @@ public final class MacPolyDocument: NSDocument {
     private var retiredDocumentIDs: Set<DocumentID> = []
 
     public override init() {
-        let initial = DocumentSnapshot.makeDefault(name: "Untitled")
+        let initial = DocumentSnapshot.makeDefault(name: "Untitled").asNewScene()
         self.editorState = DocumentEditorState(initialSnapshot: initial)
         self.saveState = DocumentSaveState(currentRevision: initial.revision, lastSavedRevision: initial.revision, lastSavedGeneration: 0)
         super.init()
@@ -62,15 +62,15 @@ public final class MacPolyDocument: NSDocument {
         self.init()
         switch template {
         case .defaultScene:
-            let snap = DocumentSnapshot.makeDefault(name: "Untitled")
+            let snap = DocumentSnapshot.makeDefault(name: "Untitled").asNewScene()
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene()
         case .starter(let look):
-            let snap = (try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")
+            let snap = ((try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")).asNewScene()
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene(margin: 0.12)
         case .emptyScene:
-            let snap = DocumentSnapshot.makeEmpty(name: "Untitled")
+            let snap = DocumentSnapshot.makeEmpty(name: "Untitled").asNewScene()
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
         }
     }

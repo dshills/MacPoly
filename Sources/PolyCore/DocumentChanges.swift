@@ -129,7 +129,7 @@ public struct DocumentChangeSet: Sendable {
             }
             if a?.transform != b?.transform { record(.object, id.rawValue, .transform, .transforms) }
             if a?.constraints != b?.constraints { record(.object, id.rawValue, .constraints, .transforms) }
-            if a?.hair != b?.hair { record(.object, id.rawValue, .metadata, .metadata) }
+            if a?.hair != b?.hair || a?.garment != b?.garment { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.gameAsset != b?.gameAsset { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.physics != b?.physics { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.particles != b?.particles || a?.forceField != b?.forceField { record(.object, id.rawValue, .metadata, .metadata) }
@@ -226,14 +226,15 @@ public struct DocumentChangeSet: Sendable {
         for id in changes(old.images, new.images) { record(.image, id.rawValue, .contents, .externalInputs) }
         for id in changes(old.clips, new.clips) { record(.clip, id.rawValue, .animation, .time) }
         for id in changes(old.skeletons, new.skeletons) { record(.skeleton, id.rawValue, .rig, .bindings) }
-        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures || old.assets != new.assets || old.palettes != new.palettes {
+        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures || old.assets != new.assets || old.palettes != new.palettes || old.nodeGroups != new.nodeGroups {
             record(.document, documentID.rawValue, .metadata, .metadata)
         }
         if old.drawing != new.drawing {
             record(.document, documentID.rawValue, .renderSettings, .settings)
             domains.insert(.time)
         }
-        if old.shaderAOVs != new.shaderAOVs || old.filmColor != new.filmColor || old.calibratedLighting != new.calibratedLighting {
+        if old.shaderAOVs != new.shaderAOVs || old.filmColor != new.filmColor || old.calibratedLighting != new.calibratedLighting
+            || old.realisticSurfaces != new.realisticSurfaces {
             record(.document, documentID.rawValue, .renderSettings, .shading)
             domains.insert(.settings)
         }

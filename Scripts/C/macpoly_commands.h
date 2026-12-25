@@ -1384,6 +1384,37 @@ typedef struct {
 mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
 
 typedef struct {
+    const char *id;
+    mp_flag enabled; /* optional */
+} mp_character_blink_fields;
+typedef struct {
+    const char *id;
+    bool enabled;
+} mp_character_blink_result;
+/* Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
+mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *outfit; /* everyday, explorer, rider, winter, optional */
+    mp_texts pieces; /* optional */
+    mp_texts take_off; /* optional */
+    mp_number looseness; /* optional */
+    mp_number length; /* optional */
+    mp_number sleeves; /* optional */
+    mp_color color; /* optional */
+    mp_color trim; /* optional */
+    mp_integer triangles; /* optional */
+    mp_flag replace; /* optional */
+} mp_character_dress_fields;
+typedef struct {
+    const mp_json *pieces;
+    long triangles;
+} mp_character_dress_result;
+/* Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_dress_fields fields);
+
+typedef struct {
     const char *skeleton_id;
     const char *name; /* optional */
     mp_texts moves; /* optional */
@@ -1799,6 +1830,27 @@ typedef struct {
 } mp_textures_bake_result;
 /* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_light_fields;
+typedef struct {
+    const char *image_id;
+    mp_texts material_i_ds;
+    long width;
+    long height;
+    mp_texts notes;
+} mp_textures_bake_light_result;
+/* Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_textures_bake_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
+} mp_textures_remove_light_fields;
+/* Takes baked light and its UV map away again. */
+void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
 
 typedef struct {
     const char *id;

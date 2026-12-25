@@ -886,6 +886,41 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     return result;
 }
 
+mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields) {
+    mp_character_blink_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    const mp_json *reply = mp_command(scene, "character.blink", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.enabled = mp_get(reply, "enabled") && mp_get(reply, "enabled")->flag;
+    return result;
+}
+
+mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_dress_fields fields) {
+    mp_character_dress_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "outfit", fields.outfit, false);
+    mp_put_texts(&w, "pieces", fields.pieces, false);
+    mp_put_texts(&w, "takeOff", fields.take_off, false);
+    if (fields.looseness.set) mp_put_double(&w, "looseness", fields.looseness.value);
+    if (fields.length.set) mp_put_double(&w, "length", fields.length.value);
+    if (fields.sleeves.set) mp_put_double(&w, "sleeves", fields.sleeves.value);
+    if (fields.color.set) mp_put_numbers(&w, "color", (double[]){fields.color.red, fields.color.green, fields.color.blue, fields.color.opacity}, 4);
+    if (fields.trim.set) mp_put_numbers(&w, "trim", (double[]){fields.trim.red, fields.trim.green, fields.trim.blue, fields.trim.opacity}, 4);
+    if (fields.triangles.set) mp_put_long(&w, "triangles", fields.triangles.value);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "character.dress", mp_end(&w));
+    if (!reply) return result;
+    result.pieces = mp_get(reply, "pieces");
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    return result;
+}
+
 mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields) {
     mp_character_moves_result result = {0};
     if (mp_failed(scene)) return result;
@@ -1357,6 +1392,30 @@ mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_f
     result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     result.sets = mp_get(reply, "sets");
     return result;
+}
+
+mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_textures_bake_light_fields fields) {
+    mp_textures_bake_light_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "textures.bakeLight", mp_end(&w));
+    if (!reply) return result;
+    result.image_id = mp_text(mp_get(reply, "imageID"));
+    result.material_i_ds = mp_take_texts(scene, mp_get(reply, "materialIDs"));
+    result.width = (long)mp_value(mp_get(reply, "width"));
+    result.height = (long)mp_value(mp_get(reply, "height"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_command(scene, "textures.removeLight", mp_end(&w));
 }
 
 mp_modifiers_list_result mp_cmd_modifiers_list(mp_scene *scene, mp_modifiers_list_fields fields) {

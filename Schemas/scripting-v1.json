@@ -4734,6 +4734,198 @@
       "changes" : true,
       "fields" : [
         {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.blink",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "enabled",
+          "required" : true,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "outfit",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "everyday",
+            "explorer",
+            "rider",
+            "winter"
+          ]
+        },
+        {
+          "name" : "pieces",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "takeOff",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "looseness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "sleeves",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "trim",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "triangles",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "length" : {
+            "type" : "number"
+          },
+          "looseness" : {
+            "type" : "number"
+          },
+          "outfit" : {
+            "enum" : [
+              "everyday",
+              "explorer",
+              "rider",
+              "winter"
+            ],
+            "type" : "string"
+          },
+          "pieces" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sleeves" : {
+            "type" : "number"
+          },
+          "takeOff" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "triangles" : {
+            "type" : "integer"
+          },
+          "trim" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.dress",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "pieces",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
           "name" : "skeletonID",
           "required" : true,
           "type" : "id"
@@ -7048,6 +7240,112 @@
       "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.bakeLight",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "imageID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "materialIDs",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "width",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "height",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.removeLight",
+      "permission" : "material.edit",
+      "result" : [
+
+      ],
+      "summary" : "Takes baked light and its UV map away again."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -7637,6 +7935,33 @@
       "name" : "affects",
       "required" : false,
       "type" : "texts"
+    }
+  ],
+  "lightBakeSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "samples",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "bounces",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "smooth",
+      "required" : false,
+      "type" : "flag"
     }
   ],
   "lightSettings" : [
@@ -9530,6 +9855,8 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.blink",
+      "character.dress",
       "character.gun",
       "character.hair",
       "character.moves",
@@ -9586,7 +9913,9 @@
       "shatter.restore",
       "shatter.set",
       "textures.bake",
+      "textures.bakeLight",
       "textures.combine",
+      "textures.removeLight",
       "volume.add",
       "volume.emitter",
       "volume.obstacle",
@@ -10799,7 +11128,7 @@
     "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
     "sizeCurve" : "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
     "text" : "Text.",
     "texts" : "A list of texts.",

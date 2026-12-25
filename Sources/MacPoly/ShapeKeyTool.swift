@@ -11,6 +11,12 @@ final class ShapeKeyTool {
     private(set) var stage: ShapeKeyStage?
     /// The key whose settings the panel shows.
     var chosen: ShapeKeyID?
+    /// Where the panels of the canvas are in the window. The face sliders stay clear of them.
+    var canvasPanels = [String: CGRect]()
+    #if DEBUG
+    /// Where the canvas with the face sliders is, for the checks.
+    var sliderCanvas = CGRect.zero
+    #endif
     var showsSliders = true
     /// Sliders can be dragged to another place instead of moved.
     var arrangesSliders = false
@@ -90,7 +96,7 @@ final class ShapeKeyTool {
         shape(id, of: objectID, sculpting: sculpting, editor: editor)
     }
 
-    static let commands: Set<String> = ["shapes.new", "shapes.edit", "shapes.mirror", "shapes.sliders", "shapes.blink"]
+    static let commands: Set<String> = ["shapes.new", "shapes.edit", "shapes.mirror", "shapes.limit", "shapes.sliders", "shapes.blink"]
 
     func run(_ command: String, editor: DocumentEditorState) {
         guard let object = editor.activeObject, let data = object.kind.meshData else {
@@ -103,6 +109,7 @@ final class ShapeKeyTool {
         switch command {
         case "shapes.edit": shape(key.id, of: object.id, editor: editor)
         case "shapes.mirror": perform(.mirror(key.id), on: object.id, editor: editor)
+        case "shapes.limit": limitToSelection(key.id, on: object.id, editor: editor)
         case "shapes.blink": setBlinking(data.blinking == nil, on: object.id, editor: editor)
         case "shapes.sliders": addSliders(for: data.shapeKeys.map(\.id), on: object.id, editor: editor)
         default: break
@@ -177,6 +184,23 @@ final class ShapeKeyTool {
             return
         }
         setSliders(data.faceControls + new, on: objectID, label: new.count == 1 ? "Add Face Slider" : "Add Face Sliders", editor: editor)
+    }
+
+    /// Lets a key work on the selected points only, with a soft edge around them. Without a selection the area is painted.
+    func limitToSelection(_ key: ShapeKeyID, on objectID: ObjectID, editor: DocumentEditorState) {
+        let points = editor.selectedPoints(of: objectID)
+        guard !points.isEmpty else { return paintArea(of: key, on: objectID, editor: editor) }
+        perform(.limit(key, to: .points(Dictionary(uniqueKeysWithValues: points.map { ($0, 1) }))), on: objectID, editor: editor)
+    }
+
+    /// Opens the brush on the area of a key, and makes an empty area when it has none.
+    func paintArea(of key: ShapeKeyID, on objectID: ObjectID, editor: DocumentEditorState) {
+        let group = editor.committedSnapshot.objects[objectID]?.kind.meshData?.shapeKeys.key(key)?.area?.group
+            ?? perform(.limit(key, to: .points([:])), on: objectID, editor: editor)?.group
+        guard let group else { return }
+        // The brush works on the base shape, so shaping ends first.
+        if isShaping(editor) { finishShaping(editor) }
+        editor.rig.startArea(group, editor: editor)
     }
 
     func setBlinking(_ on: Bool, on objectID: ObjectID, editor: DocumentEditorState) {

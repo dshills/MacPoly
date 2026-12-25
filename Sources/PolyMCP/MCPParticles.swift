@@ -80,7 +80,7 @@ extension MCPToolRegistry {
                     "focus": S.vec3("World position that gets the smallest pieces. By default they are all about the same size."),
                     "focusStrength": S.number("0 is even, 1 puts most pieces at the focus. Default 0.7."),
                     "insideMaterial": S.string("Material name or UUID for the broken faces. By default a new one."),
-                    "hold": S.boolean("Pieces stay together until something hits them. Default true."),
+                    "hold": S.boolean("Pieces stay together until something hits them or a strong force breaks them apart. Default true."),
                     "strength": S.number("How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue."),
                     "mass": S.number("Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.")
                 ], required: ["action"]))

@@ -14,6 +14,11 @@ public struct AutomationServices: Sendable {
     public var combineTextures: TextureCombine?
     /// Draws detailed models into the textures of their low-poly copies.
     public var bakeTextures: TextureBake?
+    public typealias LightBake = @Sendable ([ObjectID], LightBakeSettings, DocumentSnapshot) throws -> LightBakeResult
+    public typealias LightRemoval = @Sendable ([ObjectID], DocumentSnapshot) throws -> DocumentCommand
+    /// Draws the light that falls on objects into one image with a UV map of its own.
+    public var bakeLight: LightBake?
+    public var removeLight: LightRemoval?
     /// Sets how much an IK chain counts and keeps the bones where they are.
     public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
     public var matchIK: IKMatch?

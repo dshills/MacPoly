@@ -885,6 +885,25 @@ export interface DetailBakeTool {
   readonly trim?: boolean;
 }
 
+export interface LightBakeTool {
+  /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
+  readonly objects: readonly string[];
+  /** How often light passes on from surface to surface, 0 to 16 (default 3). */
+  readonly bounces?: number;
+  /** Name of the image and the UV map (default Light). */
+  readonly name?: string;
+  /** Pixels kept free around each piece (default 4). */
+  readonly padding?: number;
+  /** Take baked light away from the objects instead (default false). */
+  readonly remove?: boolean;
+  /** Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer. */
+  readonly samples?: number;
+  /** Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough. */
+  readonly size?: number;
+  /** Even out noise without crossing edges (default true). */
+  readonly smooth?: boolean;
+}
+
 export interface SceneReferencePictureTool {
   /** Operation */
   readonly action: "list" | "add" | "update" | "calibrate" | "duplicate" | "remove";
@@ -1156,7 +1175,7 @@ export interface MotionCheckTool {
 export interface CharacterHairTool {
   /** Name or UUID of the character, its armature or its hair. */
   readonly character: string;
-  /** Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+  /** Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character. */
   readonly color?: string;
   /** 0 straight to 1 curly. */
   readonly curl?: number;
@@ -1176,6 +1195,31 @@ export interface CharacterHairTool {
   readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
   /** 0.3 to 2.5, where 1 is usual for the style. */
   readonly volume?: number;
+}
+
+export interface CharacterDressTool {
+  /** Name or UUID of the character, its armature or a piece of its clothing. */
+  readonly character: string;
+  /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
+  readonly color?: string;
+  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+  readonly length?: number;
+  /** 0 close to the body to 1 wide. */
+  readonly looseness?: number;
+  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. */
+  readonly outfit?: "everyday" | "explorer" | "rider" | "winter";
+  /** Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
+  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  /** True takes off everything that is not named here. Default false. */
+  readonly replace?: boolean;
+  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+  readonly sleeves?: number;
+  /** Pieces to take off. */
+  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  /** A limit for all clothes together. If it is too small, the reply names the smallest that works. */
+  readonly triangles?: number;
+  /** The color of collars, cuffs, soles and hat bands. */
+  readonly trim?: string;
 }
 
 export interface MoveTransferTool {
@@ -1445,7 +1489,7 @@ export interface ObjectPhysicsTool {
   readonly shape?: "automatic" | "box" | "sphere" | "capsule" | "cylinder" | "hull" | "mesh" | "gameAsset";
   /** Resistance to skewing, 0 to 1. */
   readonly shear?: number;
-  /** Stay still until something touches it. */
+  /** Stay still until something touches it or a force is strong enough to move it. */
   readonly startsAsleep?: boolean;
   /** Resistance to stretching, 0 to 1. */
   readonly stretch?: number;
@@ -1637,7 +1681,7 @@ export interface ObjectShatterTool {
   readonly focus?: Vector;
   /** 0 is even, 1 puts most pieces at the focus. Default 0.7. */
   readonly focusStrength?: number;
-  /** Pieces stay together until something hits them. Default true. */
+  /** Pieces stay together until something hits them or a strong force breaks them apart. Default true. */
   readonly hold?: boolean;
   /** Material name or UUID for the broken faces. By default a new one. */
   readonly insideMaterial?: string;
@@ -1788,16 +1832,20 @@ export interface CameraEditTool {
 }
 
 export interface ShapeKeyEditTool {
-  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. */
-  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "copy" | "clear" | "remove";
+  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. */
+  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "limit" | "copy" | "clear" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Shape key name or UUID. */
   readonly shapeKey: string;
   /** Share to blend. Default 1. */
   readonly amount?: number;
-  /** For move_points without points: middle of the area, in the object's space. */
+  /** For move_points without points, or limit without group: middle of the area, in the object's space. */
   readonly center?: Vector;
+  /** For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge. */
+  readonly group?: string;
+  /** For limit: true to work everywhere but in the area. Default false. */
+  readonly inverted?: boolean;
   /** Highest weight for range, up to 10. Default: as it is. */
   readonly maximum?: number;
   /** Lowest weight for range, from -10. Default: as it is. */
@@ -1806,7 +1854,7 @@ export interface ShapeKeyEditTool {
   readonly name?: string;
   /** How far the middle of the area moves. */
   readonly offset?: Vector;
-  /** For mute and solo. Default true. */
+  /** For mute, solo and limit. Default true. With limit, false lets the key work everywhere again. */
   readonly on?: boolean;
   /** Other shape key for build_on and blend. Leave out for the base shape. */
   readonly other?: string;
@@ -1814,7 +1862,7 @@ export interface ShapeKeyEditTool {
   readonly place?: number;
   /** For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
   readonly points?: Json;
-  /** Size of that area. The move fades out toward its edge. */
+  /** Size of that area. It fades out toward its edge. limit makes a vertex group from it. */
   readonly radius?: number;
   /** Objects that get the key with copy. They need the same points. */
   readonly targets?: readonly string[];
@@ -1923,6 +1971,8 @@ export interface AssetLibraryTool {
   readonly catalog?: string;
   /** mark and unmark: name or ID of a collection. */
   readonly collection?: string;
+  /** mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
+  readonly group?: string;
   /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
   readonly library?: string;
   /** mark and unmark: name or ID of a material. */
@@ -1933,7 +1983,7 @@ export interface AssetLibraryTool {
   readonly nodes?: string;
   /** use: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
-  /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+  /** use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
   readonly object?: string;
   /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
   readonly picture?: boolean;
@@ -1975,7 +2025,7 @@ export interface ObjectAttachToBoneTool {
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
-  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows. */
+  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
   readonly collision?: readonly ({ readonly shape: "box" | "sphere" | "capsule" | "convex" | "mesh"; readonly center?: Vector; readonly height?: number; readonly object?: string; readonly radius?: number; readonly rotationDegrees?: Vector; readonly size?: Vector; })[];
   /** Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
   readonly hideBelow?: number;
@@ -2013,12 +2063,23 @@ export interface GameAssetExportTool {
   readonly format?: "fbx" | "glb" | "gltf";
   /** Freeze this frame instead of including the clips. */
   readonly frame?: number;
+  /** Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false. */
+  readonly joinColors?: boolean;
   /** Folder for one file per object. Made when it is not there. */
   readonly outputDirectory?: string;
   /** One file for all objects, ending in the format's own extension. */
   readonly outputPath?: string;
   /** Replace files that are already there. Default false. */
   readonly overwrite?: boolean;
+}
+
+export interface GameAssetHollowTool {
+  /** Mesh objects, each fitted on its own. */
+  readonly objects: readonly string[];
+  /** Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all. */
+  readonly keepOthers?: boolean;
+  /** Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough. */
+  readonly limit?: number;
 }
 
 export interface GameAssetPaletteTool {
@@ -2302,8 +2363,8 @@ export interface ModifierCopyTool {
 }
 
 export interface GroupEditTool {
-  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. */
-  readonly action: "list" | "assign" | "fill" | "rename" | "remove";
+  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. */
+  readonly action: "list" | "assign" | "fill" | "soften" | "rename" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** fill: what to measure. */
@@ -2332,6 +2393,8 @@ export interface GroupEditTool {
   readonly vertexIDs?: readonly number[];
   /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
   readonly weight?: number;
+  /** soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it. */
+  readonly width?: number;
 }
 
 export interface MeshBudgetTool {
@@ -3454,6 +3517,8 @@ export interface ConfigurePostProcessTool {
   readonly fxaaEnabled?: boolean;
   /** Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
   readonly preset?: string;
+  /** Physically right reflections in final pictures. New scenes have it on. */
+  readonly realisticSurfaces?: boolean;
   /** Enable real-time depth-based Screen-Space Ambient Occlusion. */
   readonly ssaoEnabled?: boolean;
   /** SSAO strength [0..2]. */
@@ -7279,7 +7344,7 @@ export class Tools {
     return this.session.tool("geo_nodes_key_input", settings);
   }
 
-  /** List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+  /** List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof. */
   geoGroupList(): Promise<ToolReply> {
     return this.session.tool("geo_group_list");
   }
@@ -7459,6 +7524,11 @@ export class Tools {
     return this.session.tool("detail_bake", settings);
   }
 
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  lightBake(settings: LightBakeTool): Promise<ToolReply> {
+    return this.session.tool("light_bake", settings);
+  }
+
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
   sceneReferencePicture(settings: SceneReferencePictureTool): Promise<ToolReply> {
     return this.session.tool("scene_reference_picture", settings);
@@ -7499,7 +7569,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -7522,6 +7592,11 @@ export class Tools {
   /** Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
   characterHair(settings: CharacterHairTool): Promise<ToolReply> {
     return this.session.tool("character_hair", settings);
+  }
+
+  /** Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
+  characterDress(settings: CharacterDressTool): Promise<ToolReply> {
+    return this.session.tool("character_dress", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
@@ -7644,7 +7719,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  /** Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }
@@ -7659,7 +7734,7 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing. */
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }
@@ -7667,6 +7742,11 @@ export class Tools {
   /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
+  }
+
+  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step. */
+  gameAssetHollow(settings: GameAssetHollowTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_hollow", settings);
   }
 
   /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
@@ -7729,7 +7809,7 @@ export class Tools {
     return this.session.tool("modifier_copy", settings);
   }
 
-  /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+  /** List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
   groupEdit(settings: GroupEditTool): Promise<ToolReply> {
     return this.session.tool("group_edit", settings);
   }

@@ -29,6 +29,23 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
         }
     }
 
+    /// The same shape in another size, with the same segments.
+    public func scaled(by factor: Double) -> PrimitiveKind {
+        switch self {
+        case .cube(let size): .cube(size: size * factor)
+        case .plane(let width, let depth, let x, let z): .plane(width: width * factor, depth: depth * factor, segX: x, segZ: z)
+        case .uvSphere(let radius, let segments, let rings): .uvSphere(radius: radius * factor, segments: segments, rings: rings)
+        case .cylinder(let radius, let height, let segments, let caps):
+            .cylinder(radius: radius * factor, height: height * factor, segments: segments, capEnds: caps)
+        case .cone(let bottom, let top, let height, let segments, let caps):
+            .cone(radiusBottom: bottom * factor, radiusTop: top * factor, height: height * factor, segments: segments, capEnds: caps)
+        case .torus(let major, let minor, let majorSegments, let minorSegments):
+            .torus(majorRadius: major * factor, minorRadius: minor * factor, majorSegments: majorSegments, minorSegments: minorSegments)
+        case .circle(let radius, let segments, let fan): .circle(radius: radius * factor, segments: segments, fan: fan)
+        case .geoSphere(let radius, let divisions): .geoSphere(radius: radius * factor, divisions: divisions)
+        }
+    }
+
     /// The triangles this primitive would produce, as a Double so that huge segment counts cannot overflow.
     private var estimatedTriangles: Double {
         switch self {
@@ -144,6 +161,7 @@ public indirect enum DocumentCommand: Sendable {
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
     case setCalibratedLighting(Bool)
+    case setRealisticSurfaces(Bool)
     case setCompositeGraph(CompositeGraph?)
     case setPropertyAnimation(PropertyAnimation?)
     case setTracking(TrackingProject?)
@@ -231,6 +249,7 @@ public indirect enum DocumentCommand: Sendable {
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
     /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
     case setHairStyle(objectID: ObjectID, HairStyle?)
+    case setGarment(objectID: ObjectID, Garment?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -321,6 +340,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setShaderAOVs: return "Change Separate Layers"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
+        case .setRealisticSurfaces: return "Change Realistic Surfaces"
         case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
         case .setTracking: return "Edit Tracking and Masks"
@@ -372,6 +392,7 @@ public indirect enum DocumentCommand: Sendable {
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
+        case .setGarment(_, let garment): return garment == nil ? "Keep Clothes as Mesh" : "Edit Clothes"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -497,7 +518,7 @@ public enum DocumentReducer {
                 pending.append(contentsOf: children.reversed())
                 continue
             }
-            switch applyOne(command: operation, to: next, selection: current, nextRevision: snapshot.revision) {
+            switch applyOne(command: operation, to: next, selection: current, nextRevision: snapshot.revision, isPart: true) {
             case .failure(let error): return .failure(error)
             case .success(let applied):
                 next = applied.snapshot
@@ -507,6 +528,7 @@ public enum DocumentReducer {
                 created.append(contentsOf: applied.createdObjectIDs)
             }
         }
+        next.settleLinkedColors(since: snapshot)
         next.revision = nextRevision ?? (snapshot.revision + 1)
         let inverse = InversePatch(label: label, previousSnapshot: snapshot, previousSelection: selection,
                                    affectedObjectIDs: orderedUnique(affected))
@@ -517,7 +539,7 @@ public enum DocumentReducer {
 
     @inline(never)
     private static func applyOne(
-        command: DocumentCommand, to snapshot: DocumentSnapshot, selection: SelectionState, nextRevision: UInt64?
+        command: DocumentCommand, to snapshot: DocumentSnapshot, selection: SelectionState, nextRevision: UInt64?, isPart: Bool = false
     ) -> Result<TransactionOutcome, PolyCoreError> {
         if snapshot.isReadOnly {
             return .failure(.readOnlyDocument)
@@ -679,7 +701,8 @@ public enum DocumentReducer {
                         volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 },
                         particles: src.particles?.remapping(oldToNewObject),
                         forceField: src.forceField,
-                        hair: src.hair
+                        hair: src.hair,
+                        garment: src.garment
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -1243,6 +1266,9 @@ public enum DocumentReducer {
 
                 case .setCalibratedLighting(let enabled):
                     next.calibratedLighting = enabled
+
+                case .setRealisticSurfaces(let enabled):
+                    next.realisticSurfaces = enabled
 
                 case .setCompositeGraph(let graph):
                     try graph?.validateStructure()
@@ -2166,6 +2192,9 @@ public enum DocumentReducer {
                         guard case .group(let id)? = modifier.reach?.source, !left.contains(id) else { continue }
                         throw PolyCoreError.invalidOperation("\(modifier.name) works on this vertex group. Choose another area for it first.")
                     }
+                    if let key = data.shapeKeys.first(where: { key in key.area.map { !left.contains($0.group) } ?? false }) {
+                        throw PolyCoreError.invalidOperation("‘\(key.name)’ is limited to this vertex group. Choose another area for it first.")
+                    }
                     data.vertexGroups = groups
                     next.objects[objectID]?.kind = .mesh(data)
                     affectedObjectIDs = [objectID]
@@ -2216,6 +2245,7 @@ public enum DocumentReducer {
                     // A known ID takes the place of its key, so that an edit can update it.
                     if let index = mData.shapeKeys.firstIndex(where: { $0.id == shapeKey.id }) { mData.shapeKeys[index] = shapeKey }
                     else { mData.shapeKeys.append(shapeKey) }
+                    try mData.validateShapeAreas()
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -2270,7 +2300,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setIsolation, .setRenderIncluded,
-                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting, .setRealisticSurfaces,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection, .arrangeScene,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2302,6 +2332,13 @@ public enum DocumentReducer {
                 try ensureUnlocked(objectID, in: next)
                 if let problem = style?.problem { throw PolyCoreError.invalidOperation(problem) }
                 next.objects[objectID]?.hair = style
+                affectedObjectIDs = [objectID]
+
+            case .setGarment(let objectID, let garment):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("Clothes need a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = garment?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.garment = garment
                 affectedObjectIDs = [objectID]
 
             case .setObjectPhysics(let settings):
@@ -2406,6 +2443,7 @@ public enum DocumentReducer {
                 if let lost = next.geometryKeysLost(to: changes) {
                     throw PolyCoreError.invalidOperation("This change would leave keys or drivers without a value to move: \(lost.names.joined(separator: ", ")). Remove them first, or in the same step.")
                 }
+                try next.followGroupEdits(from: mData.geometryGraph, to: graph)
                 mData.geometryGraph = graph
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
@@ -2512,6 +2550,7 @@ public enum DocumentReducer {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
+            next.reconcileNodeGroups()
             next.pruneAssets()
             next.separateGroupsOfNewObjects(since: snapshot)
             if next.usesPhysics {
@@ -2536,6 +2575,7 @@ public enum DocumentReducer {
             try next.propertyAnimation?.validate(in: next)
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)
+            if !isPart { next.settleLinkedColors(since: snapshot) }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
@@ -2902,6 +2942,7 @@ public enum DocumentReducer {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
         if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
+        if before.nodeGroups != after.nodeGroups { bytes += 4096 * (before.nodeGroups.count + after.nodeGroups.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0

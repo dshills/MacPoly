@@ -23,7 +23,7 @@ final class CommandCoverageTests: XCTestCase {
         case addGeometry, reviseGeometry, convertGeometry, addObject, addPrimitive, renameObject, deleteObjects, duplicateObjects, setTransform, setIsolation
         case transformObjects, reparentObject, setOrigin, applyObjectTransform, makeMeshUnique, setVisibility, setRenderIncluded, setLocked
         case createCollection, moveObjectToCollection, arrangeScene, setSceneLayout, setTextBlocks, setReferencePictures, setDrawing, setShaderAOVs, setFilmColor
-        case setCalibratedLighting, setCompositeGraph, setPropertyAnimation, setTracking, setGroom, reparentCollection, renameCollection
+        case setCalibratedLighting, setRealisticSurfaces, setCompositeGraph, setPropertyAnimation, setTracking, setGroom, reparentCollection, renameCollection
         case setCollectionFlags, setDisplayUnit, createMaterial, updateMaterial, renameMaterial, duplicateMaterial, deleteMaterial, assignMaterial
         case addImage, relinkImage, paintTiles, applyMaterialTexture, removeUnusedResources, setImageLinks, addModifier, updateModifier
         case reorderModifier, duplicateModifier, removeModifier, applyModifiersThrough, setMultires, replaceMesh, updateCamera, updateLight
@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle
+        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment
         case setParticles, setForceField, shatter, setShatterStrength, setShatterMass
         case changeAttachments
         case requireRevision, batch
@@ -81,11 +81,13 @@ final class CommandCoverageTests: XCTestCase {
             case .setShaderAOVs: .setShaderAOVs
             case .setFilmColor: .setFilmColor
             case .setCalibratedLighting: .setCalibratedLighting
+            case .setRealisticSurfaces: .setRealisticSurfaces
             case .setCompositeGraph: .setCompositeGraph
             case .setPropertyAnimation: .setPropertyAnimation
             case .setTracking: .setTracking
             case .setGroom: .setGroom
             case .setHairStyle: .setHairStyle
+            case .setGarment: .setGarment
             case .reparentCollection: .reparentCollection
             case .renameCollection: .renameCollection
             case .setCollectionFlags: .setCollectionFlags
@@ -186,6 +188,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setCompositeGraph: .shared("composite.edit")
             case .setGroom: .toolOnly("mesh_groom")
             case .setHairStyle: .shared("character.hair")
+            case .setGarment: .shared("character.dress")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")
@@ -246,11 +249,12 @@ final class CommandCoverageTests: XCTestCase {
             case .addShapeKey: .toolOnly("shape_key_add")
             case .setShapeKeys, .removeShapeKey: .toolOnly("shape_key_edit")
             case .setFaceControls: .toolOnly("face_slider_edit")
-            case .setBlinking: .toolOnly("face_slider_edit")
+            case .setBlinking: .shared("character.blink")
             case .setShapeKeyWeight: .toolOnly("shape_key_set_weight")
             case .setGeometryGraph: .toolOnly("geo_nodes_edit_graph")
             case .setShaderGraph: .inside("setMaterialNodes sends the graph together with its images.")
             case .setMaterialNodes: .toolOnly("material_nodes_set")
+            case .setRealisticSurfaces: .toolOnly("configure_post_process")
             case .selectObjects: .shared("selection.set")
             case .changeAttachments: .shared("object.attachToBone")
             case .requireRevision: .inside("Guards other edits against an older project.")
@@ -274,7 +278,7 @@ final class CommandCoverageTests: XCTestCase {
     /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
     /// Vertex groups add one, 41: `group_edit` makes them and sets their weights.
     /// Shape keys add three: `shape_key_edit` manages, mirrors, blends and removes them, which closes a gap, and `face_slider_edit` sets the sliders.
-    /// Blinking adds one, 45: `face_slider_edit` sets it. A shared command will take it back to 44.
+    /// Realistic surfaces add one, 45: `configure_post_process` turns them on and off, one setting for the whole scene.
     private let mayNeedATool = 45
 
     func testEveryKindOfEditCanBeReached() {

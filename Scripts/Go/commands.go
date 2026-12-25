@@ -1206,6 +1206,53 @@ func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, 
 	return result, err
 }
 
+// CharacterBlinkFields are the fields of character.blink.
+type CharacterBlinkFields struct {
+	ID      string `json:"id"`
+	Enabled *bool  `json:"enabled,omitempty"`
+}
+
+// CharacterBlinkResult is what character.blink returns.
+type CharacterBlinkResult struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+}
+
+// CharacterBlink: Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
+func (s *Scene) CharacterBlink(fields CharacterBlinkFields) (CharacterBlinkResult, error) {
+	var result CharacterBlinkResult
+	err := s.Command("character.blink", fields, &result)
+	return result, err
+}
+
+// CharacterDressFields are the fields of character.dress.
+type CharacterDressFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Outfit     *string  `json:"outfit,omitempty"` // everyday, explorer, rider, winter
+	Pieces     []string `json:"pieces,omitempty"`
+	TakeOff    []string `json:"takeOff,omitempty"`
+	Looseness  *float64 `json:"looseness,omitempty"`
+	Length     *float64 `json:"length,omitempty"`
+	Sleeves    *float64 `json:"sleeves,omitempty"`
+	Color      *Color   `json:"color,omitempty"`
+	Trim       *Color   `json:"trim,omitempty"`
+	Triangles  *int     `json:"triangles,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterDressResult is what character.dress returns.
+type CharacterDressResult struct {
+	Pieces    []map[string]any `json:"pieces"`
+	Triangles int              `json:"triangles"`
+}
+
+// CharacterDress: Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+func (s *Scene) CharacterDress(fields CharacterDressFields) (CharacterDressResult, error) {
+	var result CharacterDressResult
+	err := s.Command("character.dress", fields, &result)
+	return result, err
+}
+
 // CharacterMovesFields are the fields of character.moves.
 type CharacterMovesFields struct {
 	SkeletonID string   `json:"skeletonID"`
@@ -1815,6 +1862,39 @@ func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, err
 	var result TexturesBakeResult
 	err := s.Command("textures.bake", fields, &result)
 	return result, err
+}
+
+// TexturesBakeLightFields are the fields of textures.bakeLight.
+type TexturesBakeLightFields struct {
+	IDs      []string `json:"ids"`
+	Name     *string  `json:"name,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesBakeLightResult is what textures.bakeLight returns.
+type TexturesBakeLightResult struct {
+	ImageID     string   `json:"imageID"`
+	MaterialIDs []string `json:"materialIDs"`
+	Width       int      `json:"width"`
+	Height      int      `json:"height"`
+	Notes       []string `json:"notes"`
+}
+
+// TexturesBakeLight: Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
+func (s *Scene) TexturesBakeLight(fields TexturesBakeLightFields) (TexturesBakeLightResult, error) {
+	var result TexturesBakeLightResult
+	err := s.Command("textures.bakeLight", fields, &result)
+	return result, err
+}
+
+// TexturesRemoveLightFields are the fields of textures.removeLight.
+type TexturesRemoveLightFields struct {
+	IDs []string `json:"ids"`
+}
+
+// TexturesRemoveLight: Takes baked light and its UV map away again.
+func (s *Scene) TexturesRemoveLight(fields TexturesRemoveLightFields) error {
+	return s.Command("textures.removeLight", fields, nil)
 }
 
 // ModifiersListFields are the fields of modifiers.list.

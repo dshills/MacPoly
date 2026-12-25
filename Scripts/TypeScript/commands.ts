@@ -779,6 +779,39 @@ export interface CharacterHairResult {
   triangles: number;
 }
 
+/** The fields of character.blink. */
+export interface CharacterBlinkFields {
+  id: string;
+  enabled?: boolean;
+}
+
+/** What character.blink returns. */
+export interface CharacterBlinkResult {
+  id: string;
+  enabled: boolean;
+}
+
+/** The fields of character.dress. */
+export interface CharacterDressFields {
+  skeletonID: string;
+  outfit?: "everyday" | "explorer" | "rider" | "winter";
+  pieces?: readonly string[];
+  takeOff?: readonly string[];
+  looseness?: number;
+  length?: number;
+  sleeves?: number;
+  color?: Color;
+  trim?: Color;
+  triangles?: number;
+  replace?: boolean;
+}
+
+/** What character.dress returns. */
+export interface CharacterDressResult {
+  pieces: Json[];
+  triangles: number;
+}
+
 /** The fields of character.moves. */
 export interface CharacterMovesFields {
   skeletonID: string;
@@ -1189,6 +1222,27 @@ export interface TexturesBakeResult {
   images: Json;
   notes: string[];
   sets: Json[];
+}
+
+/** The fields of textures.bakeLight. */
+export interface TexturesBakeLightFields {
+  ids: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.bakeLight returns. */
+export interface TexturesBakeLightResult {
+  imageID: string;
+  materialIDs: string[];
+  width: number;
+  height: number;
+  notes: string[];
+}
+
+/** The fields of textures.removeLight. */
+export interface TexturesRemoveLightFields {
+  ids: readonly string[];
 }
 
 /** The fields of modifiers.list. */
@@ -2110,6 +2164,16 @@ export class Commands extends Session {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
   }
 
+  /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
+  async characterBlink(fields: CharacterBlinkFields): Promise<CharacterBlinkResult> {
+    return (await this.command("character.blink", fields)) as unknown as CharacterBlinkResult;
+  }
+
+  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+  async characterDress(fields: CharacterDressFields): Promise<CharacterDressResult> {
+    return (await this.command("character.dress", fields)) as unknown as CharacterDressResult;
+  }
+
   /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
@@ -2273,6 +2337,16 @@ export class Commands extends Session {
   /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
   async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
     return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
+  }
+
+  /** Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+  async texturesBakeLight(fields: TexturesBakeLightFields): Promise<TexturesBakeLightResult> {
+    return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
+  }
+
+  /** Takes baked light and its UV map away again. */
+  async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
+    await this.command("textures.removeLight", fields);
   }
 
   /** Lists the modifiers of an object, first to last. */

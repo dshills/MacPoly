@@ -667,7 +667,7 @@ extension PackageCodec.DecodedScenePayload {
             referencePictures: self.referencePictures,
             assets: self.assets,
             drawing: self.drawing,
-            shaderAOVs: self.shaderAOVs, filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
+            shaderAOVs: self.shaderAOVs, filmColor: self.filmColor, calibratedLighting: self.calibratedLighting, realisticSurfaces: self.realisticSurfaces,
             compositeGraph: self.compositeGraph,
             propertyAnimation: self.propertyAnimation,
             tracking: self.tracking,
@@ -698,6 +698,7 @@ extension PackageCodec.DecodedScenePayload {
             repairIssues: repairIssues
         )
         snapshot.palettes = palettes
+        snapshot.nodeGroups = nodeGroups
 
         do {
             try snapshot.compositeGraph?.validateStructure()
