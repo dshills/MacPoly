@@ -3,7 +3,7 @@ import os
 import PolyGeometry
 import simd
 
-/// A closed part of a mesh whose faces all look inward. Lamps skip the back of a closed surface in final pictures, and games do not draw it at all.
+/// A part of a mesh whose faces all look inward, closed or open only at small ends, like a blade without a face in its hilt. Lamps skip the back of a closed surface in final pictures, and games do not draw it at all.
 public struct InsideOutPart: Sendable, Hashable {
     /// The faces to turn, with those of a cavity that was turned along with the part.
     public let faceIDs: [UInt64]
@@ -18,7 +18,7 @@ extension MeshHandle {
     /// Up to this many faces the search takes a few milliseconds.
     static let quickInsideOutFaces = 50_000
 
-    /// Closed parts that are inside out. Open surfaces and the inner walls of hollow shapes do not count.
+    /// Parts that are inside out. Cloth, leaves and other open surfaces and the inner walls of hollow shapes do not count.
     public var insideOutParts: [InsideOutPart] {
         if case .done(let parts) = foundInsideOut.withLock({ $0 }) { return parts }
         var raw = PGInsideOutParts()
