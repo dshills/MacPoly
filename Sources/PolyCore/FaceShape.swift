@@ -94,7 +94,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.faceLength: 0.20, .faceWidth: -0.15, .jaw: 0.30, .cheeks: 0.25, .chin: 0.35, .blush: -0.45, .eyeTilt: 0.60, .eyeWidth: 0.45, .eyeHeight: 0.35, .upperLid: 0.45, .lashes: 0.40, .lashTips: 0.2, .lowerLashes: -0.4, .iris: 0.40,
+            case .fighter: FaceShape(.anime, [.faceLength: 0.32, .faceWidth: -0.20, .jaw: 0.10, .cheeks: 0.10, .chin: 0.35, .blush: -0.45, .eyeTilt: 0.60, .eyeWidth: 0.45, .eyeHeight: 0.35, .upperLid: 0.45, .lashes: 0.40, .lashTips: 0.5, .lowerLashes: -0.4, .iris: 0.40,
                                               .browTilt: 0.52, .browArch: -0.25, .browThickness: 0.05, .browHeight: -0.40, .noseSize: -0.2, .noseLevel: 0.25, .noseShade: -0.4, .mouthWidth: 0.50, .mouthLevel: 0.25, .lips: -0.6, .lipColor: -0.5])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
@@ -249,8 +249,8 @@ extension DetailedBody {
 
         /// The outline at rest: height, half the width, front and back.
         private static let outline: [(Double, Double, Double, Double)] = [
-            (0, 0.032, 0.274, 0.188), (0.03, 0.068, 0.285, 0.132), (0.07, 0.120, 0.286, 0.068), (0.12, 0.174, 0.288, 0.005), (0.18, 0.228, 0.291, -0.060),
-            (0.25, 0.267, 0.298, -0.100), (0.33, 0.298, 0.306, -0.140), (0.42, 0.311, 0.312, -0.160), (0.52, 0.312, 0.330, -0.180), (0.72, 0.270, 0.335, -0.180)]
+            (0, 0.032, 0.274, 0.188), (0.03, 0.068, 0.285, 0.132), (0.07, 0.121, 0.286, 0.068), (0.12, 0.176, 0.288, 0.005), (0.18, 0.223, 0.291, -0.060),
+            (0.25, 0.259, 0.298, -0.100), (0.33, 0.286, 0.306, -0.140), (0.42, 0.303, 0.312, -0.160), (0.52, 0.308, 0.330, -0.180), (0.72, 0.270, 0.335, -0.180)]
         /// A smooth curve through one column of the outline.
         private static func along(_ y: Double, _ column: Int) -> Double {
             let o = outline, last = o.count - 1, i = min(max((o.lastIndex { $0.0 <= y } ?? 0), 0), last - 1)
@@ -316,12 +316,13 @@ extension DetailedBody {
         let big = 1 + 0.35 * f.noseSize, tip = f.noseY
         // The side of the nose away from the light, from the bridge down to the wing.
         mark(.lines, f.noseShade < 0.1 ? -0.006 : 0.0012, tone: [0.93, 0.84, 0.82]) { t in
-            let y = mixd(f.eye.y - 0.010, tip - 0.010, t), x = mixd(0.013, 0.005, ease(0, 1, t)), from = 0.9 * (1 - f.noseShade), wide = (0.0125 + 0.008 * t * t) * big * ease(from, from + 0.45, t) * (1 - 0.75 * ease(0.86, 1, t)) * ease(0, 0.3, f.noseShade) + 0.0002
+            // The strip begins where it has a width, or a line as fine as a hair would run up to the eye.
+            let from = 0.9 * (1 - f.noseShade), t = mixd(min(from, 0.85), 1, t), y = mixd(f.eye.y - 0.010, tip - 0.010, t), x = mixd(0.013, 0.005, ease(0, 1, t)), wide = (0.0125 + 0.008 * t * t) * big * ease(from, from + 0.45, t) * (1 - 0.75 * ease(0.86, 1, t)) * ease(0, 0.3, f.noseShade) + 0.0002
             return (SIMD2(x, y), SIMD2(x + wide, y))
         }
         // Without shading it is one short stroke that runs back from the tip.
         let bare = 1 - ease(0.05, 0.35, f.noseShade)
-        mark(.lines, 0.0022, tone: [0.40, 0.29, 0.27]) { t in
+        mark(.lines, 0.0022, tone: [0.30, 0.25, 0.23]) { t in
             let x = mixd(mixd(-0.007, 0.001, bare), mixd(0.021, 0.015, bare), t) * big, y = tip - 0.019 + mixd(0.012 * pow(t, 3), 0.015 * t, bare), half = 0.0017 * lens(t)
             return (SIMD2(x, y - half), SIMD2(x, y + half))
         }
@@ -329,11 +330,11 @@ extension DetailedBody {
             let y = tip + mixd(0.004, 0.022, t), half = 0.0040 * lens(t) * big * (1 - bare) + 0.0001
             return (SIMD2(-0.004 - half, y), SIMD2(-0.004 + half, y))
         }
-        mark(.mouth, 0.0030) { t in
+        mark(.mouth, 0.0030, tone: [0.50, 1, 0.80]) { t in
             let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0025 * (0.30 + 0.70 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0017 * exp(-pow((abs(s) - 0.94) / 0.05, 2))
             return (SIMD2(s * f.mouth.x * 1.08, y - half), SIMD2(s * f.mouth.x * 1.08, y + half))
         }
-        mark(.glints, 0.0034) { t in
+        mark(.glints, f.lipColor > 0.25 ? 0.0034 : -0.006) { t in
             let x = mixd(-0.34, 0.16, t) * f.mouth.x, half = f.lipLow * 0.13 * f.lipColor * lens(t) + 0.0001
             return (SIMD2(x, f.mouth.y - f.lipLow * 0.52 - half), SIMD2(x, f.mouth.y - f.lipLow * 0.52 + half))
         }
@@ -373,10 +374,10 @@ extension DetailedBody {
         // The iris is deep above and glows below, with fine rays. Its color is the glow, and the tones make the rest from it.
         let iris = SIMD2(f.iris, f.iris * f.irisTall), at = SIMD2(0.002, (e.high - e.low) * 0.30), fan = [12, 28, 60, 84][levels], inner = [2, 5, 12, 18][levels]
         disc(&parts.iris, at, iris, (1...inner).map { (0.92 * Double($0) / Double(inner), .eyes) } + [(1, .irisRims)], 1.004, around: fan) { q in
-            let d = simd_length(q), h = q.y, sky = V(0.42, 0.66, 0.90), blue = V(0.10, 0.24, 0.66), deep = V(0.030, 0.045, 0.24)
+            let d = simd_length(q), h = q.y, sky = V(0.42, 0.66, 0.90), blue = V(0.17, 0.31, 0.62), deep = V(0.050, 0.070, 0.22)
             if d > 0.96 { return .one }
-            var c = sky + (blue - sky) * ease(-0.75, -0.05, h)
-            c += (deep - c) * ease(0, 0.50, h)
+            var c = sky + (blue - sky) * ease(-0.50, 0.12, h)
+            c += (deep - c) * ease(0.05, 0.55, h)
             c += (V.one - c) * (0.95 * ease(0.40, 0.56, d) * (1 - ease(0.76, 0.90, d)) * ease(0.15, 0.42, -h))
             if fan >= 60 { c += (blue - c) * (0.45 * ease(0.1, 0.9, sin(atan2(q.y, q.x) * Double(fan / 4))) * ease(0.40, 0.55, d) * (1 - ease(0.80, 0.95, d))) }
             return c + (V(0.05, 0.07, 0.22) - c) * (ease(0.84, 0.93, d) * (0.65 + 0.35 * ease(-0.6, 0.3, h)))
@@ -400,9 +401,9 @@ extension DetailedBody {
         }
         // Above: a line that grows toward the outer corner and runs out in a wing.
         let above = (0...steps * 2).map { i -> (low: V, high: V) in
-            let s = mixd(-1.06, 1.28, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
+            let s = mixd(-0.99, 1.22, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
             let base = SIMD2(s * e.wide, e.top(on) + out * e.wide * (0.50 + 0.12 * f.lash))
-            let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.12, -0.72, s) * (1 - ease(0.55, 1.30, s)) + 0.0002)
+            let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.10, -0.72, s) * (1 - ease(0.78, 1.24, s)) + 0.0002)
             return (skin(base.x, base.y - 0.0012, 1.056), skin(base.x + thick * 0.25 * ease(0.2, 1, s), base.y + thick, 1.090))
         }
         ribbon(&parts.upperLash, above, .lashes, from: middle, thick: u * 0.004)
