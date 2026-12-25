@@ -159,8 +159,8 @@ def build(s):
     s.tool("environment_set", preset="emeraldForest", backgroundColor=[.30, .42, .36], exposureStops=-.12, ambientIntensity=.36, hdriVisibleInBackground=False)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[9 * v for v in SUN], target=[0, 0, 0], color=[1, .70, .34], intensity=8.5, castsShadows=True)
     hx, hy, hz = HAND
-    s.tool("object_add_light", name="Lantern Light", kind="point", position=[hx, hy - .25, hz + .20], color=[1, .33, .05], intensity=3.8, range=5.0, castsShadows=False)
-    s.tool("object_add_light", name="Lantern Pool", kind="point", position=[hx, hy - .40, hz + .36], color=[1, .33, .05], intensity=2.4, range=3.0, castsShadows=False)
+    s.tool("object_add_light", name="Lantern Light", kind="point", position=[hx, hy - .25, hz + .20], color=[1, .33, .05], intensity=3.0, range=5.0, castsShadows=False)
+    s.tool("object_add_light", name="Lantern Pool", kind="point", position=[hx, hy - .40, hz + .36], color=[1, .33, .05], intensity=1.75, range=3.0, castsShadows=False)
     for name in ("Lantern Light", "Lantern Pool"): s.tool("object_reparent", object=name, parent="Lantern", preserveWorld=True)
     # Trees and the far wall keep most of the sky out of final pictures, while the live view lights every nook with it.
     # So half of the sky comes from soft lights without shadows, which reach both views alike.
