@@ -183,7 +183,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         .init(key: "lampLight", path: \.lampLight, range: 0...4, title: "Lamp light", help: "How strongly lamps color the surface. 1 is quiet, 3 a warm glow."),
         .init(key: "bounce", path: \.bounce, range: 0...1, title: "Bounce light", help: "Warm light from the ground on the shadow side."),
         .init(key: "contact", path: \.contact, range: 0...2, title: "Soft shade",
-              help: "Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 the deepest grooves go on to the accent color, as between strands of hair."),
+              help: "Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair."),
         .init(key: "contactSize", path: \.contactSize, range: 0.001...10, title: "Shade reach", help: "How far the soft shade reaches, in meters.", meters: true),
         .init(key: "glow", path: \.glow, range: 0...4, title: "Glow",
               help: "Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it."),

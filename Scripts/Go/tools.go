@@ -617,7 +617,7 @@ type MaterialAnimeTool struct {
 	Bounce *float64 `json:"bounce,omitempty"`
 	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
 	Calm *float64 `json:"calm,omitempty"`
-	// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 the deepest grooves go on to the accent color, as between strands of hair. From 0.0 to 2.0.
+	// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
 	Contact *float64 `json:"contact,omitempty"`
 	// How far the soft shade reaches, in meters. From 0.001 to 10.0.
 	ContactSize *float64 `json:"contactSize,omitempty"`
