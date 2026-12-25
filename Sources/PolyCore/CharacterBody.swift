@@ -69,7 +69,7 @@ public struct CharacterBody: Sendable, Equatable {
         var all = Self.ordinaryColors
         if detail != .lowPoly { all[.eyes] = [0.10, 0.045, 0.02] }
         let isAnime = face.style == .anime && detail != .lowPoly
-        if isAnime { all.merge([.skin: [0.89, 0.53, 0.37], .eyes: [0.36, 0.78, 1.0], .eyeWhites: [0.90, 0.88, 0.88], .pupils: [0.012, 0.022, 0.09], .hair: [0.86, 0.57, 0.20], .mouth: [0.20, 0.035, 0.035]]) { $1 } }
+        if isAnime { all.merge([.skin: [0.89, 0.53, 0.37], .eyes: [0.46, 0.74, 0.95], .eyeWhites: [0.90, 0.88, 0.88], .pupils: [0.012, 0.022, 0.09], .hair: [0.86, 0.57, 0.20], .mouth: [0.20, 0.035, 0.035]]) { $1 } }
         all.merge(colors) { $1 }
         // Lips, brows and belt go with the skin, the hair and the shoes, unless they have a color of their own.
         all[.lips] = colors[.lips] ?? all[.skin]! * (isAnime ? [0.94, 0.70, 0.68] : [0.82, 0.60, 0.68])

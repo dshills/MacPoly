@@ -20,7 +20,7 @@ extension CharacterBody {
         plain.detail = .lowPoly; plain.face = .init()
         var rig = try plain.make(name: name).skeleton
         let full = hasFullHands ? hand.map { HandModel($0) } : nil
-        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width), face: .init(face), hand: full), levels = detail.levels
+        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime), face: .init(face), hand: full), levels = detail.levels
         for side in ["L", "R"] {
             if let full {
                 try rig.addForearmTwist(side: side)

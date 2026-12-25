@@ -11,7 +11,7 @@ public enum FaceLook: String, Sendable, CaseIterable, Codable, Identifiable {
     var amounts: [(FaceExpression, Double)] {
         switch self {
         case .calm: []
-        case .smirk: [(.mouthSmileLeft, 0.55), (.eyeSquintLeft, 0.45), (.eyeSquintRight, 0.60), (.browOuterUpLeft, 0.50), (.browDownRight, 0.20)]
+        case .smirk: [(.mouthSmileLeft, 0.80), (.eyeSquintLeft, 0.45), (.eyeSquintRight, 0.55), (.browOuterUpLeft, 0.80), (.browDownRight, 0.15)]
         case .fierce: [(.browDownLeft, 1), (.browDownRight, 1), (.eyeSquintLeft, 0.9), (.eyeSquintRight, 0.9), (.mouthFrownLeft, 0.9), (.mouthFrownRight, 0.9)]
         }
     }
@@ -185,7 +185,11 @@ struct FaceExpressions {
             // The skin of the lid stays with its lashes.
             let e = face.eye, clear = ease(0.012, 0.034, q.y - e.y - e.top(min(1, max(-1, (abs(q.x) - e.x) / e.wide))))
             let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) * clear : 0
-            return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: expression == .browDownLeft || expression == .browDownRight ? 0.050 : 0.036) * share : .zero
+            guard share > 0 else { return .zero }
+            let inner = face.brow.inner.x, outer = face.brow.outer.x, up = expression == .browOuterUpLeft || expression == .browOuterUpRight, down = expression == .browDownLeft || expression == .browDownRight
+            let bow = q.x * (expression == .browOuterUpLeft || expression == .browDownLeft ? 1 : -1) > 0 ? sin(.pi * min(1, max(0, (abs(q.x) - inner) / (outer - inner)))) : 0
+            // A raised brow becomes a round arch, and a lowered one a straight stroke.
+            return (brow(expression, q, inner: inner + 0.02, outer: outer - 0.02, lift: down ? 0.054 : 0.036) + V(0, up ? 0.018 * bow : down ? -0.007 * bow : 0, up && region == .brow ? 0.009 * max(bow, ease(inner, inner + 0.03, abs(q.x))) : 0)) * share
         }
     }
 
