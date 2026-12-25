@@ -31,6 +31,8 @@ public struct AutomationServices: Sendable {
     /// Puts objects on bones and takes them off. The notes say what a person should know.
     public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
     public var attachments: Attachments?
+    /// Poses fingers, and closes hands around objects.
+    public var poseHands: (@Sendable (HandRequest, DocumentSnapshot) throws -> HandResult)?
 
     /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
     public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?

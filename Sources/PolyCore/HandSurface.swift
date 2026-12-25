@@ -85,11 +85,11 @@ extension HandModel {
         let back = min(max(n.y * 1.6, 0), 1), under = min(max(-n.y * 1.6, 0), 1)
         for f in 1...4 {
             let c = chains[f], joint = c.points[0] / s, r = c.radii[0] / s
-            move += 0.060 * k * back * bump(joint + V(-0.02, r, 0), [0.21, 0.3, 0.155])
+            move += 0.085 * k * back * bump(joint + V(-0.02, r, 0), [0.21, 0.3, 0.155])
             let along = V(0.55, r, joint.z * 0.35), way = joint + V(0, r, 0) - along, t = min(max(simd_dot(q - along, way) / simd_dot(way, way), 0), 1), gap = q - along - way * t
-            move += 0.014 * k * back * exp(-(gap.z * gap.z) / 0.004) * sin(t * .pi)
+            move += 0.020 * k * back * exp(-(gap.z * gap.z) / 0.004) * sin(t * .pi)
         }
-        for f in 1...3 { let m = (chains[f].points[0] + chains[f + 1].points[0]) / (2 * s); move -= 0.040 * k * back * bump(m + V(0.03, 0.22, 0), [0.24, 0.3, 0.09]) }
+        for f in 1...3 { let m = (chains[f].points[0] + chains[f + 1].points[0]) / (2 * s); move -= 0.052 * k * back * bump(m + V(0.03, 0.22, 0), [0.24, 0.3, 0.09]) }
         for f in 0...4 {
             let c = chains[f]
             for j in 1...2 {
@@ -111,12 +111,12 @@ extension HandModel {
     func nail(_ finger: Finger, _ fine: Int) -> (points: [V], faces: [[Int]], bone: Int) {
         let c = self[finger], m = c.frame(2), l = c.length(2), r = c.radii[2] * (finger == .thumb ? 0.92 : 0.95), cols = 2 + 2 * fine, rows = 2 + 2 * fine
         var points = [V](), faces = [[Int]]()
-        let from = l * 0.40, to = l + c.radii[3] * (0.55 + 0.30 * look.nails), wide = 1.02
+        let from = l * 0.40, to = l + c.radii[3] * (0.36 + 0.26 * look.nails), wide = 1.02
         for layer in 0..<2 {
             for i in 0...rows {
                 let t = Double(i) / Double(rows), x = from + (to - from) * t
-                // Round at the root and like an almond at the free edge.
-                let narrow = (1 - pow(max(0, (t - 0.45) / 0.55), 2.6) * 0.90).squareRoot() * (1 - 0.35 * pow(1 - t, 6))
+                // Round at the root and at the free edge.
+                let narrow = (1 - pow(max(0, (t - 0.55) / 0.45), 3.0) * 0.80).squareRoot() * (1 - 0.35 * pow(1 - t, 6))
                 let around = simd_mix(r, c.radii[3] * 0.98, min(1, x / l)) * 0.94, sink = max(0, x - l) * 0.28 + 0.03 * r * pow(max(0, x / l - 0.6), 2)
                 for j in 0...cols {
                     let a = (Double(j) / Double(cols) * 2 - 1) * wide * narrow, rim = i == 0 || i == rows || j == 0 || j == cols

@@ -42,6 +42,7 @@ public extension AutomationServices {
             ])
         }, shatter: { id, settings, scene in try Shatter.result(scene, object: id, settings: settings) }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) },
               attachments: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+        services.poseHands = { try HandPosing.command(for: $0, in: $1) }
         services.budgetPoses = { $1.budgetPoses(for: $0) }
         services.removeLight = { ids, scene in try LightBaker.removal(ids, in: scene) }
         return services

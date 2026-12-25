@@ -14,7 +14,9 @@ enum AutomationRigging {
         "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
-                          "translation", "turnDegrees", "moves", "style", "speed", "fps"],
+                          "translation", "turnDegrees", "moves", "style", "speed", "fps",
+                          "hands", "handSize", "fingerLength", "fingerThickness", "knuckles", "nailLength", "nails"],
+        "character.hands": ["skeletonID", "side", "pose", "toward", "amount", "curl", "spread", "thumb", "gripID", "clipID", "frame"],
         "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
         "character.blink": ["id", "enabled"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
@@ -73,6 +75,7 @@ enum AutomationRigging {
             return outcome
         }
         if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
+        if a.op == "character.hands" { return try AutomationHands.perform(a, scene: scene, services: services) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
         if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }

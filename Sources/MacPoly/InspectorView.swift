@@ -142,6 +142,7 @@ public struct InspectorView: View {
                                 let hair = HairSection(editor: editorState, object: obj)
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
                                 OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                HandSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)

@@ -21,6 +21,11 @@ extension MCPToolRegistry {
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
+                    "hands": S.object(properties: [
+                        "kind": S.string("full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full.", enumValues: ["full", "simple"]),
+                        "size": S.number("The whole hand, 0.6 to 1.6. Default 1."), "fingerLength": S.number("0.7 to 1.4. Default 1."), "fingerThickness": S.number("0.7 to 1.4. Lower is more slender. Default 1."),
+                        "knuckles": S.number("How clearly knuckles and sinews show, 0 to 2. Default 1."), "nailLength": S.number("0 without nails, 1 short, up to 3 long.")
+                    ]),
                     "height": S.number("Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero."),
                     "head": S.number("Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build."),
                     "legs": S.number("Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build."),
@@ -144,6 +149,19 @@ extension MCPToolRegistry {
 
     private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 
+    private static func hands(_ args: [String: JSONValue]) throws -> HandModel.Look? {
+        let isDetailed = (args["detail"]?.stringValue ?? "lowPoly") != "lowPoly"
+        guard let given = args["hands"]?.objectValue else { return isDetailed ? .ordinary : nil }
+        let known: Set = ["kind", "size", "fingerLength", "fingerThickness", "knuckles", "nailLength"]
+        if let stray = given.keys.sorted().first(where: { !known.contains($0) }) { throw refused("hands has no setting '\(stray)'. Use \(known.sorted().joined(separator: ", ")).") }
+        let kind = given["kind"]?.stringValue ?? "full"
+        guard ["full", "simple"].contains(kind) else { throw refused("'\(kind)' is no kind of hands. Use full or simple.") }
+        if kind == "simple" { return nil }
+        guard isDetailed else { throw refused("A lowPoly character has simple hands. Use detail medium or more for full hands.") }
+        return .init(size: given["size"]?.doubleValue ?? 1, fingerLength: given["fingerLength"]?.doubleValue ?? 1, fingerThickness: given["fingerThickness"]?.doubleValue ?? 1,
+                     knuckles: given["knuckles"]?.doubleValue ?? 1, nails: given["nailLength"]?.doubleValue ?? 1)
+    }
+
     private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot), build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? .hero
         var colors = [CharacterBody.Part: SIMD3<Double>]()
@@ -152,7 +170,7 @@ extension MCPToolRegistry {
             if let text = value.stringValue { colors[part] = try Self.color(text, key) }
         }
         let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
-                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? .lowPoly, colors: colors)
+                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? .lowPoly, hand: try Self.hands(args), colors: colors)
         let objectID = ObjectID()
         let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
                                                  expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,

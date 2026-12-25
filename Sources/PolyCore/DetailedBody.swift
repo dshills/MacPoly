@@ -241,11 +241,21 @@ extension DetailedBody {
                 let n = simd_cross(points[face[2]] - points[face[0]], points[face[3]] - points[face[1]])
                 for i in face { normals[i] += n }
             }
+            let smooth = points
+            var push = [Int: V]()
             for i in points.indices where abs(points[i].x) > s.wx && points[i].y > s.sy - s.palm * 3 && normals[i] != .zero {
                 let sign = points[i].x < 0 ? -1.0 : 1, mirror = V(sign, 1, 1), own = (points[i] * mirror - V(s.wx, s.sy, 0)) / s.palm
                 // Nothing moves at the wrist itself.
                 let share = ease(0.05, 0.35, own.x / hand.look.size)
-                points[i] += (hand.formed(own, normal: simd_normalize(normals[i]) * mirror) - own) * share * s.palm * mirror
+                push[i] = (hand.formed(own, normal: simd_normalize(normals[i]) * mirror) - own) * share * s.palm * mirror
+            }
+            for (i, way) in push { points[i] += way }
+            // In a tight corner a form can fold a face over. It gets flatter there until the face is clean.
+            let own = faces.filter { $0.contains { push[$0] != nil } }
+            for _ in 0..<12 {
+                let bad = Set(own.filter { isFolded($0.map { points[$0] }) }.joined())
+                if bad.isEmpty { break }
+                for i in bad { if let way = push[i] { push[i] = way * 0.5; points[i] = smooth[i] + way * 0.5 } }
             }
         }
 

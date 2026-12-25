@@ -37,15 +37,16 @@ enum AutomationCharacters {
             }
             guard let id = a.id else { throw AutomationError("\(a.op): 'id' is missing.") }
             var colors = [CharacterBody.Part: SIMD3<Double>]()
-            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes), (.lips, a.lips), (.belt, a.belt), (.eyeWhites, a.eyeWhites), (.pupils, a.pupils), (.brows, a.brows), (.mouth, a.mouth)] {
+            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes), (.lips, a.lips), (.belt, a.belt), (.eyeWhites, a.eyeWhites), (.pupils, a.pupils), (.brows, a.brows), (.mouth, a.mouth), (.nails, a.nails)] {
                 guard let value else { continue }
                 guard value.count == 4 else { throw AutomationError("\(a.op): '\(part.rawValue)' needs four numbers from 0 to 1.") }
                 colors[part] = [value[0], value[1], value[2]]
             }
             let place = a.translation ?? [0, 0, 0]
             guard place.count == 3 else { throw AutomationError("\(a.op): 'translation' needs three numbers.") }
+            let detail = try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? .lowPoly
             let body = CharacterBody(try a.build.map { try choice(CharacterBody.Build.self, $0, "build", a.op) } ?? .hero, height: a.height, head: a.head, legs: a.legs, width: a.width,
-                                     detail: try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? .lowPoly, colors: colors)
+                                     detail: detail, hand: try AutomationHands.look(a, isDetailed: detail != .lowPoly), colors: colors)
             let name = freeName(try AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name))
             let made = try scene.characterCommand(body, name: name, objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0,
                                                   expressions: a.expressions ?? true, blinks: a.blinks ?? true, moves: settings)
