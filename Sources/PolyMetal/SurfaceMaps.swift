@@ -23,7 +23,7 @@ struct SurfaceMapUniforms: Sendable {
     /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
     /// x: where the corner colors start. y: the bits of the tint depth of a clear material, or zero.
-    /// z: one more than where baked light on the corners starts, or zero.
+    /// z: one more than where baked light on the corners starts, or zero. w: where the roundness of flat facets starts. See `DrawnFacets`.
     var pointColor = empty
     /// x: zero, or one more than the index of an anime record in the tile table. y: where the painted line weights start.
     var drawn = SIMD4<UInt32>(0, .max, 0, 0)
@@ -245,6 +245,12 @@ final class SurfaceMaps: @unchecked Sendable {
             layouts[key]?.pointColor.x = pointColors[key.hash] ?? .max
             layouts[key]?.pointColor.z = pointLights[key.hash].map { $0 + 1 } ?? 0
         }
+        // How round facets are, for the bright edge of drawn materials.
+        var facets = [String: UInt32]()
+        for (key, mesh) in used where facets[key.hash] == nil && (resolved[key.material]?.anime?.rim ?? 0) > 0 {
+            if let stream = cache.drawnFacets(mesh) { facets[key.hash] = try pack(stream) }
+        }
+        for key in layouts.keys { layouts[key]?.pointColor.w = facets[key.hash] ?? .max }
         // Painted line weights, one entry for each corner.
         var pens = [String: UInt32](), marks: [SurfaceKey: Range<Int>] = [:], marked = [UInt32]()
         for (key, mesh) in used {

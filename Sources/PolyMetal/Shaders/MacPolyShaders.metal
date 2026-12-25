@@ -977,6 +977,8 @@ inline float interleavedGradientNoise(float2 pos) {
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
 constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
+constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
+constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
 
 // Where a place lies in the first shadow picture, and its depth there. The light is parallel, so there is no perspective.
 inline float3 shadowPlace(constant FrameUniforms& frame, float3 place) {
@@ -3409,6 +3411,7 @@ struct MeshVaryings {
     uint instanceIndex [[flat]];
     float4 pointColor [[function_constant(kPointColors)]];
     float3 pointLight [[function_constant(kPointColors)]];
+    float facetBend [[function_constant(kDrawnSurface)]];   // how round a form of flat facets is here
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -3452,6 +3455,7 @@ vertex MeshVaryings mesh_vertex_instanced(
         out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
         out.pointLight = pointColorAt(uint4(maps.pointColor.z - 1u), vid, coordinates).rgb;
     }
+    if (kDrawnSurface) out.facetBend = maps.pointColor.w == 0xffffffffu ? 0.0f : coordinates[maps.pointColor.w + vid].x;
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -3624,8 +3628,6 @@ constant bool kAlphaCutout [[function_constant(0)]];
 // in every pixel, even where no material uses them. SurfaceBinding.isPlain decides, and must know every part that is left out here.
 constant bool kPlain [[function_constant(4)]];
 constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
-constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
-constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
 
 // Set while glass and water are drawn, after everything solid. They then show what lies behind them. See LiveGlass.
 constant bool kClear [[function_constant(6)]];
@@ -3977,7 +3979,7 @@ fragment float4 pbr_fragment_instanced(
             }
         }
         const float3 own = in.localPos / scale;
-        const float bend = max(animeBend(look, length(dfdx(in.worldNormal)), length(dfdx(own))), animeBend(look, length(dfdy(in.worldNormal)), length(dfdy(own))));
+        const float bend = max(in.facetBend, max(animeBend(look, length(dfdx(in.worldNormal)), length(dfdx(own))), animeBend(look, length(dfdy(in.worldNormal)), length(dfdy(own)))));
         float3 color = animeSurface(look, baseColor.rgb, n, N, V, in.worldPos, in.localPos, sqrt(length(cross(dfdx(in.localPos), dfdy(in.localPos)))), length(fwidth(n)), bend,
                                     lights, count, key, 0xffffffffu, cast,
                                     kPointColors && (mat.flags & (kMatFlagAlphaMask | kMatBlend)) == 0u ? in.pointColor.a : 1.0f);

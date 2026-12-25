@@ -4610,6 +4610,8 @@ kernel void pathtrace_rows_kernel(
                 const float3 a = v0.positionAndU.xyz, b = v1.positionAndU.xyz, c = v2.positionAndU.xyz;
                 const float3 na = v0.normalAndV.xyz, nb = v1.normalAndV.xyz, nc = v2.normalAndV.xyz;
                 bend = max(animeBend(look, length(nb - na), length(b - a)), max(animeBend(look, length(nc - nb), length(c - b)), animeBend(look, length(na - nc), length(a - c))));
+                const uint facets = mat.maps.pointColor.w;
+                if (facets != 0xffffffffu) bend = max(bend, coordinates[facets + i0].x * w0 + coordinates[facets + i1].x * w1 + coordinates[facets + i2].x * w2);
             }
             float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
                 (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, bend, lights, params.lightCount, key, PTLinked{lightExtra, sm.lightMask}, cast, paintedShade);

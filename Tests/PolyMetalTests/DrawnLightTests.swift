@@ -81,10 +81,35 @@ final class DrawnLightTests: XCTestCase {
     func testALampBehindEdgesRoundThingsAndLeavesFlatFacesAlone() throws {
         for final in [false, true] {
             let ball = MeshHandle.uvSphere(radius: 0.8, segments: 48, rings: 24), box = MeshHandle.cube(size: .one)
+            let gem = try faceted(.uvSphere(radius: 0.8, segments: 10, rings: 6))
             func gap(_ mesh: MeshHandle) throws -> Int { zip(try behind(mesh, rim: 0, final: final), try behind(mesh, rim: 1, final: final)).count { abs(Int($0) - Int($1)) > 2 } }
             XCTAssertGreaterThan(try gap(ball), 500, final ? "final picture" : "working view")
+            XCTAssertGreaterThan(try gap(gem), 300, final ? "final picture" : "working view")
             XCTAssertEqual(try gap(box), 0, final ? "final picture" : "working view")
         }
+    }
+
+    private func faceted(_ mesh: MeshHandle) throws -> MeshHandle { try mesh.setFaceAttributes(faceIDs: mesh.faces.map(\.id), smooth: false).get().mesh }
+
+    func testLowPolyFormsAreRoundAndCratesAreNot() throws {
+        /// The roundness at the corners of the facets that look up, or to the side.
+        func bends(_ mesh: MeshHandle, up: Bool) throws -> [Float] {
+            let shown = try faceted(mesh).triangulateDisplay().get()
+            return withExtendedLifetime(shown) {
+                let corners = shown.displayMesh.vertices, bends = DrawnFacets.bends(corners, shown.displayMesh.indices, reach: 0.5) ?? Array(repeating: .zero, count: corners.count)
+                return corners.indices.filter { (corners[$0].normal.y > 0.99) == up }.map { bends[$0].x }
+            }
+        }
+        for (segments, rings) in [(8, 5), (16, 8), (48, 24)] as [(UInt32, UInt32)] {
+            XCTAssertGreaterThan(try XCTUnwrap(bends(.uvSphere(radius: 0.5, segments: segments, rings: rings), up: false).min()), 0.9, "ball of \(segments)")
+        }
+        XCTAssertEqual(try bends(.cube(size: .one), up: true).max(), 0)
+        // A crate with a bevel of 4 cm all around its top.
+        let o = 0.5, i = 0.46, p: [SIMD3<Double>] = [[-o, 0, -o], [-o, 0, o], [o, 0, o], [o, 0, -o], [-o, i, -o], [-o, i, o], [o, i, o], [o, i, -o], [-i, o, -i], [-i, o, i], [i, o, i], [i, o, -i]]
+        let sides: [UInt32] = (0..<4).flatMap { k -> [UInt32] in let n = (k + 1) % 4; return [k, n, n + 4, k + 4, k + 4, n + 4, n + 8, k + 8] }
+        let crate = try MeshHandle.buildFromRaw(positions: p, faceCornerCounts: Array(repeating: 4, count: 10), faceVertexIndices: sides + [8, 9, 10, 11, 3, 2, 1, 0]).get().mesh
+        XCTAssertEqual(try bends(crate, up: true).max(), 0, "The top stays flat")
+        XCTAssertEqual(try bends(crate, up: false).max(), 1, "Its bevel is round")
     }
 
     func testWornTilesCountAsFlat() throws {

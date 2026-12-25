@@ -53,7 +53,7 @@ In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine a
 | `line` | Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. |
 | `paper` | A quiet, uneven pigment as on paper. From 0.0 to 1.0. |
 | `receivedShadow` | How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. |
-| `rim` | A bright edge on the side away from the main light, where a form turns away. Flat faces, such as a floor or the side of a crate, get none. From 0.0 to 1.0. |
+| `rim` | A bright edge on the side away from the main light, where a form turns away. Low-poly forms count as round. Flat faces, such as a floor or the side of a crate, get none. From 0.0 to 1.0. |
 | `rimWidth` | How far the rim light reaches in. From 0.0 to 1.0. |
 | `shadowColor` | The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. |
 | `shadowEdge` | Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. |

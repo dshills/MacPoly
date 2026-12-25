@@ -156,6 +156,21 @@ public final class GPUResourceCache: @unchecked Sendable {
     public let hdriSampler: any MTLSamplerState
     let volumeTextures = VolumeTextures()
 
+    private let facetLock = NSLock()
+    private var knownFacets: [String: [SIMD2<Float>]?] = [:]
+
+    /// The roundness of flat facets, kept while materials change. Meshes that move in every frame push the others out now and then.
+    func drawnFacets(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
+        let key = mesh.renderCacheKey
+        if let known = facetLock.withLock({ knownFacets[key] }) { return known }
+        let made = DrawnFacets.bends(mesh)
+        facetLock.withLock {
+            if knownFacets.count >= 256 { knownFacets.removeAll() }
+            knownFacets[key] = .some(made)
+        }
+        return made
+    }
+
     private struct TextureCacheKey: Hashable, Sendable {
         let sha256: String
         let isSRGB: Bool
