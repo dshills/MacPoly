@@ -622,7 +622,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if scene.environment.postProcess == PostProcessSettings() { scene.environment.postProcess = .newScene }
         guard !imported else { return scene }
         for (id, object) in scene.objects {
-            if let light = object.kind.lightData { scene.objects[id]?.kind = .light(scene.asNewLight(light)) }
+            guard let light = object.kind.lightData else { continue }
+            let soft = scene.asNewLight(light)
+            scene.objects[id]?.kind = .light(soft)
         }
         return scene
     }
