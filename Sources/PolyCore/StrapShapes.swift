@@ -38,7 +38,26 @@ extension StrapSurface {
             let own = lift == 0 ? hull : outline(lift)
             return own.count >= 3 ? own : hull
         }, center: [(depth.min()! + depth.max()!) / 2, low])
-        return laid(cut, from: 0, sweep: .pi, width: width, count: count * 2)
+        return pressed(laid(cut, from: 0, sweep: .pi, width: width, count: count * 2))
+    }
+
+    /// A strap that is pulled tight stands off below the chest, where a waist gets narrower. Both ends lie down there, each edge on its own.
+    func pressed(_ spots: [Spot]) -> [Spot] {
+        guard spots.count > 6 else { return spots }
+        let limit = body.height * 0.15, most = body.height * 0.03, touch = body.height * 0.0008
+        var made = spots
+        for order in [Array(spots.indices), Array(spots.indices.reversed())] {
+            func gap(_ p: V, _ out: V) -> Double { min(most, max(0, -(outward(from: p, along: out, within: limit) ?? 0))) }
+            let end = spots[order[0]], away = (low: gap(end.low, end.out), middle: gap(end.place, end.out), high: gap(end.high, end.out)), third = order.prefix(max(3, spots.count / 3))
+            // From where it lies on something it stays as it is.
+            let still = third.indices.dropFirst().first { gap(spots[order[$0]].place, spots[order[$0]].out) < touch } ?? third.count
+            for k in 0..<still {
+                let i = order[k], s = spots[i], share = 1 - Double(k) / Double(still)
+                func down(_ p: V, _ far: Double) -> V { p - s.out * min(far * share, gap(p, s.out)) }
+                (made[i].low, made[i].place, made[i].high) = (down(s.low, away.low), down(s.place, away.middle), down(s.high, away.high))
+            }
+        }
+        return self.spots(made.map(\.place), low: made.map(\.low), high: made.map(\.high), isClosed: false)
     }
 
     /// The outline of a foot on the floor from its tip toward its left, seen from above, and the floor.

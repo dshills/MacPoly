@@ -23,7 +23,7 @@ struct StrapSection: View {
             let worn = editor.snapshot.straps(on: wearer)
             StudioSection("Leather", systemImage: "handbag", count: worn.count, open: object.strap != nil, identifier: object.strap == nil ? "macpoly.inspector.straps" : "macpoly.inspector.straps.piece") {
                 VStack(alignment: .leading, spacing: 10) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(StrapSet.allCases) { set in
                             let own = editor.snapshot.straps(of: set, on: wearer)
                             StudioTile(title: set.title, key: "straps.\(set.rawValue)", symbol: "handbag", height: 64, chosen: !own.isEmpty, help: own.isEmpty ? "Put on: \(set.title.lowercased())" : "Change the \(set.title.lowercased())") {

@@ -306,6 +306,22 @@ final class StrapTests: XCTestCase {
         }
     }
 
+    func testTheEndsOfShoulderStrapsLieOnTheCorset() throws {
+        for build in CharacterBody.Build.allCases {
+            let (bare, id) = try figure(build, wearing: [Garment(.shirt)]), scene = try apply(bare.strapSetCommand(.corset, on: id).command, bare)
+            let surface = try scene.strapSurface(of: id, over: [.corset]), tall = surface.body.height
+            for piece in StrapSet.shoulders.pieces {
+                let route = piece.strap.route, spots = try surface.overShoulder(route, part: XCTUnwrap(route.part), width: piece.strap.width * surface.meter, count: 40)
+                for end in [spots[0], spots[spots.count - 1]] {
+                    for p in [end.low, end.place, end.high] {
+                        let away = surface.layers.compactMap { $0.index.nearest(to: p).map { simd_distance($0.point, p) } }.min() ?? 1
+                        XCTAssertLessThan(away, tall * 0.004, "\(build) \(piece.name)")
+                    }
+                }
+            }
+        }
+    }
+
     func testBracerStrapsLieOverTheBracer() throws {
         let (bare, id) = try figure(wearing: [Garment(.shirt)]), gear = try bare.strapSetCommand(.bracers, on: id), scene = try apply(gear.command, bare)
         let body = try scene.strapSurface(of: id).body, wrist = body.arms[0][2], way = simd_normalize(body.arms[0][1] - wrist)

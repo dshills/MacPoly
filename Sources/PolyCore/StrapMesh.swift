@@ -347,7 +347,7 @@ struct StrapMesh {
             if let away = reach(base - up * far) { lean = max(lean, (away + deep) / far) }
         }
         // On a wide skirt it presses into the cloth sooner than it lies down flat, or nobody would see its front. A bag is deep enough for that, and the rest comes forward a little.
-        lean = min(lean, kind == .pouch ? 0.32 : 0.55)
+        lean = min(lean, kind == .pouch ? 0.32 : 1.15)
         var ahead = 0.0
         for k in 1...6 where kind != .tail {
             let far = long * Double(k) / 6

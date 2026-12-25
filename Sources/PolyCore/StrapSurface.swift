@@ -360,7 +360,7 @@ struct StrapSurface {
 
     func pull(near p: V) -> VertexSkinInfluence { layerPull(near: p) ?? body.pull(near: p, among: Array(body.faces.indices)) ?? body.pulls[0] }
 
-    private func spots(_ line: [V], low: [V], high: [V], isClosed: Bool) -> [Spot] {
+    func spots(_ line: [V], low: [V], high: [V], isClosed: Bool) -> [Spot] {
         var way = 0.0, made = [Spot]()
         let near = body.faces(around: line)
         for i in line.indices {
