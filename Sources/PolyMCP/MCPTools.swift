@@ -220,7 +220,7 @@ internal struct MCPToolRegistry: Sendable {
                 "position": MCPSchemaBuilder.vec3("Place [x,y,z]."),
                 "target": MCPSchemaBuilder.vec3("Point [x,y,z] to aim at (default [0,0,0])."),
                 "color": MCPSchemaBuilder.vec3("Linear RGB color [r,g,b] (default [1,1,1])."),
-                "intensity": MCPSchemaBuilder.number("Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene."),
+                "intensity": MCPSchemaBuilder.number("Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene."),
                 "range": MCPSchemaBuilder.number("Point and spot: how far the light reaches in meters."),
                 "innerConeDegrees": MCPSchemaBuilder.number("Spot: inner cone in degrees (default 20)."),
                 "outerConeDegrees": MCPSchemaBuilder.number("Spot: outer cone in degrees (default 35)."),
@@ -406,7 +406,7 @@ internal struct MCPToolRegistry: Sendable {
         // 28-30: Modifiers
         MCPToolSchema(
             name: "modifier_add",
-            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.",
+            description: "Add a non-destructive modifier to a mesh object. See kind.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "operation": MCPSchemaBuilder.string("Same as booleanOp.", enumValues: ["union", "difference", "intersection"]),
@@ -415,7 +415,7 @@ internal struct MCPToolRegistry: Sendable {
                     "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"]),
                     "name": MCPSchemaBuilder.string("Modifier name."),
                     "enabled": MCPSchemaBuilder.boolean("Turned on (default true)."),
-                    "axis": MCPSchemaBuilder.string("Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x).", enumValues: ["x", "y", "z"]),
+                    "axis": MCPSchemaBuilder.string("Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x).", enumValues: ["x", "y", "z"]),
                     "deformMode": MCPSchemaBuilder.string("simpleDeform mode.", enumValues: ["twist", "bend", "taper"]),
                     "factor": MCPSchemaBuilder.number("simpleDeform taper or smooth strength, 0 to 1."),
                     "strength": MCPSchemaBuilder.number("Displace: meters. Shrinkwrap and lattice: 0 to 1."),
@@ -443,14 +443,14 @@ internal struct MCPToolRegistry: Sendable {
                     "replaceOriginal": MCPSchemaBuilder.boolean("Wireframe: struts replace the faces (default true)."),
                     "steps": MCPSchemaBuilder.integer("Spin (screw): steps, 3 to 128 (default 24)."),
                     "screwOffset": MCPSchemaBuilder.number("Spin (screw): rise in meters (default 0)."),
-                    "points": MCPSchemaBuilder.boolean("Bevel: cut the corners where edges meet instead of the edges (default false)."),
+                    "points": MCPSchemaBuilder.boolean("Bevel: cut corners instead of edges (default false)."),
                     "profile": MCPSchemaBuilder.number("Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square."),
                     "corner": MCPSchemaBuilder.string("Bevel: how strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map(\.rawValue)),
                     "weldCenter": MCPSchemaBuilder.boolean("Mirror: join the seam (default true)."),
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: how close points join, in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: cut off the negative side first (default true)."),
                     "count": MCPSchemaBuilder.integer("Array: copies in all (default 3). curveArray: with count spacing (default 8)."),
-                    "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.", enumValues: ["count", "distance", "fit"]),
+                    "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve.", enumValues: ["count", "distance", "fit"]),
                     "distance": MCPSchemaBuilder.number("curveArray: meters between copies with distance spacing (default 1)."),
                     "gap": MCPSchemaBuilder.number("curveArray: meters between fitted copies (default 0). Negative overlaps them."),
                     "curveOffset": MCPSchemaBuilder.number("curve and curveArray: meters along the curve before the start (default 0)."),
@@ -536,18 +536,18 @@ internal struct MCPToolRegistry: Sendable {
                     enumValues: ["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"]
                 ),
                 "baseColor": MCPSchemaBuilder.array(items: .object(["type": .string("number")]), description: "Linear RGBA [r,g,b,a] or RGB [r,g,b]."),
-                "metallic": MCPSchemaBuilder.number("Metallic factor in [0, 1]."),
-                "roughness": MCPSchemaBuilder.number("Roughness factor in [0, 1]."),
-                "clearcoat": MCPSchemaBuilder.number("Clearcoat factor in [0, 1]."),
-                "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
+                "metallic": MCPSchemaBuilder.number("Metallic, 0 to 1."),
+                "roughness": MCPSchemaBuilder.number("Roughness, 0 to 1."),
+                "clearcoat": MCPSchemaBuilder.number("Clearcoat, 0 to 1."),
+                "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness, 0 to 1."),
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
                 "tintDepth": MCPSchemaBuilder.number("How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
-                "iridescenceThicknessNM": MCPSchemaBuilder.number("Thin-film thickness in nanometers [100..1200] (default 420.0)."),
+                "iridescenceThicknessNM": MCPSchemaBuilder.number("Film thickness in nanometers, 100 to 1200 (default 420)."),
                 "surfacePattern": MCPSchemaBuilder.string(
-                    "Built-in surface pattern that needs no texture (default 'none').",
+                    "Pattern that needs no texture (default none).",
                     enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("Pattern frequency, 0.05 to 100 (default 2.5)."),
@@ -573,16 +573,16 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
-                "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
-                "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
+                "preset": MCPSchemaBuilder.string("Lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
+                "backgroundColor": MCPSchemaBuilder.vec3("Background, linear [r,g,b]."),
+                "exposureStops": MCPSchemaBuilder.number("Exposure in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
-                "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI dome azimuth rotation in degrees."),
-                "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI skybox blur factor in [0, 1]."),
-                "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background."),
+                "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI turn in degrees."),
+                "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI blur, 0 to 1."),
+                "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Show the HDRI in the background."),
                 "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light."),
-                "waterLight": MCPSchemaBuilder.number("Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33."),
-                "fullSkyLight": MCPSchemaBuilder.boolean("Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures.")
+                "waterLight": MCPSchemaBuilder.number("Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33."),
+                "fullSkyLight": MCPSchemaBuilder.boolean("Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.")
             ])
         ),
 
@@ -663,7 +663,7 @@ internal struct MCPToolRegistry: Sendable {
                 "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel, 1-4096. Default from the project, or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer: 1-16, default 6."),
                 "denoise": MCPSchemaBuilder.boolean("Path tracer: remove noise (default true)."),
-                "sceneGlow": MCPSchemaBuilder.boolean("Path tracer: show the glow of the scene's look. Default from the project, or true."),
+                "sceneGlow": MCPSchemaBuilder.boolean("Path tracer: the scene's glow. Default from the project, or true."),
                 "apertureFStop": MCPSchemaBuilder.number("Depth of field (0 = all sharp). Default from the camera, then the project."),
                 "focusDistance": MCPSchemaBuilder.number("Meters. Default as for apertureFStop."),
                 "shutter": shutterProperty,
@@ -681,11 +681,11 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "width": MCPSchemaBuilder.integer("Whole width in pixels (default 1024)."),
                 "height": MCPSchemaBuilder.integer("Whole height in pixels (default 1024)."),
-                "frame": MCPSchemaBuilder.integer("Animation frame to render (default 0)."),
+                "frame": MCPSchemaBuilder.integer("Default 0."),
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
                 "samples": MCPSchemaBuilder.integer("Samples per pixel: 1 or 4 (default 1)."),
-                "outputPath": MCPSchemaBuilder.string("Optional file path to save the contact sheet PNG."),
+                "outputPath": MCPSchemaBuilder.string("File path for the PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
             ])
         ),
@@ -718,8 +718,8 @@ internal struct MCPToolRegistry: Sendable {
                     "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
-                    "blinking": MCPSchemaBuilder.boolean("Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself."),
-                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
+                    "blinking": MCPSchemaBuilder.boolean("Write automatic blinking into the clips (default true). False when the game blinks the eyes itself."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses: lighting, optics, materials, animation, hierarchy or all."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
                 required: ["outputPath"]
@@ -733,7 +733,7 @@ internal struct MCPToolRegistry: Sendable {
                     "outputPath": MCPSchemaBuilder.string("Destination .obj file path."),
                     "object": MCPSchemaBuilder.string("Name or UUID of the object to export, with its children. Default the whole scene."),
                     "children": MCPSchemaBuilder.boolean("false writes the named object alone. Default true."),
-                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses: lighting, optics, materials, animation, hierarchy or all."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
                 required: ["outputPath"]
@@ -741,7 +741,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "export_usdz",
-            description: "Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.",
+            description: "Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .usdz file path."),
@@ -1491,7 +1491,7 @@ internal struct MCPToolRegistry: Sendable {
                     "azimuthDegrees": MCPSchemaBuilder.number("Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32)."),
                     "elevationDegrees": MCPSchemaBuilder.number("Angle above the ground in degrees (-60 to 85, default 24)."),
                     "focalLengthMM": MCPSchemaBuilder.number("Focal length in mm (default 50)."),
-                    "distanceScale": MCPSchemaBuilder.number("Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says."),
+                    "distanceScale": MCPSchemaBuilder.number("Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says."),
                     "setActive": MCPSchemaBuilder.boolean("Render through it (default true).")
                 ]
             )

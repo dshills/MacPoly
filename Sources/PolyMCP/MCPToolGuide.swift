@@ -133,12 +133,17 @@ enum MCPToolGuide {
         "build_steps": ["mesh", "custom", "vertices", "faces", "parts", "batch"]
     ]
 
+    /// Words that only the search reads. In the text of the tool they would repeat its choices and make the short list longer.
+    private static let searchWords = [
+        "modifier_add": "mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray"
+    ]
+
     static func search(_ query: String) -> [MCPToolSchema] {
         let small: Set<String> = ["a", "an", "the", "to", "of", "with", "and", "for", "in", "on", "my", "make", "add", "create", "some"]
         let terms = split(query).filter { !small.contains($0) }
         guard !terms.isEmpty else { return [] }
         let ranked: [(MCPToolSchema, Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
-            let name = split(schema.name), text = Set(split(schema.description)), nicknames = nicknames[schema.name] ?? []
+            let name = split(schema.name), text = Set(split(schema.description + " " + (searchWords[schema.name] ?? ""))), nicknames = nicknames[schema.name] ?? []
             var score = 0
             for term in terms {
                 // One letter less finds "games" and "clips" by the name of one.
