@@ -38,6 +38,8 @@ public struct HairStyle: Sendable, Hashable, Codable {
     public var layers: [HairLayer]?
     /// The drawn style that the layers started from.
     public var drawn: LayeredCut?
+    /// How braids and long locks of drawn hair swing behind the head. Without it they swing as usual.
+    public var swing: HairSwing?
 
     public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
@@ -63,6 +65,7 @@ public struct HairStyle: Sendable, Hashable, Codable {
         guard color.isFinite, color.min() >= 0, color.max() <= 1 else { return "Color values go from 0 to 1." }
         if let layers {
             guard finish == .locks else { return "Drawn hair is made of locks. Choose another style for cards or strands." }
+            if let problem = swing?.problem { return problem }
             return Self.problem(of: layers)
         }
         return nil

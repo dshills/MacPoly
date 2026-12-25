@@ -57,10 +57,9 @@ public struct HairLayerEdit: Decodable, Sendable {
 public extension HairLayer {
     /// The layer as scripts and agents read it, with the names that an edit takes.
     var report: [String: Any] {
-        var all: [String: Any] = ["name": name, "kind": kind.rawValue, "mirrored": isMirrored, "seed": Int(clamping: seed),
+        var all: [String: Any] = ["name": name, "kind": kind.rawValue, "mirrored": isMirrored, "ribbon": hasRibbon, "seed": Int(clamping: seed),
                                   "guides": guides.map { $0.map { [$0.x, $0.y, $0.z].map { ($0 * 1000).rounded() / 1000 } } }]
         for setting in settings { all[setting.key] = setting.isWhole ? Int(setting.get(self)) : setting.get(self) }
-        if kind == .braid { all["ribbon"] = hasRibbon }
         return all
     }
 }
@@ -121,6 +120,7 @@ public extension DocumentSnapshot {
     /// Drawn hair to start from, with guides laid around this figure's head. Color and seed of the hair it had stay.
     func drawnStyle(_ cut: LayeredCut, on wearer: ObjectID, from old: HairStyle? = nil) throws -> HairStyle {
         var style = HairStyle(.long, color: old?.color ?? hairColor(of: wearer) ?? HairStyle().color, seed: old?.seed ?? 1)
+        style.swing = old?.swing ?? HairSwing()
         (style.drawn, style.layers) = (cut, cut.layers(on: try hairHead(of: wearer)))
         return style
     }

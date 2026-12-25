@@ -233,7 +233,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         // A tone lighter than its source came with drawn hair, and can outlast it.
-        if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
+        if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil || $0.hair?.swing != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
