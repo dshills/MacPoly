@@ -87,7 +87,7 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
-    uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0
+    uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0; w = how copies differ
     uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights
 };
 
@@ -697,11 +697,40 @@ constant uint kResolveFlagEncodeSRGB       = 1u << 2;
 // Affine columns store the placement color in their unused fourth lanes.
 struct Placement {
     float4 basisX, basisY, basisZ, translation;
-    uint pickID, selected, unused0, unused1;
+    uint pickID, selected, copy, unused1;
 };
 constant uint kInstFlagProcedural = 1u << 5;
 constant uint kInstFlagSelectionTint = 1u << 6;
 constant uint kInstFlagOutlineOnly = 1u << 7;
+
+// ---- Copies that differ ----
+// Copies that share a material each get their own tone, shine and part of the pictures. `copy` is the fixed number of the copy, 0 for none.
+// `settings` holds tone and shine in 8 bits each, then whether pictures move. The same text is in both renderers.
+struct CopyLook { float3 color; float roughness; float3 slide; };
+
+inline CopyLook copyLook(uint copy, uint settings) {
+    CopyLook look = { float3(1.0f), 1.0f, float3(0.0f) };
+    if (copy == 0u || settings == 0u) return look;
+    uint a = copy * 747796405u + 2891336453u;
+    a = ((a >> ((a >> 28u) + 4u)) ^ a) * 277803737u;
+    a ^= a >> 22u;
+    float3 r = float3((uint3(a) >> uint3(0u, 10u, 20u)) & 1023u) / 511.5f - 1.0f;
+    float tone = float(settings & 255u) / 255.0f, shine = float((settings >> 8u) & 255u) / 255.0f;
+    look.color = exp2(0.9f * tone * r.x) * float3(1.0f + 0.10f * tone * r.y, 1.0f, 1.0f - 0.10f * tone * r.y);
+    look.roughness = exp2(1.2f * shine * r.z);
+    if ((settings & 65536u) != 0u) {
+        uint b = (a ^ 0x9E3779B9u) * 2654435769u;
+        b ^= b >> 15u;
+        look.slide = float3((uint3(b) >> uint3(0u, 10u, 20u)) & 1023u) / 1024.0f;
+    }
+    return look;
+}
+
+constant float kCopySlide = 16.0f; // Pictures of a real size, and patterns, move by up to this many pictures. They never look the same twice
+// ---- End of copies that differ ----
+
+// Bits 8 to 31 of the flags hold the fixed number of the copy.
+inline uint copyNumber(thread const InstanceUniforms& inst) { return inst.flags >> 8u; }
 
 inline float4 placementColor(thread const InstanceUniforms& inst) {
     if ((inst.flags & kInstFlagProcedural) == 0u) return float4(1);
@@ -727,7 +756,7 @@ inline InstanceUniforms instanceAt(constant InstanceUniforms* hosts, device cons
     result.normalMatrixCol2 = float4(cross(a, b) * inverse, p.basisZ.w);
     result.pad0 = as_type<uint>(p.translation.w);
     result.pickID = p.pickID;
-    result.flags = (result.flags & ~kInstFlagNegativeScale) | (determinant < 0.0f ? kInstFlagNegativeScale : 0u);
+    result.flags = (result.flags & 0xFEu) | (determinant < 0.0f ? kInstFlagNegativeScale : 0u) | (p.copy << 8u);
     if (p.selected != 0u && (result.flags & kInstFlagSelected) == 0u) {
         result.flags |= kInstFlagSelected;
         if ((result.flags & kInstFlagSelectionTint) != 0u) {
@@ -3626,6 +3655,9 @@ constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
 constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
 constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
 
+constant bool kVaried [[function_constant(11)]]; // some materials give each copy a look of its own
+constant bool kVariedCopies = is_function_constant_defined(kVaried) && kVaried;
+
 // Set while glass and water are drawn, after everything solid. They then show what lies behind them. See LiveGlass.
 constant bool kClear [[function_constant(6)]];
 constant bool kSeesThrough = is_function_constant_defined(kClear) && kClear;
@@ -3824,6 +3856,8 @@ fragment float4 pbr_fragment_instanced(
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
+    const CopyLook own = copyLook(kVariedCopies ? copyNumber(inst) : 0u, maps.pointColor.w);
+    baseColor.rgb *= own.color;
     const bool sized = !kPlainSurface && maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
     RealSurface real;
     RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
@@ -3837,8 +3871,9 @@ fragment float4 pbr_fragment_instanced(
         float turn = abs(det) > 1e-14f ? 1.0f / det : 0.0f;
         const RealSize size = realSize(maps.closure, tiles);
         real = realSurface(size, maps, baseColorTex, metallicRoughnessTex, normalTex,
-                           in.localPos, dfdx(in.localPos), dfdy(in.localPos),
-                           normalize(transpose(axes) * in.worldNormal), axes, scale, in.uv, ux, uy,
+                           in.localPos + own.slide * (kCopySlide * size.meters), dfdx(in.localPos), dfdy(in.localPos),
+                           normalize(transpose(axes) * in.worldNormal), axes, scale,
+                           in.uv + own.slide.xy * (kCopySlide * size.meters / max(size.unwrapped, 1e-6f)), ux, uy,
                            safeNormalize((wx * uy.y - wy * ux.y) * turn, axes[0]),
                            safeNormalize((wy * ux.x - wx * uy.x) * turn, axes[1]), -1.0f);
         if ((size.flags & kRealCovered) != 0u) {
@@ -3846,6 +3881,13 @@ fragment float4 pbr_fragment_instanced(
             cover.film = sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).rgb;
             realCoverRelief(real, cover);
         }
+    }
+    if (kVariedCopies && !sized) {
+        in.uv += own.slide.xy;
+        in.normalUV += own.slide.xy;
+        in.combinedUV += own.slide.xy;
+        in.emissionUV += own.slide.xy;
+        in.occlusionUV += own.slide.xy;
     }
     if (kPointColors) baseColor *= in.pointColor;
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
@@ -3885,13 +3927,18 @@ fragment float4 pbr_fragment_instanced(
         realCoverLook(cover, covered, roughness, metallic);
         baseColor.rgb = covered;
     }
+    if (kVariedCopies && maps.pointColor.w != 0u) {
+        baseColor.rgb = saturate(baseColor.rgb);
+        roughness = saturate(roughness * own.roughness);
+    }
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
+    const float3 patternPos = in.localPos + own.slide * (kCopySlide / mat.patternScale);
     uint procPatternCode = kPlainSurface ? 0u : (mat.flags >> 8u) & 0xFFu;
     float3 procEmissive = float3(0.0f);
     if (procPatternCode != 0u) {
         float3 procAlbedo = baseColor.rgb;
-        procEmissive = applyProceduralSurfacePattern(procPatternCode, mat.patternScale, in.localPos, procAlbedo, roughness);
+        procEmissive = applyProceduralSurfacePattern(procPatternCode, mat.patternScale, patternPos, procAlbedo, roughness);
         baseColor.rgb = procAlbedo;
     }
 
@@ -3927,7 +3974,7 @@ fragment float4 pbr_fragment_instanced(
         geomN = -geomN;
     }
     if (procPatternCode != 0u) {
-        N = applyProceduralSurfaceBump(procPatternCode, mat.patternScale, in.localPos, inst.modelMatrix, N, geomN);
+        N = applyProceduralSurfaceBump(procPatternCode, mat.patternScale, patternPos, inst.modelMatrix, N, geomN);
     }
 
     // 4. Unlit Diagnostic Modes (T13 exact linear verification)

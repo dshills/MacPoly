@@ -415,10 +415,12 @@ struct GPUPlacement {
     var matrix: simd_float4x4
     var pickID: UInt32
     var selected: UInt32
-    var unused0: UInt32 = 0
+    /// See `CopyLooks.number`.
+    var copy: UInt32
     var unused1: UInt32 = 0
 
-    init(_ placement: RenderPlacement) {
+    init(_ placement: RenderPlacement, of host: ObjectID? = nil) {
+        copy = host.map { CopyLooks.number($0, piece: placement.stableID) } ?? 0
         matrix = placement.localMatrix
         matrix.columns.0.w = placement.color.x
         matrix.columns.1.w = placement.color.y
@@ -570,6 +572,7 @@ public struct InstanceUniforms: Sendable {
     public var selectionTint: SIMD4<Float>
     public var pickID: UInt32
     /// bit0 = hasNegativeScale, bit1 = isSelected, bit2 = isActive, bit3 = hasInvalidModifier, bit4 = xRay.
+    /// Bits 8 to 31 are taken: they hold the fixed number of the copy, see `CopyLooks.number`.
     public var flags: UInt32
     /// 0 = write pickID, 1 = write faceIDLo, 2 = write vertexIDLo.
     public var pickMode: UInt32

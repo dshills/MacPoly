@@ -387,7 +387,7 @@ public final class GPUResourceCache: @unchecked Sendable {
                 positive += 1
             }
             if p.isSelected && !batch.prototype.isSelected { selected = p.localMatrix }
-            output[index] = GPUPlacement(p)
+            output[index] = GPUPlacement(p, of: batch.prototype.objectID)
         }
         // Preserve packet order within each winding group, including tie picks.
         if negative < count - 1 {

@@ -1451,6 +1451,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
                 for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
             }
+            if let variety = mat.copyVariety {
+                feedTag("copy variety \(variety.shift)")
+                feedDouble(variety.tone)
+                feedDouble(variety.shine)
+            }
             if let size = mat.realSize {
                 feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
                 feedDouble(size.meters)

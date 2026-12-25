@@ -575,7 +575,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "tintDepth", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "anime", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "anime", "copyVariety", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
     ]
 
     public static func encodeMaterial(
@@ -692,6 +692,9 @@ public enum PackageCodec {
             for mark in AnimeLook.switches where mark.key != "borders" && look[keyPath: mark.path] { fields[mark.key] = .bool(true) }
             for tint in AnimeLook.tints { fields[tint.key] = .array((0..<3).map { .double(look[keyPath: tint.path][$0]) }) }
             obj["anime"] = .object(fields)
+        }
+        if let variety = material.copyVariety {
+            obj["copyVariety"] = .object(["tone": .double(variety.tone), "shine": .double(variety.shine), "shift": .bool(variety.shift)])
         }
         if let size = material.realSize {
             var fields: [String: CanonicalJSONValue] = [
@@ -1098,6 +1101,13 @@ public enum PackageCodec {
             material.realSize = RealSize(meters: meters, spread: spread, count: Int(count), along: Int(along),
                                          followsLength: follows, turn: turn, unwrapped: fields["unwrapped"]?.doubleValue,
                                          covered: fields["covered"]?.boolValue ?? false)
+        }
+        if let raw = dict["copyVariety"], !raw.isNull {
+            guard let fields = raw.objectValue, fields.count == 3, let tone = fields["tone"]?.doubleValue, let shine = fields["shine"]?.doubleValue,
+                  let shift = fields["shift"]?.boolValue, (0...1).contains(tone), (0...1).contains(shine) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'copyVariety'.")
+            }
+            material.copyVariety = CopyVariety(tone: tone, shine: shine, shift: shift)
         }
         if let raw = dict["anime"], !raw.isNull {
             var look = AnimeLook()

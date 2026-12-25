@@ -614,6 +614,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var realSize: RealSize?
     /// Drawn with clean tones and ink lines instead of realistic light.
     public var anime: AnimeLook?
+    /// Copies that share this material differ a little. Nil makes them all alike.
+    public var copyVariety: CopyVariety?
     /// The color is a shade of that of another material. Nil is a color of its own.
     public var colorLink: ColorLink?
     /// Optional procedural shader node graph (V1.6 / Track C).
@@ -700,7 +702,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight, detailBake
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, tintDepth, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
-        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, anime, colorLink
+        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, anime, copyVariety, colorLink
     }
 
     public init(from decoder: any Decoder) throws {
@@ -742,6 +744,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
         realSize = try c.decodeIfPresent(RealSize.self, forKey: .realSize)
         anime = try c.decodeIfPresent(AnimeLook.self, forKey: .anime)
+        copyVariety = try c.decodeIfPresent(CopyVariety.self, forKey: .copyVariety)
         colorLink = try c.decodeIfPresent(ColorLink.self, forKey: .colorLink)
     }
 
