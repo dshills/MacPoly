@@ -35,12 +35,14 @@ final class GettingReadyTests: XCTestCase {
         XCTAssertFalse(renderer.isGettingReady)
         XCTAssertTrue(renderer.isDeviceAvailable)
         XCTAssertTrue(renderer.awaitsFirstPicture, "Clicks still wait for something to see")
+#if DEBUG // `treatCurrentFrameAsDisplayed` is only in debug builds.
         var shown = 0
         renderer.onFirstPicture = { shown += 1 }
         renderer.treatCurrentFrameAsDisplayed()
         renderer.treatCurrentFrameAsDisplayed()
         XCTAssertEqual(shown, 1)
         XCTAssertFalse(renderer.awaitsFirstPicture)
+#endif
     }
 
     func testAPictureThatCannotComeBackWaits() throws {
