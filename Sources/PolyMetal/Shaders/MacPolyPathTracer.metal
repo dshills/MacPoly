@@ -3340,7 +3340,7 @@ static inline float3 ptApplyProceduralSurfaceBump(
 constant bool kSettleTies [[function_constant(0)]];
 // A light with a size still reaches a surface when its middle lies behind it. So no light gets a chance of zero.
 constant float kPTUnseenLamp = 0.05f;
-constant bool kPTPatterns [[function_constant(11)]];
+constant bool kPTPatterns [[function_constant(20)]];
 constant bool kHasPatterns = !is_function_constant_defined(kPTPatterns) || kPTPatterns;
 constant bool kPTRealSize [[function_constant(4)]];
 constant bool kHasRealSize = !is_function_constant_defined(kPTRealSize) || kPTRealSize;

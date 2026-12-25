@@ -77,7 +77,7 @@ final class TracingKernel: @unchecked Sendable {
         constants.setConstantValue(&extendedBSDF, type: .bool, index: 8)
         constants.setConstantValue(&envEffects, type: .bool, index: 9)
         constants.setConstantValue(&audit, type: .bool, index: 10)
-        constants.setConstantValue(&patterns, type: .bool, index: 11)
+        constants.setConstantValue(&patterns, type: .bool, index: 20)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {
             throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
         }
@@ -196,7 +196,7 @@ final class WavefrontPipelines: @unchecked Sendable {
         constants.setConstantValue(&extendedBSDF, type: .bool, index: 8)
         constants.setConstantValue(&envEffects, type: .bool, index: 9)
         constants.setConstantValue(&audit, type: .bool, index: 10)
-        constants.setConstantValue(&patterns, type: .bool, index: 11)
+        constants.setConstantValue(&patterns, type: .bool, index: 20)
         return constants
     }
 }
