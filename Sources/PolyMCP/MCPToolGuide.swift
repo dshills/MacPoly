@@ -102,6 +102,7 @@ enum MCPToolGuide {
         "character_dress": ["clothes", "clothing", "outfit", "dress", "wear", "shirt", "jacket", "coat", "trousers", "pants", "jeans", "boots", "shoes", "hat", "costume", "garment", "undress"],
         "character_gun": ["gun", "rifle", "pistol", "handgun", "shoot", "shooter", "fire", "reload", "magazine", "slide", "bolt", "aim", "weapon", "soldier"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
+        "match_video": ["video", "movie", "footage", "clip", "film", "camera", "track", "tracking", "matchmove", "solve", "vfx", "real", "place", "mp4"],
         "move_transfer": ["retarget", "retargeting", "mocap", "motion", "capture", "bvh", "mixamo", "video", "movie", "mp4", "film", "another", "skeleton", "armature", "copy", "animation", "transfer", "clip"],
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
@@ -219,6 +220,7 @@ enum MCPToolGuide {
         case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
         case "character_gun": return "Giving \(settings["skeleton"]?.stringValue ?? "a character") a \(settings["gun"]?.stringValue ?? "gun")"
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
+        case "match_video": return "Finding how the camera of a video moved"
         case "move_transfer": return "Teaching \(settings["to"]?.stringValue ?? "a character") a move"
         case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"

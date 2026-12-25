@@ -267,6 +267,22 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         window.beginSheet(sheet)
     }
 
+    @objc public func matchVideoAction(_ sender: Any?) {
+        presentMatchVideo()
+    }
+
+    func presentMatchVideo(source: URL? = nil) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow(), model = FootageMatchModel(state)
+        if let source { model.read(source) }
+        sheet.title = "Match Video"
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: FootageMatchView(model: model) { [weak sheet, weak window] in
+            if let sheet { window?.endSheet(sheet) }
+        })
+        window.beginSheet(sheet)
+    }
+
     @objc public func exchangeProfilesAction(_ sender: Any?) {
         macPolyDocument.afterMaterialEdits { [weak self] in self?.presentExchangeProfiles() }
     }

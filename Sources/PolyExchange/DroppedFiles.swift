@@ -5,6 +5,8 @@ public struct DroppedFiles: Equatable, Sendable {
     /// Where the menu command for a model file leads. A drop opens the same review or import.
     public enum ModelRoute: Equatable, Sendable {
         case glb, obj, fbx, usd, stl, blender, motionCapture
+        /// A clip for Match Video.
+        case video
         /// The Exchange Profiles review.
         case profile(ExchangeFormat)
     }
@@ -93,6 +95,7 @@ public struct DroppedFiles: Equatable, Sendable {
         case "fbx": .fbx
         case "usdz", "usda", "usdc", "usd": .usd
         case "stl": .stl
+        case "mp4", "mov", "m4v": .video
         case "blend": .blender
         case "bvh": .motionCapture
         case let other: ExchangeFormat(rawValue: other).map { .profile($0) }

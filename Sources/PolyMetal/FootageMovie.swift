@@ -22,7 +22,7 @@ public enum FootageMovie {
 
     public enum Step: Sendable {
         /// Following points: how much is done, the picture and where the points are in it, in pixels of the movie.
-        case following(done: Double, places: [SIMD2<Double>], picture: CGImage?)
+        case following(done: Double, places: [SIMD2<Double>], width: Int, picture: CGImage?)
         case solving(done: Double)
     }
 
@@ -71,7 +71,7 @@ public enum FootageMovie {
                 try tracker.add(picture)
                 (before, last) = (picture, frame)
                 let isShown = pictures && (tracker.frame % 3 == 0)
-                progress(.following(done: min(1, Double(tracker.frame + 1) / expected), places: tracker.places.map { $0 * Double(whole) }, picture: isShown ? image(picture) : nil))
+                progress(.following(done: min(1, Double(tracker.frame + 1) / expected), places: tracker.places.map { $0 * Double(whole) }, width: size.x, picture: isShown ? image(picture) : nil))
                 return false
             }
             if isDone { break }

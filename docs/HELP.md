@@ -128,6 +128,15 @@ The panel button at the right end of the toolbar hides the controls so you can e
 
 Under **More Options**, existing files are kept unless you choose to replace them. MacPoly checks the destination and codec dimensions before rendering, then publishes a movie only after encoding succeeds.
 
+### Put 3D objects into your own video
+Film a place where nothing moves, and walk a step or two sideways while you film. Then drop the video on the MacPoly window, or choose **File > Match Video…**. MacPoly follows points in the picture and finds out how your camera moved.
+
+1. Look at the grid. It should lie on the floor and stay there while you play the clip. If it does not, click on the floor in the picture.
+2. To give everything its true size, choose **Size** and drag along something on the floor whose length you know. Then type the length.
+3. Click **Set Up Scene**. You now look through a camera that moves like yours, with the video behind your scene. Whatever you put on the floor stays in its place.
+
+The window says whether the match is good, fair or poor, and what would help. These clips do not work well: a camera that only turns, a zoom, much blur, and people or cars that fill the picture. The video never shows in renders. Render with a transparent background and lay the result over the video.
+
 ### Export to another app
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.

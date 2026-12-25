@@ -64,12 +64,13 @@ public extension FootageSolution {
         return result
     }
 
-    /// Stands on the ground that was found, or on the plane that was clicked, with a usual size.
-    func standing(at click: (pixel: SIMD2<Double>, frame: Int)? = nil) throws -> FootageSolution {
+    /// Stands on the ground that was found, or on the plane that was clicked.
+    /// - Parameter scale: Meters for each unit of this solution, when it was measured before. Otherwise a usual size.
+    func standing(at click: (pixel: SIMD2<Double>, frame: Int)? = nil, scale: Double? = nil) throws -> FootageSolution {
         if let click {
             let plane = try plane(at: click.pixel, frame: click.frame), sight = try ray(click.pixel, frame: click.frame)
             guard let middle = plane.hit(from: sight.eye, along: sight.way) else { throw TrackingError("Click on the ground in front of the camera.") }
-            return try standing(on: plane, middle: middle, scale: size(above: plane))
+            return try standing(on: plane, middle: middle, scale: scale ?? size(above: plane))
         }
         guard let plane = ground() else { throw TrackingError("No flat ground was found. Click on the ground in the picture.") }
         // Where the camera looks on the way, or else below what was seen.
@@ -77,7 +78,7 @@ public extension FootageSolution {
         let foot = points.values.reduce(SIMD3<Double>.zero, +) / Double(max(1, points.count)), below = foot - plane.normal * simd_dot(foot - plane.point, plane.normal)
         var middle = plane.hit(from: sight.eye, along: sight.way) ?? below
         if simd_distance(middle, below) > 4 * height(above: plane) { middle = below }
-        return try standing(on: plane, middle: middle, scale: size(above: plane))
+        return try standing(on: plane, middle: middle, scale: scale ?? size(above: plane))
     }
 
     /// How high the camera is over a plane, in the middle of all pictures.
@@ -93,6 +94,21 @@ public extension FootageSolution {
         let now = simd_distance(try floor(at: a, frame: frame), try floor(at: b, frame: frame))
         guard meters.isFinite, meters > 0, now > 1e-9 else { throw TrackingError("Choose two different places and a length above zero.") }
         return scaled(by: meters / now)
+    }
+
+    /// How much larger this solution is than another one of the same clip.
+    func scale(over other: FootageSolution) -> Double {
+        func spread(_ s: FootageSolution) -> Double {
+            let all = s.points.sorted { $0.key < $1.key }.map(\.value), middle = all.reduce(SIMD3<Double>.zero, +) / Double(max(1, all.count))
+            return all.reduce(0) { $0 + simd_distance($1, middle) }
+        }
+        return spread(self) / max(1e-12, spread(other))
+    }
+
+    /// How far the bend of the lens moves things at the corners, in pixels. The scene is drawn without it.
+    var cornerSlip: Double {
+        let r = simd_length(camera.center) / camera.focal
+        return abs(camera.radial.x) * r * r * r * camera.focal
     }
 
     func scaled(by scale: Double) -> FootageSolution {
