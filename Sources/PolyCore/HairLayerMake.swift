@@ -5,7 +5,7 @@ extension HairStyle {
     /// Lays all layers over a close cap.
     func drawn(_ layers: [HairLayer], on head: HairHead, meshID: MeshID) throws -> Made {
         var cap = HairMesh(), growth = HairLayerGrowth(head)
-        cap.addCap(on: head, above: { min(HairGrowth.hairline($0), head.paint($0)) }, gap: 0.022, turns: 36, rings: 7, uneven: 0)
+        cap.addCap(on: head, above: { min(HairGrowth.hairline($0), head.paint($0)) }, gap: 0.022, turns: 36, rings: 7, uneven: 0, slot: HairLayerMesh.shade)
         for var layer in layers {
             // Shuffle moves the locks of every layer.
             layer.seed = layer.seed &+ (seed &- 1) &* 7919
@@ -18,7 +18,7 @@ extension HairStyle {
         let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: (cap.points + locks.points).map(head.place.transformPoint), faceCornerCounts: faces.map { UInt32($0.count) },
                                                faceVertexIndices: faces.flatMap { $0.map(UInt32.init) }, cornerUVs: cap.uvs + locks.uvs.flatMap { $0 }, cornerNormals: normals,
                                                faceMaterialSlots: cap.slots + locks.slots).get().mesh
-        return Made(mesh: mesh, hasBand: locks.slots.contains(HairLayerMesh.ribbon), hasRoots: false, hasShine: locks.slots.contains(HairLayerMesh.shine), triangles: faces.reduce(0) { $0 + $1.count - 2 },
+        return Made(mesh: mesh, hasBand: locks.slots.contains(HairLayerMesh.ribbon), hasRoots: false, hasShine: locks.slots.contains(HairLayerMesh.shine), hasShade: true, triangles: faces.reduce(0) { $0 + $1.count - 2 },
                     groom: nil, place: head.place)
     }
 }

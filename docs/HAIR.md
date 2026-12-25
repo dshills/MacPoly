@@ -22,6 +22,29 @@ The hair is a mesh of its own that follows the head bone. Long hair also follows
 
 Agents use `character_hair`, and scripts use `character.hair`. Leave out a setting to keep it.
 
+## Hair drawn in layers
+
+For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** or **High Ponytail** under **Drawn in Layers**. This hair is made of solid, pointed locks and plaited braids that follow guide curves around the head. Each part is a layer, such as the fringe, the back or the braids. Choose a layer to change its settings, or add, duplicate, rename and remove layers. Every change is one undo step.
+
+| Setting | What it does |
+| --- | --- |
+| Locks | How many locks follow each guide |
+| Width, Thickness | The size of a lock or a whole braid |
+| Taper | From a wide lock with a short point to one that narrows all the way |
+| Bend, Twist, Curl | A swing to one side and back, turns of the lock around itself, and ringlets |
+| Split Tips | Into how many points the tip of a lock divides |
+| Loose Strands | Fine strands that go their own way |
+| Spread, Bunch | How far locks lie apart at the root, and how far they come together at the tip |
+| Mess | How far the locks differ in length and place |
+| Depth | How much of the hair takes the darker tone |
+| Shine | How tall the band of light across the locks is |
+| Plaits, Loose End, Ribbon | For braids: how often the strands cross, how long the end is, and whether a bow ties it |
+| On Both Sides | Also grows the layer on the other side of the head |
+
+The band of light and the darker tone are materials of their own, **Hair Shine** and **Hair Shade**. They follow the hair color, also through the palette, until you give them another color. They are part of the shape and not a picture, so they stay sharp from close by and go into game files.
+
+Agents and scripts choose `twin_braids`, `flowing`, `layered` or `high_ponytail` as the style. The reply lists the layers. `layers` then changes them by name, for example `[{"name": "Fringe", "locks": 4, "width": 0.05}]`. A new name makes a layer, from `guides` or from the layer named in `like`. `character_hair` with only `character` lists the layers and changes nothing.
+
 ## Groomed hair and fur
 
 Bind guides to a mesh under **Hair and Fur**, or on a character under **Hair**, in **Comb by Hand** or **Fur on the Body**. Then turn on **Brush in viewport** and drag on the mesh. The finished hair shows while you brush. A stroke is one undo step, and Esc cancels it.

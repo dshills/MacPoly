@@ -141,8 +141,8 @@ public extension HairStyle {
         public let hasBand: Bool
         /// Fine hair lets the dark roots show, in slot 2.
         public let hasRoots: Bool
-        /// Drawn hair has a band of light across its locks, in slot 3.
-        public var hasShine = false
+        /// Drawn hair has a band of light across its locks, in slot 3, and a darker tone, in slot 4.
+        public var hasShine = false, hasShade = false
         public let triangles: Int
         /// Fine hairs that grow from the mesh.
         public let groom: GroomResource?

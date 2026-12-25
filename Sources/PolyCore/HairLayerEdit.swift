@@ -12,7 +12,8 @@ public struct HairLayerEdit: Decodable, Sendable {
     public var kind: HairLayer.Kind?
     public var guides: [[SIMD3<Double>]]?
     public var isMirrored: Bool?, hasRibbon: Bool?
-    public var locks: Int?, seed: Int?
+    public var seed: Int?
+    /// Values of `HairLayerSetting` by key.
     public var numbers: [String: Double] = [:]
 
     public init(_ name: String) { self.name = name }
@@ -25,31 +26,42 @@ public struct HairLayerEdit: Decodable, Sendable {
         init?(intValue: Int) { nil }
     }
 
-    static let keys = ["name", "rename", "like", "remove", "kind", "guides", "mirrored", "ribbon", "locks", "seed"] + HairLayerSetting.all.map(\.key)
+    static let keys = ["name", "rename", "like", "remove", "kind", "guides", "mirrored", "ribbon", "seed"] + HairLayerSetting.all.map(\.key)
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         if let extra = c.allKeys.map(\.stringValue).filter({ !Self.keys.contains($0) }).min() {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "A layer of hair has no setting '\(extra.prefix(64))'. It has \(Self.keys.joined(separator: ", "))."))
+            throw AutomationError("A layer of hair has no setting '\(extra.prefix(64))'. It has \(Self.keys.joined(separator: ", ")).")
         }
         func value<T: Decodable>(_ type: T.Type, _ key: String) throws -> T? { try c.decodeIfPresent(type, forKey: Key(key)) }
         name = try c.decode(String.self, forKey: Key("name"))
         (rename, like, remove) = (try value(String.self, "rename"), try value(String.self, "like"), try value(Bool.self, "remove") ?? false)
         (isMirrored, hasRibbon) = (try value(Bool.self, "mirrored"), try value(Bool.self, "ribbon"))
-        (locks, seed) = (try value(Int.self, "locks"), try value(Int.self, "seed"))
+        seed = try value(Int.self, "seed")
         if let text = try value(String.self, "kind") {
             guard let found = HairLayer.Kind(rawValue: text.lowercased()) else {
-                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "The kind of a layer is \(HairLayer.Kind.allCases.map(\.rawValue).joined(separator: " or "))."))
+                throw AutomationError("The kind of a layer is \(HairLayer.Kind.allCases.map(\.rawValue).joined(separator: " or ")).")
             }
             kind = found
         }
         if let lines = try value([[[Double]]].self, "guides") {
             guides = try lines.map { try $0.map { point in
-                guard point.count == 3 else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Each point of a guide has three numbers.")) }
+                guard point.count == 3 else { throw AutomationError("Each point of a guide has three numbers.") }
                 return SIMD3(point[0], point[1], point[2])
             } }
         }
         for setting in HairLayerSetting.all { if let number = try value(Double.self, setting.key) { numbers[setting.key] = number } }
+    }
+}
+
+public extension HairLayer {
+    /// The layer as scripts and agents read it, with the names that an edit takes.
+    var report: [String: Any] {
+        var all: [String: Any] = ["name": name, "kind": kind.rawValue, "mirrored": isMirrored, "seed": Int(clamping: seed),
+                                  "guides": guides.map { $0.map { [$0.x, $0.y, $0.z].map { ($0 * 1000).rounded() / 1000 } } }]
+        for setting in settings { all[setting.key] = setting.isWhole ? Int(setting.get(self)) : setting.get(self) }
+        if kind == .braid { all["ribbon"] = hasRibbon }
+        return all
     }
 }
 
@@ -86,12 +98,11 @@ public extension HairStyle {
             for (key, number) in edit.numbers.sorted(by: { $0.key < $1.key }) {
                 guard let setting = HairLayerSetting.all.first(where: { $0.key == key }) else { continue }
                 guard setting.kinds.contains(layer.kind) else { throw refuse("\(layer.name): \(key) belongs to \(setting.kinds.map { $0 == .braid ? "braids" : "locks" }.joined()) and changes nothing here.") }
-                layer[keyPath: setting.path] = number
+                try setting.set(number, on: &layer)
             }
             if let guides = edit.guides { layer.guides = guides }
             if let isMirrored = edit.isMirrored { layer.isMirrored = isMirrored }
             if let hasRibbon = edit.hasRibbon { layer.hasRibbon = hasRibbon }
-            if let locks = edit.locks { layer.locks = locks }
             if let seed = edit.seed {
                 guard seed >= 0 else { throw refuse("\(layer.name): seed must be 0 or more.") }
                 layer.seed = UInt64(seed)
