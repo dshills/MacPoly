@@ -126,14 +126,14 @@ def surfaces(s):
     for name in ("Stage Colors", "Stage Glow"): s.tool("image_add", name=name, path=parts.stage_picture(folder / f"{name}.png", name == "Stage Glow"))
     s.material("Dungeon Kit", (1, 1, 1), 1, 1)
     s.material("Dungeon Crystal", (1, 1, 1), 1, 1, emissive=list(GLOW))
-    s.material("Dungeon Crystal Dusk", DUSK, 1, 1, emissive=list(DUSK_GLOW))
+    s.material("Dungeon Crystal Dusk", DUSK, .8, 0, emissive=list(DUSK_GLOW))  # rough, so the moon draws no white facets
     s.material("Dungeon Flame", (1, 1, 1), 1, 1, emissive=[FLAME] * 3)
     s.material("Stage Rock", (1, 1, 1), 1, 0, ior=1.0, emissive=[CAVE] * 3)
     maps = {"baseColor": "Dungeon Color", "metallicRoughness": "Dungeon Gloss"}
     s.tool("build_steps", label="Surfaces", steps=[
         *({"op": "material.texture", "materialID": m, "channel": c, "imageID": i} for m in MATERIALS for c, i in maps.items()),
         *({"op": "material.texture", "materialID": m, "channel": "emissive", "imageID": "Dungeon Glow"} for m in MATERIALS[1:]),
-        *({"op": "material.texture", "materialID": "Dungeon Crystal Dusk", "channel": c, "imageID": i} for c, i in (*maps.items(), ("emissive", "Dungeon Dusk Glow"))),
+        *({"op": "material.texture", "materialID": "Dungeon Crystal Dusk", "channel": c, "imageID": i} for c, i in (("baseColor", "Dungeon Color"), ("emissive", "Dungeon Dusk Glow"))),
         {"op": "material.texture", "materialID": MATERIALS[0], "channel": "normal", "imageID": "Dungeon Relief"},
         *({"op": "material.texture", "materialID": "Stage Rock", "channel": c, "imageID": i} for c, i in (("baseColor", "Stage Colors"), ("emissive", "Stage Glow")))])
 
