@@ -4650,6 +4650,10 @@
                   "description" : "Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.",
                   "type" : "boolean"
                 },
+                "roundness" : {
+                  "description" : "How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.",
+                  "type" : "number"
+                },
                 "seed" : {
                   "description" : "Another number lays the locks a little differently.",
                   "type" : "integer"
@@ -4721,6 +4725,10 @@
           },
           "mess" : {
             "description" : "0 tidy to 1 wild.",
+            "type" : "number"
+          },
+          "overEyes" : {
+            "description" : "For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.",
             "type" : "number"
           },
           "part" : {

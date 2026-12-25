@@ -41,7 +41,7 @@ final class HairLayerTests: XCTestCase {
         var style = try start.drawnStyle(.twinBraids, on: id)
         XCTAssertEqual(style.overEyes, HairStyle.usualOverEyes)
         for i in style.layers!.indices where style.layers![i].name.contains("Fringe") {
-            style.layers![i].guides = style.layers![i].guides.map { guide in guide.enumerated().map { $1 - [0, 0.12 * pow(Double($0) / Double(guide.count - 1), 2), 0] } }
+            style.layers![i].guides = style.layers![i].guides.map { guide in guide.enumerated().map { $1 - [0, 0.18 * pow(Double($0) / Double(guide.count - 1), 2), 0] } }
         }
         /// How many places in the opening of both eyes hair covers, seen from the front.
         func covered(_ over: Double) throws -> Int {
