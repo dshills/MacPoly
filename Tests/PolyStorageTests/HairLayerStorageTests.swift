@@ -10,7 +10,10 @@ final class HairLayerStorageTests: XCTestCase {
         let start = try run(empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [])).command, empty)
         let plain = try run(start.hairCommand(HairStyle(.bob), on: hero).command, start)
         XCTAssertFalse(try PackageFeature.requirements(for: plain, limits: .default).features.contains("hair-layers.v1"))
-        let made = try start.drawnHairCommand(.twinBraids, on: hero)
+        // The ready styles leave the band of light to the look, so this one paints it on the locks to get its material.
+        var style = try start.drawnStyle(.twinBraids, on: hero)
+        style.layers = style.layers?.map { var layer = $0; layer.shine = 0.9; return layer }
+        let made = try start.hairCommand(style, on: hero)
         var scene = try run(made.command, start)
         // Keys that the swing laid are still known as such after saving.
         let rig = try XCTUnwrap(scene.skeletons.values.first), bone = try XCTUnwrap(rig.joints.last)
