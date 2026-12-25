@@ -7,7 +7,7 @@ TILT = 180 / pi * atan2(SLOPE, 1)
 EDGE = 3.2           # house fronts stand this far from the middle
 AZIMUTH, HEIGHT = 10.0, 12.7   # the sun, degrees to the right of the street and above the horizon
 
-POOLS = ((0, .004, 3, (-.002, 0)), (-6, .010, 8, (.012, .003)), (-13.5, .004, 5, (-.012, 0)), (-27, .002, 11, (.008, 0)))      # Z, height over the street, seed, lean.
+POOLS = ((0, -.018, 3, (-.002, 0)), (-6, .001, 8, (.010, .003)), (-13.5, -.008, 5, (-.012, 0)), (-27, -.008, 11, (.008, 0)))      # Z, height over the street, seed, lean.
 PAINTS = {"teal": "Shutters Teal", "sea": "Shutters Sea", "olive": "Shutters Olive", "brown": "Shutters Brown"}
 
 
@@ -126,8 +126,7 @@ def materials(s):
     s.material("Wet Slabs", (.20, .176, .145), .88, ior=1.25)
     dress(s, "Wet Slabs", baked["Granite"])
     s.material("Wet Sand", (.045, .037, .029), .4)
-    for i in range(len(POOLS)): s.material(f"Rain Water {i + 1}", (.016, .012, .009), .03, ior=1.6, emissive=[.07] * 3)
-    s.material("Damp Rim", (.020, .016, .012), .85, ior=1.2)
+    s.material("Rain Water", (.016, .012, .009), .03, ior=1.6)
     s.material("Canvas Cream", (.72, .62, .46), .85, doubleSided=True)
     s.material("Canvas Terracotta", (.62, .24, .11), .85, doubleSided=True)
     s.material("Marble Top", (.62, .59, .54), .18, clearcoat=.5, clearcoatRoughness=.1)
@@ -161,7 +160,6 @@ def materials(s):
     s.material("Cat White", (1, 1, 1), .5, doubleSided=True)
     s.material("Swallow Feathers", (.018, .02, .035), .5, doubleSided=True)
     s.material("Tower Bronze", (1, 1, 1), .5, .5)
-    s.material("Hill Far", (.10, .12, .085), .95)
     s.material("Hill Near", (.075, .085, .04), .95)
     s.material("Cypress Bark", (.08, .055, .04), .9)
     s.material("Cypress Dark", (.022, .04, .016), .8, doubleSided=True)
@@ -191,8 +189,7 @@ def street(s):
             else: s.instance("Paving Left 01", name, at, rot)
     s.mesh("Street Bed", box(7.4, .3, 62), "Wet Sand", (0, ground(-21) - .378, -21), (TILT, 0, 0))
     for i, (z, level, seed, lean) in enumerate(POOLS):
-        water_pictures(s, f"Rain Water {i + 1}", z, ground(z) + level, (.5, 1.62 + ground(7.2), 7.2))
-        put(s, f"Puddle {i + 1}", puddle(z, level, seed, lean), [f"Rain Water {i + 1}", "Damp Rim"], (0, ground(z) + level, z), (TILT, 0, 0), uv=lambda p, n: (p[0] / 3.6 + .5, p[2] / 3.6 + .5))
+        put(s, f"Puddle {i + 1}", puddle(z, level, seed, lean), "Rain Water", (0, ground(z) + level, z), (TILT, 0, 0))
 
 
 def far_house(s, name, side, z0, w, floors, colour, trim, seed, front=3, balconies=.4, height=3.0):
@@ -204,7 +201,7 @@ def far_house(s, name, side, z0, w, floors, colour, trim, seed, front=3, balconi
 
 
 def build(s):
-    for n in ("Cube", "Camera", "Key Light"): s.tool("object_delete", object=n)
+    open_with_sky(s, rad(33.7 - AZIMUTH))
     tiles.made = False
     materials(s)
     street(s)
@@ -378,23 +375,17 @@ def build(s):
         if not i: s.mesh("Street Lamp", wall_lamp(), ["Wrought Iron", "Lamp Flame"], at, (0, h.yaw, 0))
         else: s.instance("Street Lamp", f"Street Lamp {i + 1}", at, (0, h.yaw, 0))
 
-    # ---- Beyond the top of the street.
-    put(s, "Church Tower", bell_tower(16.5, 3.3), ["Trim Plaster", "Trim Plaster", "Clay", "Tower Bronze"], (-2.2, 1.6, -118), (0, 14, 0), colour=True)
-    s.mesh("Church", box(11, 9, 20), "Hill Near", (-9.6, -1, -124), (0, 14, 0))
-    s.mesh("Cypress", slim_cypress(), ["Cypress Bark", "Cypress Dark", "Cypress Light"], (-2.3, ground(-55) - .5, -56))
-    for i, (x, z, k) in enumerate(((-4.3, -58, 1.15), (3.4, -60, .8), (6.8, -66, .95), (-.6, -72, .85), (12, -74, 1.1))): s.instance("Cypress", f"Cypress {i + 2}", (x, 2.0, z), (0, 70 * i, 0), k)
-    def hills(x, z, seed, h): return h * (.55 + .45 * noise(x * .012, seed) + .22 * fbm(x * .05, z * .05, seed, 4, seed))
-    s.mesh("Near Hill", heightfield(150, 60, lambda x, z: ground(-51) - .6 - 7 * smoothstep(-22, 30, -z) + .5 * fbm(x * .1, z * .1), 30, 12), "Hill Near", (0, 0, -80))
-    for i, (z, h) in enumerate(((-190, 15), (-330, 30), (-560, 60))):
-        k = -z / 190
-        s.mesh(f"Hills {i + 1}", heightfield(420 * k, 60, lambda x, zz: hills(x / k, zz, i * 7 + 2, h) * smoothstep(30, 0, abs(zz)) - 12, 60, 3), "Hill Far", (0, 0, z))
-    s.mesh("Land", box(300, 1, 300), "Hill Near", (0, -8, -60))
-    # The painted evening sky. It ends just before the sun, so that it takes no light away.
-    sky, place = sky_panel(620, (.5, 1.62 + ground(7.2), 7.2))
-    sky_picture(s, "Evening Sky Picture")
-    s.material("Evening Sky", (0, 0, 0), 1.0, emissive=[SKY_GLOW] * 3, doubleSided=True)
-    dress(s, "Evening Sky", {"emissive": "Evening Sky Picture"})
-    put(s, "Evening Sky", sky, "Evening Sky", uv=place)
+    # ---- Beyond the top of the street. All of it is small and near, on the lines of sight from the camera: a small scene keeps
+    # the shadows of the live view sharp. The hills behind are part of the sky.
+    eye = (.5, 1.62 + ground(7.2), 7.2)
+    def nearer(p, k): return tuple(e + (v - e) * k for e, v in zip(eye, p))
+    put(s, "Church Tower", bell_tower(16.5, 3.3), ["Trim Plaster", "Trim Plaster", "Clay", "Tower Bronze"], nearer((-2.2, 1.6, -118), .56), (0, 14, 0), (.56,) * 3, colour=True)
+    s.mesh("Church", box(11, 9, 10), "Hill Near", nearer((-9.6, -1, -119), .56), (0, 14, 0), .56)
+    for i, (x, y, z, k) in enumerate(((-2.3, ground(-55) - .5, -56, 1), (-4.3, 2, -58, 1.15), (3.4, 2, -60, .8), (6.8, 2, -66, .95), (-.6, 2, -72, .85), (12, 2, -74, 1.1))):
+        near = 62 / (7.2 - z)
+        if i: s.instance("Cypress", f"Cypress {i + 1}", nearer((x, y, z), near), (0, 70 * (i - 1), 0), k * near)
+        else: s.mesh("Cypress", slim_cypress(), ["Cypress Bark", "Cypress Dark", "Cypress Light"], nearer((x, y, z), near), (0, 0, 0), k * near)
+    s.mesh("Near Hill", heightfield(26, 14, lambda x, z: ground(-51) - .6 - 2.2 * smoothstep(-4, 7, -z) + .3 * fbm(x * .1, z * .1), 12, 7), "Hill Near", (0, 0, -57.5))
     rng = random.Random(12)
     s.mesh("Swallow", swallow(.6), "Swallow Feathers", (-1.6, 9.2, -19), (24, 200, 10), 1.5)
     s.mesh("Gliding Swallow", swallow(-.15), "Swallow Feathers", (1.2, 11.4, -24), (-20, 160, 12), 1.5)
@@ -403,7 +394,7 @@ def build(s):
     # ---- Light, air and camera.
     e, a = rad(HEIGHT), rad(AZIMUTH)
     sun = (sin(a) * cos(e), sin(e), -cos(a) * cos(e))
-    s.tool("environment_set", preset="andeanCloudSea", hdriRotationDegrees=33.7 - AZIMUTH, ambientIntensity=.8, exposureStops=-.8, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    s.tool("environment_set", hdriRotationDegrees=0, ambientIntensity=1, exposureStops=-.8, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(sun, 60)), target=[0, 0, 0], color=[1, .58, .24], intensity=58, castsShadows=True)
     s.tool("object_add_light", name="Sky Fill", kind="directional", position=[-6, 14, 16], target=[0, 0, -8], color=[.42, .52, 1], intensity=2.8, castsShadows=False)
     s.tool("object_add_light", name="Cafe Glow", kind="point", position=list(add(cafe.world(4.2, 2.5, .7), (0, .3, 0))), color=[1, .62, .28], intensity=3.5, castsShadows=False)
