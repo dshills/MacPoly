@@ -1500,6 +1500,8 @@ export interface CharacterRuffleTool {
   readonly stiffness?: number;
   /** A line of stitches above the edge. */
   readonly stitches?: boolean;
+  /** Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. */
+  readonly style?: "layeredSkirt" | "cardSkirt" | "overskirt" | "heavyCloth" | "collar" | "sleeves" | "cuffs";
   /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
   readonly swing?: number;
   /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */

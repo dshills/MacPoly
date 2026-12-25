@@ -3,7 +3,7 @@ import simd
 
 /// Ruffles that look good at once, for the buttons of the panel.
 public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
-    case layeredSkirt, cardSkirt, overskirt, collar, sleeves, cuffs
+    case layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs
 
     public var id: String { rawValue }
     public var title: String {
@@ -11,10 +11,23 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
         case .layeredSkirt: "Tiered Skirt"
         case .cardSkirt: "Card Skirt"
         case .overskirt: "Overskirt"
+        case .heavyCloth: "Heavy Cloth"
         case .collar: "Collar"
         case .sleeves: "Puff Sleeves"
         case .cuffs: "Cuffs"
         }
+    }
+
+    static var known: String { allCases.map(\.rawValue).joined(separator: ", ") }
+
+    /// The place that settings with a look belong to.
+    public static func place(of name: String?) -> Ruffle.Place? { name.flatMap(Self.init)?.ruffle.place }
+
+    /// The look on a ruffle that is there already. How it moves, whether it has bloomers and its limit stay.
+    func laid(on old: Ruffle) -> Ruffle {
+        var next = ruffle
+        (next.swing, next.stiffness, next.hasBloomers, next.triangles) = (old.swing, old.stiffness, old.hasBloomers, old.triangles)
+        return next
     }
 
     public var ruffle: Ruffle {
@@ -28,6 +41,11 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
         case .overskirt:
             var skirt = Ruffle(.waist, layers: 1, length: 1.7, fullness: 3.4, depth: 0.8, evenness: 0.3, flare: 0, rise: 0.8, opening: 0.26, facing: 10, spread: 0.8, gathers: 1, waves: 0.15, edge: .plain, isStitched: false, color: [0.13, 0.010, 0.018])
             skirt.over = 1
+            return skirt
+        case .heavyCloth:
+            // Broad, uneven folds that hang clear of the floor.
+            var skirt = Self.overskirt.ruffle
+            (skirt.length, skirt.fullness, skirt.depth, skirt.evenness, skirt.gathers, skirt.waves, skirt.seed) = (1.3, 2, 1, 0, 0.6, 0.6, 7)
             return skirt
         case .collar: return Ruffle(.neck, length: 0.5, isStitched: false, color: cream)
         case .sleeves: return Ruffle(.sleeves, layers: 2, length: 1.35, depth: 0.5, evenness: 0.4, flare: 0.32, color: cream)

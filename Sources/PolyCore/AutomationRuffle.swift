@@ -4,6 +4,11 @@ extension Ruffle {
     /// A recipe with some settings changed. Unknown names and values out of range are refused.
     static func changing(_ old: Ruffle, with values: [String: AutomationValue]?, context: String) throws -> Ruffle {
         var ruffle = old, s = AutomationSettings(values, context: context)
+        if let name = try s.optionalText("style") {
+            guard let style = RuffleStyle(rawValue: name) else { throw AutomationError("\(context): 'style' must be one of \(RuffleStyle.known).") }
+            guard style.ruffle.place == old.place else { throw AutomationError("\(context): The style \(name) is for the place \(style.ruffle.place.rawValue).") }
+            ruffle = style.laid(on: old)
+        }
         ruffle.layers = try s.integer("layers", ruffle.layers, in: 1...8)
         for setting in numbers { ruffle[keyPath: setting.path] = try s.number(setting.key, ruffle[keyPath: setting.path], in: setting.range) }
         ruffle.print = try s.choice("print", ruffle.print)
@@ -41,7 +46,9 @@ enum AutomationRuffle {
         guard let rig = a.skeletonID, let wearer = scene.wearer(following: rig) else { throw AutomationError("\(a.op): 'skeletonID' must name the armature of a character.") }
         let old = scene.objects[id]
         if let old, old.ruffle == nil || !scene.ruffles(on: wearer).contains(id) { throw AutomationError("\(a.op): 'id' must be new, or name a ruffle on this character.") }
-        guard let place = Ruffle.Place(rawValue: a.place ?? old?.ruffle?.place.rawValue ?? "waist") else {
+        var named: Ruffle.Place?
+        if case .text(let style)? = a.settings?["style"] { named = RuffleStyle.place(of: style) }
+        guard let place = Ruffle.Place(rawValue: a.place ?? old?.ruffle?.place.rawValue ?? named?.rawValue ?? "waist") else {
             throw AutomationError("\(a.op): 'place' must be one of \(Ruffle.Place.allCases.map(\.rawValue).joined(separator: ", ")).")
         }
         if let old = old?.ruffle, old.place != place { throw AutomationError("\(a.op): A ruffle stays where it is. Make a new one for another place.") }

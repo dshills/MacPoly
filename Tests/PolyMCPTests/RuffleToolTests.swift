@@ -122,6 +122,29 @@ final class RuffleToolTests: XCTestCase {
         }
     }
 
+    /// Every look of the panel has a name for agents, which also tells the place.
+    func testLooksHaveNames() async throws {
+        try await call("character_add", #"{"name":"Hero"}"#)
+        for style in RuffleStyle.allCases {
+            let made = try await call("character_ruffle", #"{"character":"Hero","action":"add","style":"\#(style.rawValue)"}"#)
+            XCTAssertEqual(made["place"]?.stringValue, style.ruffle.place.rawValue)
+            XCTAssertEqual(made["length"]?.doubleValue, style.ruffle.length, style.rawValue)
+            _ = try await host.undo()
+        }
+        let made = try await call("character_ruffle", #"{"character":"Hero","action":"add","style":"overskirt","swing":0.5,"triangles":90000}"#)
+        let heavy = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","style":"heavyCloth","length":1.2}"#)
+        XCTAssertEqual(heavy["length"]?.doubleValue, 1.2)
+        XCTAssertEqual(heavy["depth"]?.doubleValue, 1)
+        XCTAssertEqual(heavy["seed"]?.intValue, 7)
+        XCTAssertEqual(heavy["swing"]?.doubleValue, 0.5, "how it moves stays")
+        XCTAssertEqual(heavy["limit"]?.intValue, 90_000)
+        XCTAssertNotEqual(made["seed"]?.intValue, 7)
+        let before = await host.readSnapshot()
+        try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","style":"cuffs"}"#, fails: true)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before.semanticHash(), after.semanticHash())
+    }
+
     /// The corners of the layers at an opening are round, and no layer rises past the seam for it.
     func testOpenSkirtsEndAtTheWaist() async throws {
         try await call("character_add", #"{"name":"Hero","detail":"medium"}"#)

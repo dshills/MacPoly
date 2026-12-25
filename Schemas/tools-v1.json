@@ -5466,6 +5466,19 @@
             "description" : "A line of stitches above the edge.",
             "type" : "boolean"
           },
+          "style" : {
+            "description" : "Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds.",
+            "enum" : [
+              "layeredSkirt",
+              "cardSkirt",
+              "overskirt",
+              "heavyCloth",
+              "collar",
+              "sleeves",
+              "cuffs"
+            ],
+            "type" : "string"
+          },
           "swing" : {
             "description" : "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.",
             "type" : "number"

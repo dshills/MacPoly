@@ -2528,6 +2528,8 @@ pub struct CharacterRuffleTool<'a> {
     pub stiffness: Option<f64>,
     /// A line of stitches above the edge.
     pub stitches: Option<bool>,
+    /// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs.
+    pub style: Option<&'a str>,
     /// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
     pub swing: Option<f64>,
     /// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
@@ -2576,6 +2578,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("start", &self.start);
         out.optional("stiffness", &self.stiffness);
         out.optional("stitches", &self.stitches);
+        out.optional("style", &self.style);
         out.optional("swing", &self.swing);
         out.optional("swirl", &self.swirl);
         out.optional("symbolRows", &self.symbol_rows);

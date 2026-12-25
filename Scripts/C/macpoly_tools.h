@@ -1822,6 +1822,7 @@ typedef struct {
     mp_number start; /* How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
     mp_number stiffness; /* For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
     mp_flag stitches; /* A line of stitches above the edge. */
+    const char *style; /* Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs. */
     mp_number swing; /* For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
     mp_number swirl; /* How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
     mp_number symbol_rows; /* 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
@@ -1862,6 +1863,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "start", settings.start);
     mp_set_number(&w, "stiffness", settings.stiffness);
     mp_set_flag(&w, "stitches", settings.stitches);
+    mp_set_text(&w, "style", settings.style);
     mp_set_number(&w, "swing", settings.swing);
     mp_set_number(&w, "swirl", settings.swirl);
     mp_set_number(&w, "symbolRows", settings.symbol_rows);
