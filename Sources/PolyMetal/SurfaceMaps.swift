@@ -8,6 +8,7 @@ import PolyEvaluation
 /// Shared shader ABI for raster, picking, shadow and path tracing. Each map
 /// stores the per-vertex UV offset, the first tile index, the tile count and
 /// the single-image slice. A sentinel offset uses the native render UV.
+/// Without tiles, the second number says how the image goes on past its edges. See `edges(_:)`.
 /// closure.w is zero, or one more than the index of a real size record in the tile table.
 struct SurfaceMapUniforms: Sendable {
     static let empty = SIMD4<UInt32>(.max, 0, 0, .max)
@@ -22,6 +23,19 @@ struct SurfaceMapUniforms: Sendable {
     var closure = SIMD4<Float>.zero
     /// x: where the corner colors start.
     var pointColor = empty
+
+    /// The path tracer reads all images through one repeating sampler and follows these settings by itself.
+    /// Two bits for each direction (0 repeats, 1 holds the edge, 2 mirrors), then one for sharp pixels.
+    static func edges(_ binding: TextureBinding) -> UInt32 {
+        func code(_ wrap: SamplerWrap) -> UInt32 {
+            switch wrap {
+            case .repeat: 0
+            case .clampToEdge: 1
+            case .mirroredRepeat: 2
+            }
+        }
+        return code(binding.wrapS) | code(binding.wrapT) << 2 | (binding.magFilter == .nearest ? 16 : 0)
+    }
 }
 
 enum MapRole: Int, CaseIterable {
@@ -134,7 +148,7 @@ final class SurfaceMaps: @unchecked Sendable {
                     }
                     return SIMD4(.max, offset, UInt32(table.count), .max)
                 }
-                return SIMD4(.max, 0, 0, try slice(binding.imageID, tile: 1001))
+                return SIMD4(.max, SurfaceMapUniforms.edges(binding), 0, try slice(binding.imageID, tile: 1001))
             }
             var layout = SurfaceMapUniforms()
             layout.base = try map(.base)

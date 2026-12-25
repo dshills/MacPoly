@@ -45,7 +45,8 @@ inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
     return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
 }
 
-// Shared SurfaceMapUniforms layout. Ordinary bindings use their sampler wrap.
+// Shared SurfaceMapUniforms layout. All images share one repeating sampler here,
+// so binding.y says how an ordinary image goes on past its edges.
 // UDIM coordinates are validated per axis before calculating a tile number.
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
@@ -60,6 +61,12 @@ inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordin
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
+}
+
+inline float wrapAxis(float at, uint way, float size) {
+    if (way == 0u) return at;
+    if (way == 2u) { at -= 2.0f * floor(at * 0.5f); at = at > 1.0f ? 2.0f - at : at; }
+    return clamp(at, 0.5f / size, 1.0f - 0.5f / size);
 }
 
 inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, float2 uv,
@@ -78,6 +85,10 @@ inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, floa
         }
         float2 border = 0.5f / float2(image.get_width(), image.get_height());
         uv = clamp(fract(uv), border, 1.0f - border);
+    } else if (binding.y != 0u) {
+        float2 size = float2(image.get_width(), image.get_height());
+        uv = float2(wrapAxis(uv.x, binding.y & 3u, size.x), wrapAxis(uv.y, (binding.y >> 2u) & 3u, size.y));
+        if ((binding.y & 16u) != 0u) uv = (floor(uv * size) + 0.5f) / size;
     }
     if (binding.x == 0xfffffffeu || slice == 0xffffffffu) return float4(1, 0, 1, 1);
     return image.sample(state, uv, slice, level(0.0f));
