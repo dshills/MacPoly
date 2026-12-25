@@ -4060,10 +4060,12 @@ kernel void pathtrace_rows_kernel(
                 ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
+        // Painted shade holds back light from the surroundings and from other surfaces, never the sun, lamps or the surface's own glow.
+        float surroundings = 1.0f;
         if (!covered && (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu)) {
             float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
             float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
-            baseColor *= mix(1.0f, ao, saturate(mat.pbrParams.z));
+            surroundings = mix(1.0f, ao, saturate(mat.pbrParams.z));
         }
         float3 emissiveTex = (mat.emissiveTexIndex >= 0)
             ? sampleSurfaceMap(emissiveArray, texSampler,
@@ -4583,7 +4585,7 @@ kernel void pathtrace_rows_kernel(
             float VdotH = max(dot(V, H), 0.0f);
             float FcH = ptFresnelSchlickScalar(VdotH, 0.04f) * clearcoat;
             float gRatio = ptGGXG2OverG1(NdotV, NdotL, alphaCC);
-            throughput *= (FcH * gRatio) / max(pCoat, 1e-4f);
+            throughput *= (FcH * gRatio * surroundings) / max(pCoat, 1e-4f);
         } else {
             // Remaining probability mass after clearcoat
             float invBaseProb = 1.0f / max(1.0f - pCoat, 1e-4f);
@@ -4672,7 +4674,7 @@ kernel void pathtrace_rows_kernel(
                 // 3. Opaque base layer: GGX VNDF specular vs Cosine-weighted diffuse + sheen
                 float pOpaque = max(1.0f - transmission, 1e-4f);
                 float uOpaque = saturate((uBase - transmission) / pOpaque);
-                float opaqueWeight = calibrated ? baseAtten : baseAtten / pOpaque;
+                float opaqueWeight = (calibrated ? baseAtten : baseAtten / pOpaque) * surroundings;
 
                 float3 Fview = calibrated && iridFactor == 0.0f
                     ? ptSurfaceFresnel(NdotV, baseColor, metallic, ior) : ptFresnelSchlick(NdotV, F0);

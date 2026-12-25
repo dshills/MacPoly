@@ -60,7 +60,7 @@ final class SurfaceMapMetalTests: XCTestCase {
         return PolyCore.ImageResource(name: "Patch", format: .png, width: size, height: size, encodedBytes: png)
     }
 
-    private func packet(_ mesh: MeshHandle, _ material: MaterialResource, _ images: [PolyCore.ImageResource], reflected: Bool = false, lit: Bool = false) -> RenderPacket {
+    private func packet(_ mesh: MeshHandle, _ material: MaterialResource, _ images: [PolyCore.ImageResource], reflected: Bool = false, lit: Bool = false, lamp power: Double = 2, sky: Double = 0.6) -> RenderPacket {
         let root = CollectionID()
         let host = SceneObject(name: "Quad", collectionID: root, transform: Transform(scale: SIMD3(reflected ? -1 : 1, 1, 1)), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
         let camera = SceneObject(name: "Camera", collectionID: root,
@@ -73,13 +73,48 @@ final class SurfaceMapMetalTests: XCTestCase {
             images: Dictionary(uniqueKeysWithValues: images.map { ($0.id, $0) }))
         if lit {
             let lamp = SceneObject(name: "Lamp", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: [1, 1.5, 3], target: .zero),
-                                   kind: .light(LightData(kind: .directional, intensity: 2)))
+                                   kind: .light(LightData(kind: .directional, intensity: power)))
             scene.objects[lamp.id] = lamp
             scene.objectOrder.append(lamp.id)
             scene.collections[root]?.objectIDs.append(lamp.id)
-            scene.environment.ambientIntensity = 0.6
+            scene.environment.ambientIntensity = sky
         }
         return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
+    }
+
+    /// Painted shade, such as the dark between scales, holds back light from the surroundings by that much. Sun, lamps and glow shine on it in full.
+    func testPaintedShadeDimsOnlyTheSurroundings() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let tracer = try MetalPathTracer(device: device), mesh = try quad(), shade = try image(51, 255, 255)
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 24)
+        func mean(_ painted: Bool, strength: Double = 1, lamp: Double, sky: Double, glow: Double = 0, metal: Double = 0, processor: Bool) throws -> SIMD3<Double> {
+            let material = MaterialResource(baseColorFactor: [0.7, 0.5, 0.3, 1], metallicFactor: metal, roughnessFactor: 0.6, occlusionStrength: strength,
+                                            emissiveFactor: [glow, glow, glow], occlusionTexture: painted ? TextureBinding(imageID: shade.id) : nil)
+            let shot = packet(mesh, material, [shade], lit: true, lamp: lamp, sky: sky)
+            var sum = SIMD3<Double>.zero, count = 0.0
+            let add: (PathTraceTile) throws -> Void = { tile in for p in tile.beauty { sum += SIMD3(Double(p.x), Double(p.y), Double(p.z)); count += 1 } }
+            let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 3, enableDenoiser: false)
+            if processor { _ = try CPUPathTracer().renderTiles(packet: shot, settings: settings, plan: plan, consume: add) }
+            else { _ = try tracer.renderTiles(packet: shot, settings: settings, plan: plan, consume: add) }
+            return sum / count
+        }
+        for processor in [false, true] {
+            let name = processor ? "processor" : "graphics chip"
+            func compare(_ what: String, _ share: Double, strength: Double = 1, lamp: Double, sky: Double, glow: Double = 0, metal: Double = 0) throws {
+                let plain = try mean(false, lamp: lamp, sky: sky, glow: glow, metal: metal, processor: processor)
+                let shaded = try mean(true, strength: strength, lamp: lamp, sky: sky, glow: glow, metal: metal, processor: processor)
+                print("SHADE \(name), \(what): \(plain) \(shaded)")
+                for c in 0..<3 {
+                    XCTAssertGreaterThan(plain[c], 0.001, "\(name), \(what)")
+                    XCTAssertEqual(shaded[c] / plain[c], share, accuracy: 0.01, "\(name), \(what)")
+                }
+            }
+            try compare("sun", 1, lamp: 2, sky: 0)
+            try compare("glow", 1, lamp: 0, sky: 0, glow: 0.4)
+            try compare("sky", 0.2, lamp: 0, sky: 0.6)
+            try compare("sky at half strength", 0.6, strength: 0.5, lamp: 0, sky: 0.6)
+            try compare("sky on metal", 0.2, lamp: 0, sky: 0.6, metal: 1)
+        }
     }
 
     private func tiled(offset: Float = 0, missing: Bool = false, emission: Bool = false, size: Int = 8) throws -> RenderPacket {
