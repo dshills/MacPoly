@@ -2186,6 +2186,89 @@ func (t Tools) CharacterRuffle(settings CharacterRuffleTool) (*ToolReply, error)
 	return t.scene.Tool("character_ruffle", settings)
 }
 
+// CharacterStrapFittings is one part of CharacterStrapFittings.
+type CharacterStrapFittings struct {
+	// buckle, loop and rivet lie on the strap. The others hang from it, each on a bone of its own. One of: buckle, loop, rivet, ring, pouch, vial, key, watch, tail.
+	Kind string `json:"kind"`
+	// How many. Default 1.
+	Count *int `json:"count,omitempty"`
+	// Its place along the strap: 0 at the buckle end, 1 at the other end. Default 0.
+	Place *float64 `json:"place,omitempty"`
+	// 0.2 to 5, where 1 suits the width of the strap.
+	Size *float64 `json:"size,omitempty"`
+	// From one to the next, as a share of the strap. Default 0.05.
+	Spacing *float64 `json:"spacing,omitempty"`
+}
+
+// CharacterStrapTool holds the settings of Tools.CharacterStrap.
+type CharacterStrapTool struct {
+	// Name or UUID of the character, its armature or something it wears. Dress it first.
+	Character string `json:"character"`
+	// For a lacing: ends in a bow.
+	Bow *bool `json:"bow,omitempty"`
+	// For points: true goes back to the first point.
+	Closed *bool `json:"closed,omitempty"`
+	// 0.5 is light for games, 1 is usual, 2 is for close-ups.
+	Detail *float64 `json:"detail,omitempty"`
+	// For a corset: how far its lower edge comes to a point in front, in meters.
+	Dip *float64 `json:"dip,omitempty"`
+	// 0 square to 1 round.
+	Edge *float64 `json:"edge,omitempty"`
+	// For a lacing: 2 to 40 pairs.
+	Eyelets *int `json:"eyelets,omitempty"`
+	// Everything on the strap. This list takes the place of the old one.
+	Fittings []CharacterStrapFittings `json:"fittings,omitempty"`
+	// Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole.
+	Form *string `json:"form,omitempty"`
+	// How far up the part: 0 at its lower end to 1 at its upper end.
+	Height *float64 `json:"height,omitempty"`
+	// 0 to 24.
+	Holes *int `json:"holes,omitempty"`
+	// Degrees that it leans to the front, -60 to 60.
+	Lean *float64 `json:"lean,omitempty"`
+	// Such as #6b4a2f.
+	Leather *string `json:"leather,omitempty"`
+	// The color of buckles and hooks.
+	Metal *string `json:"metal,omitempty"`
+	// Name of a new strap.
+	Name *string `json:"name,omitempty"`
+	// How far the end goes on beyond the buckle, in meters.
+	Overlap *float64 `json:"overlap,omitempty"`
+	// For a corset: 4 to 32.
+	Panels *int `json:"panels,omitempty"`
+	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+	Part *string `json:"part,omitempty"`
+	// Instead of a part: places on the surface that it runs along, in the space of the character.
+	Points [][]float64 `json:"points,omitempty"`
+	// True takes off the named strap, or all of them when none is named.
+	Remove *bool `json:"remove,omitempty"`
+	// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+	Set *string `json:"set,omitempty"`
+	// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+	Span *float64 `json:"span,omitempty"`
+	// A line of stitches along both edges.
+	Stitched *bool `json:"stitched,omitempty"`
+	// Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+	Strap *string `json:"strap,omitempty"`
+	// Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+	Sweep *float64 `json:"sweep,omitempty"`
+	// Meters. For a lacing, of the cord.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// The color of stitches and cords.
+	Thread *string `json:"thread,omitempty"`
+	// Degrees that it leans to the side, -60 to 60.
+	Tilt *float64 `json:"tilt,omitempty"`
+	// Where it closes: degrees from the front of the body toward its left. 0 is the front.
+	Turn *float64 `json:"turn,omitempty"`
+	// Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterStrap: Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+func (t Tools) CharacterStrap(settings CharacterStrapTool) (*ToolReply, error) {
+	return t.scene.Tool("character_strap", settings)
+}
+
 // MoveTransferMatches is one part of MoveTransferMatches.
 type MoveTransferMatches struct {
 	// Bone of the armature that gets the move.

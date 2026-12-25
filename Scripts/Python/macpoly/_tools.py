@@ -1072,6 +1072,42 @@ class Tools:
         """
         return self._run('character_ruffle', {"action": action, "character": character, "color": color, "depth": depth, "edge": edge, "evenness": evenness, "facing": facing, "flare": flare, "fullness": fullness, "gathers": gathers, "layers": layers, "length": length, "lift": lift, "opening": opening, "place": place, "points": points, "print": print, "rise": rise, "ruffle": ruffle, "seed": seed, "slit": slit, "spread": spread, "start": start, "stitches": stitches, "swirl": swirl, "top": top, "triangles": triangles, "trim": trim, "waves": waves})
 
+    def character_strap(self, *, character: str, bow: bool | None = None, closed: bool | None = None, detail: float | None = None, dip: float | None = None, edge: float | None = None, eyelets: int | None = None, fittings: Sequence[Mapping[str, Any]] | None = None, form: Literal["strap", "lacing", "corset", "sole"] | None = None, height: float | None = None, holes: int | None = None, lean: float | None = None, leather: str | None = None, metal: str | None = None, name: str | None = None, overlap: float | None = None, panels: int | None = None, part: Literal["neck", "chest", "waist", "hips", "left_upper_arm", "right_upper_arm", "left_forearm", "right_forearm", "left_shoulder", "right_shoulder", "left_foot", "right_foot", "left_thigh", "right_thigh", "left_shin", "right_shin"] | None = None, points: Sequence[Sequence[float]] | None = None, remove: bool | None = None, set: Literal["corset", "shoulders", "belt", "thigh", "cuffs", "boots"] | None = None, span: float | None = None, stitched: bool | None = None, strap: str | None = None, sweep: float | None = None, thickness: float | None = None, thread: str | None = None, tilt: float | None = None, turn: float | None = None, width: float | None = None) -> Any:
+        """Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+
+        character: Name or UUID of the character, its armature or something it wears. Dress it first.
+        bow: For a lacing: ends in a bow.
+        closed: For points: true goes back to the first point.
+        detail: 0.5 is light for games, 1 is usual, 2 is for close-ups.
+        dip: For a corset: how far its lower edge comes to a point in front, in meters.
+        edge: 0 square to 1 round.
+        eyelets: For a lacing: 2 to 40 pairs.
+        fittings: Everything on the strap. This list takes the place of the old one.
+        form: Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot.
+        height: How far up the part: 0 at its lower end to 1 at its upper end.
+        holes: 0 to 24.
+        lean: Degrees that it leans to the front, -60 to 60.
+        leather: Such as #6b4a2f.
+        metal: The color of buckles and hooks.
+        name: Name of a new strap.
+        overlap: How far the end goes on beyond the buckle, in meters.
+        panels: For a corset: 4 to 32.
+        part: The part of the body it goes around, or up along with span.
+        points: Instead of a part: places on the surface that it runs along, in the space of the character.
+        remove: True takes off the named strap, or all of them when none is named.
+        set: A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.
+        span: 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+        stitched: A line of stitches along both edges.
+        strap: Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+        sweep: Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+        thickness: Meters. For a lacing, of the cord.
+        thread: The color of stitches and cords.
+        tilt: Degrees that it leans to the side, -60 to 60.
+        turn: Where it closes: degrees from the front of the body toward its left. 0 is the front.
+        width: Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+        """
+        return self._run('character_strap', {"character": character, "bow": bow, "closed": closed, "detail": detail, "dip": dip, "edge": edge, "eyelets": eyelets, "fittings": fittings, "form": form, "height": height, "holes": holes, "lean": lean, "leather": leather, "metal": metal, "name": name, "overlap": overlap, "panels": panels, "part": part, "points": points, "remove": remove, "set": set, "span": span, "stitched": stitched, "strap": strap, "sweep": sweep, "thickness": thickness, "thread": thread, "tilt": tilt, "turn": turn, "width": width})
+
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
 

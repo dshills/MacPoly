@@ -126,6 +126,8 @@ public enum AutomationRegistry {
         let ribbonColor: [Double]?
         let seed: Int?
         let outfit: String?
+        let strapSet: String?
+        let strap: StrapEdit?
         let pieces, takeOff: [String]?
         let looseness, sleeves: Double?
         let trim: [Double]?

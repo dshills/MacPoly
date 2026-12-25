@@ -1861,6 +1861,74 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
 }
 
 typedef struct {
+    const char *character; /* Required. Name or UUID of the character, its armature or something it wears. Dress it first. */
+    mp_flag bow; /* For a lacing: ends in a bow. */
+    mp_flag closed; /* For points: true goes back to the first point. */
+    mp_number detail; /* 0.5 is light for games, 1 is usual, 2 is for close-ups. */
+    mp_number dip; /* For a corset: how far its lower edge comes to a point in front, in meters. */
+    mp_number edge; /* 0 square to 1 round. */
+    mp_integer eyelets; /* For a lacing: 2 to 40 pairs. */
+    const char *fittings; /* JSON. Everything on the strap. This list takes the place of the old one. */
+    const char *form; /* Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole. */
+    mp_number height; /* How far up the part: 0 at its lower end to 1 at its upper end. */
+    mp_integer holes; /* 0 to 24. */
+    mp_number lean; /* Degrees that it leans to the front, -60 to 60. */
+    const char *leather; /* Such as #6b4a2f. */
+    const char *metal; /* The color of buckles and hooks. */
+    const char *name; /* Name of a new strap. */
+    mp_number overlap; /* How far the end goes on beyond the buckle, in meters. */
+    mp_integer panels; /* For a corset: 4 to 32. */
+    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
+    const char *points; /* JSON. Instead of a part: places on the surface that it runs along, in the space of the character. */
+    mp_flag remove; /* True takes off the named strap, or all of them when none is named. */
+    const char *set; /* A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots. */
+    mp_number span; /* 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
+    mp_flag stitched; /* A line of stitches along both edges. */
+    const char *strap; /* Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
+    mp_number sweep; /* Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle. */
+    mp_number thickness; /* Meters. For a lacing, of the cord. */
+    const char *thread; /* The color of stitches and cords. */
+    mp_number tilt; /* Degrees that it leans to the side, -60 to 60. */
+    mp_number turn; /* Where it closes: degrees from the front of the body toward its left. 0 is the front. */
+    mp_number width; /* Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
+} mp_tool_character_strap_settings;
+/* Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step. */
+static inline mp_tool_reply mp_tool_character_strap(mp_scene *scene, mp_tool_character_strap_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_flag(&w, "bow", settings.bow);
+    mp_set_flag(&w, "closed", settings.closed);
+    mp_set_number(&w, "detail", settings.detail);
+    mp_set_number(&w, "dip", settings.dip);
+    mp_set_number(&w, "edge", settings.edge);
+    mp_set_integer(&w, "eyelets", settings.eyelets);
+    mp_set_json(&w, "fittings", settings.fittings);
+    mp_set_text(&w, "form", settings.form);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_integer(&w, "holes", settings.holes);
+    mp_set_number(&w, "lean", settings.lean);
+    mp_set_text(&w, "leather", settings.leather);
+    mp_set_text(&w, "metal", settings.metal);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "overlap", settings.overlap);
+    mp_set_integer(&w, "panels", settings.panels);
+    mp_set_text(&w, "part", settings.part);
+    mp_set_json(&w, "points", settings.points);
+    mp_set_flag(&w, "remove", settings.remove);
+    mp_set_text(&w, "set", settings.set);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_flag(&w, "stitched", settings.stitched);
+    mp_set_text(&w, "strap", settings.strap);
+    mp_set_number(&w, "sweep", settings.sweep);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_text(&w, "thread", settings.thread);
+    mp_set_number(&w, "tilt", settings.tilt);
+    mp_set_number(&w, "turn", settings.turn);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "character_strap", mp_end(&w));
+}
+
+typedef struct {
     const char *to; /* Required. Name or UUID of the armature that gets the move, or of the mesh that follows it. */
     const char *clip; /* Name or UUID of the move. Needed when the source has more than one. */
     mp_flag dry_run; /* Only tell how the bones match and what the result would be. Default false. */

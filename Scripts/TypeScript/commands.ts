@@ -910,6 +910,21 @@ export interface CharacterDressResult {
   triangles: number;
 }
 
+/** The fields of character.strap. */
+export interface CharacterStrapFields {
+  skeletonID: string;
+  id?: string;
+  strapSet?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  strap?: object;
+  remove?: boolean;
+}
+
+/** What character.strap returns. */
+export interface CharacterStrapResult {
+  straps: Json[];
+  triangles: number;
+}
+
 /** The fields of character.moves. */
 export interface CharacterMovesFields {
   skeletonID: string;
@@ -2236,6 +2251,11 @@ export class Commands extends Session {
   /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
   async characterDress(fields: CharacterDressFields): Promise<CharacterDressResult> {
     return (await this.command("character.dress", fields)) as unknown as CharacterDressResult;
+  }
+
+  /** Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks. */
+  async characterStrap(fields: CharacterStrapFields): Promise<CharacterStrapResult> {
+    return (await this.command("character.strap", fields)) as unknown as CharacterStrapResult;
   }
 
   /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */

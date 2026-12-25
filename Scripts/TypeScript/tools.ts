@@ -1506,6 +1506,69 @@ export interface CharacterRuffleTool {
   readonly waves?: number;
 }
 
+export interface CharacterStrapTool {
+  /** Name or UUID of the character, its armature or something it wears. Dress it first. */
+  readonly character: string;
+  /** For a lacing: ends in a bow. */
+  readonly bow?: boolean;
+  /** For points: true goes back to the first point. */
+  readonly closed?: boolean;
+  /** 0.5 is light for games, 1 is usual, 2 is for close-ups. */
+  readonly detail?: number;
+  /** For a corset: how far its lower edge comes to a point in front, in meters. */
+  readonly dip?: number;
+  /** 0 square to 1 round. */
+  readonly edge?: number;
+  /** For a lacing: 2 to 40 pairs. */
+  readonly eyelets?: number;
+  /** Everything on the strap. This list takes the place of the old one. */
+  readonly fittings?: readonly ({ readonly kind: "buckle" | "loop" | "rivet" | "ring" | "pouch" | "vial" | "key" | "watch" | "tail"; readonly count?: number; readonly place?: number; readonly size?: number; readonly spacing?: number; })[];
+  /** Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. */
+  readonly form?: "strap" | "lacing" | "corset" | "sole";
+  /** How far up the part: 0 at its lower end to 1 at its upper end. */
+  readonly height?: number;
+  /** 0 to 24. */
+  readonly holes?: number;
+  /** Degrees that it leans to the front, -60 to 60. */
+  readonly lean?: number;
+  /** Such as #6b4a2f. */
+  readonly leather?: string;
+  /** The color of buckles and hooks. */
+  readonly metal?: string;
+  /** Name of a new strap. */
+  readonly name?: string;
+  /** How far the end goes on beyond the buckle, in meters. */
+  readonly overlap?: number;
+  /** For a corset: 4 to 32. */
+  readonly panels?: number;
+  /** The part of the body it goes around, or up along with span. */
+  readonly part?: "neck" | "chest" | "waist" | "hips" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
+  /** Instead of a part: places on the surface that it runs along, in the space of the character. */
+  readonly points?: readonly (readonly number[])[];
+  /** True takes off the named strap, or all of them when none is named. */
+  readonly remove?: boolean;
+  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. */
+  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
+  readonly span?: number;
+  /** A line of stitches along both edges. */
+  readonly stitched?: boolean;
+  /** Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
+  readonly strap?: string;
+  /** Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle. */
+  readonly sweep?: number;
+  /** Meters. For a lacing, of the cord. */
+  readonly thickness?: number;
+  /** The color of stitches and cords. */
+  readonly thread?: string;
+  /** Degrees that it leans to the side, -60 to 60. */
+  readonly tilt?: number;
+  /** Where it closes: degrees from the front of the body toward its left. 0 is the front. */
+  readonly turn?: number;
+  /** Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
+  readonly width?: number;
+}
+
 export interface MoveTransferTool {
   /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
   readonly to: string;
@@ -7915,6 +7978,11 @@ export class Tools {
   /** Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
   characterRuffle(settings: CharacterRuffleTool): Promise<ToolReply> {
     return this.session.tool("character_ruffle", settings);
+  }
+
+  /** Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step. */
+  characterStrap(settings: CharacterStrapTool): Promise<ToolReply> {
+    return this.session.tool("character_strap", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */

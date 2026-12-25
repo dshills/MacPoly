@@ -21,6 +21,7 @@ enum AutomationRigging {
         "character.blink": ["id", "enabled"], "character.face": ["id", "preset", "settings", "look", "amount", "reset"],
         "character.ruffle": ["id", "skeletonID", "place", "settings"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
+        "character.strap": ["skeletonID", "id", "strapSet", "strap", "remove"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
@@ -80,6 +81,7 @@ enum AutomationRigging {
         if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene) }
         if a.op == "character.hands" { return try AutomationHands.perform(a, scene: scene, services: services) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
+        if a.op == "character.strap" { return try AutomationStrap.perform(a, scene: scene) }
         if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene, services: services) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 

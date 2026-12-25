@@ -214,6 +214,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { garmentApart = Apart(newValue) }
     }
     private var garmentApart: Apart<Garment>
+    /// The settings that made this strap or lacing, so that it can be laid again. Nil on everything else.
+    public var strap: Strap? {
+        get { strapApart.value }
+        set { strapApart = Apart(newValue) }
+    }
+    private var strapApart: Apart<Strap>
     /// The settings that made this figure, so that its face can be shaped. Nil on everything else.
     public var figure: FigureShape? {
         get { figureApart.value }
@@ -247,6 +253,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceField: ForceField? = nil,
         hair: HairStyle? = nil,
         garment: Garment? = nil,
+        strap: Strap? = nil,
         figure: FigureShape? = nil,
         ruffle: Ruffle? = nil
     ) {
@@ -269,6 +276,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.forceApart = Apart(forceField)
         self.hairApart = Apart(hair)
         self.garmentApart = Apart(garment)
+        self.strapApart = Apart(strap)
         self.figureApart = Apart(figure)
         self.ruffleApart = Apart(ruffle)
     }
@@ -276,7 +284,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment, figure, ruffle
+        case particles, forceField, hair, garment, strap, figure, ruffle
     }
 
     public init(from decoder: any Decoder) throws {
@@ -300,6 +308,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceApart = Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField))
         hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
         garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
+        strapApart = Apart(try c.decodeIfPresent(Strap.self, forKey: .strap))
         figureApart = Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure))
         ruffleApart = Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle))
     }
@@ -325,6 +334,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(forceField, forKey: .forceField)
         try c.encodeIfPresent(hair, forKey: .hair)
         try c.encodeIfPresent(garment, forKey: .garment)
+        try c.encodeIfPresent(strap, forKey: .strap)
         try c.encodeIfPresent(figure, forKey: .figure)
         try c.encodeIfPresent(ruffle, forKey: .ruffle)
     }
@@ -1177,6 +1187,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let garment = o.garment {
                 feedTag("garment")
                 if let data = try? LibraryCoding.data(garment) { feedJSON(data) }
+            }
+
+            if let strap = o.strap {
+                feedTag("strap")
+                if let data = try? LibraryCoding.data(strap) { feedJSON(data) }
             }
 
             switch o.kind {

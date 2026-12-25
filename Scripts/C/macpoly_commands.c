@@ -1024,6 +1024,22 @@ mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_d
     return result;
 }
 
+mp_character_strap_result mp_cmd_character_strap(mp_scene *scene, mp_character_strap_fields fields) {
+    mp_character_strap_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "id", fields.id, false);
+    mp_put_text(&w, "strapSet", fields.strap_set, false);
+    mp_put_json(&w, "strap", fields.strap);
+    if (fields.remove.set) mp_put_bool(&w, "remove", fields.remove.value);
+    const mp_json *reply = mp_command(scene, "character.strap", mp_end(&w));
+    if (!reply) return result;
+    result.straps = mp_get(reply, "straps");
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    return result;
+}
+
 mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields) {
     mp_character_moves_result result = {0};
     if (mp_failed(scene)) return result;

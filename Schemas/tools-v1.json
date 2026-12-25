@@ -5485,6 +5485,218 @@
     },
     {
       "changes" : true,
+      "name" : "character_strap",
+      "settings" : {
+        "properties" : {
+          "bow" : {
+            "description" : "For a lacing: ends in a bow.",
+            "type" : "boolean"
+          },
+          "character" : {
+            "description" : "Name or UUID of the character, its armature or something it wears. Dress it first.",
+            "type" : "string"
+          },
+          "closed" : {
+            "description" : "For points: true goes back to the first point.",
+            "type" : "boolean"
+          },
+          "detail" : {
+            "description" : "0.5 is light for games, 1 is usual, 2 is for close-ups.",
+            "type" : "number"
+          },
+          "dip" : {
+            "description" : "For a corset: how far its lower edge comes to a point in front, in meters.",
+            "type" : "number"
+          },
+          "edge" : {
+            "description" : "0 square to 1 round.",
+            "type" : "number"
+          },
+          "eyelets" : {
+            "description" : "For a lacing: 2 to 40 pairs.",
+            "type" : "integer"
+          },
+          "fittings" : {
+            "description" : "Everything on the strap. This list takes the place of the old one.",
+            "items" : {
+              "properties" : {
+                "count" : {
+                  "description" : "How many. Default 1.",
+                  "type" : "integer"
+                },
+                "kind" : {
+                  "description" : "buckle, loop and rivet lie on the strap. The others hang from it, each on a bone of its own.",
+                  "enum" : [
+                    "buckle",
+                    "loop",
+                    "rivet",
+                    "ring",
+                    "pouch",
+                    "vial",
+                    "key",
+                    "watch",
+                    "tail"
+                  ],
+                  "type" : "string"
+                },
+                "place" : {
+                  "description" : "Its place along the strap: 0 at the buckle end, 1 at the other end. Default 0.",
+                  "type" : "number"
+                },
+                "size" : {
+                  "description" : "0.2 to 5, where 1 suits the width of the strap.",
+                  "type" : "number"
+                },
+                "spacing" : {
+                  "description" : "From one to the next, as a share of the strap. Default 0.05.",
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "kind"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "form" : {
+            "description" : "Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot.",
+            "enum" : [
+              "strap",
+              "lacing",
+              "corset",
+              "sole"
+            ],
+            "type" : "string"
+          },
+          "height" : {
+            "description" : "How far up the part: 0 at its lower end to 1 at its upper end.",
+            "type" : "number"
+          },
+          "holes" : {
+            "description" : "0 to 24.",
+            "type" : "integer"
+          },
+          "lean" : {
+            "description" : "Degrees that it leans to the front, -60 to 60.",
+            "type" : "number"
+          },
+          "leather" : {
+            "description" : "Such as #6b4a2f.",
+            "type" : "string"
+          },
+          "metal" : {
+            "description" : "The color of buckles and hooks.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Name of a new strap.",
+            "type" : "string"
+          },
+          "overlap" : {
+            "description" : "How far the end goes on beyond the buckle, in meters.",
+            "type" : "number"
+          },
+          "panels" : {
+            "description" : "For a corset: 4 to 32.",
+            "type" : "integer"
+          },
+          "part" : {
+            "description" : "The part of the body it goes around, or up along with span.",
+            "enum" : [
+              "neck",
+              "chest",
+              "waist",
+              "hips",
+              "left_upper_arm",
+              "right_upper_arm",
+              "left_forearm",
+              "right_forearm",
+              "left_shoulder",
+              "right_shoulder",
+              "left_foot",
+              "right_foot",
+              "left_thigh",
+              "right_thigh",
+              "left_shin",
+              "right_shin"
+            ],
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "Instead of a part: places on the surface that it runs along, in the space of the character.",
+            "items" : {
+              "description" : "x, y, z.",
+              "items" : {
+                "description" : "A coordinate.",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "description" : "True takes off the named strap, or all of them when none is named.",
+            "type" : "boolean"
+          },
+          "set" : {
+            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.",
+            "enum" : [
+              "corset",
+              "shoulders",
+              "belt",
+              "thigh",
+              "cuffs",
+              "boots"
+            ],
+            "type" : "string"
+          },
+          "span" : {
+            "description" : "0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.",
+            "type" : "number"
+          },
+          "stitched" : {
+            "description" : "A line of stitches along both edges.",
+            "type" : "boolean"
+          },
+          "strap" : {
+            "description" : "Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.",
+            "type" : "string"
+          },
+          "sweep" : {
+            "description" : "Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.",
+            "type" : "number"
+          },
+          "thickness" : {
+            "description" : "Meters. For a lacing, of the cord.",
+            "type" : "number"
+          },
+          "thread" : {
+            "description" : "The color of stitches and cords.",
+            "type" : "string"
+          },
+          "tilt" : {
+            "description" : "Degrees that it leans to the side, -60 to 60.",
+            "type" : "number"
+          },
+          "turn" : {
+            "description" : "Where it closes: degrees from the front of the body toward its left. 0 is the front.",
+            "type" : "number"
+          },
+          "width" : {
+            "description" : "Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "move_transfer",
       "settings" : {
         "properties" : {

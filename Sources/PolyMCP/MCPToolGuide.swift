@@ -98,6 +98,7 @@ enum MCPToolGuide {
         "rig_set_weights": ["weights", "exact", "skin", "vertex", "bone", "influence", "bind"], "rig_get_weights": ["weights", "skin", "vertex", "bone", "influence"],
         "character_hands": ["hand", "hands", "finger", "fingers", "thumb", "fist", "grip", "hold", "grab", "point", "pointing", "wave", "hip", "gesture", "hammer", "handle"],
         "character_ruffle": ["ruffle", "ruffles", "frill", "frills", "skirt", "overskirt", "petticoat", "gown", "lace", "collar", "cuffs", "pleats", "gathers", "folds", "cloth", "anime", "costume"],
+        "character_strap": ["belt", "belts", "strap", "straps", "buckle", "buckles", "leather", "lace", "laces", "lacing", "corset", "cuff", "cuffs", "bracer", "harness", "pouch", "holster", "rivet", "rivets", "eyelets", "stitching", "watch", "gear"],
         "character_dress": ["clothes", "clothing", "outfit", "dress", "wear", "shirt", "jacket", "coat", "trousers", "pants", "jeans", "boots", "shoes", "hat", "costume", "garment", "undress"],
         "character_gun": ["gun", "rifle", "pistol", "handgun", "shoot", "shooter", "fire", "reload", "magazine", "slide", "bolt", "aim", "weapon", "soldier"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
@@ -206,6 +207,7 @@ enum MCPToolGuide {
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check", "game_asset_hollow": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_strap": return "Buckling straps on \(settings["character"]?.stringValue ?? "a character")"
         case "character_ruffle": return "Gathering cloth for \(settings["character"]?.stringValue ?? "a character")"
         case "character_face": return "Shaping \(settings["character"]?.stringValue ?? "a character")’s face"
         case "character_hands": return "Posing \(settings["character"]?.stringValue ?? "a character")’s hands"

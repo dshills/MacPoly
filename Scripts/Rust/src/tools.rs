@@ -2567,6 +2567,105 @@ impl Fields for CharacterRuffleTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_strap`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStrapTool<'a> {
+    /// Name or UUID of the character, its armature or something it wears. Dress it first.
+    pub character: &'a str,
+    /// For a lacing: ends in a bow.
+    pub bow: Option<bool>,
+    /// For points: true goes back to the first point.
+    pub closed: Option<bool>,
+    /// 0.5 is light for games, 1 is usual, 2 is for close-ups.
+    pub detail: Option<f64>,
+    /// For a corset: how far its lower edge comes to a point in front, in meters.
+    pub dip: Option<f64>,
+    /// 0 square to 1 round.
+    pub edge: Option<f64>,
+    /// For a lacing: 2 to 40 pairs.
+    pub eyelets: Option<i64>,
+    /// Everything on the strap. This list takes the place of the old one.
+    pub fittings: Option<&'a Json>,
+    /// Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole.
+    pub form: Option<&'a str>,
+    /// How far up the part: 0 at its lower end to 1 at its upper end.
+    pub height: Option<f64>,
+    /// 0 to 24.
+    pub holes: Option<i64>,
+    /// Degrees that it leans to the front, -60 to 60.
+    pub lean: Option<f64>,
+    /// Such as #6b4a2f.
+    pub leather: Option<&'a str>,
+    /// The color of buckles and hooks.
+    pub metal: Option<&'a str>,
+    /// Name of a new strap.
+    pub name: Option<&'a str>,
+    /// How far the end goes on beyond the buckle, in meters.
+    pub overlap: Option<f64>,
+    /// For a corset: 4 to 32.
+    pub panels: Option<i64>,
+    /// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+    pub part: Option<&'a str>,
+    /// Instead of a part: places on the surface that it runs along, in the space of the character.
+    pub points: Option<&'a Json>,
+    /// True takes off the named strap, or all of them when none is named.
+    pub remove: Option<bool>,
+    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+    pub set: Option<&'a str>,
+    /// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+    pub span: Option<f64>,
+    /// A line of stitches along both edges.
+    pub stitched: Option<bool>,
+    /// Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+    pub strap: Option<&'a str>,
+    /// Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+    pub sweep: Option<f64>,
+    /// Meters. For a lacing, of the cord.
+    pub thickness: Option<f64>,
+    /// The color of stitches and cords.
+    pub thread: Option<&'a str>,
+    /// Degrees that it leans to the side, -60 to 60.
+    pub tilt: Option<f64>,
+    /// Where it closes: degrees from the front of the body toward its left. 0 is the front.
+    pub turn: Option<f64>,
+    /// Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+    pub width: Option<f64>,
+}
+impl Fields for CharacterStrapTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("bow", &self.bow);
+        out.optional("closed", &self.closed);
+        out.optional("detail", &self.detail);
+        out.optional("dip", &self.dip);
+        out.optional("edge", &self.edge);
+        out.optional("eyelets", &self.eyelets);
+        out.optional("fittings", &self.fittings);
+        out.optional("form", &self.form);
+        out.optional("height", &self.height);
+        out.optional("holes", &self.holes);
+        out.optional("lean", &self.lean);
+        out.optional("leather", &self.leather);
+        out.optional("metal", &self.metal);
+        out.optional("name", &self.name);
+        out.optional("overlap", &self.overlap);
+        out.optional("panels", &self.panels);
+        out.optional("part", &self.part);
+        out.optional("points", &self.points);
+        out.optional("remove", &self.remove);
+        out.optional("set", &self.set);
+        out.optional("span", &self.span);
+        out.optional("stitched", &self.stitched);
+        out.optional("strap", &self.strap);
+        out.optional("sweep", &self.sweep);
+        out.optional("thickness", &self.thickness);
+        out.optional("thread", &self.thread);
+        out.optional("tilt", &self.tilt);
+        out.optional("turn", &self.turn);
+        out.optional("width", &self.width);
+    }
+}
+
 /// The settings of `Tools::move_transfer`.
 #[derive(Clone, Copy, Default)]
 pub struct MoveTransferTool<'a> {
@@ -13403,6 +13502,11 @@ impl Tools<'_> {
     /// Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
     pub fn character_ruffle(&self, settings: CharacterRuffleTool) -> Result<ToolReply> {
         self.0.tool("character_ruffle", &settings)
+    }
+
+    /// Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+    pub fn character_strap(&self, settings: CharacterStrapTool) -> Result<ToolReply> {
+        self.0.tool("character_strap", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
