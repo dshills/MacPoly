@@ -44,6 +44,7 @@ enum ExampleDescriptions {
         "MediterraneanSailingSunset": ("Sailing at Sunset", "A sailboat on calm water at sunset, with a wooden pier, a lighthouse and birds"),
         "MidCenturyLounge": ("Living Room from the Fifties", "An orange and a green armchair, a round rug, a brass lamp and an arched bookshelf"),
         "MistyLanternGarden": ("Torii Gates in the Mist", "Red Japanese gates in a misty pond with stone lanterns, water lilies and dark red trees"),
+        "MoonlitDuel": ("Duel under the Moon", "Two sword fighters in flowing robes cross their blades in tall grass, in front of a huge full moon"),
         "NeoTokyoCyberAlley": ("Neon Alley in Tokyo", "A narrow street at night with neon signs, a ramen bar, a red drinks machine and a hover bike"),
         "NeuschwansteinWinterFairytale": ("Fairytale Castle in Winter", "A white castle on a snowy rock under northern lights, with a stone bridge and a timbered house"),
         "NonDestructiveModifierAtelier": ("Sculptures in the Sun", "Five modern sculptures on white blocks in the sun: a cut cube, a wire ball, a twisted column, a green stone and a blue knot"),
