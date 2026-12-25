@@ -3,6 +3,161 @@
   "tools" : [
     {
       "changes" : true,
+      "name" : "character_face",
+      "settings" : {
+        "properties" : {
+          "amount" : {
+            "description" : "How strong the look is, 0 to 1. Default 1.",
+            "type" : "number"
+          },
+          "blush" : {
+            "description" : "-1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.",
+            "type" : "number"
+          },
+          "browArch" : {
+            "description" : "-1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.",
+            "type" : "number"
+          },
+          "browHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.",
+            "type" : "number"
+          },
+          "browThickness" : {
+            "description" : "-1 to 1, 0 is the plain style. Thinner or stronger brows.",
+            "type" : "number"
+          },
+          "browTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.",
+            "type" : "number"
+          },
+          "character" : {
+            "description" : "Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.",
+            "type" : "string"
+          },
+          "cheeks" : {
+            "description" : "-1 to 1, 0 is the plain style. Flatter or fuller cheeks.",
+            "type" : "number"
+          },
+          "chin" : {
+            "description" : "-1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.",
+            "type" : "number"
+          },
+          "eyeHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.",
+            "type" : "number"
+          },
+          "eyeLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes lower or higher in the face.",
+            "type" : "number"
+          },
+          "eyeSpacing" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes closer together, or farther apart.",
+            "type" : "number"
+          },
+          "eyeTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.",
+            "type" : "number"
+          },
+          "eyeWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider eyes.",
+            "type" : "number"
+          },
+          "faceLength" : {
+            "description" : "-1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.",
+            "type" : "number"
+          },
+          "faceWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.",
+            "type" : "number"
+          },
+          "highlight" : {
+            "description" : "-1 to 1, 0 is the plain style. No lights in the eyes, or large ones.",
+            "type" : "number"
+          },
+          "iris" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger iris.",
+            "type" : "number"
+          },
+          "jaw" : {
+            "description" : "-1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.",
+            "type" : "number"
+          },
+          "lashTips" : {
+            "description" : "-1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.",
+            "type" : "number"
+          },
+          "lashes" : {
+            "description" : "-1 to 1, 0 is the plain style. No lashes, or long and thick ones.",
+            "type" : "number"
+          },
+          "lipColor" : {
+            "description" : "-1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.",
+            "type" : "number"
+          },
+          "lips" : {
+            "description" : "-1 to 1, 0 is the plain style. A thin line, or full lips.",
+            "type" : "number"
+          },
+          "look" : {
+            "description" : "An expression, set with the face sliders. calm puts every slider back to its middle.",
+            "enum" : [
+              "calm",
+              "smirk",
+              "fierce"
+            ],
+            "type" : "string"
+          },
+          "lowerLashes" : {
+            "description" : "-1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.",
+            "type" : "number"
+          },
+          "mouthLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The mouth lower or higher.",
+            "type" : "number"
+          },
+          "mouthWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or wider mouth.",
+            "type" : "number"
+          },
+          "noseLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The nose lower or higher.",
+            "type" : "number"
+          },
+          "noseShade" : {
+            "description" : "-1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.",
+            "type" : "number"
+          },
+          "noseSize" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger nose.",
+            "type" : "number"
+          },
+          "preset" : {
+            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.",
+            "enum" : [
+              "classic",
+              "fighter",
+              "gentle"
+            ],
+            "type" : "string"
+          },
+          "reset" : {
+            "description" : "True starts from the plain style before the settings below are used. Default false: what is not named stays.",
+            "type" : "boolean"
+          },
+          "upperLid" : {
+            "description" : "-1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "geo_nodes_create_forest",
       "settings" : {
         "properties" : {
@@ -601,6 +756,17 @@
             "minimum" : 2,
             "type" : "number"
           },
+          "doorColor" : {
+            "description" : "Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "floors" : {
             "description" : "Number of floors. By default 5.",
             "maximum" : 64,
@@ -612,6 +778,17 @@
             "maximum" : 64,
             "minimum" : 1,
             "type" : "integer"
+          },
+          "glassColor" : {
+            "description" : "Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
           },
           "groundColor" : {
             "description" : "Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].",
@@ -636,6 +813,17 @@
             "minimum" : 0,
             "type" : "number"
           },
+          "litColor" : {
+            "description" : "Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "name" : {
             "description" : "Name of the new object. By default Building.",
             "type" : "string"
@@ -659,6 +847,17 @@
             },
             "maxItems" : 3,
             "minItems" : 3,
+            "type" : "array"
+          },
+          "roofColor" : {
+            "description" : "Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
             "type" : "array"
           },
           "seed" : {
@@ -1472,6 +1671,227 @@
         "type" : "object"
       },
       "summary" : "Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures."
+    },
+    {
+      "changes" : true,
+      "name" : "material_anime",
+      "settings" : {
+        "properties" : {
+          "accentColor" : {
+            "description" : "The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "accentEdge" : {
+            "description" : "Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "again" : {
+            "description" : "With figures and set: start afresh on parts that are drawn already.",
+            "type" : "boolean"
+          },
+          "borders" : {
+            "description" : "Draw a line where this material meets another one on the same object. Both materials have to allow it.",
+            "type" : "boolean"
+          },
+          "bounce" : {
+            "description" : "Warm light from the ground on the shadow side. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "calm" : {
+            "description" : "Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "contact" : {
+            "description" : "Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.",
+            "type" : "number"
+          },
+          "contactSize" : {
+            "description" : "How far the soft shade reaches, in meters. From 0.001 to 10.0.",
+            "type" : "number"
+          },
+          "fade" : {
+            "description" : "Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.",
+            "type" : "number"
+          },
+          "figures" : {
+            "description" : "Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "foldShade" : {
+            "description" : "Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "foldSize" : {
+            "description" : "How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.",
+            "type" : "number"
+          },
+          "folds" : {
+            "description" : "How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "glow" : {
+            "description" : "Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.",
+            "type" : "number"
+          },
+          "gradient" : {
+            "description" : "A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "inkColor" : {
+            "description" : "The color of the lines. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "innerLine" : {
+            "description" : "Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "innerTint" : {
+            "description" : "0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "lampLight" : {
+            "description" : "How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.",
+            "type" : "number"
+          },
+          "line" : {
+            "description" : "Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.",
+            "type" : "number"
+          },
+          "materials" : {
+            "description" : "The materials to change or look at.",
+            "items" : {
+              "description" : "Material name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "paper" : {
+            "description" : "A quiet, uneven pigment as on paper. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "preset" : {
+            "description" : "Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights.",
+            "enum" : [
+              "cloth",
+              "skin",
+              "face",
+              "eyes",
+              "hair",
+              "leather",
+              "wood",
+              "metal",
+              "scenery",
+              "stone",
+              "flat"
+            ],
+            "type" : "string"
+          },
+          "receivedShadow" : {
+            "description" : "How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "rim" : {
+            "description" : "A bright edge on the side away from the main light. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "rimWidth" : {
+            "description" : "How far the rim light reaches in. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "seamLines" : {
+            "description" : "Draw an inner line along every edge that is marked as a seam.",
+            "type" : "boolean"
+          },
+          "shadowColor" : {
+            "description" : "The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.",
+            "items" : {
+              "description" : "0 to 1.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "shadowEdge" : {
+            "description" : "Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "sharpLines" : {
+            "description" : "Draw an inner line along every edge that is marked as sharp.",
+            "type" : "boolean"
+          },
+          "shine" : {
+            "description" : "Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel.",
+            "enum" : [
+              "none",
+              "spot",
+              "band",
+              "metal"
+            ],
+            "type" : "string"
+          },
+          "shineSize" : {
+            "description" : "How large the spot or how wide the band is. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "shineStrength" : {
+            "description" : "How bright the stepped shine is. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "softness" : {
+            "description" : "0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "speckle" : {
+            "description" : "Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "speckleSize" : {
+            "description" : "How large one fleck is, in meters. From 0.0001 to 10.0.",
+            "type" : "number"
+          },
+          "tones" : {
+            "description" : "1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.",
+            "type" : "integer"
+          },
+          "wear" : {
+            "description" : "Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "wearSize" : {
+            "description" : "How wide the worn edge is, in meters. From 0.0001 to 10.0.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step."
     },
     {
       "changes" : false,
@@ -4089,8 +4509,24 @@
                 "description" : "Color of the eyes, such as #c98a5e.",
                 "type" : "string"
               },
+              "glints" : {
+                "description" : "Color of the glints, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
               "hair" : {
                 "description" : "Color of the hair, such as #c98a5e.",
+                "type" : "string"
+              },
+              "irisRims" : {
+                "description" : "Color of the irisrims, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lashes" : {
+                "description" : "Color of the lashes, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lines" : {
+                "description" : "Color of the lines, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "lips" : {
@@ -4099,6 +4535,10 @@
               },
               "mouth" : {
                 "description" : "Color of the mouth, such as #c98a5e.",
+                "type" : "string"
+              },
+              "nails" : {
+                "description" : "Color of the nails, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "pupils" : {
@@ -4134,9 +4574,50 @@
             "description" : "Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.",
             "type" : "boolean"
           },
+          "faceStyle" : {
+            "description" : "natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.",
+            "enum" : [
+              "natural",
+              "anime"
+            ],
+            "type" : "string"
+          },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
             "type" : "integer"
+          },
+          "hands" : {
+            "properties" : {
+              "fingerLength" : {
+                "description" : "0.7 to 1.4. Default 1.",
+                "type" : "number"
+              },
+              "fingerThickness" : {
+                "description" : "0.7 to 1.4. Lower is more slender. Default 1.",
+                "type" : "number"
+              },
+              "kind" : {
+                "description" : "full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full.",
+                "enum" : [
+                  "full",
+                  "simple"
+                ],
+                "type" : "string"
+              },
+              "knuckles" : {
+                "description" : "How clearly knuckles and sinews show, 0 to 2. Default 1.",
+                "type" : "number"
+              },
+              "nailLength" : {
+                "description" : "0 without nails, 1 short, up to 3 long.",
+                "type" : "number"
+              },
+              "size" : {
+                "description" : "The whole hand, 0.6 to 1.6. Default 1.",
+                "type" : "number"
+              }
+            },
+            "type" : "object"
           },
           "head" : {
             "description" : "Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.",
@@ -4429,6 +4910,160 @@
             ],
             "type" : "string"
           },
+          "layers" : {
+            "description" : "Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.",
+            "items" : {
+              "properties" : {
+                "bend" : {
+                  "description" : "How far a lock swings to one side and back on its way. 0 to 1.",
+                  "type" : "number"
+                },
+                "bunch" : {
+                  "description" : "How far the locks of a guide come together at the tip. 0 to 1.",
+                  "type" : "number"
+                },
+                "curl" : {
+                  "description" : "0 is straight, 1 winds in ringlets. 0 to 1.",
+                  "type" : "number"
+                },
+                "depth" : {
+                  "description" : "How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.",
+                  "type" : "number"
+                },
+                "guides" : {
+                  "description" : "Curves that the locks follow. Replaces all guides of the layer.",
+                  "items" : {
+                    "description" : "The points of one guide, from root to tip.",
+                    "items" : {
+                      "description" : "[x, y, z]: x to the left of the head, y up from its middle, z to the face. 1 is the height of the head.",
+                      "items" : {
+                        "type" : "number"
+                      },
+                      "maxItems" : 3,
+                      "minItems" : 3,
+                      "type" : "array"
+                    },
+                    "type" : "array"
+                  },
+                  "type" : "array"
+                },
+                "kind" : {
+                  "description" : "locks are solid pointed locks. braid is a plaited braid along each guide.",
+                  "enum" : [
+                    "locks",
+                    "braid"
+                  ],
+                  "type" : "string"
+                },
+                "length" : {
+                  "description" : "How long the hair is, as a share of its guides. 1 ends where they end. 0.2 to 3.",
+                  "type" : "number"
+                },
+                "like" : {
+                  "description" : "For a new layer: the layer it starts as.",
+                  "type" : "string"
+                },
+                "lines" : {
+                  "description" : "How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.",
+                  "type" : "integer"
+                },
+                "locks" : {
+                  "description" : "How many locks follow each guide. 1 to 24.",
+                  "type" : "integer"
+                },
+                "mess" : {
+                  "description" : "How far the locks differ in length and place. 0 to 1.",
+                  "type" : "number"
+                },
+                "mirrored" : {
+                  "description" : "Also grows on the other side of the head.",
+                  "type" : "boolean"
+                },
+                "name" : {
+                  "description" : "The layer to change, such as Fringe. A name that no layer has makes a new one.",
+                  "type" : "string"
+                },
+                "plaits" : {
+                  "description" : "How often the strands of a braid cross. 1 to 30.",
+                  "type" : "number"
+                },
+                "remove" : {
+                  "description" : "Takes the layer away.",
+                  "type" : "boolean"
+                },
+                "rename" : {
+                  "description" : "Its new name.",
+                  "type" : "string"
+                },
+                "ribbon" : {
+                  "description" : "Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.",
+                  "type" : "boolean"
+                },
+                "seed" : {
+                  "description" : "Another number lays the locks a little differently.",
+                  "type" : "integer"
+                },
+                "shine" : {
+                  "description" : "How tall the band of light across the locks is. 0 leaves it out. 0 to 1.",
+                  "type" : "number"
+                },
+                "split" : {
+                  "description" : "Into how many points the tip of a lock divides. 1 to 6.",
+                  "type" : "integer"
+                },
+                "spread" : {
+                  "description" : "How far the locks of a guide lie apart at the root. 0 to 0.4.",
+                  "type" : "number"
+                },
+                "strays" : {
+                  "description" : "Fine strands that leave each guide and go their own way. 0 to 12.",
+                  "type" : "integer"
+                },
+                "taper" : {
+                  "description" : "0 stays wide and closes in a short point, 1 narrows all the way. 0 to 1.",
+                  "type" : "number"
+                },
+                "thickness" : {
+                  "description" : "How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.",
+                  "type" : "number"
+                },
+                "traced" : {
+                  "description" : "Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.",
+                  "items" : {
+                    "description" : "The points of one line.",
+                    "items" : {
+                      "description" : "[x, y] in pixels. A third number is the height over the skin, where 1 is the height of the head and 0.1 is usual. A fourth replaces it with the depth toward the viewer from the middle of the head, for hair that hangs free.",
+                      "items" : {
+                        "type" : "number"
+                      },
+                      "maxItems" : 4,
+                      "minItems" : 2,
+                      "type" : "array"
+                    },
+                    "type" : "array"
+                  },
+                  "type" : "array"
+                },
+                "tuft" : {
+                  "description" : "How long the loose end of a braid is. 1 is the height of the head. 0 to 2.",
+                  "type" : "number"
+                },
+                "twist" : {
+                  "description" : "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.",
+                  "type" : "number"
+                },
+                "width" : {
+                  "description" : "Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.",
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "name"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
           "length" : {
             "description" : "0.3 to 3, where 1 is usual for the style.",
             "type" : "number"
@@ -4441,12 +5076,54 @@
             "description" : "Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.",
             "type" : "number"
           },
+          "picture" : {
+            "properties" : {
+              "center" : {
+                "description" : "[x, y]: the middle of the head in the picture, in pixels from its upper left corner.",
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 2,
+                "minItems" : 2,
+                "type" : "array"
+              },
+              "lean" : {
+                "description" : "Degrees that it tips toward the right of the picture. Default 0.",
+                "type" : "number"
+              },
+              "nod" : {
+                "description" : "Degrees that it looks down. Default 0.",
+                "type" : "number"
+              },
+              "size" : {
+                "description" : "The height of the head from chin to crown, without its hair, in pixels.",
+                "type" : "number"
+              },
+              "turn" : {
+                "description" : "Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0.",
+                "type" : "number"
+              }
+            },
+            "required" : [
+              "center",
+              "size"
+            ],
+            "type" : "object"
+          },
+          "ribbonColor" : {
+            "description" : "For drawn styles: the color of the ribbons, such as #8c0f1e.",
+            "type" : "string"
+          },
           "seed" : {
             "description" : "Another number lays the locks a little differently.",
             "type" : "integer"
           },
+          "stiffness" : {
+            "description" : "For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.",
+            "type" : "number"
+          },
           "style" : {
-            "description" : "The cut. Default short. Another style brings its own curl, mess and part.",
+            "description" : "The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.",
             "enum" : [
               "short",
               "swept",
@@ -4456,9 +5133,17 @@
               "long",
               "ponytail",
               "bun",
-              "braid"
+              "braid",
+              "twin_braids",
+              "flowing",
+              "layered",
+              "high_ponytail"
             ],
             "type" : "string"
+          },
+          "swing" : {
+            "description" : "For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.",
+            "type" : "number"
           },
           "volume" : {
             "description" : "0.3 to 2.5, where 1 is usual for the style.",
@@ -4486,7 +5171,7 @@
             "type" : "string"
           },
           "length" : {
-            "description" : "0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.",
+            "description" : "0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.",
             "type" : "number"
           },
           "looseness" : {
@@ -4494,7 +5179,7 @@
             "type" : "number"
           },
           "outfit" : {
-            "description" : "Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat.",
+            "description" : "Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat.",
             "enum" : [
               "everyday",
               "explorer",
@@ -4512,7 +5197,8 @@
                 "shirt",
                 "boots",
                 "jacket",
-                "hat"
+                "hat",
+                "gloves"
               ],
               "type" : "string"
             },
@@ -4523,7 +5209,7 @@
             "type" : "boolean"
           },
           "sleeves" : {
-            "description" : "For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.",
+            "description" : "For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.",
             "type" : "number"
           },
           "takeOff" : {
@@ -4535,7 +5221,8 @@
                 "shirt",
                 "boots",
                 "jacket",
-                "hat"
+                "hat",
+                "gloves"
               ],
               "type" : "string"
             },
@@ -4556,6 +5243,449 @@
         "type" : "object"
       },
       "summary" : "Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "character_hands",
+      "settings" : {
+        "properties" : {
+          "amount" : {
+            "description" : "How far to go toward it, 0 to 1. Default 0.5.",
+            "type" : "number"
+          },
+          "character" : {
+            "description" : "Name or UUID of the character or its armature.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.",
+            "type" : "string"
+          },
+          "curl" : {
+            "description" : "On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.",
+            "type" : "integer"
+          },
+          "grip" : {
+            "description" : "Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.",
+            "type" : "string"
+          },
+          "pose" : {
+            "description" : "The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.",
+            "enum" : [
+              "rest",
+              "relaxed",
+              "open",
+              "fist",
+              "point",
+              "hip",
+              "hold"
+            ],
+            "type" : "string"
+          },
+          "side" : {
+            "description" : "Which hand. Default both. With grip, a hand that is not near the object only takes the pose.",
+            "enum" : [
+              "left",
+              "right",
+              "both"
+            ],
+            "type" : "string"
+          },
+          "spread" : {
+            "description" : "-1 presses the fingers together, 1 fans them out. Default 0.",
+            "type" : "number"
+          },
+          "thumb" : {
+            "description" : "-1 moves the thumb out to the side, 1 in over the palm. Default 0.",
+            "type" : "number"
+          },
+          "toward" : {
+            "description" : "A second pose to blend with.",
+            "enum" : [
+              "rest",
+              "relaxed",
+              "open",
+              "fist",
+              "point",
+              "hip",
+              "hold"
+            ],
+            "type" : "string"
+          },
+          "wrist" : {
+            "description" : "With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "character_ruffle",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.",
+            "enum" : [
+              "add",
+              "change",
+              "remove",
+              "list"
+            ],
+            "type" : "string"
+          },
+          "character" : {
+            "description" : "Name or UUID of the character, its armature or something it wears.",
+            "type" : "string"
+          },
+          "color" : {
+            "description" : "The cloth, such as #f0e6d2.",
+            "type" : "string"
+          },
+          "depth" : {
+            "description" : "How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "edge" : {
+            "description" : "plain, a folded hem, or lace with holes.",
+            "enum" : [
+              "plain",
+              "folded",
+              "lace"
+            ],
+            "type" : "string"
+          },
+          "evenness" : {
+            "description" : "0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "facing" : {
+            "description" : "Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.",
+            "type" : "number"
+          },
+          "flare" : {
+            "description" : "0 hangs straight down, 1 stands far out. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "fullness" : {
+            "description" : "How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.",
+            "type" : "number"
+          },
+          "layers" : {
+            "description" : "Tiers above each other, 1 to 8.",
+            "type" : "integer"
+          },
+          "length" : {
+            "description" : "How long it is, where 1 is usual for the place. 0.3 to 2.0.",
+            "type" : "number"
+          },
+          "lift" : {
+            "description" : "Lets the hems fly up, as in a turn. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "opening" : {
+            "description" : "How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.",
+            "type" : "number"
+          },
+          "place" : {
+            "description" : "For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.",
+            "enum" : [
+              "waist",
+              "neck",
+              "sleeves",
+              "wrists"
+            ],
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "print" : {
+            "description" : "A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.",
+            "enum" : [
+              "none",
+              "cardSuits",
+              "trim",
+              "dots",
+              "stripes",
+              "checks"
+            ],
+            "type" : "string"
+          },
+          "rise" : {
+            "description" : "How much shorter it is in front than behind. 0.0 to 0.8.",
+            "type" : "number"
+          },
+          "ruffle" : {
+            "description" : "Name or UUID of the ruffle to change or remove.",
+            "type" : "string"
+          },
+          "seed" : {
+            "description" : "Another number gives other folds, 0 to 1000000.",
+            "type" : "integer"
+          },
+          "slit" : {
+            "description" : "Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.",
+            "type" : "number"
+          },
+          "spread" : {
+            "description" : "How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.",
+            "type" : "number"
+          },
+          "start" : {
+            "description" : "How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.",
+            "type" : "number"
+          },
+          "stitches" : {
+            "description" : "A line of stitches above the edge.",
+            "type" : "boolean"
+          },
+          "swirl" : {
+            "description" : "How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "top" : {
+            "description" : "How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.",
+            "type" : "number"
+          },
+          "triangles" : {
+            "description" : "The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.",
+            "type" : "integer"
+          },
+          "trim" : {
+            "description" : "Lace and stitches, such as #fff8e8.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "character",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "character_strap",
+      "settings" : {
+        "properties" : {
+          "bow" : {
+            "description" : "For a lacing: ends in a bow.",
+            "type" : "boolean"
+          },
+          "character" : {
+            "description" : "Name or UUID of the character, its armature or something it wears. Dress it first.",
+            "type" : "string"
+          },
+          "closed" : {
+            "description" : "For points: true goes back to the first point.",
+            "type" : "boolean"
+          },
+          "detail" : {
+            "description" : "0.5 is light for games, 1 is usual, 2 is for close-ups.",
+            "type" : "number"
+          },
+          "dip" : {
+            "description" : "For a corset: how far its lower edge comes to a point in front, in meters.",
+            "type" : "number"
+          },
+          "edge" : {
+            "description" : "0 square to 1 round.",
+            "type" : "number"
+          },
+          "eyelets" : {
+            "description" : "For a lacing: 2 to 40 pairs.",
+            "type" : "integer"
+          },
+          "fittings" : {
+            "description" : "Everything on the strap. This list takes the place of the old one.",
+            "items" : {
+              "properties" : {
+                "count" : {
+                  "description" : "How many. Default 1.",
+                  "type" : "integer"
+                },
+                "kind" : {
+                  "description" : "buckle, loop and rivet lie on the strap. The others hang from it, each on a bone of its own.",
+                  "enum" : [
+                    "buckle",
+                    "loop",
+                    "rivet",
+                    "ring",
+                    "pouch",
+                    "vial",
+                    "key",
+                    "watch",
+                    "tail"
+                  ],
+                  "type" : "string"
+                },
+                "place" : {
+                  "description" : "Its place along the strap: 0 at the buckle end, 1 at the other end. Default 0.",
+                  "type" : "number"
+                },
+                "size" : {
+                  "description" : "0.2 to 5, where 1 suits the width of the strap.",
+                  "type" : "number"
+                },
+                "spacing" : {
+                  "description" : "From one to the next, as a share of the strap. Default 0.05.",
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "kind"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "form" : {
+            "description" : "Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot.",
+            "enum" : [
+              "strap",
+              "lacing",
+              "corset",
+              "sole"
+            ],
+            "type" : "string"
+          },
+          "height" : {
+            "description" : "How far up the part: 0 at its lower end to 1 at its upper end.",
+            "type" : "number"
+          },
+          "holes" : {
+            "description" : "0 to 24.",
+            "type" : "integer"
+          },
+          "lean" : {
+            "description" : "Degrees that it leans to the front, -60 to 60.",
+            "type" : "number"
+          },
+          "leather" : {
+            "description" : "Such as #6b4a2f.",
+            "type" : "string"
+          },
+          "metal" : {
+            "description" : "The color of buckles and hooks.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Name of a new strap.",
+            "type" : "string"
+          },
+          "overlap" : {
+            "description" : "How far the end goes on beyond the buckle, in meters.",
+            "type" : "number"
+          },
+          "panels" : {
+            "description" : "For a corset: 4 to 32.",
+            "type" : "integer"
+          },
+          "part" : {
+            "description" : "The part of the body it goes around, or up along with span.",
+            "enum" : [
+              "neck",
+              "chest",
+              "waist",
+              "hips",
+              "left_upper_arm",
+              "right_upper_arm",
+              "left_forearm",
+              "right_forearm",
+              "left_shoulder",
+              "right_shoulder",
+              "left_foot",
+              "right_foot",
+              "left_thigh",
+              "right_thigh",
+              "left_shin",
+              "right_shin"
+            ],
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "Instead of a part: places on the surface that it runs along, in the space of the character.",
+            "items" : {
+              "description" : "x, y, z.",
+              "items" : {
+                "description" : "A coordinate.",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "description" : "True takes off the named strap, or all of them when none is named.",
+            "type" : "boolean"
+          },
+          "set" : {
+            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.",
+            "enum" : [
+              "corset",
+              "shoulders",
+              "belt",
+              "thigh",
+              "cuffs",
+              "boots"
+            ],
+            "type" : "string"
+          },
+          "span" : {
+            "description" : "0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.",
+            "type" : "number"
+          },
+          "stitched" : {
+            "description" : "A line of stitches along both edges.",
+            "type" : "boolean"
+          },
+          "strap" : {
+            "description" : "Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.",
+            "type" : "string"
+          },
+          "sweep" : {
+            "description" : "Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.",
+            "type" : "number"
+          },
+          "thickness" : {
+            "description" : "Meters. For a lacing, of the cord.",
+            "type" : "number"
+          },
+          "thread" : {
+            "description" : "The color of stitches and cords.",
+            "type" : "string"
+          },
+          "tilt" : {
+            "description" : "Degrees that it leans to the side, -60 to 60.",
+            "type" : "number"
+          },
+          "turn" : {
+            "description" : "Where it closes: degrees from the front of the body toward its left. 0 is the front.",
+            "type" : "number"
+          },
+          "width" : {
+            "description" : "Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step."
     },
     {
       "changes" : true,
@@ -6853,6 +7983,10 @@
             "description" : "For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).",
             "type" : "number"
           },
+          "lineWeight" : {
+            "description" : "0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.",
+            "type" : "number"
+          },
           "mirror" : {
             "description" : "For stroke: paint the other side too, across the object's X axis (default false).",
             "type" : "boolean"
@@ -7195,10 +8329,11 @@
             "type" : "string"
           },
           "place" : {
-            "description" : "attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.",
+            "description" : "attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep.",
             "enum" : [
               "keep",
-              "bone"
+              "bone",
+              "hand"
             ],
             "type" : "string"
           }
@@ -12632,6 +13767,10 @@
             "description" : "Bloom blend strength [0..2].",
             "type" : "number"
           },
+          "bloomSpread" : {
+            "description" : "How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern.",
+            "type" : "number"
+          },
           "bloomThreshold" : {
             "description" : "Linear HDR luminance threshold for bloom [0.1..10].",
             "type" : "number"
@@ -12650,7 +13789,8 @@
               "vintageSepia",
               "fujiVelvia",
               "moonlightTeal",
-              "goldenHour"
+              "goldenHour",
+              "storybook"
             ],
             "type" : "string"
           },

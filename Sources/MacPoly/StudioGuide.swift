@@ -42,6 +42,8 @@ struct StudioGuide: Equatable {
         var knifePoints: Int?
         /// What releasing the outline does, while a sculpt outline tool is out.
         var sculptOutline: String?
+        /// Dragging in the canvas draws locks of hair.
+        var drawsLocks = false
         /// The shape key being edited.
         var shapeKey: String?
         var hasFaceSliders = false
@@ -98,6 +100,8 @@ struct StudioGuide: Equatable {
             steps = [Step("Click \(object) where it should break the most"), Step("Cancel", key: "⎋")]
         } else if let result = now.sculptOutline {
             steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
+        } else if now.drawsLocks {
+            steps = [Step("Drag from the head to the tip of a lock. Undo takes the last one back"), Step("Done", key: "⎋")]
         } else if let names = now.boneFor {
             steps = [Step("Click the bone that should hold \(names)"), Step("Cancel", key: "⎋")]
         } else if let rig = now.rig {

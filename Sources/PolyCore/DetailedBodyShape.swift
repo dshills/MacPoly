@@ -38,14 +38,16 @@ enum DetailedBody {
     /// The measures of a figure, in meters, from the same rules as the low-poly bodies.
     struct Size: Sendable {
         var h = 1.0, head = 0.135, legs = 0.5, w = 0.95
+        /// The drawn figures have finer limbs than their width alone would give.
+        var slim = false
         var chin: Double { h * (1 - head) }
         var hip: Double { h * legs }
         var neck: Double { chin - h * 0.022 }
         var trunk: Double { neck - hip }
         var hh: Double { h * head }
         var bulk: Double { w.squareRoot() }
-        var armR: Double { h * 0.030 * bulk }
-        var legR: Double { h * 0.050 * bulk }
+        var armR: Double { h * (slim ? 0.0245 : 0.030) * bulk }
+        var legR: Double { h * (slim ? 0.0445 : 0.050) * bulk }
         var half: Double { min(h * 0.112 * w, trunk * 0.62) }
         var sx: Double { half * 0.92 }
         var sy: Double { neck - trunk * 0.135 }
@@ -57,16 +59,20 @@ enum DetailedBody {
         var wx: Double { sx + arm }
         var kx: Double { ax * 0.98 }
         var ky: Double { ay + (hip - ay) * 0.5 }
-        var palm: Double { h * 0.0215 * (1 + head) }
+        var palm: Double { h * (slim ? 0.0195 : 0.0215) * (1 + head) }
     }
 
     /// The smooth shape of a clothed person. Negative inside.
     struct Shape: Sendable {
-        let s: Size
+        let s: Size, face: FaceForm
+        /// A full hand, which the cage brings along with its own surface.
+        let hand: HandModel?
         var fingerAxis: [(V, V, V, Double)] = [] // base, middle joint, tip, radius
         var thumb: (V, V, V, Double)
-        init(_ s: Size) {
+        init(_ s: Size, face: FaceForm = .init(.init()), hand: HandModel? = nil) {
             self.s = s
+            self.face = face
+            self.hand = hand
             let p = s.palm, x = s.wx, y = s.sy
             // Index at the front, little finger at the back.
             let lengths = [1.88, 2.06, 1.94, 1.52], spread = [0.86, 0.29, -0.28, -0.83], base = [1.58, 1.66, 1.58, 1.42]
@@ -79,19 +85,21 @@ enum DetailedBody {
 
         func trunk(_ q: V) -> Double {
             let p = V(abs(q.x), q.y, q.z), h = s.h, w = s.w, b = s.bulk, t = s.trunk, hip = s.hip
-            var d = Egg(c: [0, hip + t * 0.72, -h * 0.002], r: [s.half * 0.94, t * 0.36, h * 0.066 * b]).d(p)                       // rib cage
-            d = smin(d, Egg(c: [0, hip + t * 0.34, h * 0.002], r: [h * 0.074 * w, t * 0.30, h * 0.052 * b]).d(p), h * 0.05)           // waist
-            d = smin(d, Egg(c: [0, hip + t * 0.02, 0], r: [h * 0.092 * w, h * 0.075, h * 0.060 * b]).d(p), h * 0.05)                 // pelvis
+            var d = Egg(c: [0, hip + t * 0.72, -h * 0.002], r: [s.half * (s.slim ? 0.90 : 0.94), t * (s.slim ? 0.32 : 0.36), h * 0.066 * b]).d(p)                       // rib cage
+            let slim = s.slim
+            d = smin(d, Egg(c: [0, hip + t * (slim ? 0.44 : 0.34), h * 0.002], r: [h * (slim ? 0.062 : 0.074) * w, t * 0.30, h * (slim ? 0.047 : 0.052) * b]).d(p), h * (slim ? 0.035 : 0.05))           // waist
+            // On a slim figure the hips begin at the waist and widen in one slope down to the thighs.
+            d = smin(d, slim ? Egg(c: [0, hip + h * 0.002, 0], r: [h * 0.112 * w, h * 0.100, h * 0.062 * b]).d(p) : Egg(c: [0, hip + t * 0.02, 0], r: [h * 0.092 * w, h * 0.075, h * 0.060 * b]).d(p), h * 0.05)                 // pelvis
             d = smin(d, Egg(c: [h * 0.042 * w, hip - h * 0.012, -h * 0.034 * b], r: [h * 0.047, h * 0.052, h * 0.042]).d(p), h * 0.03) // seat
-            d = smin(d, Egg(c: [s.half * 0.46, hip + t * 0.76, h * 0.042 * b], r: [s.half * 0.50, t * 0.135, h * 0.030]).d(p), h * 0.022) // chest
+            d = smin(d, Egg(c: [s.half * 0.46, hip + t * 0.76, h * 0.042 * b], r: [s.half * 0.50, t * 0.135, h * 0.030]).d(p), h * (s.slim ? 0.036 : 0.022)) // chest
             d = smin(d, Egg(c: [s.half * 0.50, hip + t * 0.76, -h * 0.040 * b], r: [s.half * 0.44, t * 0.20, h * 0.026]).d(p), h * 0.03)  // shoulder blade
-            d = smin(d, Limb(a: [s.sx * 0.05, s.neck - h * 0.004, -h * 0.014], b: [s.sx * 0.98, s.sy + s.armR * 0.32, -h * 0.004], ra: h * 0.030 * b, rb: s.armR * 0.80).d(p), h * 0.030) // trapezius
+            d = smin(d, Limb(a: [s.sx * 0.05, s.neck - h * (slim ? 0.030 : 0.004), -h * 0.014], b: [s.sx * 0.98, s.sy + s.armR * 0.32, -h * 0.004], ra: h * (slim ? 0.018 : 0.030) * b, rb: s.armR * 0.80).d(p), h * 0.030) // trapezius
             // A groove down the middle of the chest and of the back.
-            d += h * 0.0035 * exp(-pow(p.x / (h * 0.010), 2)) * (ease(hip + t * 0.25, hip + t * 0.5, p.y) * (1 - ease(hip + t * 0.85, hip + t * 0.95, p.y)))
+            d += h * (slim ? 0.0010 : 0.0035) * exp(-pow(p.x / (h * (slim ? 0.016 : 0.010)), 2)) * (ease(hip + t * 0.25, hip + t * 0.5, p.y) * (1 - ease(hip + t * 0.85, hip + t * 0.95, p.y)))
             return d
         }
         func throat(_ p: V) -> Double {
-            let r = min(s.h * 0.0285 * s.bulk, s.hh * 0.22)
+            let r = min(s.h * 0.0285 * s.bulk, s.hh * 0.22) * (face.isAnime ? 0.70 : 1)
             var d = Limb(a: [0, s.neck - s.h * 0.03, -s.h * 0.008], b: [0, s.chin + s.hh * 0.22, s.hh * -0.02], ra: r * 1.12, rb: r).d(p)
             let q = V(abs(p.x), p.y, p.z)
             d = smin(d, Limb(a: [r * 0.22, s.neck - s.h * 0.018, r * 0.75], b: [r * 0.95, s.chin + s.hh * 0.18, -r * 0.45], ra: r * 0.20, rb: r * 0.22).d(q), r * 0.35)
@@ -109,7 +117,7 @@ enum DetailedBody {
             _ = h
             return d
         }
-        func hand(_ q: V) -> Double {
+        func simpleHand(_ q: V) -> Double {
             let p = s.palm, x = s.wx, y = s.sy
             var d = Limb(a: [x - p * 0.3, y, 0], b: [x + p * 0.55, y, 0], ra: p * 0.60, rb: p * 0.72, side: [0, 1, 0], flat: 0.72).d(q)
             d = smin(d, Egg(c: [x + p * 0.95, y + p * 0.02, 0], r: [p * 0.98, p * 0.40, p * 1.06]).d(q), p * 0.25)
@@ -152,6 +160,7 @@ enum DetailedBody {
         // The face, in head units: x and z in shares of the head's height, y from the chin (0) to the crown (1).
         func head(_ q: V) -> Double {
             let u = s.hh, p = V(abs(q.x) / u, (q.y - s.chin) / u, q.z / u)
+            if face.isAnime { return face.head(p) * u * 0.9 }
             var d = Egg(c: [0, 0.625, -0.045], r: [0.325, 0.372, 0.425]).d(p)                                         // skull
             d = smin(d, Egg(c: [0, 0.37, 0.09], r: [0.272, 0.31, 0.285]).d(p), 0.12)                                  // face
             d = smin(d, Limb(a: [0.205, 0.225, 0.0], b: [0.060, 0.070, 0.268], ra: 0.048, rb: 0.052).d(p), 0.12)        // jaw
@@ -172,6 +181,8 @@ enum DetailedBody {
         /// How far the hair stands off the head, in strands that are combed back from a parting.
         func hair(_ q: V) -> Double {
             let u = s.hh, p = V(q.x / u, (q.y - s.chin) / u, q.z / u)
+            // A smooth cap that locks of hair can stand on.
+            if face.isAnime { return u * 0.012 }
             let top = ease(0.62, 0.95, p.y), front = ease(0.05, 0.36, p.z), part = p.x - 0.10
             // Strands run front to back over the top and downward at the sides and the back.
             let across = mixd(atan2(p.x, -p.z + 0.02) * 1.15, part * 5.2 + 0.7 * sin(p.z * 5), top), flow = across * 7 + 1.4 * sin(p.y * 7 + across * 2) * (1 - top) + 1.1 * sin(p.z * 6) * top
@@ -202,7 +213,7 @@ enum DetailedBody {
                 let hem = ease(s.sx + s.arm * 0.325, s.sx + s.arm * 0.330, p.x) * sleeve
                 a -= hem * h * 0.0014
                 d = smin(d, a, h * 0.018)
-                if p.x > s.wx - s.palm * 2 { d = smin(d, hand(p), r * 0.35) }
+                if hand == nil, p.x > s.wx - s.palm * 2 { d = smin(d, simpleHand(p), r * 0.35) }
             }
             if q.y < s.hip + h * 0.06 {
                 func one(_ q: V) -> Double {
@@ -216,7 +227,7 @@ enum DetailedBody {
                     if q.y < s.ay + h * 0.07 { l = smin(l, foot(q), h * 0.012) }
                     return l
                 }
-                d = smin(d, smin(one(q), one([-q.x, q.y, q.z]), h * 0.004), h * 0.012)
+                d = smin(d, smin(one(q), one([-q.x, q.y, q.z]), h * (s.slim ? 0.004 + 0.016 * ease(s.hip - h * 0.09, s.hip - h * 0.02, q.y) : 0.004)), h * (s.slim ? 0.022 : 0.012))
             }
             if q.y > s.neck - h * 0.03 { d = smin(d, head(q), s.hh * 0.035) }
             return d

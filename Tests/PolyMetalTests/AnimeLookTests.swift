@@ -1,0 +1,447 @@
+import Metal
+import PolyCore
+import PolyEvaluation
+import PolyGeometry
+@testable import PolyMetal
+import simd
+import XCTest
+
+/// Clean tones and ink lines. MACPOLY_ANIME_PICTURES keeps pictures of a small scene in that folder, and MACPOLY_ANIME_TRACE=1 also traces it.
+final class AnimeLookTests: XCTestCase {
+    private func scene(_ parts: [(MeshHandle, Transform, MaterialResource)], sun: SIMD3<Double>) -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty(name: "Anime")
+        func add(_ object: SceneObject) {
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        for (mesh, transform, material) in parts {
+            doc.meshes[mesh.meshID] = mesh
+            doc.materials[material.id] = material
+            add(SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: transform,
+                            kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id]))))
+        }
+        add(SceneObject(name: "Sun", collectionID: doc.rootCollectionID, transform: CameraMath.cameraWorldTransform(eye: sun, target: .zero),
+                        kind: .light(LightData(kind: .directional, color: [1, 0.9, 0.75], intensity: 3))))
+        return doc
+    }
+
+    private func packet(_ doc: DocumentSnapshot, from eye: SIMD3<Double>, to target: SIMD3<Double>, lens: Double, aspect: Double) -> RenderPacket {
+        let z = simd_normalize(eye - target), x = simd_normalize(simd_cross([0, 1, 0], z)), y = simd_cross(z, x)
+        let view = simd_double4x4(columns: (SIMD4(x.x, y.x, z.x, 0), SIMD4(x.y, y.y, z.y, 0), SIMD4(x.z, y.z, z.z, 0),
+                                            SIMD4(-simd_dot(x, eye), -simd_dot(y, eye), -simd_dot(z, eye), 1)))
+        let camera = CameraOverride(position: eye, viewMatrix: view, projection: .perspective(focalLengthMM: lens), near: 0.05, far: 100, aspectRatio: aspect)
+        return SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: aspect)
+    }
+
+    private func drawn(_ name: String, _ color: SIMD3<Double>, _ preset: AnimeLook.Preset, _ edit: (inout AnimeLook) -> Void = { _ in }) -> MaterialResource {
+        var material = MaterialResource(name: name, baseColorFactor: SIMD4(color, 1), roughnessFactor: 0.8), look = AnimeLook(preset)
+        edit(&look)
+        material.anime = look
+        return material
+    }
+
+    /// A ball in front of a wall: a light side, a dark side with the chosen color, and a line around it, alike in both views.
+    func testBothViewsShowTheSameTonesAndLines() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let ball = drawn("Ball", [0.5, 0.5, 0.5], .cloth) { ($0.tones, $0.rim, $0.gradient, $0.paper, $0.shadow, $0.ink) = (2, 0, 0, 0, [0.2, 0.2, 0.9], [1, 0, 0]) }
+        let wall = MaterialResource(name: "Wall", baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1, emissiveFactor: [0.4, 0.4, 0.4])
+        let shot = packet(scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, ball),
+                                 (.cube(size: [12, 12, 0.1]), Transform(translation: [0, 0, -3]), wall)], sun: [6, 1, 2]),
+                          from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+        let size = 240
+        let live = try OffscreenRenderer(device: device).renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+        let final = try MetalPathTracer(device: device).renderFrame(packet: shot, width: size, height: size,
+            settings: .init(samplesPerPixel: 16, maxBounces: 3, enableDenoiser: false)).rgba8SRGBBytes
+        func pixel(_ bytes: [UInt8], _ x: Int, _ y: Int) -> SIMD3<Int> { SIMD3((0..<3).map { Int(bytes[(y * size + x) * 4 + $0]) }) }
+        for (name, bytes) in [("live", live), ("final", final)] {
+            let light = pixel(bytes, 150, 120), dark = pixel(bytes, 80, 120)
+            print("ANIME \(name): light \(light) dark \(dark)")
+            XCTAssertGreaterThan(light.x, dark.x + 60, "\(name) has a light and a dark side")
+            XCTAssertGreaterThan(dark.z, dark.x + 60, "\(name) has the chosen shadow color")
+            let red = (0..<size).filter { let p = pixel(bytes, $0, 120); return p.x > p.y + 50 && p.x > p.z + 50 }
+            XCTAssertGreaterThanOrEqual(red.count, 2, "\(name) has a line on both sides")
+            XCTAssertLessThanOrEqual(red.count, 12, "\(name) has no lines across the ball")
+        }
+        for x in [80, 100, 140, 150] { for c in 0..<3 { XCTAssertEqual(pixel(live, x, 120)[c], pixel(final, x, 120)[c], accuracy: 6, "x \(x)") } }
+    }
+
+    /// The fourth value of a painted color moves the shadow, not the color. Contact shading and tiles leave the drawing as it is.
+    func testPaintedShadeContactShadingAndTiles() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 192
+        let look = drawn("Card", [0.5, 0.5, 0.5], .cloth) { ($0.tones, $0.rim, $0.gradient, $0.paper, $0.shadow, $0.ink) = (2, 0, 0, 0, [0.1, 0.1, 1], [1, 0, 0]) }
+        let plain = MeshHandle.cube(size: [2, 2, 0.2])
+        let corners = plain.cornerCount
+        func shot(_ shade: Float, shading: Bool = false) throws -> RenderPacket {
+            let mesh = try plain.addingColorLayer(name: "Color", colors: Array(repeating: SIMD4(1, 1, 1, shade), count: corners))
+            var doc = scene([(mesh, .identity, look), (.cube(size: [0.6, 0.6, 0.6]), Transform(translation: [0.5, 0.5, 0.3]), look)], sun: [1, 1, 6])
+            doc.environment.postProcess.ssaoEnabled = shading
+            doc.environment.postProcess.ssaoIntensity = 2
+            return packet(doc, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+        }
+        func bytes(_ packet: RenderPacket) throws -> [UInt8] {
+            try live.renderFrame(packet: packet, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+        }
+        let config = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false), at = (120 * size + 70) * 4
+        for (shade, dark) in [(Float(1), false), (0.4, true)] {
+            let shot = try shot(shade)
+            for picture in [try bytes(shot), try tracer.renderFrame(packet: shot, width: size, height: size, settings: config).rgba8SRGBBytes] {
+                XCTAssertEqual(Int(picture[at + 2]) > Int(picture[at]) + 60, dark, "Shade \(shade)")
+            }
+        }
+        let without = try bytes(shot(1)), with = try bytes(shot(1, shading: true))
+        let changed = zip(without, with).filter { abs(Int($0) - Int($1)) > 6 }.count
+        print("ANIME contact shading changes \(changed) values, by at most \(zip(without, with).map { abs(Int($0) - Int($1)) }.max() ?? 0)")
+        XCTAssertLessThan(changed, 60, "Contact shading leaves drawn surfaces alone")
+
+        let whole = try shot(1), picture = try tracer.renderFrame(packet: whole, width: size, height: size, settings: config).rgba8SRGBBytes
+        var worst = 0
+        _ = try tracer.renderTiles(packet: whole, settings: config, plan: PathTraceTilePlan(width: size, height: size, tileSize: 64)) { tile in
+            for y in 0..<tile.height { for x in 0..<tile.width { for c in 0..<3 {
+                worst = max(worst, abs(Int(tile.rgba8[(y * tile.width + x) * 4 + c]) - Int(picture[((tile.y + y) * size + tile.x + x) * 4 + c])))
+            } } }
+        }
+        print("ANIME tiles differ by \(worst)")
+        XCTAssertLessThanOrEqual(worst, 40, "Lines run on across tiles")
+    }
+
+    /// Lines follow marked edges, painted line weight takes lines away, and a narrow bar throws a shadow as clear as in the final picture
+    /// although the scene around it is large.
+    func testMarkedEdgesLineWeightAndNarrowShadows() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        func card(_ edit: (inout AnimeLook) -> Void) -> MaterialResource {
+            drawn("Card", [0.6, 0.6, 0.6], .cloth) { ($0.tones, $0.rim, $0.gradient, $0.paper, $0.foldShade, $0.shadow, $0.ink) = (2, 0, 0, 0, 0, [0.1, 0.1, 1], [1, 0, 0])
+                ($0.line, $0.innerTint) = (2, 0); edit(&$0) }
+        }
+        func red(_ mesh: MeshHandle, _ material: MaterialResource) throws -> Int {
+            let shot = packet(scene([(mesh, .identity, material)], sun: [1, 1, 6]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            let bytes = try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            return (0..<size).filter { let at = (100 * size + $0) * 4; return Int(bytes[at]) > Int(bytes[at + 1]) + 50 && Int(bytes[at]) > Int(bytes[at + 2]) + 50 }.count
+        }
+        let ball = MeshHandle.uvSphere(radius: 1, segments: 24, rings: 12)
+        let marked = try ball.setEdgeFlags(edgeIDs: ball.edges.map(\.id), setFlags: UInt32(PG_EDGE_SEAM.rawValue), clearFlags: 0).get().mesh
+        let outer = try red(ball, card { $0.folds = 0 })
+        XCTAssertGreaterThanOrEqual(outer, 2)
+        XCTAssertEqual(try red(marked, card { $0.folds = 0 }), outer, "Marks show only when a material asks for them")
+        XCTAssertEqual(try red(marked, card { ($0.folds, $0.sharpLines) = (0, true) }), outer, "A seam is no sharp edge")
+        XCTAssertGreaterThan(try red(marked, card { ($0.folds, $0.seamLines) = (0, true) }), outer + 8)
+        let gray = try red(marked, card { ($0.folds, $0.seamLines, $0.innerTint) = (0, true, 1) })
+        XCTAssertLessThanOrEqual(gray, outer + 1, "Inner lines take the color of the surface, the outer one stays ink")
+        let light = try ball.settingLineWeights(Array(repeating: 0, count: ball.cornerCount))
+        XCTAssertNil(light.renderColorLayerID, "Line weight never tints the surface")
+        XCTAssertEqual(try red(light, card { $0.folds = 0 }), 0, "Black takes the lines away")
+
+        // A bar of 3 cm in a scene 40 m wide, where one pixel of the large shadow map is wider than the bar.
+        let quiet = card { ($0.line, $0.innerLine) = (0, 0) }, far = MaterialResource(name: "Far")
+        let shot = packet(scene([(.cube(size: [2, 2, 0.1]), .identity, quiet), (.cube(size: [0.03, 1, 0.03]), Transform(translation: [0.4, 0, 0.5]), quiet),
+                                 (.cube(size: [1, 1, 1]), Transform(translation: [20, 0, -20]), far), (.cube(size: [1, 1, 1]), Transform(translation: [-20, 0, 20]), far)],
+                                sun: [3, 0, 6]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+        let near = try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+        let traced = try MetalPathTracer(device: device).renderFrame(packet: shot, width: size, height: size,
+            settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes
+        func blue(_ bytes: [UInt8]) -> Int { (0..<size).filter { let at = (120 * size + $0) * 4; return Int(bytes[at + 2]) > Int(bytes[at]) + 60 }.count }
+        print("ANIME narrow shadow: working view \(blue(near)) pixels, final \(blue(traced))")
+        XCTAssertGreaterThanOrEqual(blue(traced), 2)
+        XCTAssertEqual(blue(near), blue(traced), accuracy: 2)
+    }
+
+    /// Haze hides lines as it hides surfaces, and flecks break up a flat color, alike in both views.
+    func testHazeAndFlecks() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 240
+        func both(_ haze: Double, _ edit: (inout AnimeLook) -> Void) throws -> [[UInt8]] {
+            let ball = drawn("Ball", [0.5, 0.5, 0.5], .cloth) {
+                ($0.tones, $0.rim, $0.gradient, $0.paper, $0.foldShade, $0.folds, $0.shadowEdge, $0.line, $0.ink) = (2, 0, 0, 0, 0, 0, -1, 3, [0, 0, 0]); edit(&$0)
+            }
+            var made = scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, ball)], sun: [0, 0, 6])
+            made.environment.atmosphere = AtmosphereSettings(fogDensity: haze, fogColor: [0.5, 0.5, 0.5], fogHeightFalloff: 0, fogBaseHeight: 0,
+                                                                  fogStartDistance: 0, fogMaxOpacity: 1)
+            let shot = packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 16, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+        }
+        func row(_ bytes: [UInt8]) -> [Int] { (0..<size).map { Int(bytes[(120 * size + $0) * 4 + 1]) } }
+        for (view, bytes) in zip(["live", "final"], try both(0) { _ in }) { XCTAssertLessThan(row(bytes).min()!, 60, view) }
+        let lone = try both(0.25) { _ in }
+        for (view, bytes) in zip(["live", "final"], lone) {
+            print("ANIME haze \(view): darkest \(row(bytes)[30..<210].min()!)")
+            XCTAssertEqual(row(bytes)[0], row(lone[view == "live" ? 1 : 0])[0], accuracy: 4, "Both views put haze over an empty background")
+            XCTAssertGreaterThan(row(bytes)[30..<210].min()!, 110, "\(view): haze lies over the line too")
+        }
+        func spread(_ bytes: [UInt8]) -> Int { let middle = row(bytes)[100..<140]; return middle.max()! - middle.min()! }
+        for (view, bytes) in zip(["live", "final"], try both(0) { _ in }) { XCTAssertLessThan(spread(bytes), 6, view) }
+        for (view, bytes) in zip(["live", "final"], try both(0) { ($0.speckle, $0.speckleSize) = (1, 0.05) }) {
+            print("ANIME flecks \(view): \(spread(bytes))")
+            XCTAssertGreaterThan(spread(bytes), 25, view)
+        }
+    }
+
+    /// A box on a floor gets soft dark along its foot, and the storybook look quiets colors, alike in both views.
+    func testSoftShadeAndStorybook() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 240
+        func both(_ contact: Double, _ look: ColorGradeLook = .neutral) throws -> [[UInt8]] {
+            let part = drawn("Part", [0.7, 0.2, 0.2], .cloth) {
+                ($0.tones, $0.rim, $0.gradient, $0.paper, $0.foldShade, $0.folds, $0.line, $0.shadowEdge, $0.receivedShadow, $0.bounce) = (2, 0, 0, 0, 0, 0, 0, -1, 0, 0)
+                ($0.contact, $0.contactSize) = (contact, 0.4)
+            }
+            var made = scene([(.cube(size: [6, 0.1, 6]), .identity, part), (.cube(size: [1, 1, 1]), Transform(translation: [0, 0.55, 0]), part)], sun: [1, 6, 4])
+            made.environment.postProcess.colorLook = look
+            let shot = packet(made, from: [0, 2.5, 7], to: [0, 0.3, 0], lens: 60, aspect: 1)
+            return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+        }
+        let plain = try both(0), shaded = try both(1), dark = try both(2), quiet = try both(0, .storybook)
+        // The front edge of the floor, far away from the box.
+        let open = try XCTUnwrap((0..<size).last { Int(plain[0][($0 * size + 120) * 4]) > Int(plain[0][($0 * size + 120) * 4 + 2]) + 40 }) - 12
+        for (view, k) in [("live", 0), ("final", 1)] {
+            let drops = (0..<size).map { Int(plain[k][($0 * size + 120) * 4]) - Int(shaded[k][($0 * size + 120) * 4]) }
+            print("ANIME soft shade \(view): up to \(drops.max()!), in the foreground \(drops[open])")
+            XCTAssertGreaterThan(drops.max()!, 15, view)
+            XCTAssertLessThan(drops[open], 4, "\(view): open ground stays as it is")
+            let deeper = (0..<size).map { Int(shaded[k][($0 * size + 120) * 4]) - Int(dark[k][($0 * size + 120) * 4]) }
+            print("ANIME grooves \(view): up to \(deeper.max()!) darker, in the foreground \(deeper[open])")
+            XCTAssertGreaterThan(deeper.max()!, 15, view)
+            XCTAssertLessThan(deeper[open], 4, view)
+            let at = (open * size + 120) * 4, was = plain[k], now = quiet[k]
+            XCTAssertLessThan(Int(now[at]) - Int(now[at + 2]), Int(was[at]) - Int(was[at + 2]), "\(view): storybook is quieter")
+        }
+        let apart = zip(shaded[0], shaded[1]).filter { abs(Int($0) - Int($1)) > 12 }.count
+        print("ANIME soft shade: \(apart) of \(size * size * 4) values differ between the views")
+        XCTAssertLessThan(apart, size * size * 4 / 50)
+        let foot = (open * size + 120) * 4
+        for c in 0..<3 { XCTAssertEqual(Int(quiet[0][foot + c]), Int(quiet[1][foot + c]), accuracy: 6) }
+    }
+
+    /// A drawn card shows the color that was picked under every film curve, in both views. A realistic one keeps its curve.
+    /// AgX cannot show the strongest colors at all, so it gets a little more room.
+    func testDrawnColorsStayAsPicked() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 64
+        func shown(_ v: Double) -> Int { Int((255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055)).rounded()) }
+        for color in [SIMD3(0.89, 0.53, 0.37), SIMD3(0.75, 0.42, 0.07), SIMD3(0.45, 0.03, 0.05), SIMD3(0.9, 0.9, 0.9), SIMD3(0.97, 0.6, 0.42), SIMD3(1, 0.62, 0.45)] {
+            for curve in ToneMapperMode.allCases {
+                for preset in [AnimeLook.Preset.flat, .skin] {
+                    let card = drawn("Card", color, preset) { ($0.gradient, $0.paper, $0.rim, $0.bounce, $0.line) = (0, 0, 0, 0, 0) }
+                    var made = scene([(.cube(size: [6, 6, 0.1]), .identity, card)], sun: [0, 0, 6])
+                    for (id, object) in made.objects {
+                        if case .light(var light) = object.kind { light.color = [1, 1, 1]; made.objects[id]?.kind = .light(light) }
+                    }
+                    made.environment.postProcess.toneMapper = curve
+                    let shot = packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), at = (32 * size + 32) * 4
+                    let pictures = [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+                    for (view, bytes) in zip(["live", "final"], pictures) {
+                        for c in 0..<3 { XCTAssertEqual(Int(bytes[at + c]), shown(color[c]), accuracy: curve == .agx ? 8 : 4, "\(view), \(curve), \(preset), \(color)") }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A drawn card keeps its picked color behind clear glass too, where the film curve cannot be undone afterwards.
+    func testDrawnColorsStayBehindGlass() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let tracer = try MetalPathTracer(device: device), size = 32
+        func middle(glass: Bool, curve: ToneMapperMode) throws -> [Int] {
+            let card = drawn("Card", [0.45, 0.2, 0.1], .flat), pane = MaterialResource(name: "Pane", baseColorFactor: .one, roughnessFactor: 0.04, transmissionFactor: 1)
+            var made = scene([(.cube(size: [6, 6, 0.1]), .identity, card)] + (glass ? [(.cube(size: [6, 6, 0.05]), Transform(translation: [0, 0, 1]), pane)] : []), sun: [0, 0, 6])
+            made.environment.postProcess.toneMapper = curve
+            let bytes = try tracer.renderFrame(packet: packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), width: size, height: size,
+                                               settings: .init(samplesPerPixel: 128, maxBounces: 8, enableDenoiser: false)).rgba8SRGBBytes
+            // The mean of the middle, because reflections on the glass are chosen by chance.
+            return (0..<3).map { c in (12..<20).flatMap { y in (12..<20).map { Int(bytes[(y * size + $0) * 4 + c]) } }.reduce(0, +) / 64 }
+        }
+        for curve in ToneMapperMode.allCases {
+            let plain = try middle(glass: false, curve: curve), seen = try middle(glass: true, curve: curve)
+            print("ANIME behind glass, \(curve): \(plain) \(seen)")
+            for c in 0..<3 { XCTAssertEqual(seen[c], plain[c], accuracy: 16, "\(curve)") }
+        }
+    }
+
+    /// A drawn ball keeps its outline behind a pane of glass and in a mirror.
+    func testLinesBehindGlassAndInMirrors() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let tracer = try MetalPathTracer(device: device), size = 160
+        let ball = (MeshHandle.uvSphere(radius: 0.8, segments: 96, rings: 48), Transform.identity, drawn("Ball", [0.9, 0.75, 0.3], .cloth) { ($0.line, $0.tones) = (3, 1) })
+        let wall = (MeshHandle.cube(size: [8, 8, 0.1]), Transform(translation: [0, 0, -1.5]), drawn("Wall", [0.7, 0.8, 0.9], .flat))
+        /// The darkest place on the way across the edge of the ball.
+        func darkest(_ parts: [(MeshHandle, Transform, MaterialResource)], from eye: SIMD3<Double>, to target: SIMD3<Double>, _ name: String) throws -> Int {
+            let made = scene(parts, sun: [0, 2, 6])
+            let picture = try tracer.renderFrame(packet: packet(made, from: eye, to: target, lens: 70, aspect: 1), width: size, height: size,
+                                                 settings: .init(samplesPerPixel: 48, maxBounces: 8, enableDenoiser: false))
+            if let folder = ProcessInfo.processInfo.environment["MACPOLY_ANIME_PICTURES"] { try picture.pngData.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")) }
+            let bytes = picture.rgba8SRGBBytes
+            return (0..<size / 2).map { x in Int(bytes[(size / 2 * size + x) * 4]) }.min()!
+        }
+        let pane = MaterialResource(name: "Pane", baseColorFactor: .one, roughnessFactor: 0.04, transmissionFactor: 1)
+        let mirror = MaterialResource(name: "Mirror", baseColorFactor: .one, metallicFactor: 1, roughnessFactor: 0.01)
+        let direct = try darkest([ball, wall], from: [0, 0, 7], to: .zero, "line-direct")
+        let behind = try darkest([ball, wall, (.cube(size: [6, 6, 0.05]), Transform(translation: [0, 0, 1.6]), pane)], from: [0, 0, 7], to: .zero, "line-glass")
+        // The camera looks away from the ball, into a mirror that shows it.
+        let mirrored = try darkest([ball, wall, (.cube(size: [9, 9, 0.1]), Transform(translation: [0, 0, 6]), mirror)], from: [0, 0, 2.5], to: [0, 0, 6], "line-mirror")
+        print("ANIME line: direct \(direct), behind glass \(behind), in a mirror \(mirrored)")
+        XCTAssertLessThan(direct, 110)
+        XCTAssertLessThan(behind, 130)
+        // No mirror of the tracer is perfectly sharp, so a thin line six meters away gets softer. Without lines this is above 200.
+        XCTAssertLessThan(mirrored, 175)
+    }
+
+    /// A thin plate on a wall has a line of the same strength through a short lens and through a long one from farther away.
+    func testLinesAreTheSameThroughEveryLens() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        let part = drawn("Part", [0.8, 0.8, 0.8], .cloth) {
+            ($0.tones, $0.paper, $0.folds, $0.foldShade, $0.contact, $0.line, $0.innerLine) = (1, 0, 0, 0, 0, 3, 1)
+        }
+        let made = scene([(.cube(size: [6, 6, 0.1]), .identity, part), (.cube(size: [1, 1, 0.008]), Transform(translation: [0, 0, 0.054]), part)], sun: [0, 2, 6])
+        /// How much ink lies on the way across the plate.
+        func ink(_ away: Double, _ lens: Double) throws -> Int {
+            let shot = packet(made, from: [0, 0, away], to: .zero, lens: lens, aspect: 1)
+            let bytes = try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            let row = (0..<size).map { Int(bytes[(size / 2 * size + $0) * 4]) }
+            return row.map { row[5] - $0 }.reduce(0) { $0 + max($1, 0) }
+        }
+        let short = try ink(3, 52), long = try ink(9, 156)
+        print("ANIME lens: ink \(short) with the short lens, \(long) with the long one")
+        XCTAssertGreaterThan(short, 100)
+        XCTAssertEqual(Double(long), Double(short), accuracy: Double(short) * 0.15)
+    }
+
+    /// Dark gaps belong into narrow grooves. A hollow that is wide compared with the reach of the shade gets no darker.
+    func testDarkGapsAreNarrow() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        /// How much darker the middle between two bars gets when the shade goes from 1 to 2.
+        func darker(_ gap: Double) throws -> Int {
+            func red(_ contact: Double) throws -> Int {
+                let part = drawn("Part", [0.8, 0.5, 0.2], .hair) {
+                    ($0.tones, $0.shine, $0.paper, $0.folds, $0.line, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce) = (2, .none, 0, 0, 0, 0, 0, 0, 0)
+                    ($0.shadowEdge, $0.contact, $0.contactSize) = (-1, contact, 0.5)
+                }
+                let side = 1 + gap / 2
+                let made = scene([(.cube(size: [6, 6, 0.1]), .identity, part), (.cube(size: [2, 6, 0.5]), Transform(translation: [-side, 0, 0.25]), part),
+                                  (.cube(size: [2, 6, 0.5]), Transform(translation: [side, 0, 0.25]), part)], sun: [0, 1, 6])
+                let bytes = try live.renderFrame(packet: packet(made, from: [0, 0, 9], to: .zero, lens: 90, aspect: 1), settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+                return Int(bytes[(size / 2 * size + size / 2) * 4])
+            }
+            return try red(1) - red(2)
+        }
+        let narrow = try darker(0.16), wide = try darker(0.9)
+        print("ANIME gaps: \(narrow) darker in a narrow groove, \(wide) in a wide one")
+        XCTAssertGreaterThan(narrow, 20)
+        XCTAssertLessThan(wide, 6)
+    }
+
+    /// Broad folds get their shadows. Ripples much finer than the fold size, as in a frill, get none instead of grainy spots.
+    func testFoldShadowsLeaveFrillsAlone() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 480
+        /// The share of a rippled cloth that fold shadows make darker.
+        func share(_ ripple: Double) throws -> Double {
+            let flat = MeshHandle.plane(width: 2, depth: 2, segX: 800, segZ: 1)
+            let mesh = try XCTUnwrap(flat.deformed(to: flat.vertices.map { SIMD3($0.position.x, 0.1 * ripple * sin($0.position.x * 2 * .pi / ripple), $0.position.z) }))
+            func bytes(_ shade: Double) throws -> [UInt8] {
+                let part = drawn("Cloth", [0.7, 0.6, 0.5], .cloth) {
+                    ($0.tones, $0.paper, $0.folds, $0.line, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce, $0.contact) = (2, 0, 0, 0, 0, 0, 0, 0, 0)
+                    ($0.shadowEdge, $0.foldShade, $0.foldSize) = (-1, shade, 0.3)
+                }
+                let shot = packet(scene([(mesh, .identity, part)], sun: [0, 6, 1]), from: [0, 6, 0.6], to: .zero, lens: 110, aspect: 1)
+                return try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            }
+            let plain = try bytes(0), shaded = try bytes(1), row = (size / 5..<size * 4 / 5).map { (size / 2 * size + $0) * 4 }
+            return Double(row.filter { Int(plain[$0]) - Int(shaded[$0]) > 12 }.count) / Double(row.count)
+        }
+        let broad = try share(0.6), frill = try share(0.05)
+        print("ANIME folds: \(broad) of a broad fold is darker, \(frill) of a frill")
+        XCTAssertGreaterThan(broad, 0.1)
+        XCTAssertLessThan(frill, 0.03)
+    }
+
+    /// The edges of a box wear off in both views, its faces and a round ball do not.
+    func testWornEdges() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 240
+        func both(_ mesh: MeshHandle, _ wear: Double) throws -> [[UInt8]] {
+            let part = drawn("Part", [0.3, 0.16, 0.1], .wood) {
+                ($0.tones, $0.paper, $0.folds, $0.line, $0.foldShade, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce, $0.contact) = (2, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                ($0.shadowEdge, $0.wear, $0.wearSize) = (-1, wear, 0.12)
+            }
+            let shot = packet(scene([(mesh, .identity, part)], sun: [2, 6, 4]), from: [3, 3, 5], to: .zero, lens: 90, aspect: 1)
+            return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+        }
+        let box = MeshHandle.cube(size: [1, 1, 1]), ball = MeshHandle.uvSphere(radius: 0.6, segments: 96, rings: 48)
+        let newBox = try both(box, 0), oldBox = try both(box, 1), newBall = try both(ball, 0), oldBall = try both(ball, 1)
+        for (view, k) in [("live", 0), ("final", 1)] {
+            func lighter(_ a: [UInt8], _ b: [UInt8]) -> Int { stride(from: 0, to: a.count, by: 4).filter { Int(b[$0]) > Int(a[$0]) + 20 }.count }
+            let edges = lighter(newBox[k], oldBox[k]), round = lighter(newBall[k], oldBall[k])
+            print("ANIME wear \(view): \(edges) of \(size * size) places are lighter on the box, \(round) on the ball")
+            XCTAssertGreaterThan(edges, size * size / 50, view)
+            XCTAssertLessThan(edges, size * size / 10, "\(view): the faces keep their color")
+            XCTAssertLessThan(round, edges / 5, "\(view): a ball has no edges")
+        }
+        let apart = zip(oldBox[0], oldBox[1]).filter { abs(Int($0) - Int($1)) > 20 }.count
+        print("ANIME wear: \(apart) of \(size * size * 4) values differ between the views")
+        XCTAssertLessThan(apart, size * size * 4 / 50)
+    }
+
+    /// Glow makes a pane brighter than its paint, in both views alike.
+    func testGlow() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        func light(_ glow: Double) throws -> [Int] {
+            let made = scene([(.cube(size: [6, 6, 0.1]), .identity, drawn("Pane", [0.4, 0.2, 0.08], .flat) { $0.glow = glow })], sun: [0, 0, 6])
+            let shot = packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), at = (16 * 32 + 16) * 4
+            return [Int(try OffscreenRenderer(device: device).renderFrame(packet: shot, settings: RenderSettings(width: 32, height: 32)).rgba8SRGBBytes[at]),
+                    Int(try MetalPathTracer(device: device).renderFrame(packet: shot, width: 32, height: 32, settings: .init(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes[at])]
+        }
+        let plain = try light(0), glowing = try light(1)
+        XCTAssertEqual(plain[0], plain[1], accuracy: 3)
+        XCTAssertEqual(glowing[0], glowing[1], accuracy: 3)
+        XCTAssertGreaterThan(glowing[0], plain[0] + 40)
+    }
+
+    /// A wide glow reaches as far in a small picture as in a large one, and a spread of 0 stays narrow.
+    func testGlowReach() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device)
+        func halo(_ spread: Double, _ size: Int) throws -> Int {
+            var made = scene([(.cube(size: [1, 1, 0.1]), .identity, drawn("Pane", [0.9, 0.5, 0.2], .flat) { $0.glow = 3 })], sun: [0, 0, 6])
+            made.environment.backgroundColor = SIMD3(0.01, 0.01, 0.01)
+            made.environment.postProcess = PostProcessSettings(bloomEnabled: true, bloomIntensity: 1, bloomSpread: spread)
+            let bytes = try live.renderFrame(packet: packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1), settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            return Int(bytes[(size / 2 * size + size * 22 / 100) * 4])
+        }
+        let narrow = try halo(0, 512), small = try halo(0.2, 256), large = try halo(0.2, 1024)
+        print("ANIME halo: narrow \(narrow), small \(small), large \(large)")
+        XCTAssertGreaterThan(large, narrow + 15)
+        XCTAssertEqual(small, large, accuracy: 8)
+    }
+
+    /// A tiny face with a nose: calm shading leaves no shadow beside the nose.
+    func testPictures() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let folder = environment["MACPOLY_ANIME_PICTURES"].map(URL.init(fileURLWithPath:)) else { throw XCTSkip("Only draws pictures") }
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let ball = MeshHandle.uvSphere(radius: 0.5, segments: 128, rings: 64), box = MeshHandle.cube(size: [1, 1, 1])
+        func at(_ x: Double, _ y: Double, _ z: Double, _ s: SIMD3<Double> = .one) -> Transform { Transform(translation: [x, y, z], scale: s) }
+        let skin = drawn("Face", [0.82, 0.50, 0.36], .face), hair = drawn("Hair", [0.80, 0.48, 0.13], .hair)
+        let cloth = drawn("Cloth", [0.10, 0.26, 0.55], .cloth), white = drawn("White", [0.85, 0.80, 0.72], .cloth)
+        let brass = drawn("Brass", [0.72, 0.42, 0.12], .metal), leather = drawn("Leather", [0.24, 0.10, 0.05], .leather)
+        let ground = drawn("Ground", [0.42, 0.34, 0.20], .scenery)
+        let doc = scene([(ball, at(0, 1.55, 0, [0.9, 1, 0.9]), skin), (ball, at(0, 1.5, 0.45, [0.1, 0.16, 0.14]), skin),
+                         (ball, at(0, 1.72, -0.10, [1.12, 1.0, 1.05]), hair), (ball, at(0.62, 1.2, -0.05, [0.3, 0.9, 0.3]), hair),
+                         (ball, at(0, 0.45, 0, [0.85, 1.3, 0.7]), cloth), (ball, at(0, 0.35, 0.18, [0.6, 1.0, 0.5]), white),
+                         (box, at(0, 0.45, 0, [0.9, 0.1, 0.75]), leather), (box, at(1.35, 0.55, 0.1, [0.8, 0.5, 0.5]), brass),
+                         (box, at(1.35, 0.55, 0.1, [0.3, 0.56, 0.56]), leather), (ball, at(-1.25, 0.32, 0.3, [0.64, 0.64, 0.64]), brass),
+                         (ball, at(-1.7, 0.4, -0.5, [0.8, 0.8, 0.8]), leather), (box, at(0, -0.25, 0, [9, 0.1, 9]), ground)], sun: [-3, 4, 2.5])
+        let shot = packet(doc, from: [0.3, 1.3, 6.5], to: [0, 0.85, 0], lens: 62, aspect: 1.6)
+        try OffscreenRenderer(device: device).renderFrame(packet: shot, settings: RenderSettings(width: 1440, height: 900, samplesPerPixel: 4))
+            .pngData.write(to: folder.appendingPathComponent("shapes-live.png"))
+        guard environment["MACPOLY_ANIME_TRACE"] == "1" else { return }
+        try MetalPathTracer(device: device).renderFrame(packet: shot, width: 480, height: 300, settings: .init(samplesPerPixel: 64, maxBounces: 4, enableDenoiser: true))
+            .pngData.write(to: folder.appendingPathComponent("shapes-final.png"))
+    }
+}

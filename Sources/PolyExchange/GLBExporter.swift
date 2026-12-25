@@ -161,16 +161,10 @@ public enum GLBExporter {
         }
     }
 
-    /// Selected objects with their subtrees, or the whole scene.
+    /// Selected objects with their subtrees and what their bones hold, or the whole scene.
     private static func scope(_ snapshot: DocumentSnapshot, _ options: GLBExportOptions) -> Set<ObjectID> {
         guard let selected = options.selectedObjectIDs else { return Set(orderedObjectIDs(in: snapshot)) }
-        var expanded = Set<ObjectID>()
-        for oid in selected where snapshot.objects[oid] != nil {
-            expanded.insert(oid)
-            guard options.expandObjectSelection else { continue }
-            expanded.formUnion(snapshot.descendantObjectIDs(of: oid))
-        }
-        return expanded
+        return snapshot.exportScope(selected, expands: options.expandObjectSelection)
     }
 
     private static func prepareExportPlan(
@@ -814,6 +808,12 @@ public enum GLBExporter {
         if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
             informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
         }
+        let drawn = checkedMaterialIDs.filter { source.materials[$0]?.anime != nil }
+        if !drawn.isEmpty {
+            losses.append(ExchangeLossItem(code: .materials,
+                message: "The anime look stays in MacPoly. The file has the plain material, so set up clean tones and ink lines in the game engine.",
+                affectedEntities: drawn.compactMap { source.materials[$0]?.name }.sorted()))
+        }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
@@ -1002,7 +1002,7 @@ public enum GLBExporter {
                     }
                 } catch {
                     errors.append(DiagnosticItem(code: "GLB_MOTION_BAKE_FAILED", severity: .error,
-                        message: "Cannot bake '\(clip.name)': \(error.localizedDescription)", targetEntity: clip.id.uuidString))
+                        message: snapshot.heldElsewhereAdvice(scopeIDs) ?? "Cannot bake '\(clip.name)': \(error.localizedDescription)", targetEntity: clip.id.uuidString))
                 }
 
                 var shapeKeyTracksByObject: [ObjectID: [ShapeKeyID: AnimationTrack]] = [:]

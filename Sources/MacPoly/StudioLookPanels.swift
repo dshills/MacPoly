@@ -198,6 +198,7 @@ struct EffectsPanel: View {
                         toggle("Glow around bright areas", post.bloomEnabled) { value in edit { $0.bloomEnabled = value } }
                         if post.bloomEnabled {
                             slider("Strength", post.bloomIntensity, 0...1.5) { value in edit { $0.bloomIntensity = value } }
+                            slider("Reach", post.bloomSpread, 0...0.3) { value in edit { $0.bloomSpread = value } }
                             slider("Starts at", post.bloomThreshold, 0.2...4) { value in edit { $0.bloomThreshold = value } }
                         }
                         slider("Lens streaks", post.anamorphicGlare, 0...1) { value in edit { $0.anamorphicGlare = value } }
@@ -645,11 +646,10 @@ struct SavedViewsPopover: View {
                     perform { try views.delete(view.id) }
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").accessibilityLabel("Actions for \(view.name)")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .accessibilityLabel("Actions for \(view.name)")
         }
         .padding(.horizontal, 8)
         .frame(height: 32)

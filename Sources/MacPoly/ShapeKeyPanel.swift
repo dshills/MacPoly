@@ -247,9 +247,9 @@ struct ShapeKeyPanel: View {
             HStack(spacing: 8) {
                 Text(key.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
-                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle") }
+                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(key.name)") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("More for \(key.name)").accessibilityLabel("More for \(key.name)")
+                    .help("More for \(key.name)")
             }
             HStack(spacing: 8) {
                 if tool.shapedKey(editor)?.id == key.id {
@@ -367,8 +367,12 @@ struct ShapeKeyPanel: View {
                 .toggleStyle(.switch).controlSize(.mini)
                 .help("Close the eyes for a moment about every four seconds. Your own blinks and poses still work")
                 .accessibilityIdentifier("macpoly.inspector.shapeKeys.blinks")
-                if data?.blinking != nil, let clip = editor.activeClip, clip.blinkLength < Blinking.shortestClip {
-                    StudioHint("“\(clip.name)” is shorter than two seconds, so the eyes stay open in it.")
+                if data?.blinking != nil {
+                    if let clip = editor.activeClip {
+                        if clip.blinkLength < Blinking.shortestClip { StudioHint("“\(clip.name)” is shorter than two seconds, so the eyes stay open in it.") }
+                    } else if !editor.isPlaying {
+                        StudioHint("Press Space over the canvas to see it.")
+                    }
                 }
             }
         }

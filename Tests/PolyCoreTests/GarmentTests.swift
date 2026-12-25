@@ -143,4 +143,49 @@ final class GarmentTests: XCTestCase {
             }
         }
     }
+
+    /// A finger that bends takes its glove along. When the glove stays behind instead, the finger comes through, and the check says so.
+    func testAFingerThatLeavesItsGloveIsFound() throws {
+        for side in ["L", "R"] {
+            var (scene, id, made) = try dressed(CharacterBody(.hero, detail: .medium), [Garment(.gloves)])
+            let rig = try XCTUnwrap(scene.skeletons.values.first), rest = rig.restWorldMatrices(), names = rig.joints.map(\.name)
+            let first = try XCTUnwrap(rig.joints.first { $0.name == "Index 1.\(side)" }), hand = try XCTUnwrap(names.firstIndex(of: "Hand.\(side)"))
+            let m = try XCTUnwrap(rest[first.id]), p = SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            let chain = Set((1...3).compactMap { names.firstIndex(of: "Index \($0).\(side)") })
+            func bent(_ degrees: Double) -> [simd_double4x4] {
+                let r = simd_double3x3(simd_quatd(angle: degrees * .pi / 180, axis: simd_normalize(SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z))))
+                let move = simd_double4x4(columns: (SIMD4(r[0], 0), SIMD4(r[1], 0), SIMD4(r[2], 0), SIMD4(p - r * p, 1)))
+                return rig.joints.indices.map { chain.contains($0) ? move : matrix_identity_double4x4 }
+            }
+            let whole = try XCTUnwrap(OutfitProbe(id, in: scene))
+            for degrees in [-20.0, 20, 40, -40] { XCTAssertEqual(whole.holes(bent(degrees)).count, 0, "\(side) \(degrees)") }
+
+            // The same glove, but its index finger is stiff.
+            let glove = try XCTUnwrap(made.first).id
+            var object = try XCTUnwrap(scene.objects[glove]), data = try XCTUnwrap(object.kind.meshData), skin = try XCTUnwrap(data.skinBinding)
+            for (vertex, pull) in skin.vertexWeights where (0..<4).contains(where: { pull.weights[$0] > 0 && chain.contains(Int(pull.jointIndices[$0])) }) {
+                skin.vertexWeights[vertex] = VertexSkinInfluence(jointIndices: [UInt16(hand), 0, 0, 0], weights: [1, 0, 0, 0])
+            }
+            data.skinBinding = skin
+            object.kind = .mesh(data)
+            scene.objects[glove] = object
+            let stiff = try XCTUnwrap(OutfitProbe(id, in: scene))
+            XCTAssertEqual(stiff.holes(bent(0)).count, 0)
+            for degrees in [20.0, 40, -20, -40] { XCTAssertGreaterThan(stiff.holes(bent(degrees)).count, 0, "\(side) \(degrees)") }
+        }
+    }
+
+    /// Small, large, close and wide: a glove can always be made, and nothing comes through it at rest.
+    func testGlovesFitEveryHandSize() throws {
+        for size in [0.6, 0.8, 0.95, 1.08, 1.3, 1.6] {
+            for looseness in [0.0, 0.5, 0.75, 1] {
+                var look = HandModel.Look.ordinary
+                look.size = size
+                let (scene, id, made) = try dressed(CharacterBody(.realistic, detail: .medium, hand: look), [Garment(.gloves, looseness: looseness, length: 1.2, sleeves: 0)])
+                XCTAssertEqual(made.count, 1, "\(size) \(looseness)")
+                let count = try XCTUnwrap(scene.skeletons.values.first).joints.count
+                XCTAssertEqual(try XCTUnwrap(OutfitProbe(id, in: scene)).holes([simd_double4x4](repeating: matrix_identity_double4x4, count: count)).count, 0, "\(size) \(looseness)")
+            }
+        }
+    }
 }

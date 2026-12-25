@@ -110,9 +110,20 @@ public enum AutomationRegistry {
         let expressions: Bool?
         let blinks: Bool?
         let detail: String?
+        let faceStyle, preset: String?
+        let reset: Bool?
+        let hands, pose, toward: String?
+        let wrist: Bool?
+        let handSize, fingerLength, fingerThickness, knuckles, nailLength, amount, spread, thumb: Double?
+        let nails: [Double]?
+        let gripID: ObjectID?
         let moves: [String]?
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?
+        let layers: [HairLayerEdit]?
+        let picture: HairTrace?
+        let swing, stiffness: Double?
+        let ribbonColor: [Double]?
         let seed: Int?
         let outfit: String?
         let strapSet: String?

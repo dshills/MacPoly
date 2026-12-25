@@ -86,11 +86,12 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `objects.set` | `ids`, [`visible`, `renderVisible`, `locked`], and [`part`: `place`, `light` or `camera`, with `settings`]. Gives back the `ids` that changed and those `skipped`. |
 | `objects.material` | `ids`, [`slot`], and `materialID` to assign or `settings` to change the materials they have |
 | `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
+| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`, `layers`, `swing`, `stiffness`] |
 | `rig.getWeights` | `id`. Gives back `skeletonID`, `bones`, `joints` and `weights`: four bone numbers and four shares for each point. |
 | `rig.setWeights` | `id`, `skeletonID`, `bones`, `joints` (u32), `weights` (f32), [`indices`: only these points, counted from 0] |
-| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`] |
 | `character.blink` | `id`, [`enabled`]. Lets a face blink by itself, or stops it. |
 | `character.dress` | `skeletonID`, [`outfit` (`everyday`, `explorer`, `rider`, `winter`), `pieces`, `takeOff`, `looseness`, `length`, `sleeves`, `color`, `trim`, `triangles`, `replace`] |
+| `character.ruffle` | `id`, `skeletonID`, [`place` (`waist`, `neck`, `sleeves`, `wrists`), `settings`: `layers`, `length`, `fullness`, `depth`, `evenness`, `flare`, `rise`, `opening`, `slit`, `facing`, `spread`, `points`, `top`, `start`, `lift`, `swirl`, `print`, `edge`, `stitches`, `color`, `trim`, `seed`, `triangles`] |
 | `scene.arrange` | [`ids`, `collectionIDs`], `place` (`inside`, `before`, `after`), and `toObjectID` or `toCollectionID` |
 | `modifier.remove`, `modifier.apply` | `id`, `modifierID`. Apply also bakes every modifier above it. |
 | `volume.add` | `id`, `name`, `kind` (`smoke`, `fire`, `fog`), [`translation`, `settings`] |

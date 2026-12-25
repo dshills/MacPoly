@@ -293,8 +293,8 @@ extension MeshHandle {
     }
 
     /// What the mesh check says about faces that a too large value folded over or flattened.
-    private static let foldedFaces = ["Self-crossing face outline", "Face contains zero-area triangle", "Face area below tolerance",
-                                      "Face has zero area or degenerate normal"]
+    private static let foldedFaces = ["The outline of a face crosses itself", "Three neighboring corners of a face lie on one line", "A face is almost without area",
+                                      "A face has no area"]
 
     /// `pivot` is in world space. An empty selection means the whole mesh.
     func apply(_ tool: MeshTool, _ values: MeshToolValues, domain: ComponentDomain, ids: [UInt64],
@@ -373,7 +373,7 @@ extension MeshHandle {
     private func moved(_ tool: MeshTool, _ value: (String) -> Double, vertices chosen: Set<UInt64>,
                        world: simd_double4x4, pivot: SIMD3<Double>) throws -> MeshEditResult {
         let inverse = world.inverse
-        guard inverse.isFinite, pivot.isFinite else { throw PolyCoreError.invalidOperation("Cannot edit a singular transform.") }
+        guard inverse.isFinite, pivot.isFinite else { throw PolyCoreError.invalidOperation("This object has a size of 0. Give it a size above 0 first.") }
         let along = Int(value("axis")), across = Int(value("across")), amount = tan(value("angle") * .pi / 180)
         guard tool == .pushPull || along != across else { throw PolyCoreError.invalidOperation("Choose two different axes for the shear.") }
         let distance = value("distance")

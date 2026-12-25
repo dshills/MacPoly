@@ -129,7 +129,7 @@ public struct DocumentChangeSet: Sendable {
             }
             if a?.transform != b?.transform { record(.object, id.rawValue, .transform, .transforms) }
             if a?.constraints != b?.constraints { record(.object, id.rawValue, .constraints, .transforms) }
-            if a?.hair != b?.hair || a?.garment != b?.garment || a?.strap != b?.strap { record(.object, id.rawValue, .metadata, .metadata) }
+            if a?.hair != b?.hair || a?.garment != b?.garment || a?.strap != b?.strap || a?.figure != b?.figure || a?.ruffle != b?.ruffle { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.gameAsset != b?.gameAsset { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.physics != b?.physics { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.particles != b?.particles || a?.forceField != b?.forceField { record(.object, id.rawValue, .metadata, .metadata) }

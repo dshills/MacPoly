@@ -88,6 +88,204 @@ inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, floa
     return image.sample(state, uv, slice, level(0.0f));
 }
 
+// MARK: Anime look
+// Clean tones in place of soft light. This part is the same, word for word, in the shaders of the working view and of final
+// pictures. The record sits in the tile table and pointColor.z holds its index plus one, so other materials never come here.
+struct AnimeLook {
+    uint tones, shine;   // shine: 0 none, 1 spot, 2 band, 3 metal
+    bool borders;
+    uint material;       // tells equal materials on different objects from other ones
+    float3 shadow, accent;
+    float frame;         // how firmly lines hold where something lies on this surface or hangs over it
+    float glow;          // light beyond the painted color
+    float innerTint;     // how far inner lines take the color of their surface
+    float speckle, speckleSize, lamps, bounce, contact, contactSize, wear, wearSize;
+    float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
+    float3 ink, center, extent;
+};
+
+inline AnimeLook animeLook(uint index, device const uint2* tiles) {
+    device const uint2* r = tiles + (index - 1u);
+    AnimeLook a;
+    a.tones = r[0].x & 0xFu;
+    a.shine = (r[0].x >> 4u) & 0xFu;
+    a.borders = (r[0].x & 0x100u) != 0u;
+    a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
+    a.frame = float((r[0].x >> 9u) & 0x7Fu) / 127.0f;
+    a.glow = float(r[0].x >> 24u) * (4.0f / 255.0f);
+    a.material = r[0].y;
+    a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
+    a.accent = float3(as_type<float>(r[2].y), as_type<float>(r[3].x), as_type<float>(r[3].y));
+    a.shadowEdge = as_type<float>(r[4].x);
+    a.accentEdge = as_type<float>(r[4].y);
+    a.softness = as_type<float>(r[5].x);
+    a.received = as_type<float>(r[5].y);
+    a.shineStrength = as_type<float>(r[6].x);
+    a.shineSize = as_type<float>(r[6].y);
+    a.rim = as_type<float>(r[7].x);
+    a.rimWidth = as_type<float>(r[7].y);
+    a.calm = as_type<float>(r[8].x);
+    a.paper = as_type<float>(r[8].y);
+    a.line = as_type<float>(r[9].x);
+    a.inner = as_type<float>(r[9].y);
+    a.folds = as_type<float>(r[10].x);
+    a.ink = float3(as_type<float>(r[10].y), as_type<float>(r[11].x), as_type<float>(r[11].y));
+    a.center = float3(as_type<float>(r[12].x), as_type<float>(r[12].y), as_type<float>(r[13].x));
+    a.extent = max(float3(as_type<float>(r[13].y), as_type<float>(r[14].x), as_type<float>(r[14].y)), 1e-6f);
+    a.fade = as_type<float>(r[15].x);
+    a.gradient = as_type<float>(r[15].y);
+    a.foldShade = as_type<float>(r[16].x);
+    a.foldSize = as_type<float>(r[16].y);
+    a.speckle = as_type<float>(r[17].x);
+    a.speckleSize = max(as_type<float>(r[17].y), 1e-5f);
+    a.lamps = as_type<float>(r[18].x);
+    a.bounce = as_type<float>(r[18].y);
+    a.contact = as_type<float>(r[19].x);
+    a.contactSize = as_type<float>(r[19].y);
+    a.wear = as_type<float>(r[20].x);
+    a.wearSize = max(as_type<float>(r[20].y), 1e-5f);
+    return a;
+}
+
+inline float3 animeUnit(float3 v, float3 other) {
+    float square = dot(v, v);
+    return square > 1e-16f ? v / sqrt(square) : other;
+}
+
+inline float animeStep(float edge, float width, float x) { return smoothstep(edge - width, edge + width, x); }
+
+inline float animeHash(int3 p) {
+    uint3 v = uint3(p) * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    return float(v.x) / 4294967295.0f;
+}
+
+inline float animeNoise(float3 at) {   // -1 to 1
+    float3 cell = floor(at), f = at - cell;
+    f = f * f * (3.0f - 2.0f * f);
+    int3 c = int3(cell);
+    float a = mix(mix(animeHash(c), animeHash(c + int3(1, 0, 0)), f.x), mix(animeHash(c + int3(0, 1, 0)), animeHash(c + int3(1, 1, 0)), f.x), f.y);
+    float b = mix(mix(animeHash(c + int3(0, 0, 1)), animeHash(c + int3(1, 0, 1)), f.x), mix(animeHash(c + int3(0, 1, 1)), animeHash(c + 1), f.x), f.y);
+    return mix(a, b, f.z) * 2.0f - 1.0f;
+}
+
+// One light draws the shadow shape: the first sun with shadows, or else the strongest light. It is the same for the whole picture,
+// so no seam runs through a surface where two lights are equally strong.
+template <typename Lights>
+inline int animeKey(Lights lights, uint count) {
+    int best = -1;
+    float most = 0.0f;
+    for (uint i = 0u; i < count; ++i) {
+        float power = lights[i].colorAndIntensity.w * max(lights[i].colorAndIntensity.x, max(lights[i].colorAndIntensity.y, lights[i].colorAndIntensity.z));
+        if (power <= 0.0f) continue;
+        bool sun = lights[i].positionAndKind.w < 0.5f;
+        if (sun && lights[i].spotParams.z > 0.5f) return int(i);
+        if (sun) power += 1e6f;
+        if (power > most) { most = power; best = int(i); }
+    }
+    return best;
+}
+
+template <typename Lights>
+inline float3 animeToLight(Lights lights, int key, float3 at, float3 V) {
+    if (key < 0) return normalize(V + float3(0.35f, 0.8f, 0.0f));
+    if (lights[key].positionAndKind.w < 0.5f) return animeUnit(-lights[key].directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
+    return animeUnit(lights[key].positionAndKind.xyz - at, float3(0.0f, 1.0f, 0.0f));
+}
+
+// A calm part takes its light as if it were a smooth egg. `local` is in the object's own space.
+inline float3 animeNormal(AnimeLook a, float3 N, float3 local, float3x3 normals) {
+    if (a.calm <= 0.0f) return N;
+    float3 egg = animeUnit(normals * ((local - a.center) / (a.extent * a.extent)), N);
+    return animeUnit(mix(N, egg, a.calm), N);
+}
+
+// Shadows from closer than this are left out on a calm part, so that a nose throws none and a fringe still does.
+inline float animeReach(AnimeLook a, float3 scale) { return a.calm * 0.16f * min(a.extent.x * scale.x, a.extent.z * scale.z); }
+
+// Flecks as in stone, bark and rough plaster: some darker, some lighter, in patches. They melt away once they are smaller than a pixel.
+inline float3 animeSpeckle(AnimeLook a, float3 base, float3 grain, float seen) {
+    if (a.speckle <= 0.0f) return base;
+    float3 at = grain / a.speckleSize;
+    float clear = smoothstep(1.2f, 0.4f, seen / a.speckleSize), broad = smoothstep(1.2f, 0.4f, seen / (a.speckleSize * 9.0f));
+    float fine = animeNoise(at) * 0.65f + animeNoise(at * 2.3f + 11.0f) * 0.35f, patch = animeNoise(at / 9.0f + 5.0f);
+    float dark = smoothstep(0.12f, 0.34f, fine + 0.18f * patch), light = smoothstep(0.16f, 0.42f, -fine);
+    return base * max(1.0f + a.speckle * ((0.35f * light - 0.55f * dark) * clear + 0.22f * patch * broad), 0.05f);
+}
+
+// `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
+// n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
+// `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
+template <typename Lights>
+inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
+                           Lights lights, uint count, int key, uint linked, float cast, float painted) {
+    base = animeSpeckle(a, base, grain, seen);
+    if (a.tones <= 1u) return base * (1.0f + a.glow);
+    float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f);
+    if (key >= 0) {
+        float3 c = lights[key].colorAndIntensity.xyz;
+        sun = mix(float3(1.0f), c / max(max(c.x, max(c.y, c.z)), 1e-4f), 0.6f);
+    }
+    for (uint i = 0u; i < count; ++i) {
+        if (int(i) == key || lights[i].colorAndIntensity.w <= 0.0f || (linked & (1u << i)) == 0u) continue;
+        float kind = lights[i].positionAndKind.w;
+        if (kind < 0.5f) {
+            float3 l = animeUnit(-lights[i].directionAndRange.xyz, back);
+            if (dot(l, L) < 0.3f) back = l;
+            continue;
+        }
+        float3 d = lights[i].positionAndKind.xyz - at;
+        float far = max(dot(d, d), 1e-3f);
+        d /= sqrt(far);
+        float glow = lights[i].colorAndIntensity.w / far * smoothstep(0.0f, 0.12f, dot(n, d));
+        if (kind > 2.5f) glow *= lights[i].spotParams.x * lights[i].spotParams.y * max(dot(-d, lights[i].directionAndRange.xyz), 0.0f);
+        else if (kind > 1.5f) glow *= smoothstep(lights[i].spotParams.y, max(lights[i].spotParams.x, lights[i].spotParams.y + 1e-3f), dot(-d, lights[i].directionAndRange.xyz));
+        float3 c = lights[i].colorAndIntensity.xyz;
+        lamps += c / max(max(c.x, max(c.y, c.z)), 1e-4f) * 0.17f * a.lamps * (smoothstep(0.25f, 0.45f, glow) + smoothstep(1.2f, 1.6f, glow));
+    }
+    float width = max(max(turn, a.softness * 0.6f), 0.003f);
+    float grey = a.paper > 0.0f ? animeNoise(grain * 60.0f) * 0.5f * smoothstep(0.012f, 0.004f, seen)
+                                + animeNoise(grain * 420.0f) * 0.5f * smoothstep(0.002f, 0.0006f, seen) : 0.0f;
+    float h = dot(n, L) + 0.06f * a.paper * grey + 2.0f * (saturate(painted) - 1.0f);
+    float shade = mix(1.0f, smoothstep(0.35f, 0.65f, cast), a.received);
+    float lit = animeStep(a.shadowEdge, width, h) * shade;
+    float deep = a.tones >= 3u ? animeStep(a.accentEdge, width, h) : 1.0f;
+    float3 c = base * (mix(mix(a.accent, a.shadow, deep), sun, lit) + lamps);
+    // A quiet gradient inside each tone: brighter toward the light, darker below and where the shape turns away.
+    float inside = mix(mix(0.80f, 1.10f, smoothstep(-1.0f, a.shadowEdge, h)), mix(0.86f, 1.05f, smoothstep(a.shadowEdge, 0.9f, h)), lit);
+    inside *= mix(0.90f, 1.03f, 0.5f + 0.5f * n.y) * mix(1.0f, 0.88f, pow(1.0f - saturate(dot(n, V)), 2.0f));
+    c *= mix(1.0f, inside, a.gradient);
+    // Light thrown back by the ground warms the shadow side from below.
+    c += base * float3(0.34f, 0.17f, 0.10f) * a.bounce * smoothstep(0.55f, -0.75f, n.y) * (1.0f - 0.75f * lit);
+    if (a.shine == 1u) {
+        float nh = dot(N, animeUnit(L + V, N)), edge = 1.0f - 0.22f * a.shineSize * a.shineSize - 0.003f;
+        float w = max(turn * 0.6f, 0.002f + 0.1f * a.softness);
+        c += base * 0.9f * lit * a.shineStrength * animeStep(1.0f - (1.0f - edge) * 2.4f, w, nh);
+        c += (base * 1.8f + 0.03f) * lit * a.shineStrength * animeStep(edge, w, nh);
+    } else if (a.shine == 2u) {
+        // Where the light from above slides over a round head. It moves with the view, as shine does.
+        float3 up = animeUnit(L * 0.5f + V * 0.35f + float3(0.0f, 0.9f, 0.0f), float3(0.0f, 1.0f, 0.0f));
+        float ring = abs(dot(n, up) - 0.80f), w = max(turn * 0.7f, 0.004f + 0.1f * a.softness);
+        c += (base * 0.75f + 0.12f) * mix(0.25f, 1.0f, lit) * a.shineStrength * (1.0f - animeStep(0.02f + 0.13f * a.shineSize, w, ring));
+    } else if (a.shine == 3u) {
+        float3 R = reflect(-V, N);
+        float m = R.y * 0.75f + dot(R, L) * 0.45f, w = max(turn * 1.6f, 0.006f + 0.2f * a.softness), open = mix(0.35f, 1.0f, shade);
+        // As polished brass is drawn: a warm floor, a dark band at the horizon, a middle tone, the bright color and one hard glint.
+        float3 steel = mix(base * a.shadow * float3(0.95f, 0.75f, 0.62f), base * a.accent, animeStep(-0.62f, w * 2.0f, m));
+        steel = mix(steel, base * a.shadow, animeStep(-0.12f, w, m));
+        steel = mix(steel, base * mix(0.86f, 1.16f, smoothstep(0.22f, 0.75f, m)) * sun, animeStep(0.22f, w, m) * open);
+        steel = mix(steel, mix(base, float3(1.0f, 0.97f, 0.88f), 0.85f), animeStep(1.02f - 0.8f * a.shineSize, w * 0.5f, m) * open);
+        c = mix(c, steel, a.shineStrength);
+    }
+    if (a.rim > 0.0f) {
+        float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
+        c += (base * 0.8f + 0.06f) * mix(float3(1.0f), sun, 0.5f) * a.rim * animeStep(0.90f - 0.45f * a.rimWidth, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
+    }
+    return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
+}
+
 // MARK: Real size
 // A material with a real size is laid over the object in meters, from the three
 // sides, instead of along its UV map. The record sits in the tile table and
@@ -406,6 +604,7 @@ struct PTFrameUniforms {
     uint4 passInfo;    // plane count, local pixels, sample offset, 1 = real-world light units, 2 = realistic surfaces
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
+    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -968,6 +1167,58 @@ inline float3 ptLinearToSRGB(float3 c) {
 }
 
 // How far apart neighboring pixels look, in radians, or in meters without perspective.
+inline float3 agxDefaultContrastApprox(float3 x) {
+    float3 x2 = x * x;
+    float3 x4 = x2 * x2;
+    return 15.5f * x4 * x2
+         - 40.14f * x4 * x
+         + 31.96f * x4
+         - 6.868f * x2 * x
+         + 0.4298f * x2
+         + 0.1191f * x
+         - 0.00232f;
+}
+
+// The light that a film curve turns into `shown`, as in the shaders of the working view.
+inline float3 beforeToneMap(float3 shown, uint toneMapperCode) {
+    // Brighter than white fades to white and keeps its hue on the way.
+    float peak = max(shown.r, max(shown.g, shown.b));
+    if (peak > 1.0f) shown = mix(shown / peak, float3(1.0f), min(0.22f * (peak - 1.0f), 0.85f));
+    float3 y = clamp(shown, 0.0f, 0.995f);
+    if (toneMapperCode == 1u) {
+        const float3x3 agxMat = float3x3(
+            float3(0.842479062253094f, 0.0423282422610123f, 0.0423756549057051f),
+            float3(0.0784335999999992f, 0.878468636469772f, 0.0784336f),
+            float3(0.0792237451477643f, 0.0791661274605434f, 0.879142973793104f));
+        const float3x3 agxMatInv = float3x3(
+            float3(1.19687900512017f, -0.0528968517574562f, -0.0529716355144438f),
+            float3(-0.0980208811401368f, 1.15190312990417f, -0.0980434501171241f),
+            float3(-0.0990297440797205f, -0.0989611768448433f, 1.15107367264116f));
+        float3 want = agxMat * pow(y, float3(1.0f / 2.32f)), low = float3(0.0f), high = float3(1.0f);
+        for (uint k = 0u; k < 14u; ++k) {
+            float3 middle = 0.5f * (low + high);
+            bool3 less = agxDefaultContrastApprox(middle) < want;
+            low = select(low, middle, less);
+            high = select(middle, high, less);
+        }
+        return max(agxMatInv * exp2(0.5f * (low + high) * (4.026069f + 12.47393f) - 12.47393f), 0.0f);
+    }
+    if (toneMapperCode == 2u) {
+        // Close to full brightness this curve always adds white. A strong color stays a little darker there and keeps its hue.
+        float top = max(y.r, max(y.g, y.b)), pale = min(y.r, min(y.g, y.b)) / max(top, 1e-4f);
+        float most = 1.0f - 0.0576f / (pale / (0.15f * max(1.0f - pale, 1e-3f)) + 0.24f);
+        if (top > most) { y *= most / top; top = most; }
+        if (top >= 0.76f) {
+            float was = 0.24f * 0.24f / (1.0f - top) - 0.24f + 0.76f, g = 1.0f - 1.0f / (0.15f * (was - top) + 1.0f);
+            y = max((y - top * g) / (1.0f - g), 0.0f) * was / top;
+        }
+        float least = min(y.r, min(y.g, y.b));
+        return y + (least < 0.04f ? sqrt(least / 6.25f) - least : 0.04f);
+    }
+    float3 a = 2.51f - 2.43f * y, b = 0.03f - 0.59f * y;
+    return (sqrt(b * b + 4.0f * a * 0.14f * y) - b) / (2.0f * a);
+}
+
 inline float ptPixelStep(constant PTFrameUniforms& params) {
     float4 a = params.invViewProjMatrix * float4(0.0f, 0.0f, 1.0f, 1.0f);
     float4 b = params.invViewProjMatrix * float4(0.0f, 2.0f / float(max(params.tileInfo.w, 1u)), 1.0f, 1.0f);
@@ -3418,6 +3669,7 @@ kernel void pathtrace_rows_kernel(
     // an additional surface or collect an extra environment bounce.
     uint crossings = 0u;
     float travelled = 0.0f;
+    bool clearView = true; // nothing but glass and mirrors so far
 #if MACPOLY_VOLUMES
     // A stream of its own keeps the draws of surfaces, which the visibility check repeats, in their places.
     uint smokeState = pcgHash(rng ^ 0x5b0c3a71u);
@@ -3853,6 +4105,74 @@ kernel void pathtrace_rows_kernel(
                 if (bounce == 0u) layers.volume += throughput * params.fogColorAndDensity.rgb * hitFog;
                 throughput *= (1.0f - hitFog);
             }
+        }
+
+        // Drawn as in a hand-drawn film. The path ends here, because such a surface takes no light from others.
+        if (mat.maps.pointColor.z != 0u) {
+            const AnimeLook look = animeLook(mat.maps.pointColor.z, tiles);
+            const int key = animeKey(lights, params.lightCount);
+            float3 scale = max(float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz)), 1e-9f);
+            float3 n = animeNormal(look, N, localPos, normalMat);
+            const float paintedShade = (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u
+                ? ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices).a : 1.0f;
+            float cast = 1.0f;
+            if (look.tones > 1u && look.received > 0.0f && key >= 0 && lights[key].positionAndKind.w < 0.5f && lights[key].spotParams.z > 0.5f) {
+                ray test;
+                test.direction = animeToLight(lights, key, worldP, V);
+                test.origin = worldP + Ng * max(1e-3f, hit.distance * 1e-4f);
+                test.min_distance = max(nearRay, animeReach(look, scale));
+                test.max_distance = 1e5f;
+                cast = shadowInter.intersect(test, tlas, 0xFFu).type == intersection_type::none ? 1.0f : 0.0f;
+            }
+            float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
+                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, lights, params.lightCount, key, sm.lightMask, cast, paintedShade);
+            // Behind glass and in a mirror the lines are found here, because the picture that the others come from is flat. A few rays
+            // around this one tell whether an edge is closer than the width of a line, which lies on the surface in front.
+            if (bounce > 0u && clearView && look.line > 0.0f && hit.distance > 1e-4f) {
+                float pixels = 2.0f * look.line * max(0.95f * float(params.tileInfo.w) / 1080.0f, 0.55f);
+                float wide = pixels * ptPixelStep(params) * (isOrtho ? 1.0f : travelled), most = 0.0f;
+                float3 side, up;
+                ptMakeOrthoBasis(rayDir, side, up);
+                // One ring at the full width finds outlines, a smaller one the thinner lines inside. All samples of a pixel agree that way.
+                const float turn = rngNextFloat(rng), thin = max(look.inner, 0.05f);
+                for (uint k = 0u; k < 12u && wide > 0.0f && most < 0.999f; ++k) {
+                    const bool outer = k < 8u;
+                    float around = (float(k) + turn) * (outer ? 0.7853982f : 1.5707963f), far = outer ? 1.0f : thin;
+                    ray probe;
+                    probe.origin = rayOrigin;
+                    probe.direction = normalize(worldP + (side * cos(around) + up * sin(around)) * far * wide - rayOrigin);
+                    probe.min_distance = nearRay;
+                    probe.max_distance = 1e6f;
+                    intersector<triangle_data, instancing>::result_type near = inter.intersect(probe, tlas, 0xFFu);
+                    float weight = 1.0f;
+                    if (near.type == intersection_type::triangle) {
+                        PTInstanceMeta other = instances[near.instance_id];
+                        PTSubmeshMeta part = submeshes[other.submeshBaseIndex + min(near.geometry_id, max(other.submeshCount, 1u) - 1u)];
+                        // Where this surface would go on if it were flat.
+                        float slope = dot(probe.direction, Ng);
+                        float flat = abs(slope) > 0.08f ? dot(worldP - rayOrigin, Ng) / slope : near.distance;
+                        float gap = abs(near.distance - flat) / max(isOrtho ? hit.distance : travelled, 1e-4f);
+                        const uint its = materials[part.materialIndex].maps.pointColor.z;
+                        if (near.distance < min(flat, hit.distance) && (its == 0u || gap > 0.004f)) continue;
+                        weight = mix(look.inner * smoothstep(0.0007f, 0.004f, gap), 1.0f, smoothstep(0.012f, 0.045f, gap));
+                        if (part.materialIndex != sm.materialIndex) {
+                            const bool agreed = look.borders && (its == 0u || animeLook(its, tiles).borders);
+                            if (its != 0u && gap < 0.004f && animeLook(its, tiles).line <= 0.0f) weight = 0.0f;
+                            else if (agreed) weight = max(weight, look.inner * 0.85f);
+                        }
+                    }
+                    if (weight >= far * 0.8f) most = max(most, weight);
+                }
+                if (most > 0.0f) color = mix(look.ink, max(color, 0.0f) * look.accent, look.innerTint * mix(1.0f, 0.22f, smoothstep(0.6f, 0.95f, most)));
+            }
+            // Lines and film curve of what the camera sees directly follow later. Seen through glass or in a mirror, it keeps its picked color here.
+            if (bounce > 0u && clearView && params.film.y >= 0.0f) color = beforeToneMap(color * params.film.x, uint(params.film.y)) / max(params.film.x, 1e-6f);
+            radiance += ptIndirect(throughput * color, limit, survival);
+            if (bounce == 0u) {
+                layers.emission += throughput * color;
+                primaryAlbedo = saturate(color);
+            }
+            break;
         }
 
         float3 T, B;
@@ -4329,6 +4649,7 @@ kernel void pathtrace_rows_kernel(
 
                 if (uOpaque < pSpec) {
                     if (bounce == 0u) layers.lobe = 1u;
+                    if (roughness > 0.25f) clearView = false;
                     // GGX VNDF microfacet specular reflection
                     float alpha = max(roughness * roughness, 0.0025f);
                     float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
@@ -4345,6 +4666,7 @@ kernel void pathtrace_rows_kernel(
                     throughput *= (energy.rgb * Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
                     if (fibrous) throughput *= fibers.y;
                 } else {
+                    clearView = false;
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
                     float pSSS = sssFactor * 0.46f;
@@ -4685,7 +5007,7 @@ kernel void pathtrace_resolve_srgb_kernel(
     float3 mapped = applyToneMap ? ptApplySelectedToneMap(linearColor, toneMapperCode) : saturate(linearColor);
 
     // V5.1 Cinema Color Grading Look LUT & 35mm Filmic Grain (zero extra pass)
-    uint colorLookCode = (params.flags >> 5u) & 7u;
+    uint colorLookCode = ((params.flags >> 5u) & 7u) | ((params.width >> 13u) & 8u);
     if (colorLookCode != 0u && applyToneMap) {
         float lum = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
         if (colorLookCode == 1u) {
@@ -4725,6 +5047,11 @@ kernel void pathtrace_resolve_srgb_kernel(
             mapped = saturate(mapped * splitTint);
             float3 sCurve = mapped * mapped * (3.0f - 2.0f * mapped);
             mapped = mix(mapped, sCurve, 0.22f);
+        } else if (colorLookCode == 8u) {
+            // Storybook: quiet colors on cream paper, as if one warm light holds the picture together.
+            float3 calm = mix(float3(lum), mapped, mix(0.76f, 0.92f, smoothstep(0.10f, 0.7f, lum)));
+            float3 tint = mix(float3(1.06f, 0.90f, 0.96f), float3(1.10f, 0.90f, 0.79f), smoothstep(0.02f, 0.55f, lum));
+            mapped = saturate(calm * tint + float3(0.006f, 0.0035f, 0.0045f) * (1.0f - lum));
         } else if (colorLookCode == 7u) {
             // V6.0 Golden Hour editorial film: champagne highlights, honey midtones, soft rose-violet shadows
             float3 splitTint = mix(float3(0.98f, 0.93f, 1.06f), float3(1.11f, 1.03f, 0.86f), smoothstep(0.06f, 0.74f, lum));

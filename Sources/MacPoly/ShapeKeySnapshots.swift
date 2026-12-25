@@ -210,10 +210,37 @@ extension InterfacePicture {
         state.reevaluateScene()
     }
 
+    /// A new anime hero with the Face section open, seen close from the front or from the side.
+    private static func anime(_ controller: StudioWindowController, face: FaceShape.Preset = .classic, look: FaceLook = .calm, sliders: [String: SIMD2<Double>] = [:], turned: Double = 0, whole: Bool = false) async throws {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { try expect(state.commit(.deleteObjects(objectIDs: old, keepChildren: false)), "the scene is empty") }
+        let body = CharacterBody(.hero, detail: .high, face: face.face), id = ObjectID()
+        let made = try state.committedSnapshot.characterCommand(body, name: "Anime Hero", objectID: id, moves: .init(moves: []))
+        try expect(state.commit(.batch(commands: [made.command, .selectObjects(ids: [id])], label: "Add Anime Hero")), "the anime hero is added")
+        try expect(state.commit(try state.committedSnapshot.faceLookCommand(look, on: id)), "she gets a look")
+        state.shadingMode = .materialPreview
+        state.reevaluateScene()
+        for item in state.shapes.shown(state) { if let value = sliders[item.control.name] { state.shapes.move(item, to: value, editor: state) } }
+        state.alignCamera(to: .front)
+        state.editorCamera.yaw += turned
+        let chin = body.height * (1 - body.head), wide = body.height * body.head
+        let box = whole ? BoundingBox3d(min: [-body.height * 0.5, 0, -0.1], max: [body.height * 0.5, body.height, 0.1])
+            : BoundingBox3d(min: [-wide * 0.6, chin - wide * 0.2, -0.1], max: [wide * 1.5, body.height + wide * 0.1, 0.1])
+        state.editorCamera.frame(bounds: box, marginFraction: 0.05, aspectRatio: state.viewportAspectRatio)
+        state.reevaluateScene()
+    }
+
     /// The switch for automatic blinking, and the hero with closed eyes in the middle of a blink.
     private static func blinking(_ controller: StudioWindowController) async throws {
-        try await hero(controller, .high, close: true, moves: [.idle])
         let state = controller.macPolyDocument.editorState
+        // A hero without any move blinks as well while the scene plays.
+        try await hero(controller, .lowPoly, close: true)
+        let still = state.activeObject?.id, frames = state.committedSnapshot.framesWithoutClip
+        try expect(state.activeClip == nil && frames.contains { frame in
+            AnimationEvaluator.evaluateWithDiagnostics(snapshot: state.committedSnapshot, clipID: nil, frame: frame).pose.blinkAmount(of: still ?? ObjectID(), in: state.committedSnapshot) == 1
+        }, "a hero without moves blinks")
+        try await hero(controller, .high, close: true, moves: [.idle])
         state.setWorkspace(.animate)
         guard let id = state.activeObject?.id, let clip = state.activeClip else { throw CheckFailure(description: "No hero or clip") }
         func closed(_ frame: Int) -> Double {
@@ -266,6 +293,12 @@ extension InterfacePicture {
             InterfacePicture("hero-blinks-small", size: small, settle: 6000, prepare: blinking),
             InterfacePicture("hero-brows-dark", size: large, settle: 6000) { try await hero($0, .high, look: raised, close: true, hair: [0.02, 0.015, 0.012]) },
             InterfacePicture("hero-brows-blond", size: large, settle: 6000) { try await hero($0, .high, look: raised, close: true, hair: [0.62, 0.40, 0.16]) },
+            InterfacePicture("anime-front", size: large, settle: 6000) { try await anime($0) },
+            InterfacePicture("anime-turned", size: large, settle: 6000) { try await anime($0, look: .smirk, turned: 0.7) },
+            InterfacePicture("anime-fighter", size: large, settle: 6000) { try await anime($0, face: .fighter, look: .smirk) },
+            InterfacePicture("anime-closed", size: large, settle: 6000) { try await anime($0, sliders: ["Blink": [0, 1]]) },
+            InterfacePicture("anime-fighter-small-light", size: small, appearance: .light, settle: 6000) { try await anime($0, face: .fighter) },
+            InterfacePicture("anime-whole", size: large, settle: 6000) { try await anime($0, whole: true) },
             InterfacePicture("hero-whole", size: large, settle: 4000) { try await hero($0, .lowPoly, close: false) },
             InterfacePicture("hero-whole-light", size: large, appearance: .light, settle: 4000) { try await hero($0, .lowPoly, close: false) },
             InterfacePicture("hero-whole-small", size: small, settle: 4000) { try await hero($0, .lowPoly, close: false) },

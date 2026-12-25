@@ -53,6 +53,80 @@ extension InterfacePicture {
         }
     }
 
+    /// The styles that are drawn in layers, on figures with an anime face.
+    private static func drawn(_ cuts: [LayeredCut], turn: Double, color: SIMD3<Double>? = nil) -> @MainActor () -> DocumentSnapshot {
+        {
+            var scene = DocumentSnapshot.makeEmpty(name: "Drawn Hair")
+            func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+            for (i, cut) in cuts.enumerated() {
+                do {
+                    let id = ObjectID()
+                    try run(scene.characterCommand(CharacterBody(detail: .high, face: FaceShape(.anime)), name: cut.title, objectID: id, at: [Double(i) * 1.7, 0, 0], turn: turn, moves: .init(moves: [])).command)
+                    var style = try scene.drawnStyle(cut, on: id)
+                    if let color { style.color = color }
+                    try run(scene.hairCommand(style, on: id).command)
+                } catch { print("failed: \(cut.rawValue) \(error)") }
+            }
+            return scene
+        }
+    }
+
+    private static var drawnPictures: [InterfacePicture] {
+        LayeredCut.allCases.flatMap { cut in
+            [("", 20.0), ("-side", 80), ("-back", 200)].map { view in
+                picture("hair-drawn-\(cut.rawValue)\(view.0)", drawn([cut], turn: view.1)) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) }
+            }
+        } + [picture("hair-drawn-black", drawn([.twinBraids], turn: 20, color: [0.012, 0.010, 0.012])) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) },
+             picture("hair-draw-check", drawn([.layered], turn: 0), size: NSSize(width: 1280, height: 900), prepare: drawCheck),
+             picture("hair-drawn-panel", drawn([.twinBraids], turn: 20), size: NSSize(width: 1280, height: 1500)) { 
+                 let store = StudioSectionStore.defaults
+                 store.set(true, forKey: "macpoly.section.open.macpoly.inspector.hair")
+                 store.set(false, forKey: "macpoly.section.open.Transform")
+                 look($0, selecting: LayeredCut.twinBraids.title, at: [0, 1.4, 0], distance: 1.6, yaw: 0)
+             }]
+    }
+
+    /// Drags a lock down beside the face with made-up events, so it needs no pointer or visible window.
+    private static func drawCheck(_ controller: StudioWindowController) async throws {
+        look(controller, selecting: LayeredCut.layered.title, at: [0, 1.45, 0], distance: 1.35, yaw: 0)
+        let state = controller.macPolyDocument.editorState
+        try await Task.sleep(for: .milliseconds(1500))
+        guard let hair = state.snapshot.objects.values.first(where: { $0.hair?.layers != nil })?.id, let count = state.snapshot.objects[hair]?.hair?.layers?.count else { throw CheckFailure(description: "No drawn hair") }
+        func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
+        guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
+        func send(_ type: NSEvent.EventType, _ p: SIMD2<Double>) throws {
+            let place = view.convert(NSPoint(x: p.x * view.bounds.width, y: (view.isFlipped ? p.y : 1 - p.y) * view.bounds.height), to: nil)
+            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { throw CheckFailure(description: "No event") }
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: event)
+            case .leftMouseUp: view.mouseUp(with: event)
+            default: view.mouseDragged(with: event)
+            }
+        }
+        /// Shares of the canvas under places in the world.
+        guard let packet = state.currentPacket, let wearer = state.snapshot.wearer(ofHair: hair), let rig = state.snapshot.objects[wearer]?.kind.meshData?.skinBinding?.skeletonID else { throw CheckFailure(description: "No figure") }
+        let canvas = try state.snapshot.hairCanvas(of: wearer) { bone in packet.skeletons.first { $0.id == rig }?.jointWorldMatrices[bone] }
+        guard let matrix = view.quadDrawView()?.viewProjection else { throw CheckFailure(description: "No camera") }
+        func share(_ p: SIMD3<Double>) -> SIMD2<Double> { let q = matrix * SIMD4(canvas.world.transformPoint(p), 1); return [(q.x / q.w + 1) / 2, (1 - q.y / q.w) / 2] }
+        state.hairDraw.toggle(hair, editor: state)
+        try must(state.hairDraw.owns(state), "the button starts drawing")
+        let line = (0...24).map { i -> SIMD2<Double> in let t = Double(i) / 24; return share([0.10 + 0.40 * sin(t * 1.5), 0.42 - 1.25 * t, 0.45]) }
+        try send(.leftMouseDown, line[0])
+        for p in line.dropFirst() { try send(.leftMouseDragged, p) }
+        try must(state.hairDraw.isDrawing && state.hairDraw.overlay(editor: state) != nil, "the line shows while it is drawn")
+        try send(.leftMouseUp, line[24])
+        try await Task.sleep(for: .milliseconds(500))
+        let layers = state.snapshot.objects[hair]?.hair?.layers ?? []
+        try must(layers.count == count + 1 && layers.last?.name == HairStroke.layerName, "a stroke makes a layer of drawn locks")
+        let guide = layers.last?.guides.first ?? [], tip = guide.last.map(share) ?? .zero
+        try must(simd_distance(tip, line[24]) < 0.02, "the tip lies under the pointer")
+        try send(.leftMouseDown, line[2])
+        try send(.leftMouseUp, line[2])
+        try must(state.snapshot.objects[hair]?.hair?.layers == layers, "a click draws nothing")
+        state.hairDraw.escape(editor: state)
+        try must(!state.hairDraw.owns(state), "Escape stops drawing")
+    }
+
     private static func look(_ controller: StudioWindowController, selecting name: String?, at center: SIMD3<Double>, distance: Double, yaw: Double, pitch: Double = 0.1) {
         let state = controller.macPolyDocument.editorState
         state.stopPlayback()
@@ -88,7 +162,7 @@ extension InterfacePicture {
                 picture("hair-\(finish.rawValue)\(view.0)", gallery(finish, turn: view.1)) { look($0, selecting: nil, at: [1.6, 1.62, -0.3], distance: 4.1, yaw: 0) }
             }
         } + [picture("hair-real", gallery(.cards, .realistic, turn: -20)) { look($0, selecting: nil, at: [2.0, 1.8, -0.3], distance: 4.3, yaw: 0) }]
-            + browPictures
+            + browPictures + drawnPictures
             + [false, true].flatMap { light in
                 [picture("hair-panel", one(HairStyle(.long, color: HairSample.colors[5].color)), size: long, light: light) { look($0, selecting: "Hero", at: [0, 1.15, 0], distance: 1.9, yaw: 0.5) },
                  picture("hair-panel-small", one(HairStyle(.ponytail, finish: .cards, color: HairSample.colors[4].color)), size: small, light: light) { look($0, selecting: "Hero Hair", at: [0, 1.15, 0], distance: 1.9, yaw: 2.2) }]

@@ -570,7 +570,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink", "bakedLightStrength"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "anime", "colorLink", "bakedLightStrength"
     ]
 
     public static func encodeMaterial(
@@ -677,6 +677,13 @@ public enum PackageCodec {
         if material.volumeDensity != 0 { obj["volumeDensity"] = .double(material.volumeDensity) }
         if material.hairRoughness != 0 { obj["hairRoughness"] = .double(material.hairRoughness) }
         if let link = material.colorLink { obj["colorLink"] = .object(["material": .string(link.material.uuidString), "shade": .double(link.shade)]) }
+        if let look = material.anime {
+            var fields: [String: CanonicalJSONValue] = ["tones": .int64(Int64(look.tones)), "shine": .string(look.shine.rawValue), "borders": .bool(look.borders)]
+            for setting in AnimeLook.settings { fields[setting.key] = .double(look[keyPath: setting.path]) }
+            for mark in AnimeLook.switches where mark.key != "borders" && look[keyPath: mark.path] { fields[mark.key] = .bool(true) }
+            for tint in AnimeLook.tints { fields[tint.key] = .array((0..<3).map { .double(look[keyPath: tint.path][$0]) }) }
+            obj["anime"] = .object(fields)
+        }
         if let size = material.realSize {
             var fields: [String: CanonicalJSONValue] = [
                 "meters": .double(size.meters), "spread": .string(size.spread.rawValue),
@@ -1069,6 +1076,37 @@ public enum PackageCodec {
                                          followsLength: follows, turn: turn, unwrapped: fields["unwrapped"]?.doubleValue,
                                          covered: fields["covered"]?.boolValue ?? false)
         }
+        if let raw = dict["anime"], !raw.isNull {
+            var look = AnimeLook()
+            // Left out while they are off, so projects without them stay as they were.
+            let marks = AnimeLook.switches.filter { $0.key != "borders" && raw.objectValue?[$0.key] != nil }
+            let missing = AnimeLook.later.filter { raw.objectValue?[$0.key] == nil }
+            guard let fields = raw.objectValue, fields.count == 3 - missing.count + AnimeLook.settings.count + AnimeLook.tints.count + marks.count,
+                  marks.allSatisfy({ fields[$0.key]?.boolValue == true }),
+                  let tones = fields["tones"]?.int64Value, let shine = fields["shine"]?.stringValue.flatMap(AnimeLook.Shine.init(rawValue:)),
+                  let borders = fields["borders"]?.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime'.")
+            }
+            (look.tones, look.shine, look.borders) = (Int(tones), shine, borders)
+            for mark in marks { look[keyPath: mark.path] = true }
+            for setting in AnimeLook.settings {
+                guard let value = missing[setting.key] ?? fields[setting.key]?.doubleValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime.\(setting.key)'.")
+                }
+                look[keyPath: setting.path] = value
+            }
+            for tint in AnimeLook.tints {
+                guard let list = fields[tint.key]?.arrayValue, list.count == 3, let x = list[0].doubleValue, let y = list[1].doubleValue,
+                      let z = list[2].doubleValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime.\(tint.key)'.")
+                }
+                look[keyPath: tint.path] = SIMD3(x, y, z)
+            }
+            do { try look.validate() } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime'.")
+            }
+            material.anime = look
+        }
         try material.validateSurface()
         return (material, lossless && exactMaterial)
     }
@@ -1454,7 +1492,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "strap"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "strap", "figure", "ruffle"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1561,8 +1599,10 @@ public enum PackageCodec {
             if let particles = o.particles { oObj["particles"] = try encodeEffect(particles, member: member, limits: limits) }
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
+            if let figure = o.figure { oObj["figure"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits) }
             if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
             if let strap = o.strap { oObj["strap"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(strap), memberName: member, limits: limits) }
+            if let ruffle = o.ruffle { oObj["ruffle"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(ruffle), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -1670,6 +1710,9 @@ public enum PackageCodec {
                 "fxaaEnabled": .bool(pp.fxaaEnabled),
                 "vignetteIntensity": .double(pp.vignetteIntensity)
             ]
+            if pp.bloomSpread > 1e-5 {
+                ppDict["bloomSpread"] = .double(pp.bloomSpread)
+            }
             if pp.toneMapper != .aces {
                 ppDict["toneMapper"] = .string(pp.toneMapper.rawValue)
             }
@@ -2295,6 +2338,28 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed clothing settings on \(oName).")
                 }
             }
+            let figure = try oObj["figure"].map { value in
+                do {
+                    let figure = try JSONDecoder().decode(FigureShape.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard figure.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Face settings out of range.") }
+                    return figure
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed face settings on \(oName).")
+                }
+            }
+            let ruffle = try oObj["ruffle"].map { value in
+                do {
+                    let ruffle = try JSONDecoder().decode(Ruffle.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(ruffle), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard ruffle.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Ruffle settings out of range.") }
+                    return ruffle
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed ruffle settings on \(oName).")
+                }
+            }
 
             let strap = try oObj["strap"].map { value in
                 do {
@@ -2328,7 +2393,9 @@ public enum PackageCodec {
                 forceField: force,
                 hair: hair,
                 garment: garment,
-                strap: strap
+                strap: strap,
+                figure: figure,
+                ruffle: ruffle
             )
             objectOrder.append(oid)
 
@@ -2398,6 +2465,7 @@ public enum PackageCodec {
                 bloomEnabled: ppObj["bloomEnabled"]?.boolValue ?? false,
                 bloomThreshold: ppObj["bloomThreshold"]?.doubleValue ?? 1.0,
                 bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,
+                bloomSpread: ppObj["bloomSpread"]?.doubleValue ?? 0.0,
                 fxaaEnabled: ppObj["fxaaEnabled"]?.boolValue ?? false,
                 vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0,
                 toneMapper: tm,

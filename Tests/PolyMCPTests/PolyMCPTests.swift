@@ -2669,7 +2669,7 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(ptRes.isError, "V6.0 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
         XCTAssertEqual(ProceduralSurfacePattern.moroccanZellige.shaderCode, 20)
-        XCTAssertEqual(ColorGradeLook.allCases.count, 8)
+        XCTAssertEqual(ColorGradeLook.allCases.count, 9)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 160, "Expected 160+ native MCP tools in V6.0 Grand Milestone!")
     }
 

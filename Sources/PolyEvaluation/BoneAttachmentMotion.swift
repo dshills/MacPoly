@@ -23,6 +23,8 @@ public enum BoneAttachmentMotion {
         case keep
         /// Its origin goes to the bone's head and its Y axis points along the bone.
         case bone
+        /// Its handle goes into the closed hand, with the blade the way every weapon move holds it.
+        case hand
     }
 
     /// The bone with the character it belongs to filled in.
@@ -115,6 +117,18 @@ public enum BoneAttachmentMotion {
 
     private static func tolerance(_ world: simd_double4x4) -> Double { 1e-6 * max(1, simd_length(world.transformPoint(.zero))) }
 
+    /// Where the object goes, and what a person should know about it.
+    static func goal(_ place: Place, _ link: BoneLink, _ shown: Shown, _ id: ObjectID, _ world: simd_double4x4, _ notes: inout [String]) throws -> simd_double4x4 {
+        switch place {
+        case .keep: return world
+        case .bone: return try placeOnBone(link, shown, size: world)
+        case .hand:
+            let found = try placeInHand(link, shown, id, size: world)
+            if let note = found.note { notes.append(note) }
+            return found.goal
+        }
+    }
+
     /// Origin on the head, Y along the bone, in the size the object has now.
     static func placeOnBone(_ link: BoneLink, _ shown: Shown, size world: simd_double4x4) throws -> simd_double4x4 {
         let frame = try shown.bone(link), rig = try shown.skeleton(link.skeletonID)
@@ -174,11 +188,11 @@ public enum BoneAttachmentMotion {
         for index in change.placements.indices {
             let id = change.placements[index].objectID
             guard let object = scene.objects[id] else { continue }
-            let world = try shown.world(id), goal = place == .bone ? try placeOnBone(link, shown, size: world) : world
+            let world = try shown.world(id), goal = try self.goal(place, link, shown, id, world, &change.notes)
             goals[id] = goal
             change.placements[index].constraints.removeAll { $0.kind.attachment != nil }
             // An object that never moves by itself also stands at its new place without the bone. Rounding must not touch one that stays.
-            if object.isAttachedToBone || place == .bone, !hasOwnMotion(id, in: scene), !change.placements[index].constraints.contains(where: \.enabled),
+            if object.isAttachedToBone || place != .keep, !hasOwnMotion(id, in: scene), !change.placements[index].constraints.contains(where: \.enabled),
                let own = try? transform(shown.base(of: object).inverse * goal), own.exact { change.placements[index].transform = own.value }
         }
         change.keepOnlyKnownInfluence()

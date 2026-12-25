@@ -19,6 +19,8 @@ public:
     mp_scene *raw;
     explicit Tools(const Scene &scene) : raw(scene.raw) {}
 
+    /// Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+    mp_tool_reply character_face(mp_tool_character_face_settings settings) const { auto reply = mp_tool_character_face(raw, settings); check(raw); return reply; }
     /// Attach a seeded tree prototype with editable density and coverage fields.
     mp_tool_reply geo_nodes_create_forest(mp_tool_geo_nodes_create_forest_settings settings) const { auto reply = mp_tool_geo_nodes_create_forest(raw, settings); check(raw); return reply; }
     /// Update a socket, mute a geometry node, or install a typed field program on any node that reads fields, as one undoable edit.
@@ -67,6 +69,8 @@ public:
     mp_tool_reply object_wear(mp_tool_object_wear_settings settings) const { auto reply = mp_tool_object_wear(raw, settings); check(raw); return reply; }
     /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
     mp_tool_reply material_real_size(mp_tool_material_real_size_settings settings) const { auto reply = mp_tool_material_real_size(raw, settings); check(raw); return reply; }
+    /// Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
+    mp_tool_reply material_anime(mp_tool_material_anime_settings settings) const { auto reply = mp_tool_material_anime(raw, settings); check(raw); return reply; }
     /// List every material node with its purpose, sockets, settings, ranges and choices.
     mp_tool_reply material_nodes_catalog(mp_tool_material_nodes_catalog_settings settings = {}) const { auto reply = mp_tool_material_nodes_catalog(raw, settings); check(raw); return reply; }
     /// Read a material's nodes, connections, image size, followed object and problems, and whether its images are up to date.
@@ -147,6 +151,12 @@ public:
     mp_tool_reply character_hair(mp_tool_character_hair_settings settings) const { auto reply = mp_tool_character_hair(raw, settings); check(raw); return reply; }
     /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
     mp_tool_reply character_dress(mp_tool_character_dress_settings settings) const { auto reply = mp_tool_character_dress(raw, settings); check(raw); return reply; }
+    /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+    mp_tool_reply character_hands(mp_tool_character_hands_settings settings) const { auto reply = mp_tool_character_hands(raw, settings); check(raw); return reply; }
+    /// Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+    mp_tool_reply character_ruffle(mp_tool_character_ruffle_settings settings) const { auto reply = mp_tool_character_ruffle(raw, settings); check(raw); return reply; }
+    /// Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+    mp_tool_reply character_strap(mp_tool_character_strap_settings settings) const { auto reply = mp_tool_character_strap(raw, settings); check(raw); return reply; }
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
     mp_tool_reply move_transfer(mp_tool_move_transfer_settings settings) const { auto reply = mp_tool_move_transfer(raw, settings); check(raw); return reply; }
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.

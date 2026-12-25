@@ -7,6 +7,7 @@ struct HairSection: View {
     let editor: DocumentEditorState
     let object: SceneObject
     @Environment(\.studioColors) private var colors
+    @State private var isDragging = false
 
     /// Who wears the hair, and the hair, if there is any.
     private var pair: (wearer: ObjectID, hair: ObjectID?)? {
@@ -24,11 +25,14 @@ struct HairSection: View {
                 VStack(alignment: .leading, spacing: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(HairStyle.Cut.allCases) { cut in
-                            StudioTile(title: cut.title, key: "hair.\(cut.rawValue)", symbol: "comb", height: 54, chosen: style?.cut == cut, help: "Give the character \(cut.title.lowercased()) hair") {
+                            StudioTile(title: cut.title, key: "hair.\(cut.rawValue)", symbol: "comb", height: 54, chosen: style?.cut == cut && style?.layers == nil, help: "Give the character \(cut.title.lowercased()) hair") {
                                 .scene { try HairSample.scene(cut) }
                             } action: { choose(cut) }
                             .accessibilityIdentifier("macpoly.hair.\(cut.rawValue)")
                         }
+                    }
+                    DrawnHairTiles(chosen: style?.layers == nil ? nil : style?.drawn) { cut in
+                        apply(pair) { try $0.drawnStyle(cut, on: pair.wearer, from: style) }
                     }
                     if let style { settings(style, pair) } else { StudioHint("The hair fits the head, moves with it and goes into game files with the character.") }
                     DisclosureGroup(object.hair == nil ? "Fur on the Body" : "Comb by Hand") { GroomInspector(editor: editor, host: object.id).id(object.id).padding(.top, 6) }
@@ -45,6 +49,27 @@ struct HairSection: View {
     var isOnCharacter: Bool { pair != nil }
 
     @ViewBuilder private func settings(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) -> some View {
+        if let layers = style.layers {
+            let swing = style.swing ?? HairSwing()
+            slider("Swing", swing.swing, 0...1) { $0.swing = HairSwing(swing: $1, stiffness: swing.stiffness) }.help("How far braids and long locks swing behind the head")
+            slider("Stiffness", swing.stiffness, 0...1) { $0.swing = HairSwing(swing: swing.swing, stiffness: $1) }.help("From loose and slow to springy and quick")
+            if layers.contains(where: \.hasRibbon) { ribbon(style, pair) }
+            if let hair = pair.hair { HairDrawButton(editor: editor, hair: hair) }
+            HairLayerList(layers: layers, dragging: { drag($0) }) { edit in change { edit(&$0.layers) } }
+        } else { plainSettings(style) }
+        colorsAndCount(style, pair)
+    }
+
+    private func ribbon(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) -> some View {
+        let slots = pair.hair.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.materialSlots } ?? []
+        let shown = slots.count > 1 ? slots[1].flatMap { editor.snapshot.materials[$0]?.baseColorFactor } : nil
+        return ColorPicker("Ribbon", selection: Binding(get: { Color(.sRGBLinear, red: shown?.x ?? 0.27, green: shown?.y ?? 0.008, blue: shown?.z ?? 0.02) }, set: { picked in
+            let now = picked.resolve(in: EnvironmentValues())
+            change { $0.ribbonColor = [min(1, max(0, Double(now.linearRed))), min(1, max(0, Double(now.linearGreen))), min(1, max(0, Double(now.linearBlue)))] }
+        }), supportsOpacity: false).help("The color of the ribbons").accessibilityIdentifier("macpoly.hair.ribbon")
+    }
+
+    @ViewBuilder private func plainSettings(_ style: HairStyle) -> some View {
         StudioSegments(items: HairStyle.Finish.allCases.map { .init(value: $0, title: $0.title, systemImage: nil, help: $0.hint, identifier: "macpoly.hair.finish.\($0.rawValue)") },
                        selection: style.finish, fill: true) { finish in change { $0.finish = finish } }
         slider("Length", style.length, 0.3...3) { $0.length = $1 }
@@ -52,10 +77,13 @@ struct HairSection: View {
         slider("Curl", style.curl, 0...1) { $0.curl = $1 }
         slider("Mess", style.mess, 0...1) { $0.mess = $1 }
         if ![.ponytail, .bun, .braid, .spiky, .curly].contains(style.cut) {
-            StudioSlider(title: "Part", value: style.part, range: -1...1, dragging: { editor.sharing.drag($0, in: editor) },
+            StudioSlider(title: "Part", value: style.part, range: -1...1, dragging: { drag($0) },
                          format: { abs($0) < 0.05 ? "Middle" : $0 < 0 ? "Right" : "Left" }) { value in change { $0.part = value } }
         }
         slider("Density", style.density, 0.3...4) { $0.density = $1 }
+    }
+
+    @ViewBuilder private func colorsAndCount(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) -> some View {
         HStack(spacing: 6) {
             ForEach(HairSample.colors, id: \.name) { tone in
                 Button { change { $0.color = tone.color } } label: {
@@ -76,16 +104,16 @@ struct HairSection: View {
             Spacer()
             if let hair = pair.hair {
                 Text("\(triangles(hair).formatted()) triangles").monospacedDigit().foregroundStyle(.secondary).font(.system(size: 11))
-                Button(role: .destructive) { _ = editor.commit(.batch(commands: [.deleteObjects(objectIDs: [hair], keepChildren: false), .selectObjects(ids: [pair.wearer])], label: "Remove Hair")) } label: { Image(systemName: "trash") }
+                Button(role: .destructive) { remove(hair, pair.wearer) } label: { Image(systemName: "trash") }
                     .help("Remove the hair").accessibilityLabel("Remove Hair").accessibilityIdentifier("macpoly.hair.remove")
             }
         }
         .controlSize(.small)
-        StudioHint(style.finish.hint + (style.finish == .strands ? "" : " Changing a setting makes the hair anew, so shape it by hand last."))
+        StudioHint((style.layers == nil ? style.finish.hint : "Pointed locks in layers. They follow the guides around the head.") + (style.finish == .strands ? "" : " Changing a setting makes the hair anew, so shape it by hand last."))
     }
 
     private func slider(_ title: String, _ value: Double, _ range: ClosedRange<Double>, _ set: @escaping (inout HairStyle, Double) -> Void) -> some View {
-        StudioSlider(title: title, value: value, range: range, dragging: { editor.sharing.drag($0, in: editor) }, format: { "\(Int(($0 * 100).rounded()))%" }) { value in change { set(&$0, value) } }
+        StudioSlider(title: title, value: value, range: range, dragging: { drag($0) }, format: { "\(Int(($0 * 100).rounded()))%" }) { value in change { set(&$0, value) } }
     }
 
     private func triangles(_ id: ObjectID) -> Int {
@@ -108,11 +136,30 @@ struct HairSection: View {
         if style != old { apply(style, pair) }
     }
 
-    private func apply(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) {
+    /// While a slider moves, only the shape follows. The clips get their new swing when it is let go, still in the same undo step.
+    private func drag(_ moves: Bool) {
+        if moves { isDragging = true } else if isDragging {
+            isDragging = false
+            if let pair, let hair = pair.hair, let style = editor.snapshot.objects[hair]?.hair, style != editor.committedSnapshot.objects[hair]?.hair { apply(style, pair) }
+        }
+        editor.sharing.drag(moves, in: editor)
+    }
+
+    private func remove(_ hair: ObjectID, _ wearer: ObjectID) {
+        do { _ = editor.commit(.batch(commands: [try editor.committedSnapshot.hairRemovalCommand(hair), .selectObjects(ids: [wearer])], label: "Remove Hair")) }
+        catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
+    private func apply(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) { apply(pair) { _ in style } }
+
+    private func apply(_ pair: (wearer: ObjectID, hair: ObjectID?), _ style: (DocumentSnapshot) throws -> HairStyle) {
         do {
+            let style = try style(editor.committedSnapshot)
             // Worked out from the stored scene, so that the steps of a drag do not add up.
             let made = try editor.committedSnapshot.hairCommand(style, on: pair.wearer, replacing: pair.hair)
-            _ = editor.sharing.run(.batch(commands: [made.command, .selectObjects(ids: [object.id])], label: made.command.undoLabel), in: editor)
+            let rig = editor.committedSnapshot.objects[pair.wearer]?.kind.meshData?.skinBinding?.skeletonID
+            let command = try isDragging ? made.command : rig.map { try HairMotion.adding(to: made.command, of: $0, in: editor.committedSnapshot) } ?? made.command
+            _ = editor.sharing.run(.batch(commands: [command, .selectObjects(ids: [object.id])], label: made.command.undoLabel), in: editor)
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 }
@@ -134,12 +181,14 @@ enum HairSample {
         ("Copper", [0.42, 0.11, 0.025]), ("Blond", [0.55, 0.32, 0.10]), ("Silver", [0.52, 0.54, 0.58])
     ]
 
-    static func scene(_ cut: HairStyle.Cut) throws -> DocumentSnapshot {
+    static func scene(_ cut: HairStyle.Cut) throws -> DocumentSnapshot { try scene(CharacterBody(.hero)) { _, _ in HairStyle(cut, color: [0.23, 0.085, 0.035]) } }
+
+    static func scene(_ body: CharacterBody, _ style: (DocumentSnapshot, ObjectID) throws -> HairStyle) throws -> DocumentSnapshot {
         let start = DocumentSnapshot.makeEmpty(name: "Hair"), id = ObjectID(), hairID = ObjectID()
         var scene = start
         func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
-        try run(start.characterCommand(CharacterBody(.hero), name: "Head", objectID: id, moves: .init(moves: [])).command)
-        try run(scene.hairCommand(HairStyle(cut, color: [0.23, 0.085, 0.035]), on: id, objectID: hairID).command)
+        try run(start.characterCommand(body, name: "Head", objectID: id, moves: .init(moves: [])).command)
+        try run(scene.hairCommand(style(scene, id), on: id, objectID: hairID).command)
         // Only the head stays, seen from close by.
         guard var data = scene.objects[id]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding, let rig = scene.skeletons[binding.skeletonID],
               let head = rig.joints.firstIndex(where: { $0.name == "Head" }) else { return scene }

@@ -33,6 +33,7 @@ final class CommandCoverageTests: XCTestCase {
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
         case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment, setStrap
+        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment, setFigure, setRuffle
         case setParticles, setForceField, shatter, setShatterStrength, setShatterMass
         case changeAttachments
         case requireRevision, batch
@@ -89,6 +90,8 @@ final class CommandCoverageTests: XCTestCase {
             case .setHairStyle: .setHairStyle
             case .setGarment: .setGarment
             case .setStrap: .setStrap
+            case .setFigure: .setFigure
+            case .setRuffle: .setRuffle
             case .reparentCollection: .reparentCollection
             case .renameCollection: .renameCollection
             case .setCollectionFlags: .setCollectionFlags
@@ -190,6 +193,8 @@ final class CommandCoverageTests: XCTestCase {
             case .setHairStyle: .shared("character.hair")
             case .setGarment: .shared("character.dress")
             case .setStrap: .shared("character.strap")
+            case .setFigure: .shared("character.face")
+            case .setRuffle: .shared("character.ruffle")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")

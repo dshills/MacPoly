@@ -59,6 +59,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
+    case animeLook = "anime-look.v1"
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
     case particles = "particles.v1"
@@ -76,18 +77,21 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
     case straps = "straps.v1"
+    case faceShapes = "face-shapes.v1"
+    case ruffles = "ruffles.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
+    case hairLayers = "hair-layers.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .outfits, .straps, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .faceShapes, .ruffles, .projectPalette, .hairStyles, .outfits, .straps, .colorLinks, .groomShape, .realSize, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .hairLayers: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -121,8 +125,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles: return "Keep hairstyles adjustable."
         case .outfits: return "Keep clothes adjustable."
         case .straps: return "Keep straps and lacing adjustable."
+        case .faceShapes: return "Keep faces adjustable."
+        case .ruffles: return "Keep ruffles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
+        case .hairLayers: return "Keep hair drawn in layers of locks and braids, and its tones."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
+        case .animeLook: return "Draw materials with clean tones and ink lines."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
         case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
@@ -230,8 +238,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
+        // A tone lighter than its source came with drawn hair, and can outlast it.
+        if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil || $0.hair?.swing != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if snapshot.objects.values.contains(where: { $0.strap != nil }) { features.append(.straps) }
+        if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
+        if snapshot.objects.values.contains(where: { $0.ruffle != nil }) { features.append(.ruffles) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
@@ -375,6 +387,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
+        if snapshot.materials.values.contains(where: { $0.anime != nil }) { features.append(.animeLook) }
         if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         // Groups of the library can need a newer version even when no object uses them.

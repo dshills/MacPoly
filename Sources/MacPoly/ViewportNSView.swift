@@ -471,6 +471,12 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if editorState.hairDraw.owns(editorState) {
+            dragMode = .none
+            if let ray = worldRayForViewportPoint(pt) { editorState.hairDraw.press((ray.origin, ray.direction), editor: editorState) }
+            return
+        }
+
         if editorState.references.isMarking(in: editorState) {
             dragMode = .none
             if let ray = worldRayForViewportPoint(pt) { editorState.references.mark(ray, in: editorState) }
@@ -606,6 +612,10 @@ public final class ViewportMTKView: MTKView {
         if onlyLooks { return otherMouseDragged(with: event) }
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
+        if editorState.hairDraw.isDrawing {
+            if let ray = worldRayForViewportPoint(pt) { editorState.hairDraw.drag((ray.origin, ray.direction), editor: editorState) }
+            return
+        }
         if editorState.groomTool.drawing {
             sampleGroom(at: pt, event: event)
             return
@@ -737,6 +747,10 @@ public final class ViewportMTKView: MTKView {
 
     public override func mouseUp(with event: NSEvent) {
         if onlyLooks { return otherMouseUp(with: event) }
+        if editorState.hairDraw.isDrawing {
+            editorState.hairDraw.release(editor: editorState)
+            return
+        }
         if editorState.groomTool.drawing {
             editorState.groomTool.finish(editor: editorState)
             return
@@ -1037,6 +1051,10 @@ public final class ViewportMTKView: MTKView {
             || editorState.lattice.key(keyCode, mods.intersection([.command, .option, .control, .shift]), editor: editorState) { return }
         if keyCode == 53 && editorState.quadDraw.owns(editorState) {
             editorState.quadDraw.escape(editor: editorState)
+            return
+        }
+        if keyCode == 53 && editorState.hairDraw.owns(editorState) {
+            editorState.hairDraw.escape(editor: editorState)
             return
         }
         if keyCode == 53 && editorState.references.isMarking(in: editorState) {

@@ -26,7 +26,7 @@ public struct OutfitProbe: Sendable {
     /// A point or the middle of a face that is out of sight at rest.
     private struct Spot: Sendable { let layer: Int, face: Int, point: Int?, over: Int, normal: SIMD3<Double> }
 
-    private var layers = [Layer](), spots = [Spot]()
+    private var layers = [Layer](), spots = [Spot](), gloves = Set<Int>()
     private let height: Double
     /// How many places are looked at.
     public var count: Int { spots.count }
@@ -67,11 +67,14 @@ public struct OutfitProbe: Sendable {
         let body = ClothSearch([(points[0], skin)], cell: height * 0.025)
         for over in 1..<layers.count {
             let cloth = search(over, points), isHat = scene.objects[layers[over].id]?.garment?.kind == .hat
+            // Leather lies close to a finger. What is further away covers the finger beside it.
+            let isGlove = scene.objects[layers[over].id]?.garment?.kind == .gloves
+            if isGlove { gloves.insert(over) }
             for (l, layer) in layers[..<over].enumerated() {
                 /// Whether a place is covered at rest. The side of a cuff or collar that looks at the skin is never seen.
                 func isUnder(_ p: SIMD3<Double>, _ way: SIMD3<Double>, _ i: Int) -> Bool {
                     if l == 0 { if !isHat, layer.bones[i][0] == head { return false } } else if body.reach(from: p, along: way, within: height * 0.012) > 0 { return false }
-                    return cloth.reach(from: p, along: way, within: height * 0.05) > 0
+                    return cloth.reach(from: p, along: way, within: height * (isGlove ? 0.003 : 0.05)) > 0
                 }
                 let normals = FittingBody.normals(points[l], layer.faces)
                 var seen = Set<Int>()
@@ -107,11 +110,12 @@ public struct OutfitProbe: Sendable {
         let points = layers.map { $0.posed(skin) }, normals = zip(layers, points).map { FittingBody.normals($1, $0.faces) }
         var found = [Hole]()
         for over in 1..<layers.count {
-            let cloth = search(over, points)
+            // Behind a finger is the glove of the next one, so gloves are looked for less deep than a finger is thick.
+            let cloth = search(over, points), deepest = height * (gloves.contains(over) ? 0.005 : 0.02)
             for spot in spots where spot.over == over {
                 let (middle, flat) = Self.middle(layers[spot.layer].faces[spot.face], points[spot.layer])
                 let p = spot.point.map { points[spot.layer][$0] } ?? middle, way = spot.point.map { normals[spot.layer][$0] } ?? flat
-                guard cloth.reach(from: p, along: way, within: height * 0.05) == 0, let deep = cloth.nearest(from: p, along: -way, within: height * 0.02, where: { isNear($0, spot, over) }), deep > height * least else { continue }
+                guard cloth.reach(from: p, along: way, within: height * 0.05) == 0, let deep = cloth.nearest(from: p, along: -way, within: deepest, where: { isNear($0, spot, over) }), deep > height * least else { continue }
                 let i = spot.point ?? layers[spot.layer].faces[spot.face][0]
                 found.append(Hole(piece: layers[over].id, under: layers[spot.layer].id, bone: layers[spot.layer].bones[i][0], depth: deep, point: p))
             }
