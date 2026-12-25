@@ -468,6 +468,11 @@ def scripts_ask_first(agent, folder):
     later.join()
     assert broken["state"] == "failed" and broken["line"] == 6 and names(agent) == [], broken
 
+    # A script that MacPoly cannot read a list from never reaches the person, and nobody has to answer.
+    for unclear, says in [(quick.replace('["document.edit", "material.edit"]', "list(open('needs'))"), "plain list"), (quick.replace(', "material.edit"', ""), "material.edit (line")]:
+        refusal = agent.call("script_run", refused=True, script=unclear, language="py", label="Unclear")
+        assert refusal["code"] == "INVALID_SCRIPT" and says in refusal["message"], refusal
+
     # The question goes away with its project, and the agent is not stuck.
     later = answer_later("close")
     assert send(quick)["state"] == "stopped"
@@ -561,6 +566,8 @@ for name, way in [("network", lambda: socket.create_connection(("1.1.1.1", 443),
         print(name, "open")
     except OSError:
         print(name, "closed")
+with macpoly.script("Look around", needs=["document.read"]) as scene:
+    print(len(scene.objects()), "objects")
 """
     send(nosy, "allowScript", label="Look around")
     output = send(nosy, label="Look around")["output"]
@@ -679,7 +686,41 @@ def two_agents_share_one_project(agent, folder):
     folder.action("deny3", "allowScripts off")
 
 
-CHECKS = [two_agents_share_one_project, closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change]
+def closed_input_takes_the_question_back(agent, folder):
+    """A program that closes its input will not hear an answer. Its question goes at once, and pressing Run is too late."""
+    folder.action("allow4", "allowScripts on")
+    helper = subprocess.Popen([folder / "MacPoly.app/Contents/Helpers/macpoly", "mcp", "--live", "--socket", str(folder / "s")],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def send(number, tool, **settings):
+        helper.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": {"name": tool, "arguments": settings}}) + "\n")
+        helper.stdin.flush()
+
+    def asks(name):
+        folder.action(name, "projects")
+        return any(item["asks"] for item in json.loads((folder / f"{name}.json").read_text()))
+    try:
+        send(1, "scene_new", template="empty", name="Hanging Up")
+        helper.stdout.readline()
+        send(2, "script_run", script=STAIRS.replace("PAUSE", "0"), language="py", label="Stairs")
+        time.sleep(4)
+        assert asks("hanging"), "there is no question to take back"
+        closed = time.time()
+        helper.stdin.close()
+        time.sleep(0.5)
+        folder.action("late", "runScript")
+        assert not asks("hungUp"), "the question outlived its agent"
+        helper.wait(10)
+        assert time.time() - closed < 10, "the helper went on waiting"
+        reply = json.loads(json.loads(helper.stdout.readline())["result"]["content"][0]["text"])
+        assert reply["state"] == "stopped", reply
+    finally:
+        if helper.poll() is None:
+            helper.kill()
+    folder.action("deny4", "allowScripts off")
+
+
+CHECKS = [two_agents_share_one_project, closed_input_takes_the_question_back, closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change]
 
 
 class App:

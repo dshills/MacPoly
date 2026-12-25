@@ -4,6 +4,7 @@ import PolyEvaluation
 import PolyJobs
 import PolyMCP
 import PolyStorage
+import PolyMetal
 
 struct AutomationOptions: Sendable, Equatable {
     static let help = """
@@ -68,7 +69,7 @@ enum AutomationCommand {
             let source = try PackageReader().read(at: options.source)
             let history = TransactionHistory(initialSnapshot: source.snapshot)
             let plan = try AutomationRegistry.prepare(data, snapshot: source.snapshot,
-                selection: history.effectiveSelection, services: .evaluated(), cancelled: { token.isCancelled })
+                selection: history.effectiveSelection, services: .traced(), cancelled: { token.isCancelled })
             let result = AutomationCommandResult(reply: try JSONDecoder().decode(JSONValue.self, from: plan.reply), preview: options.preview)
             var outputs = [CLIOutputRecord]()
             if let command = plan.command {

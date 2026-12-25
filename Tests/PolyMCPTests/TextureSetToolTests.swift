@@ -53,6 +53,39 @@ final class TextureSetToolTests: XCTestCase {
         }
     }
 
+    func testLightBakeAndItsRemoval() async throws {
+        let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let made = await registry.callTool(name: "light_bake", arguments: ["objects": names(["Crate_low", "Barrel_low"]), "size": .int(64), "samples": .int(4), "bounces": .int(1), "padding": .int(2)])
+        XCTAssertFalse(made.isError, "\(made)")
+        XCTAssertEqual(report(made)?["width"]?.intValue, 64)
+        XCTAssertEqual(report(made)?["objects"]?.arrayValue?.count, 2)
+        let after = await host.readSnapshot(), light = try XCTUnwrap(material(after, ids[0])?.bakedLight)
+        XCTAssertEqual(light.texture.imageID, material(after, ids[2])?.bakedLight?.texture.imageID)
+        XCTAssertNil(material(after, ids[1])?.bakedLight)
+        _ = await registry.callTool(name: "scene_undo", arguments: [:])
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), scene.semanticHash())
+
+        _ = await registry.callTool(name: "light_bake", arguments: ["objects": names(["Crate_low"]), "size": .int(64), "samples": .int(1), "padding": .int(2)])
+        let removed = await registry.callTool(name: "light_bake", arguments: ["objects": names(["Crate_low"]), "remove": .bool(true)])
+        XCTAssertFalse(removed.isError, "\(removed)")
+        let plain = await host.readSnapshot()
+        XCTAssertNil(material(plain, ids[0])?.bakedLight)
+        for bad in [["objects": names(["Nobody"])], ["objects": names(["Crate_low"]), "size": .int(7)], ["objects": names(["Crate_low"]), "remove": .bool(true)]] as [[String: JSONValue]] {
+            let refused = await registry.callTool(name: "light_bake", arguments: bad)
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+
+        // Scripts and build steps offer the same.
+        let steps: JSONValue = .array([.object(["op": .string("textures.bakeLight"), "ids": .array([.string(ids[0].uuidString)]),
+                                                "settings": .object(["size": .int(64), "samples": .int(1), "padding": .int(2)])])])
+        let built = await registry.callTool(name: "build_steps", arguments: ["label": .string("Light"), "steps": steps])
+        XCTAssertFalse(built.isError, "\(built)")
+        let lit = await host.readSnapshot()
+        XCTAssertNotNil(material(lit, ids[0])?.bakedLight)
+    }
+
     func testDetailBakePairsByName() async throws {
         let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
         let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
