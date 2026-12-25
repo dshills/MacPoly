@@ -48,7 +48,8 @@ public extension DocumentSnapshot {
         for part in made.slots {
             let color = body.colors[part] ?? .one
             var material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
-            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: ColorLink.brows) }
+            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: body.face.style == .anime ? CharacterBody.drawnBrows : ColorLink.brows) }
+            if body.face.style == .anime { material.anime = AnimeFigure.newLook(of: part) }
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
             if color != CharacterBody.ordinaryColor(part, body.detail), material.colorLink == nil { ownColors.insert(material.id) }
@@ -56,7 +57,8 @@ public extension DocumentSnapshot {
         let face = expressions ? body.face(made) : ([], [])
         var data = MeshObjectData(meshID: made.mesh.meshID, materialSlots: slots, shapeKeys: face.0, faceControls: face.1)
         if blinks, expressions { data.blinking = Blinking(keys: data.blinkKeys) }
-        let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(data))
+        var object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(data))
+        if body.face.style == .anime { object.figure = FigureShape(body) }
         commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: MeshSkinBinding(skeletonID: skeletonID, vertexWeights: made.binding.vertexWeights))]
         var clips = [MadeMove]()
         if !moves.moves.isEmpty {

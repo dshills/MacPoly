@@ -65,6 +65,7 @@ public enum ShaderLibraryLoader {
         let required = [
             "shadow_vertex",
             "shadow_fragment",
+            "clear_shadow_fragment",
             "studio_vertex",
             "studio_fragment",
             "mesh_vertex_instanced",
@@ -91,7 +92,9 @@ public enum ShaderLibraryLoader {
             "post_bloom_extract_kernel",
             "post_bloom_blur_kernel",
             "post_bloom_composite_kernel",
-            "post_fxaa_kernel"
+            "post_fxaa_kernel",
+            "ink_guide_vertex",
+            "ink_lines_kernel"
         ]
         return Set(required).isSubset(of: library.functionNames)
     }
@@ -102,6 +105,8 @@ public enum ShaderLibraryLoader {
 public final class PipelineCatalog: @unchecked Sendable {
     public let device: any MTLDevice
     public let library: any MTLLibrary
+    let ink: InkPipelines
+    let softShade: SoftShade
     public let libraryOrigin: ShaderLibraryOrigin
 
     // Depth / shadow pass
@@ -122,6 +127,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     let stagePipelines: SurfacePipelines
     let pointColors: PointColorPipelines
     let glass: LiveGlass
+    let clearShadows: ClearShadows
     public let wireframeHDRPipeline: any MTLRenderPipelineState
 
     // Accumulation pass (RGBA32Float additive)
@@ -181,6 +187,9 @@ public final class PipelineCatalog: @unchecked Sendable {
         let meshV = try loaded.library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: loaded.library)
         glass = LiveGlass(library: loaded.library)
+        clearShadows = ClearShadows(library: loaded.library)
+        ink = InkPipelines(library: loaded.library)
+        softShade = SoftShade(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLFunction {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple
@@ -450,7 +459,12 @@ public final class PipelineCatalog: @unchecked Sendable {
         self.skySoftPipeline = try buildCompute("sky_soft_kernel")
         self.brightTilesPipeline = try buildCompute("bright_tiles_kernel")
         self.skyLightPipeline = try buildCompute("sky_light_kernel")
-        self.postSSAOPipeline = try buildCompute("post_ssao_kernel")
+        let undrawn = MTLFunctionConstantValues()
+        var drawnParts = false
+        undrawn.setConstantValue(&drawnParts, type: .bool, index: 9)
+        undrawn.setConstantValue(&drawnParts, type: .bool, index: 1) // no stage
+        undrawn.setConstantValue(&drawnParts, type: .bool, index: 10) // the old way, all light alike
+        self.postSSAOPipeline = try device.makeComputePipelineState(function: loaded.library.makeFunction(name: "post_ssao_kernel", constantValues: undrawn))
         self.postBloomExtractPipeline = try buildCompute("post_bloom_extract_kernel")
         self.postBloomBlurPipeline = try buildCompute("post_bloom_blur_kernel")
         self.postBloomCompositePipeline = try buildCompute("post_bloom_composite_kernel")

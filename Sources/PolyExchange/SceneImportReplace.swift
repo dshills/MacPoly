@@ -17,9 +17,10 @@ public struct SceneImportReplace: Sendable, Equatable {
 
 public extension ExchangeImportResult {
     /// The same result, with every object knowing which file it came from. A changed file can then replace it.
+    /// Figures take their skeletons along from here on.
     func remembering(_ file: URL) -> ExchangeImportResult {
         guard !isPartialPreview else { return self }
-        return ExchangeImportResult(snapshot: snapshot.rememberingImport(of: file), bounds: bounds, report: report, isPartialPreview: isPartialPreview, variants: variants)
+        return ExchangeImportResult(snapshot: snapshot.rememberingImport(of: file).carryingFigures(fromFile: true), bounds: bounds, report: report, isPartialPreview: isPartialPreview, variants: variants)
     }
 
     /// What would happen if this file took the place of its earlier import. Nil when the scene has none.

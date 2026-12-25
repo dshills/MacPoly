@@ -78,7 +78,7 @@ final class EnvironmentStorageTests: XCTestCase {
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [
             "ssaoEnabled": { $0.postProcess.ssaoEnabled = true }, "ssaoIntensity": { $0.postProcess.ssaoIntensity = 1.2 },
-            "ssaoRadius": { $0.postProcess.ssaoRadius = 1.1 }, "bloomEnabled": { $0.postProcess.bloomEnabled = true },
+            "ssaoRadius": { $0.postProcess.ssaoRadius = 1.1 }, "ssaoSurroundingsOnly": { $0.postProcess.ssaoSurroundingsOnly = false }, "bloomSpread": { $0.postProcess.bloomSpread = 0.1 }, "bloomEnabled": { $0.postProcess.bloomEnabled = true },
             "bloomThreshold": { $0.postProcess.bloomThreshold = 2 }, "bloomIntensity": { $0.postProcess.bloomIntensity = 0.9 },
             "fxaaEnabled": { $0.postProcess.fxaaEnabled = true }, "vignetteIntensity": { $0.postProcess.vignetteIntensity = 0.3 },
             "toneMapper": { $0.postProcess.toneMapper = ToneMapperMode.allCases.first { $0 != .aces }! },
@@ -100,5 +100,21 @@ final class EnvironmentStorageTests: XCTestCase {
                 XCTAssertEqual(try write(scene).scene.environment, scene.environment, "\(name) is lost on saving")
             }
         }
+    }
+
+    /// Projects saved with the effect on, before it could leave sun and lamps alone, keep their look. All others get the new way.
+    func testDarkenedCornersKeepTheWayTheyWereSaved() throws {
+        for (on, new) in [(true, true), (true, false), (false, true), (false, false)] {
+            var scene = DocumentSnapshot.makeDefault()
+            scene.environment.postProcess = PostProcessSettings(ssaoEnabled: on, ssaoSurroundingsOnly: new, fxaaEnabled: true)
+            XCTAssertEqual(try write(scene).scene.environment.postProcess, scene.environment.postProcess)
+        }
+        func read(_ json: String) throws -> PostProcessSettings { try JSONDecoder().decode(PostProcessSettings.self, from: Data(json.utf8)) }
+        XCTAssertFalse(try read(#"{"ssaoEnabled": true}"#).ssaoSurroundingsOnly)
+        XCTAssertTrue(try read(#"{"bloomEnabled": true}"#).ssaoSurroundingsOnly)
+        var old = DocumentSnapshot.makeDefault(), new = old
+        old.environment.postProcess = PostProcessSettings(ssaoEnabled: true, ssaoSurroundingsOnly: false)
+        new.environment.postProcess = PostProcessSettings(ssaoEnabled: true)
+        XCTAssertNotEqual(old.semanticHash(), new.semanticHash())
     }
 }

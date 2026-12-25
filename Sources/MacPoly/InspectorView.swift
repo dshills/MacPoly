@@ -141,6 +141,7 @@ public struct InspectorView: View {
                             case .mesh(let mData):
                                 let hair = HairSection(editor: editorState, object: obj)
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
+                                FaceSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
@@ -193,7 +194,11 @@ public struct InspectorView: View {
                         if let obj = editorState.activeObject, case .mesh(let mData) = obj.kind {
                             objectHeaderSection(obj)
                             SharedEditingRow(editor: editorState)
+                            if editorState.hasActiveFigure { DrawFigureButton(action: editorState.drawChosenFigure) }
                             materialSlotsSection(obj: obj, meshData: mData)
+                            if let id = mData.materialSlots.lazy.compactMap({ $0 }).first, let material = editorState.snapshot.materials[id] {
+                                AnimeLookSection(material: material, drawFigure: editorState.hasActiveFigure ? nil : editorState.drawChosenFigure) { editorState.sharing.change(.updateMaterial(material: $0), in: editorState) }
+                            }
                         } else {
                             VStack(spacing: 8) {
                                 Image(systemName: "paintpalette")

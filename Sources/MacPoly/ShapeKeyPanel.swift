@@ -367,8 +367,12 @@ struct ShapeKeyPanel: View {
                 .toggleStyle(.switch).controlSize(.mini)
                 .help("Close the eyes for a moment about every four seconds. Your own blinks and poses still work")
                 .accessibilityIdentifier("macpoly.inspector.shapeKeys.blinks")
-                if data?.blinking != nil, let clip = editor.activeClip, clip.blinkLength < Blinking.shortestClip {
-                    StudioHint("“\(clip.name)” is shorter than two seconds, so the eyes stay open in it.")
+                if data?.blinking != nil {
+                    if let clip = editor.activeClip {
+                        if clip.blinkLength < Blinking.shortestClip { StudioHint("“\(clip.name)” is shorter than two seconds, so the eyes stay open in it.") }
+                    } else if !editor.isPlaying {
+                        StudioHint("Press Space over the canvas to see it.")
+                    }
                 }
             }
         }

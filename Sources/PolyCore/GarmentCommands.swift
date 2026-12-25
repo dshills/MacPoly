@@ -70,6 +70,8 @@ public extension DocumentSnapshot {
             fits.append(fit)
             colorSlots.append(colors)
         }
+        // Clothes on a drawn figure are drawn as well.
+        let isDrawn = AnimeFigure.isDrawn(figure, in: self)
         let limits = try Self.limit(&fits, to: triangles, each: pieces.map(\.triangles), rig: rig, world: world, title: figure.name)
         for (order, var piece) in pieces.enumerated() {
             piece.triangles = limits[order]
@@ -84,7 +86,11 @@ public extension DocumentSnapshot {
                     known.baseColorFactor = tint
                     commands.append(.updateMaterial(material: known))
                 } else {
-                    let new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
+                    var new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
+                    if slots.indices.contains(i), let known = slots[i].flatMap({ materials[$0] }) {
+                        // Only the picture gives way to the color. The look stays as somebody set it.
+                        new.anime = known.anime
+                    } else if isDrawn { new.anime = AnimeLook(piece.kind == .boots ? .leather : .cloth) }
                     commands.append(.createMaterial(material: new))
                     // A color that came with the clothes, not one that somebody chose.
                     let usual = [Garment(piece.kind)] + Outfit.allCases.flatMap(\.pieces).filter { $0.kind == piece.kind }
