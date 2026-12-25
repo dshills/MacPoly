@@ -15,7 +15,7 @@ def build(s):
 
     # ---- Pictures -------------------------------------------------------
     def picture(name, file): s.tool("image_add", name=name, path=str(jpeg(folder / file, 86) if file in solid else folder / file))
-    solid = ("plate.png", "cup.png", "crema.png", "garden.png", "weave.png")
+    solid = ("label.png", "plate.png", "cup.png", "crema.png", "garden.png", "weave.png")
     tones(folder / "colors.png"); picture("Breakfast Colors", "colors.png")
     weave(folder); picture("Linen Weave", "weave.png"); picture("Linen Threads", "weave-bumps.png")
     stoneware(folder / "plate.png", 640, 3, (233, 224, 205), (150, 104, 66)); picture("Speckled Glaze", "plate.png")
@@ -24,12 +24,12 @@ def build(s):
     garden(folder / "garden.png"); picture("Garden Light", "garden.png")
     sheen(folder / "sheen.png"); picture("Window in Glass", "sheen.png")
     steam(folder / "steam.png"); picture("Steam", "steam.png")
-    coffee_ring(folder / "ring.png"); picture("Coffee Ring", "ring.png")
     half = half_fig(1)
     wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder)
+    honey_look = honey_maps(folder, "honey"); label(folder / "label.png"); picture("Honey Label", "label.png")
     worn(folder / "plate-shine.png", 640, 5, .34, 130, 26); worn(folder / "cup-shine.png", 512, 6, .30, 50, 18)
     for name, file, kinds in (("Table Boards", "boards", "cbs"), ("Baked Dough", "crust", "cbs"), ("Fig Skin", "figskin", "cbs"), ("Fig Threads", "figflesh", "cbs"),
-                              ("Berry Bloom", "berry", "cs"), ("Petal Veins", "petals", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
+                              ("Berry Bloom", "berry", "cs"), ("Swirled Honey", "honey", "cbs"), ("Petal Veins", "petals", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
         for k in kinds: picture(name + {"c": "", "b": " Relief", "s": " Shine"}[k], file + {"c": "", "b": "-bumps", "s": "-shine"}[k] + ".jpg")
 
     # ---- Materials ------------------------------------------------------
@@ -59,8 +59,8 @@ def build(s):
     painted("Beech Wood", "Table Boards", depth=.8)
     painted("Honeyed Wood", "Table Boards", (.66, .36, .12), .8, clearcoat=.7, clearcoatRoughness=.10)
     mat("Table Dust", (.050, .036, .025), 1.0)
-    mat("Coffee Ring", rough=.45, image="Coffee Ring", doubleSided=True, extra={"alphaMode": "blend"})
-    mat("Butter", rough=.36, image=C, emissive=[.030, .022, .006])
+
+    mat("Butter", rough=.36, image=C, emissive=[.065, .050, .018])
     mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
         extra={"normalScale": 1.3, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
     mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": 1.3})
@@ -71,7 +71,9 @@ def build(s):
     mat("Clear Glass", (.97, .985, .98), .01, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
     mat("Water", (.80, .93, .88, .24), .01, transmission=1.0, ior=1.33, extra=glass)
     mat("Water Surface", (.92, .98, .96, .50), .01, transmission=1.0, ior=1.33, extra=glass)
-    mat("Honey", (.70, .35, .05, .90), .015, transmission=.96, ior=1.49, extra=glass)
+    mat("Honey", (1, 1, 1, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .5}, **honey_look)
+    mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
+    mat("Twine", (.50, .34, .17), .9)
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
     mat("Painted Window", (.78, .70, .56), .5)
     mat("Sheer Curtain", (.98, .96, .91, .50), .9, doubleSided=True, emissive=[.050, .046, .038], extra={"alphaMode": "blend"})
@@ -108,21 +110,22 @@ def build(s):
         if z > 1.55 > z - w:
             plank(4, x0, joint - .008, z, w, k, 1.3, ends=(0, 1))
             plank(2, joint + .008, x1, z, w, k + 20, joint + .008, ends=(1, 0))
-        else: plank((tile + (3 if tile == 2 else 0)) % 5, x0, x1, z, w, k, rng.uniform(0, 7), k % 2 > 0)
+        else:
+            start = rng.uniform(0, 7)
+            plank((tile + (3 if tile == 2 else 0)) % 5, x0, x1, z, w, k, -1.60 - .5 * BOARD_LONG if k == 3 else start, k % 2 > 0)  # the third one has the mark of the cup, beside the cup
         z -= w; gaps.append(z)
     for q, g in enumerate(gaps):  # years of dust, flour and crumbs between the boards
         dust.rows([[(lerp(x0, x1, i / 60), -.040 + .016 * noise(i * .9, q, 1) + .010 * noise(i * 3.1, q), g + d) for i in range(61)] for d in (.03, -.03)], lambda i, j, p: (0, 0))
     put("Oak Table", planks, "Old Oak")
     put("Dust in the Gaps", dust, "Table Dust")
-    mark = Sheet()
-    mark.rows([[(-.45, 0, -.45), (.45, 0, -.45)], [(-.45, 0, .45), (.45, 0, .45)]], lambda i, j, p: (j, i), flip=True)
-    put("Coffee Ring", mark, "Coffee Ring", (-1.80, .0095, .68), (0, 250, 0))
 
     # ---- Linen ----------------------------------------------------------
     cloth = linen_points()
+    hx, hz = 2.11, -.25
+    press(cloth, hx, hz, .47)
     turn1, turn2, size2 = (-62, 24, 0), (-64, -46, 0), (-.96, .96, .96)
-    fig1, fig2 = nestle(cloth, half, 2.06, 1.14, turn1), nestle(cloth, half, 1.66, 1.86, turn2, size2)
-    fig3 = nestle(cloth, fig(), 2.50, .06, (4, 40, -7), sink=.03)
+    fig1, fig2 = nestle(cloth, half, 2.16, 1.10, turn1), nestle(cloth, half, 1.66, 1.86, turn2, size2)
+    fig3 = nestle(cloth, fig(), 2.78, .52, (4, 40, -7), sink=.03)
     put("Crumpled Linen", linen(cloth), ["Linen", "Linen Stripe"], smooth=1)
     put("Loose Threads", loose_threads(cloth), "Linen")
     def on_cloth(x, z, r): return rest_height(cloth, x, z, r)
@@ -131,7 +134,7 @@ def build(s):
     px, pz = .45, .5
     plate = [(0, .0), (.66, 0), (.69, .012), (.69, .040), (.80, .052), (1.02, .100), (1.17, .172), (1.215, .215), (1.222, .238), (1.205, .252), (1.180, .244),
              (1.10, .200), (.96, .135), (.80, .088), (.62, .066), (.35, .060), (0, .060)]
-    put("Stoneware Plate", turned(plate, 46, lambda i, j, p: (.5 + p[0] / 2.5, .5 + p[2] / 2.5), pot_wobble(.018, 2)), "Speckled Stoneware", (px, .030, pz), smooth=1)
+    put("Stoneware Plate", turned(plate, 38, lambda i, j, p: (.5 + p[0] / 2.5, .5 + p[2] / 2.5), pot_wobble(.018, 2)), "Speckled Stoneware", (px, .030, pz), smooth=1)
     put("Croissant", croissant(), "Baked Crust", (px + .02, .082, pz + .13), (0, 164, 0), (1.10, 1.06, 1.06), smooth=2)
     s.modifier("Croissant", "displace", strength=.004, noiseScale=40, octaves=4, seed=7)
 
@@ -156,11 +159,11 @@ def build(s):
     along = [0]
     for a, b in zip(cup, cup[1:]): along.append(along[-1] + hypot(b[0] - a[0], b[1] - a[1]))
     rim = along[12]
-    def cup_uv(i, j, p): return (j / 44, clamp((rim - along[i]) / (rim - along[2]) * .98 + .01) if i <= 12 else clamp((along[i] - rim) / 1.1 * .55 + .01))
+    def cup_uv(i, j, p): return (j / 36, clamp((rim - along[i]) / (rim - along[2]) * .98 + .01) if i <= 12 else clamp((along[i] - rim) / 1.1 * .55 + .01))
     def cup_shape(a, r, y, i):
         r, y = pot_wobble(.022, 5)(a, r, y, i)
         return r + (.0045 * sin(y * 62 + a) if 4 < i < 12 else 0), y
-    put("Coffee Cup", turned(cup, 44, cup_uv, cup_shape), "Poured Glaze", (cx, .004, cz), smooth=1)
+    put("Coffee Cup", turned(cup, 36, cup_uv, cup_shape), "Poured Glaze", (cx, .004, cz), smooth=1)
     ear = curve([(.432, .575, 0), (.55, .625, 0), (.685, .575, 0), (.715, .42, 0), (.61, .26, 0), (.418, .20, 0)], 4)
     put("Cup Handle", pipe(ear, lambda t: .060 + .014 * (2 * t - 1) ** 4, 10, lambda t, k: (.1 + .3 * k, .22 + .25 * t), squash=.52, up=(0, 0, 1)), "Poured Glaze", (cx, .004, cz), (0, 158, 0), smooth=1)
     surface = [(0, .700), (.2, .700), (.36, .700), (.398, .702), (.416, .714)]
@@ -170,31 +173,63 @@ def build(s):
     put("Steam", card, "Steam", (cx + .02, .70, cz), (0, 8, 0))
 
     # ---- Honey --------------------------------------------------------------
-    hx, hz = 2.05, -1.55
-    hy = on_cloth(hx, hz, .38)
+    hy = on_cloth(hx, hz, .40)
     # The honey fills the jar to its outer wall, so that light passes two surfaces and not eight. The glass goes on above it.
-    glass = [(.402, .728), (.420, .735), (.418, .76), (.408, .82), (.365, .88), (.345, .91), (.345, .935), (.372, .945), (.380, .965), (.372, .985), (.345, .992),
-             (.322, .985), (.316, .94), (.322, .89), (.372, .82), (.388, .76), (.390, .735), (.402, .728)]
-    put("Honey Jar", turned(glass, 32, lambda i, j, p: (j / 32, 1 - p[1] / .992), pot_wobble(.008, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
-    honey = [(0, 0), (.33, 0), (.385, .015), (.412, .055), (.420, .12), (.420, .40), (.420, .700), (.412, .722), (.37, .718), (0, .716)]
-    put("Honey", turned(honey, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.008, 9)), "Honey", (hx, hy, hz), smooth=1)
+    glass = [(.410, .537), (.431, .537), (.407, .585), (.372, .622), (.358, .655), (.358, .690), (.384, .703), (.396, .725), (.390, .750), (.368, .762),
+             (.346, .752), (.336, .720), (.336, .655), (.350, .615), (.386, .572), (.410, .537)]
+    put("Honey Jar", turned(glass, 32, lambda i, j, p: (j / 32, 1 - p[1] / .762), pot_wobble(.006, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
+    rolled, slope = 38 * pi / 180, atan2(.114, .736)
+    way = (cos(rolled), 0, -sin(rolled))  # the dipper lies across the mouth of the jar, its handle to the back
+    axis = (way[0] * cos(slope), -sin(slope), way[2] * cos(slope))
+    lean = (acos(axis[1]) * 180 / pi, atan2(axis[0], axis[2]) * 180 / pi, 0)
+    start = sub(add(mul(way, -.368), (0, .762 + .146, 0)), mul(axis, .20))
+    land = add(start, mul(axis, .36))
+    honey = [(0, 0), (.36, 0), (.42, .015), (.450, .055), (.458, .13), (.458, .26), (.458, .38), (.450, .46), (.427, .531), (.412, .534), (.388, .519), (.33, .513), (.27, .512), (.21, .512), (.15, .512), (.09, .512), (.04, .512), (0, .512)]
+    body = turned(honey, 32, lambda i, j, p: (j / 32, 1 - p[1] / .534 if i < 9 else .15 + .5 * (1 - hypot(p[0], p[2]) / .43)), pot_wobble(.006, 9))
+    for k, p in enumerate(body.points):  # soft folds where the thread lands
+        d = hypot(p[0] - land[0], p[2] - land[2])
+        if p[1] > .50 and hypot(p[0], p[2]) < .39: body.points[k] = (p[0], p[1] + .024 * exp(-(d / .06) ** 2) + .005 * cos(d * 75) * exp(-d / .09), p[2])
+    put("Honey", body, "Honey", (hx, hy, hz), smooth=1)
     head = [(0, 0), (.06, .004), (.10, .03)]
     for k in range(6):
         y, r = .045 + .062 * k, .10 + .045 * sin(pi * (k + .8) / 6.6)
         head += [(r, y), (r, y + .034), (r * .60, y + .040), (r * .60, y + .056)]
     head += [(.07, .43), (.038, .47), (.032, .60), (.030, 1.0), (.034, 1.30), (.046, 1.38), (.042, 1.43), (.02, 1.455), (0, 1.46)]
-    lean = (0, 35, -19)
     def turned_wood(i, j, p):
         if i > len(head) - 5: return board_uv(5, 1, .15 + 9 * hypot(p[0], p[2]))  # end grain: rings round the middle
         return board_uv(5, 2 + p[1] + .3 * hypot(p[0], p[2]), .12 + .76 * abs(2 * j / 16 - 1))
     dipper = turned(head, 16, turned_wood)
     dipper.slots = [1 if max(dipper.points[i][1] for i in f) < .47 else 0 for f in dipper.faces]
-    put("Honey Dipper", dipper, ["Beech Wood", "Honeyed Wood"], (hx - .13, hy + .20, hz + .10), lean)
-    run = curve([(.372, .990, 0), (.394, .955, .003), (.372, .905, .005), (.418, .80, .004), (.432, .62, 0), (.430, .47, -.006)], 5)
-    put("Honey Drip", pipe(run, lambda t: .010 + .006 * sin(t * 9) ** 2 + .019 * smoothstep(.80, .97, t), 9, lambda t, k: (t, k)), "Honey", (hx, hy, hz), (0, -112, 0), smooth=1)
+    put("Honey Dipper", dipper, ["Beech Wood", "Honeyed Wood"], add(start, (hx, hy, hz)), lean)
+    # Honey clings to the head, sags below it and leaves in a thread.
+    coat = [(0, -.020), (.075, -.014), (.122, .022)] + [(.128 + .040 * sin(pi * (k + .5) / 13) + .0035 * cos(k * 2.0), .06 + .029 * k) for k in range(13)] + [(.075, .445), (.044, .475), (.0, .478)]
+    cling = turned(coat, 24, lambda i, j, p: (j / 24, .2 + .5 * i / len(coat)))
+    done = []
+    for p in cling.points:
+        q, out = rotate(p, lean), rotate((p[0], 0, p[2]), lean)
+        down = max(0.0, -out[1] / .16)
+        sag = down ** 3 * (.050 * exp(-((p[1] - .36) / .07) ** 2) + .034 * exp(-((p[1] - .07) / .07) ** 2) + .010)
+        done.append((q[0], q[1] - sag + .006 * noise(p[1] * 9, out[0] * 9), q[2]))
+    cling.points = done
+    put("Honey on the Dipper", cling, "Honey", add(start, (hx, hy, hz)), smooth=1)
+    fall = [(land[0], y, land[2]) for y in (land[1] - .13, land[1] - .19, land[1] - .23, .62, .56, .53, .515)]
+    put("Honey Thread", pipe(fall, lambda t: .010 + .034 * smoothstep(.35, 0, t) ** 2 + .020 * smoothstep(.85, 1, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
+    run = curve([(-way[0] * q + .012 * sin(y * 30), y, -way[2] * q) for q, y in ((.392, .775), (.410, .735), (.398, .695), (.386, .655), (.396, .610), (.436, .545), (.466, .440), (.470, .33), (.465, .235))], 4)
+    put("Honey Drip", pipe(run, lambda t: .015 + .010 * smoothstep(.2, 0, t) + .004 * sin(t * 11) + .014 * smoothstep(.82, .97, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
+    paper = Sheet()
+    paper.rows([[((.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * sin(-.10 + .60 * u), .145 + .285 * v / 5 + .010 * u, (.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * cos(-.10 + .60 * u)) for u in [i / 8 - 1 for i in range(17)]] for v in range(6)],
+               lambda i, j, p: (j / 16, 1 - i / 5))
+    put("Honey Label", paper, "Paper Label", (hx, hy, hz), smooth=1)
+    cord = [((.368 + .006 * sin(5 * a)) * sin(a), .650 + .011 * (a / tau) + .004 * sin(3 * a), (.368 + .006 * sin(5 * a)) * cos(a)) for a in (.35 + tau * 2.02 * i / 36 for i in range(37))]
+    twine = pipe(cord, lambda t: .0115, 5, lambda t, k: (0, 0))
+    knot = (.368 * sin(.40) + .012, .655, .368 * cos(.40) + .014)
+    for path in ([(0, 0, 0), (.05, .05, .02), (.13, .060, .02), (.155, .015, .035), (.09, -.012, .035), (.01, .0, .012)], [(0, 0, 0), (-.05, .045, .03), (-.125, .040, .045), (-.14, -.005, .055), (-.08, -.018, .05), (-.01, 0, .014)],
+                 [(0, 0, .01), (.03, -.05, .045), (.05, -.13, .095), (.075, -.21, .100)], [(0, 0, .01), (-.02, -.06, .055), (-.015, -.13, .092), (-.04, -.18, .092)]):
+        pipe([add(knot, p) for p in curve(path, 3)], lambda t: .0105, 5, lambda t, k: (0, 0), into=twine)
+    put("Twine", twine, "Twine", (hx, hy, hz))
 
     # ---- Butter -----------------------------------------------------------
-    bx, bz = 1.02, -1.62
+    bx, bz = 1.10, -1.38
     dish = [(0, 0), (.33, 0), (.35, .02), (.40, .035), (.50, .085), (.525, .12), (.515, .135), (.49, .125), (.40, .075), (.30, .058), (0, .055)]
     put("Butter Dish", turned(dish, 40, lambda i, j, p: (.5 + p[0] / 1.07, .5 + p[2] / 1.07), pot_wobble(.02, 6)), "Speckled Stoneware", (bx, .003, bz), smooth=1)
     put("Butter", butter(), "Butter", (bx, .062, bz), (0, 24, 0), smooth=1)
@@ -203,7 +238,7 @@ def build(s):
     put("Half Fig", half, ["Fig Skin", "Fig Flesh"], fig1, turn1)
     put("Fig", fig(), "Fig Skin", fig3, (4, 40, -7), smooth=1)
     s.instance("Half Fig", "Second Half Fig", fig2, turn2, size2)
-    berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.36, 1.42), (2.50, 1.30), (2.23, 1.66), (1.18, 1.86)]
+    berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.46, 1.56), (2.62, 1.42), (2.30, 1.76), (1.18, 1.86)]
     berry = blueberry()
     put("Blueberry", berry, "Blueberry Skin", smooth=1)
     for k, (x, z_) in enumerate(berries):
@@ -246,14 +281,14 @@ def build(s):
     put("Garden", view, "Garden")
 
     # ---- Light and camera ------------------------------------------------------
-    s.tool("environment_set", preset="studio", ambientIntensity=.12, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
+    s.tool("environment_set", preset="studio", ambientIntensity=.05, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
     s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(SUN, 20)), target=[0, 0, 0], intensity=11, color=[1, .73, .42], castsShadows=True)
     s.tool("add_area_light", name="Window Light", position=[1.5, 5.5, -9.5], target=[0, .4, 0], width=9, height=6, intensity=2.6, color=[1, .95, .84])
-    s.tool("add_area_light", name="Soft Room Light", position=[-4, 8.5, 12], target=[0, 0, -4], width=11, height=8, intensity=1.5, color=[1, .97, .92])
+    s.tool("add_area_light", name="Soft Room Light", position=[-4, 8.5, 12], target=[0, 0, -4], width=11, height=8, intensity=2.1, color=[1, .97, .92])
     eye, target = (.3, 4.3, 14.0), (.12, 1.17, 0)
     s.tool("object_add_camera", name="Breakfast Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)
     s.camera = "Breakfast Camera"
-    s.fstop, s.focus = .27, length(sub(eye, (.45, .45, .75)))
+    s.fstop, s.focus = .32, length(sub(eye, (.45, .45, .75)))
     s.tool("camera_edit", action="set", camera="Breakfast Camera", blur=True, fStop=s.fstop, focusDistance=round(s.focus, 2))
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="kodak2383", vignetteIntensity=.16, bloomEnabled=True, bloomIntensity=.12, bloomThreshold=1.6, ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.25)
     s.bounces, s.spp = 10, 300
