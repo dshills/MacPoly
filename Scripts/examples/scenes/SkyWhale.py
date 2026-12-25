@@ -46,7 +46,7 @@ def towers(s):
     s.modifier("Cloud Tower 1", "displace", strength=.075, noiseScale=5.5, octaves=5, seed=9)
     names = []
     for i, (x, z, wide, tall, turn) in enumerate(((-88, -14, 36, 41, 0), (-52, -34, 27, 27, 130), (-122, 2, 27, 30, 215), (-20, -42, 24, 15, 300), (28, -44, 27, 17, 75),
-                                                  (70, -20, 27, 25, 160), (104, -30, 36, 36, 250), (134, 4, 24, 22, 20), (-104, -44, 30, 26, 95), (-60, -5, 23, 17, 40))):
+                                                  (70, -20, 27, 25, 160), (104, -30, 36, 36, 250), (134, 4, 24, 22, 20), (-104, -44, 30, 26, 95), (-71, -4, 31, 18, 40))):
         names.append(f"Cloud Tower {i + 1}")
         at, rot, size = (x, -33, z - 190), (0, turn, 0), (wide, tall, wide)
         if i: s.instance("Cloud Tower 1", names[-1], at, rot, size)
@@ -212,7 +212,7 @@ def mist(s):
     s.mesh("Waterfall Mist Shape", cube_puffs(spots), "Cloud")
     s.modifier("Waterfall Mist Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Waterfall Mist Shape", "displace", strength=.16, noiseScale=2.2, octaves=4, seed=3)
-    smoke(s, "Waterfall Mist", ["Waterfall Mist Shape"], mul(add(low, high), .5), list(sub(high, low)), 1, 72, density=.5)
+    smoke(s, "Waterfall Mist", ["Waterfall Mist Shape"], mul(add(low, high), .5), list(sub(high, low)), 1, 72, density=1.5)
 
 
 def visitors(s):

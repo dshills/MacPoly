@@ -128,7 +128,7 @@ def build(s):
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
     s.material("Ornament Gold", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
     s.material("Dip Tube", (.86, .84, .78), .15, transmission=.3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
-    s.material("Wet Stone", (.076, .086, .088), .56, clearcoat=.30, clearcoatRoughness=.34, emissive=[1, 1, 1])
+    s.material("Wet Stone", (.076, .086, .088), .56, clearcoat=0, clearcoatRoughness=.34, emissive=[1, 1, 1])
     s.material("Dark Rock", (.038, .048, .045), .76)
     s.material("Pond Bed", (.030, .060, .048), .9)
     s.material("Water", (.13, .30, .235, .68), .03, transmission=1.0, ior=1.33)

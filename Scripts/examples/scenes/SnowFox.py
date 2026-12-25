@@ -82,7 +82,7 @@ def body_look(p, n):
     white = max(throat, .85 * belly)
     wobble = .10 * noise(x * 60, y * 60, z * 60, 5)
     socks = smoothstep(1.20, 1.55, down + wobble) if fore else smoothstep(1.55, 1.90, down + wobble)
-    guard = smoothstep(.50, .97, n[1]) * (1 - .4 * up) * (.26 + .28 * noise(x * 22, y * 40, z * 40, 12))
+    guard = smoothstep(.50, .97, n[1]) * (1 - .4 * up) * (.17 + .10 * noise(x * 22, y * 40, z * 40, 12))
     black = max(.97 * socks * leg, guard * smoothstep(.27, .32, y))
     lift = lerp(lerp(7, 18, max(up, front)), 1, leg)
     kind = 0 if size > .62 else 1
@@ -475,7 +475,7 @@ def snow(s, temp):
         n = unit((-gx * .32, gy * .32, 1))
         return tuple(v * .5 + .5 for v in n)
     s.tool("image_add", name="Snow Grain", path=write_png(temp / "grain.png", size, size, normal))
-    s.material("Snow", (.84, .88, .95), .55, subsurface=.12, subsurfaceColor=[.45, .62, 1])
+    s.material("Snow", (.84, .88, .95), .55, subsurface=.10, subsurfaceColor=[.72, .82, 1])
     s.tool("build_steps", label="Snow grain", steps=[{"op": "material.texture", "materialID": "Snow", "channel": "normal", "imageID": "Snow Grain"}])
     xs = spaced(-14.5, -1.30, .50, 14.5, .040, 9)
     zs = spaced(-14, -.62, .55, 15.5, .040, 10)
@@ -523,7 +523,7 @@ def trees(s, temp):
         for mx, my, w, h in marks:
             dx = min(abs(x - mx), 64 - abs(x - mx)); dy = min(abs(y - my), 256 - abs(y - my))
             v = max(v, smoothstep(1.15, .7, hypot(dx / w, dy / h)))
-        base = mix((.66, .62, .60), (.80, .76, .72), noise(x * .09, y * .03, 0, 3) * .5 + .5)
+        base = mix((.66, .57, .48), (.82, .72, .62), noise(x * .09, y * .03, 0, 3) * .5 + .5)
         return srgb(mix(base, (.07, .06, .06), v * .85))
     s.tool("image_add", name="Birch Bark", path=write_png(temp / "bark.png", 64, 256, bark))
     s.material("Birch Bark", (1, 1, 1), .8)
@@ -597,16 +597,6 @@ def flakes(s):
     s.tool("geo_nodes_edit_fields", object="Falling Snow", node="Panes", programJSON=pick_slot(0))
 
 
-def breath(s):
-    """A little warm air in front of the muzzle, lit from behind."""
-    a = (HEADING + HEAD_TURN, )[0]
-    ahead = rotate((1, 0, 0), (0, a, 0))
-    nose = add(on_ground(NECK), mul(ahead, .15 * HEAD))
-    middle = add(nose, add(mul(ahead, .05), (.135, .0, -.02)))
-    s.tool("scene_volume", action="add", kind="fog", name="Breath", position=list(middle), size=[.34, .20, .20], density=1.1, color=[1, .97, .94],
-           anisotropy=.55, falloff="uniform", edge=1, noise=1, noiseSize=.075, seed=4)
-
-
 def forest(s, temp):
     path, top = paint_forest(temp / "forest.png", -.27)
     s.tool("image_add", name="Distant Forest", path=path)
@@ -623,12 +613,11 @@ def build(s):
     trees(s, temp)
     grasses(s)
     flakes(s)
-    breath(s)
     forest(s, temp)
     s.tool("environment_set", preset="snowyMountainPeak", backgroundColor=list(SKY), exposureStops=0, ambientIntensity=.50, hdriVisibleInBackground=False)
     away = 30 * sin(SUN), 30 * tan(15 * pi / 180), -30 * cos(SUN)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[away[0], away[1] + .3, away[2]], target=[0, .3, 0], color=[1, .60, .32], intensity=11, castsShadows=True)
-    s.tool("add_area_light", name="Rim Glow", position=[-.55, .98, -1.30], target=[-.02, .3, 0], width=1.4, height=.4, color=[1, .50, .15], intensity=95, castsShadows=False)
+    s.tool("add_area_light", name="Rim Glow", position=[-.55, .98, -1.30], target=[-.02, .3, 0], width=1.4, height=.4, color=[1, .50, .15], intensity=50, castsShadows=False)
     s.tool("add_area_light", name="Sky Glow", position=[2.6, 2.2, 3.6], target=[.1, .3, 0], width=3.2, height=2.4, color=[.86, .90, 1], intensity=1.3, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="fujiVelvia", bloomEnabled=True, bloomThreshold=1.1, bloomIntensity=.22, vignetteIntensity=.16, ssaoEnabled=True, ssaoRadius=.06, ssaoIntensity=.6)
     s.tool("configure_atmosphere", fogDensity=.010, fogColor=[.42, .40, .46], fogHeightFalloff=.12, fogBaseHeight=0, fogStartDistance=9, fogMaxOpacity=.6)

@@ -296,7 +296,7 @@ def build(s):
     dx, dz = door.world(5.1, 0, 0)[0], door.world(5.1, 0, 0)[2]
     y0 = ground(dz) + .083
     steps = Tinted()
-    steps.join(box(1.9, .17, .80, .02, 2), (0, 0, .40), ink=(.40, .35, .28)).join(box(1.6, .16, .42, .02, 2), (0, .17, .21), ink=(.46, .41, .33))
+    steps.join(box(1.9, .47, .80, .02, 2), (0, -.30, .40), ink=(.40, .35, .28)).join(box(1.6, .16, .42, .02, 2), (0, .17, .21), ink=(.46, .41, .33))
     put(s, "Door Steps", steps, "Wet Slabs", (dx, y0 - .02, dz), (0, -90, 0))
     put(s, "Ginger Cat", cat(), ["Ginger Fur", "Cat Eye", "Cat Nose"], (dx - .24, y0 + .31, dz + .55), (0, -112, 0), 1.2, colour=True), s.modifier("Ginger Cat", "subdivide", levels=1)
     put(s, "Geranium Pot", flower_pot(.34, .19, 1), flowers, (dx - .24, y0, dz - 1.95), (0, 30, 0), .95)
@@ -398,7 +398,7 @@ def build(s):
     s.tool("object_add_camera", name="Street View", position=[.5, 1.62 + ground(7.2), 7.2], target=[.42, 1.62 + ground(7.2) + .55, -9], focalLengthMM=35, setActive=True)
     s.camera, s.fstop, s.focus = "Street View", 5.6, 10.0
     s.tool("camera_edit", action="set", camera="Street View", blur=True, fStop=5.6, focusDistance=10.0)
-    s.usdz_animation = False
+    s.spp, s.usdz_animation = 300, False
 
 
 def cypress_(height, seed=2, sprays=480):
