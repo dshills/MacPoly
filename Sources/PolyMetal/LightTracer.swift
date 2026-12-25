@@ -32,6 +32,7 @@ public struct LightTracer: Sendable {
     private let all: [EvaluatedLight]
     private let surfaces: [MaterialID: Surface]
     private let maps: [ImageID: TexturePaintCanvas]
+    private let finishes: [ImageID: SurfaceDataMap]
     private let sky: Sky
     private let calibrated: Bool
     private static let near: Float = 0.00005
@@ -43,13 +44,15 @@ public struct LightTracer: Sendable {
         wide = all.filter { if case .area = $0.kind { true } else { false } }
         sharp = all.filter { if case .area = $0.kind { false } else { true } }
         calibrated = packet.calibratedLighting
-        var surfaces = [MaterialID: Surface](), maps = [ImageID: TexturePaintCanvas]()
+        var surfaces = [MaterialID: Surface](), maps = [ImageID: TexturePaintCanvas](), finishes = [ImageID: SurfaceDataMap]()
         for (id, material) in packet.materials {
-            func map(_ binding: TextureBinding?) throws -> ImageID? {
+            func map(_ binding: TextureBinding?, finish: Bool = false) throws -> ImageID? {
                 // Rays know the ordinary map of a surface only.
                 guard let binding, binding.uvLayerID == nil, binding.udimTiles == nil, let image = packet.images[binding.imageID],
                       !image.isMissingOrCorrupt, image.format != .hdr else { return nil }
-                if maps[binding.imageID] == nil { maps[binding.imageID] = try TexturePaintCanvas(decoding: image) }
+                if finish {
+                    if finishes[binding.imageID] == nil { finishes[binding.imageID] = try SurfaceDataMap(image) }
+                } else if maps[binding.imageID] == nil { maps[binding.imageID] = try TexturePaintCanvas(decoding: image) }
                 return binding.imageID
             }
             if isCancelled() { throw CancellationError() }
@@ -62,12 +65,13 @@ public struct LightTracer: Sendable {
             surface.glass = Float(material.transmissionFactor)
             surface.mode = material.alphaMode
             surface.colorMap = try map(material.baseColorTexture)
-            surface.metalMap = try map(material.metallicRoughnessTexture)
+            surface.metalMap = try map(material.metallicRoughnessTexture, finish: true)
             surface.glowMap = try map(material.emissiveTexture)
             surfaces[id] = surface
         }
         self.surfaces = surfaces
         self.maps = maps
+        self.finishes = finishes
         let environment = packet.environment
         let dome: HDRIImageBuffer
         if let id = environment.hdriImageID, let image = packet.images[id], !image.isMissingOrCorrupt,
@@ -212,7 +216,7 @@ public struct LightTracer: Sendable {
             look.color *= linear(c)
             look.alpha *= Float(c.w) / 255
         }
-        if let map = look.metalMap.flatMap({ maps[$0] }) { look.metal *= Float(map.pixel(atUV: hit.uv).z) / 255 }
+        if let map = look.metalMap.flatMap({ finishes[$0] }) { look.metal *= map.value(at: hit.uv).z }
         if let map = look.glowMap.flatMap({ maps[$0] }), look.glow.max() > 0 { look.glow *= linear(map.pixel(atUV: hit.uv)) }
         // Glass has no color of its own to pass on. Metal sends its color back, only less evenly, which counts as even here.
         return look

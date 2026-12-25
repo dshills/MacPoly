@@ -230,6 +230,8 @@ private struct Surface: Sendable {
     var metal: Float = 0
     var rough: Float = 0.5
     var texture: TextureBinding?
+    /// Metal in blue and roughness in green, on top of the two numbers.
+    var finish: TextureBinding?
     var alpha = AlphaMode.opaque
     var code: UInt32 = 0
     init() {}
@@ -242,6 +244,7 @@ private struct Surface: Sendable {
         rough = max(0.035,Float(m.roughnessFactor))
         alpha = m.alphaMode
         texture = m.baseColorTexture
+        finish = m.metallicRoughnessTexture
         code = id
     }
 }
@@ -292,6 +295,7 @@ private struct CPUIntegrator: Sendable {
     let inverse: simd_double4x4
     let surfaces: [MaterialID:Surface]
     let maps: [ImageID:TexturePaintCanvas]
+    let finishes: [ImageID:SurfaceDataMap]
     /// Real-world light units, which always come with realistic surfaces.
     let units: Bool
     /// Realistic surfaces and their sampling.
@@ -317,8 +321,9 @@ private struct CPUIntegrator: Sendable {
             return false
         }
         inverse = simd_inverse(packet.activeCamera.viewProjMatrix)
-        scene = try CPURayScene(packet:packet,isCancelled:isCancelled)
-        var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas]()
+        let layers = packet.materials.values.flatMap { [$0.baseColorTexture?.uvLayerID, $0.metallicRoughnessTexture?.uvLayerID].compactMap { $0 } }
+        scene = try CPURayScene(packet:packet,layers:Set(layers),isCancelled:isCancelled)
+        var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas](), finishes = [ImageID:SurfaceDataMap]()
         for (index,id) in packet.materials.keys.sorted().enumerated() {
             guard let material = packet.materials[id] else { continue }
             table[id] = Surface(material,UInt32(index+1))
@@ -328,18 +333,41 @@ private struct CPUIntegrator: Sendable {
                     if let image = packet.images[key] { images[key] = try .init(decoding:image) }
                 }
             }
+            if let texture = material.metallicRoughnessTexture {
+                for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where finishes[key] == nil {
+                    if isCancelled() { throw CancellationError() }
+                    // Color works without a lost image, and so do these.
+                    if let image = packet.images[key], !image.isMissingOrCorrupt { finishes[key] = try .init(image) }
+                }
+            }
         }
         surfaces = table
         maps = images
+        self.finishes = finishes
     }
 
-    func texel(_ binding: TextureBinding, _ uv: SIMD2<Float>) -> Pixel {
-        guard uv.x.isFinite && uv.y.isFinite else { return .one }
+    /// The image and the place on it that a hit shows. Nil without one.
+    private func place(_ binding: TextureBinding, _ hit: CPURayHit) -> (key: ImageID, uv: SIMD2<Float>)? {
+        guard let uv = scene.uv(of:hit,layer:binding.uvLayerID), uv.x.isFinite && uv.y.isFinite else { return nil }
         var key = binding.imageID
         if let tiles = binding.udimTiles, uv.x >= 0, uv.x < 10, uv.y >= 0, uv.y < 1000 {
             key = tiles[1001+Int(uv.x)+10*Int(uv.y)] ?? key
         }
-        guard let image = maps[key] else { return .one }
+        return (key,uv)
+    }
+
+    /// Metal and roughness at a hit, from the numbers and the image together. Metal is never see-through.
+    private func finish(_ m: inout Surface, _ hit: CPURayHit) {
+        if let binding = m.finish, let (key,uv) = place(binding,hit), let image = finishes[key] {
+            let value = image.value(at:uv,tile:binding.udimTiles != nil)
+            m.rough = max(0.035,m.rough*value.y)
+            m.metal *= value.z
+        }
+        m.glass *= 1-m.metal
+    }
+
+    private func texel(_ binding: TextureBinding, _ hit: CPURayHit) -> Pixel {
+        guard let (key,uv) = place(binding,hit), let image = maps[key] else { return .one }
         let p = Pixel(image.pixel(atUV:uv))/255
         func linear(_ n: Float) -> Float { n <= 0.04045 ? n/12.92 : pow((n+0.055)/1.055,2.4) }
         return Pixel(linear(p.x),linear(p.y),linear(p.z),p.w)
@@ -579,9 +607,9 @@ private struct CPUIntegrator: Sendable {
                 throughput *= RGB(portal.tint)
                 continue
             }
-            let m = hit.materialID.flatMap { surfaces[$0] } ?? Surface()
+            var m = hit.materialID.flatMap { surfaces[$0] } ?? Surface()
             var base = m.tint*hit.tint
-            if let binding = m.texture { base *= texel(binding,hit.uv) }
+            if let binding = m.texture { base *= texel(binding,hit) }
             let p = o + d*hit.distance
             let skip: Bool
             switch m.alpha {
@@ -596,6 +624,7 @@ private struct CPUIntegrator: Sendable {
             }
             scoreTransmitted(until: p)
             guard bounce < settings.maxBounces || clearStep else { break }
+            finish(&m,hit)
             let color = RGB(base.x,base.y,base.z)
             // The triangle decides which side of the interface we hit.
             // A smoothed normal can point below the facet near silhouettes.
@@ -963,7 +992,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1") + (integrator.finishes.isEmpty ? "" : "-finish-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count
