@@ -109,10 +109,15 @@ public struct FilmScale: Sendable, Equatable {
     }
 
     private static func gain(_ a: [SIMD4<Float>], _ b: [SIMD4<Float>]) -> Float {
-        let step = max(1, a.count / 16384)
+        gain(of: stride(from: 0, to: a.count, by: max(1, a.count / 16384)).lazy.map { a[$0] + b[$0] })
+    }
+
+    /// The gain for the summed colors of both halves. Whoever adds them up, the rest is worked out here, so that a picture doesn't
+    /// depend on it by a single digit.
+    static func gain(of sums: some Sequence<SIMD4<Float>>) -> Float {
         var sum: Float = 0, count: Float = 0
-        for i in stride(from: 0, to: a.count, by: step) {
-            let value = simd_dot(a[i] + b[i], [0.1063, 0.3576, 0.0361, 0])
+        for color in sums {
+            let value = simd_dot(color, [0.1063, 0.3576, 0.0361, 0])
             if value > 1e-6, value.isFinite { sum += log(value); count += 1 }
         }
         return count == 0 ? 1 : min(max(exp(-sum / count), 1e-4), 1e4)
@@ -201,7 +206,7 @@ public final class FilmDenoiser: @unchecked Sendable {
         self.simulatedFailure = simulatedFailure
     }
 
-    /// Measures `FilmScale` directly from GPU-resident half textures with minimal readback (<160 KB).
+    /// Measures `FilmScale` directly from GPU-resident half textures with minimal readback (about 600 KB at most).
     func measureScale(first: FilmHalfTextures, second: FilmHalfTextures, width: Int, height: Int) throws -> FilmScale {
         let total = width * height
         let colorStep = max(1, total / 16384)
@@ -210,7 +215,7 @@ public final class FilmDenoiser: @unchecked Sendable {
         let depthCount = (total + depthStep - 1) / depthStep
         let threads = max(colorCount, depthCount)
 
-        guard let lumBuf = device.makeBuffer(length: max(4, colorCount * 4), options: .storageModeShared),
+        guard let sumBuf = device.makeBuffer(length: max(1, colorCount) * 16, options: .storageModeShared),
               let depBuf = device.makeBuffer(length: max(4, depthCount * 4), options: .storageModeShared),
               let commands = queue.makeCommandBuffer(),
               let encoder = commands.makeComputeCommandEncoder() else {
@@ -220,7 +225,7 @@ public final class FilmDenoiser: @unchecked Sendable {
         var info = SIMD4<UInt32>(UInt32(width), UInt32(height), UInt32(colorStep), UInt32(depthStep))
         encoder.setComputePipelineState(pipelines["film_sample_scale"]!)
         encoder.setBytes(&info, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 0)
-        encoder.setBuffer(lumBuf, offset: 0, index: 1)
+        encoder.setBuffer(sumBuf, offset: 0, index: 1)
         encoder.setBuffer(depBuf, offset: 0, index: 2)
         encoder.setTexture(first.color, index: 0)
         encoder.setTexture(second.color, index: 1)
@@ -236,13 +241,7 @@ public final class FilmDenoiser: @unchecked Sendable {
             throw TraceBatchFailure(cause: error, message: "Denoising scale: " + (error?.localizedDescription ?? "The command did not complete"))
         }
 
-        let lums = lumBuf.contents().bindMemory(to: Float.self, capacity: colorCount)
-        var sum: Float = 0, count: Float = 0
-        for i in 0..<colorCount {
-            let value = lums[i]
-            if value > 1e-6, value.isFinite { sum += log(value); count += 1 }
-        }
-        let gain: Float = count == 0 ? 1 : min(max(exp(-sum / count), 1e-4), 1e4)
+        let gain = FilmScale.gain(of: UnsafeBufferPointer(start: sumBuf.contents().bindMemory(to: SIMD4<Float>.self, capacity: colorCount), count: colorCount))
 
         let deps = depBuf.contents().bindMemory(to: Float.self, capacity: depthCount)
         var hits: [Float] = []
@@ -540,7 +539,7 @@ public final class FilmDenoiser: @unchecked Sendable {
         }
     }
 
-    private func uploadRawHalf(_ half: FilmHalf, width: Int, height: Int) throws -> FilmHalfTextures {
+    func uploadRawHalf(_ half: FilmHalf, width: Int, height: Int) throws -> FilmHalfTextures {
         let color = try texture(half.color, width, height, .rgba32Float, storage: .shared)
         let albedo = try texture(half.albedo, width, height, .rgba32Float, storage: .shared)
         let normal = try texture(half.normal, width, height, .rgba32Float, storage: .shared)
