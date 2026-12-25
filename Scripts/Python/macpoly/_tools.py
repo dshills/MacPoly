@@ -661,7 +661,7 @@ class Tools:
         match_names: Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
         name: Name of the material (default Baked Textures).
         occlusion_samples: Rays for each occlusion pixel, 4 to 256 (default 32).
-        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names.
         padding: Pixels kept free around each piece, 1 to 64 (default 8).
         pairs: Which detailed models belong to which low-poly object.
         size: Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
@@ -2041,10 +2041,10 @@ class Tools:
         return self._run('uv_project', {"method": method, "object": object, "axis": axis, "scale": scale})
 
     def uv_unwrap_and_pack(self, *, object: str, auto_mark_seams: bool | None = None, padding_pixels: int | None = None, texture_size: int | None = None) -> Any:
-        """Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+        """Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.
 
         object: Mesh object name or UUID.
-        auto_mark_seams: Automatically mark UV seams if none exist (default true).
+        auto_mark_seams: Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap.
         padding_pixels: Island gutter padding in pixels (default 4).
         texture_size: Target texture resolution for packing padding (default 2048).
         """
@@ -2702,7 +2702,7 @@ class Tools:
         return self._run('animation_create_turntable', {"clipName": clip_name, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm, "fps": fps, "frameCount": frame_count, "mode": mode, "object": object})
 
     def uv_smart_unwrap(self, *, object: str, angle_threshold_degrees: float | None = None, clear_existing_seams: bool | None = None, equalize_texel_density: bool | None = None, padding_pixels: int | None = None, target_texels_per_meter: float | None = None, texture_size: int | None = None) -> Any:
-        """One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+        """One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.
 
         object: Mesh object name or UUID to unwrap.
         angle_threshold_degrees: Dihedral angle threshold in degrees for automatic seam marking (default 45).

@@ -281,7 +281,7 @@ public:
     mp_tool_reply modifier_apply_through(mp_tool_modifier_apply_through_settings settings) const { auto reply = mp_tool_modifier_apply_through(raw, settings); check(raw); return reply; }
     /// Project UV coordinates onto a mesh using planar, box, or cylindrical projection.
     mp_tool_reply uv_project(mp_tool_uv_project_settings settings) const { auto reply = mp_tool_uv_project(raw, settings); check(raw); return reply; }
-    /// Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+    /// Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.
     mp_tool_reply uv_unwrap_and_pack(mp_tool_uv_unwrap_and_pack_settings settings) const { auto reply = mp_tool_uv_unwrap_and_pack(raw, settings); check(raw); return reply; }
     /// Create a material, from a preset or your own values.
     mp_tool_reply material_create(mp_tool_material_create_settings settings = {}) const { auto reply = mp_tool_material_create(raw, settings); check(raw); return reply; }
@@ -385,7 +385,7 @@ public:
     mp_tool_reply studio_stage_scene(mp_tool_studio_stage_scene_settings settings = {}) const { auto reply = mp_tool_studio_stage_scene(raw, settings); check(raw); return reply; }
     /// One-click 360° seamless looping turntable animation generator: creates an auto-framed orbital 50mm camera clip or object spin clip ready for MP4/HEVC/ProRes export.
     mp_tool_reply animation_create_turntable(mp_tool_animation_create_turntable_settings settings = {}) const { auto reply = mp_tool_animation_create_turntable(raw, settings); check(raw); return reply; }
-    /// One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+    /// One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.
     mp_tool_reply uv_smart_unwrap(mp_tool_uv_smart_unwrap_settings settings) const { auto reply = mp_tool_uv_smart_unwrap(raw, settings); check(raw); return reply; }
     /// Add a classical fluted architectural column (square plinth + molded base + sinusoidally fluted shaft with entasis + square abacus capital) resting on Y = 0.
     mp_tool_reply object_add_fluted_column(mp_tool_object_add_fluted_column_settings settings = {}) const { auto reply = mp_tool_object_add_fluted_column(raw, settings); check(raw); return reply; }

@@ -709,6 +709,7 @@ struct InterfacePicture {
         _ = state.commit(.renameObject(objectID: ids[1], newName: "Barrel_low"))
         var settings = DetailBakeSettings()
         settings.size = 256
+        settings.distance = 10
         state.textureSets.run(.bake([DetailPair(low: ids[1], high: [ids[0]])], settings), in: state)
         while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
         try expect(state.textureSets.result?.overlapping == [ids[1]], "The bake does not name the folded model.")

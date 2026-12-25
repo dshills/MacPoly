@@ -873,7 +873,7 @@ export interface DetailBakeTool {
   readonly name?: string;
   /** Rays for each occlusion pixel, 4 to 256 (default 32). */
   readonly occlusionSamples?: number;
-  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names. */
   readonly pack?: boolean;
   /** Pixels kept free around each piece, 1 to 64 (default 8). */
   readonly padding?: number;
@@ -2874,7 +2874,7 @@ export interface UVProjectTool {
 export interface UVUnwrapAndPackTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Automatically mark UV seams if none exist (default true). */
+  /** Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap. */
   readonly autoMarkSeams?: boolean;
   /** Island gutter padding in pixels (default 4). */
   readonly paddingPixels?: number;
@@ -7944,7 +7944,7 @@ export class Tools {
     return this.session.tool("uv_project", settings);
   }
 
-  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts. */
   uvUnwrapAndPack(settings: UVUnwrapAndPackTool): Promise<ToolReply> {
     return this.session.tool("uv_unwrap_and_pack", settings);
   }
@@ -8204,7 +8204,7 @@ export class Tools {
     return this.session.tool("animation_create_turntable", settings);
   }
 
-  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding. */
   uvSmartUnwrap(settings: UVSmartUnwrapTool): Promise<ToolReply> {
     return this.session.tool("uv_smart_unwrap", settings);
   }

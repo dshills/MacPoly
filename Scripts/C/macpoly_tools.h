@@ -1107,7 +1107,7 @@ typedef struct {
     mp_texts match_names; /* Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
     const char *name; /* Name of the material (default Baked Textures). */
     mp_integer occlusion_samples; /* Rays for each occlusion pixel, 4 to 256 (default 32). */
-    mp_flag pack; /* Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+    mp_flag pack; /* Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names. */
     mp_integer padding; /* Pixels kept free around each piece, 1 to 64 (default 8). */
     const char *pairs; /* JSON. Which detailed models belong to which low-poly object. */
     mp_integer size; /* Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
@@ -3541,11 +3541,11 @@ static inline mp_tool_reply mp_tool_uv_project(mp_scene *scene, mp_tool_uv_proje
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    mp_flag auto_mark_seams; /* Automatically mark UV seams if none exist (default true). */
+    mp_flag auto_mark_seams; /* Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap. */
     mp_integer padding_pixels; /* Island gutter padding in pixels (default 4). */
     mp_integer texture_size; /* Target texture resolution for packing padding (default 2048). */
 } mp_tool_uv_unwrap_and_pack_settings;
-/* Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+/* Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts. */
 static inline mp_tool_reply mp_tool_uv_unwrap_and_pack(mp_scene *scene, mp_tool_uv_unwrap_and_pack_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -4666,7 +4666,7 @@ typedef struct {
     mp_number target_texels_per_meter; /* Target texel density in px/m (default 512). */
     mp_integer texture_size; /* Target texture resolution in pixels (default 2048). */
 } mp_tool_uv_smart_unwrap_settings;
-/* One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+/* One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding. */
 static inline mp_tool_reply mp_tool_uv_smart_unwrap(mp_scene *scene, mp_tool_uv_smart_unwrap_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
