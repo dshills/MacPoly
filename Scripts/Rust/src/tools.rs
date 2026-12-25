@@ -4979,7 +4979,7 @@ pub struct CharacterRuffleTool<'a> {
     pub stiffness: Option<f64>,
     /// A line of stitches above the edge.
     pub stitches: Option<bool>,
-    /// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs.
+    /// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, coatTails, collar, sleeves, cuffs.
     pub style: Option<&'a str>,
     /// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
     pub swing: Option<f64>,
@@ -4991,6 +4991,8 @@ pub struct CharacterRuffleTool<'a> {
     pub symbol_size: Option<f64>,
     /// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1), size (0.3 to 2) and, if you like, width (0.4 to 1.5, 1 is usual), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
     pub symbols: Option<&'a [&'a str]>,
+    /// Splits a single layer behind into two tails, like those of a coat: how far up the split goes. Points then gives each tail one tip. 0.0 to 0.9.
+    pub tails: Option<f64>,
     /// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
     pub top: Option<f64>,
     /// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
@@ -5038,6 +5040,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("symbolRows", &self.symbol_rows);
         out.optional("symbolSize", &self.symbol_size);
         out.optional("symbols", &self.symbols);
+        out.optional("tails", &self.tails);
         out.optional("top", &self.top);
         out.optional("triangles", &self.triangles);
         out.optional("trim", &self.trim);

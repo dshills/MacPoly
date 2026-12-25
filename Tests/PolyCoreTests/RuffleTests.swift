@@ -68,6 +68,30 @@ final class RuffleTests: XCTestCase {
         }
     }
 
+    /// A split runs up from the hem behind and leaves two tails that hang together at the top, on every body.
+    func testCoatTailsAreSplitBehind() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            for (tails, limit) in [(0.3, nil), (0.75, nil), (0.9, nil), (0.75, 700)] as [(Double, Int?)] {
+                let (scene, id) = try figure(CharacterBody(.tall, detail: detail), [Garment(.shirt)]), rig = try XCTUnwrap(scene.skeletons.values.first), body = try HumanBones(rig)
+                var coat = RuffleStyle.coatTails.ruffle.swinging(0.6, 0.35)
+                (coat.tails, coat.triangles) = (tails, limit)
+                let made = try scene.ruffleCommand(coat, on: id), done = try run(made.command, scene), cloth = try mesh(made.id, done), corners = cloth.corners
+                let points = Dictionary(uniqueKeysWithValues: cloth.vertices.map { ($0.id, SIMD3(pgVec3d: $0.position)) }), up = body.up, aside = simd_normalize(simd_cross(body.up, body.forward))
+                let heights = points.values.map { simd_dot($0, up) }, top = heights.max()!, low = heights.min()!, middle = points.values.map { simd_dot($0, aside) }.reduce(0, +) / Double(points.count)
+                // Faces that cross the middle behind are only above the split.
+                var lowest = top
+                for f in cloth.faces {
+                    let face = (0..<Int(f.cornerCount)).map { points[corners[Int(f.cornerStart) + $0].vertexID]! }, across = face.map { simd_dot($0, aside) - middle }
+                    if across.min()! < -1e-4, across.max()! > 1e-4 { lowest = min(lowest, face.map { simd_dot($0, up) }.min()!) }
+                }
+                XCTAssertLessThan(lowest, top - 0.02, "\(detail) \(tails): they hang together")
+                XCTAssertGreaterThan((lowest - low) / (top - low), tails * 0.7, "\(detail) \(tails)")
+                if let limit { XCTAssertLessThanOrEqual(made.triangles, limit) }
+                XCTAssertTrue(done.skeletons[rig.id]!.joints.contains { $0.name.hasPrefix("Cloth ") }, "they swing like a skirt")
+            }
+        }
+    }
+
     /// The hems at the legs turn into the leg, whatever the body and the length, so that no gap is open from below.
     func testHemsOfBloomersCloseAgainstTheLeg() throws {
         for (build, detail) in [(CharacterBody.Build.tall, CharacterBody.Detail.medium), (.hero, .lowPoly)] {

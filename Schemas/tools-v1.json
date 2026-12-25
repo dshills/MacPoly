@@ -10430,12 +10430,13 @@
             "type" : "boolean"
           },
           "style" : {
-            "description" : "Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds.",
+            "description" : "Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind.",
             "enum" : [
               "layeredSkirt",
               "cardSkirt",
               "overskirt",
               "heavyCloth",
+              "coatTails",
               "collar",
               "sleeves",
               "cuffs"
@@ -10465,6 +10466,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "tails" : {
+            "description" : "Splits a single layer behind into two tails, like those of a coat: how far up the split goes. Points then gives each tail one tip. 0.0 to 0.9.",
+            "type" : "number"
           },
           "top" : {
             "description" : "How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.",
