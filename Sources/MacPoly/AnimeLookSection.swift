@@ -27,9 +27,7 @@ struct AnimeLookSection: View {
             Toggle("Draw with clean tones and ink lines", isOn: Binding(get: { material.anime != nil }, set: { set($0 ? AnimeLook(.cloth) : nil) }))
                 .accessibilityIdentifier("macpoly.materials.anime")
             if let drawFigure {
-                Button("Draw Whole Character", systemImage: "figure.stand", action: drawFigure)
-                    .help("Gives skin, eyes, hair, clothes and gear of the chosen character the look that fits each of them. Your colors stay, and parts that are drawn already keep their settings.")
-                    .accessibilityIdentifier("macpoly.materials.anime.figure")
+                DrawFigureButton(action: drawFigure)
             }
             if let look = material.anime { controls(look) }
         }
@@ -63,7 +61,12 @@ struct AnimeLookSection: View {
                     }
                 }
                 .padding(.top, 6)
-            } label: { Text(group.title).font(.system(size: 12, weight: .medium)) }
+            } label: {
+                Button { if open.contains(group.title) { open.remove(group.title) } else { open.insert(group.title) } } label: {
+                    Text(group.title).font(.system(size: 12, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
                 .help(group.help)
                 .accessibilityIdentifier("macpoly.materials.anime.group.\(group.title)")
         }
@@ -96,26 +99,72 @@ struct AnimeLookSection: View {
     }
 
     private func slider(_ setting: AnimeLook.Setting, _ look: AnimeLook) -> some View {
-        let value = look[keyPath: setting.path], far = setting.key == "fade"
-        // Folds are centimeters wide, flecks and worn edges millimeters. A larger size from a script still fits.
-        let most = far ? 100 : setting.key.hasPrefix("speckle") || setting.key.hasPrefix("wear") ? 0.05 : 0.2
-        let range = !setting.meters ? setting.range : (far ? 0 : 0.001)...max(most, value)
-        return StudioSlider(title: setting.title, value: value, range: range, format: { shown in
-            if !setting.meters { return "\(Int((shown * 100).rounded()))%" }
-            if far { return shown > 0 ? String(format: "%.0f m", shown) : "Never" }
-            return shown < 1 ? String(format: "%.1f cm", shown * 100) : String(format: "%.1f m", shown)
-        }) { value in update { $0[keyPath: setting.path] = value } }
+        AnimeSettingRow(setting: setting, value: look[keyPath: setting.path]) { value in update { $0[keyPath: setting.path] = value } }
             .help(setting.help)
-            .accessibilityIdentifier("macpoly.materials.anime.\(setting.key)")
+    }
+}
+
+/// A slider with its number beside it. The number can be typed too.
+private struct AnimeSettingRow: View {
+    let setting: AnimeLook.Setting
+    let value: Double
+    let change: @MainActor (Double) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(setting.title).font(.system(size: 12)).frame(width: 84, alignment: .leading).lineLimit(1)
+            Slider(value: Binding(get: { setting.position(value) }, set: { change(setting.value(at: $0)) }), in: 0...1)
+                .controlSize(.small)
+                .accessibilityLabel(setting.title)
+                .accessibilityValue(setting.shown(value))
+                .accessibilityIdentifier("macpoly.materials.anime.\(setting.key)")
+            TextField(setting.title, text: $text)
+                .textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.trailing)
+                .font(.system(size: 11.5).monospacedDigit())
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(.primary.opacity(focused ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .frame(width: 60)
+                .focused($focused)
+                .onSubmit(send)
+                .accessibilityLabel("\(setting.title), number")
+                .accessibilityIdentifier("macpoly.materials.anime.\(setting.key).number")
+        }
+        .onAppear { text = setting.shown(value) }
+        .onChange(of: value) { text = setting.shown(value) }
+        .onChange(of: focused) { if !focused { send() } }
+    }
+
+    private func send() {
+        if text != setting.shown(value), let typed = setting.typed(text), typed != value { change(typed) }
+        // What cannot be read goes back to the present value. A new value writes itself when it arrives.
+        else { text = setting.shown(value) }
+    }
+}
+
+/// Draws a whole character as in a hand-drawn film.
+struct DrawFigureButton: View {
+    var identifier = "macpoly.materials.anime.figure"
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        Button(action: action) { Label("Draw Whole Character", systemImage: "paintbrush.pointed").frame(maxWidth: .infinity) }
+            .help("Gives skin, eyes, hair, clothes and gear of the chosen character the look that fits each of them. Your colors stay, and parts that are drawn already keep their settings.")
+            .accessibilityIdentifier(identifier)
     }
 }
 
 extension DocumentEditorState {
+    /// Whether the active object is a character with bones.
+    var hasActiveFigure: Bool { activeObject?.kind.meshData?.skinBinding.map { snapshot.skeletons[$0.skeletonID] != nil } ?? false }
+
     /// Draws everything that belongs to the chosen objects.
     func drawChosenFigure() {
         do {
-            if let command = try snapshot.animeFigureCommand(AnimeFigure(of: selection.selectedObjectIDs, in: snapshot)) { _ = commit(command) }
-            else { statusBannerMessage = "Everything here is drawn already." }
+            let figure = AnimeFigure(of: selection.selectedObjectIDs, in: snapshot)
+            if let command = try snapshot.animeFigureCommand(figure), !commit(command) { return }
+            statusBannerMessage = figure.summary
         } catch { reportTransientError(error.localizedDescription) }
     }
 }

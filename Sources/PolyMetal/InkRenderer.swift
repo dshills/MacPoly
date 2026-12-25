@@ -43,7 +43,9 @@ final class InkPipelines: @unchecked Sendable {
         descriptor.fragmentFunction = try library.makeFunction(name: "ink_guide_fragment", constantValues: marked)
         let drawn = MTLFunctionConstantValues()
         var yes = true
-        drawn.setConstantValue(&yes, type: .bool, index: 6)
+        drawn.setConstantValue(&yes, type: .bool, index: 9)
+        var no = false
+        for index in [1, 10] { drawn.setConstantValue(&no, type: .bool, index: index) }
         let ready = Made(guide: guide, marks: try library.device.makeRenderPipelineState(descriptor: descriptor),
                          edges: try library.device.makeComputePipelineState(function: function("ink_edges_kernel")),
                          lines: try library.device.makeComputePipelineState(function: function("ink_lines_kernel")),
@@ -106,6 +108,11 @@ final class InkRenderer {
     private var isDrawn = false
 
     static func bytesPerPixel(scale: Int) -> Int { scale * scale * 28 + 16 }
+
+    /// Rows above and below that a part of a picture needs, so that its lines and the soft shade between shapes fit the next part.
+    static func reach(packet: RenderPacket, scale: Int) -> Int {
+        InkUniforms.reach + 2 + (packet.materials.values.contains { ($0.anime?.contact ?? 0) > 0 } ? 160 / scale : 0)
+    }
 
     private func texture(_ old: (any MTLTexture)?, _ device: any MTLDevice, _ format: MTLPixelFormat, _ width: Int, _ height: Int,
                          _ usage: MTLTextureUsage, storage: MTLStorageMode = .private, _ name: String) throws -> any MTLTexture {

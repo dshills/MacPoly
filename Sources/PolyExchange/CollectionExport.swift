@@ -201,7 +201,7 @@ public struct CollectionExportPlan: Sendable {
             }
             if let parent = object.parentID { stack.append(parent) }
             for c in object.constraints where c.enabled {
-                if let target = c.dependency { stack.append(target) }
+                stack += c.dependencies
             }
             guard let mesh = object.kind.meshData, payload.contains(id) else { continue }
             stack += object.gameAsset?.sourceObjectIDs ?? []

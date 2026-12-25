@@ -1011,12 +1011,13 @@ type RigGetFields struct {
 type RigGetResult struct {
 	Name   string           `json:"name"`
 	Bones  []map[string]any `json:"bones"`
+	Groups []map[string]any `json:"groups"`
 	Poses  []map[string]any `json:"poses"`
 	Ik     []map[string]any `json:"ik"`
 	Shapes []map[string]any `json:"shapes"`
 }
 
-// RigGet: Lists the bones, saved poses, IK chains and driven shapes of an armature.
+// RigGet: Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
 func (s *Scene) RigGet(fields RigGetFields) (RigGetResult, error) {
 	var result RigGetResult
 	err := s.Command("rig.get", fields, &result)
@@ -1114,6 +1115,29 @@ type RigMirrorBoneResult struct {
 func (s *Scene) RigMirrorBone(fields RigMirrorBoneFields) (RigMirrorBoneResult, error) {
 	var result RigMirrorBoneResult
 	err := s.Command("rig.mirrorBone", fields, &result)
+	return result, err
+}
+
+// RigGroupFields are the fields of rig.group.
+type RigGroupFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Operation  *string  `json:"operation,omitempty"` // add, update, remove, ready, colors, showAll
+	GroupID    *string  `json:"groupID,omitempty"`
+	Name       *string  `json:"name,omitempty"`
+	Bones      []string `json:"bones,omitempty"`
+	GroupColor *string  `json:"groupColor,omitempty"` // blue, teal, violet, yellow, red, gray, none
+	Visible    *bool    `json:"visible,omitempty"`
+}
+
+// RigGroupResult is what rig.group returns.
+type RigGroupResult struct {
+	Groups []map[string]any `json:"groups"`
+}
+
+// RigGroup: Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+func (s *Scene) RigGroup(fields RigGroupFields) (RigGroupResult, error) {
+	var result RigGroupResult
+	err := s.Command("rig.group", fields, &result)
 	return result, err
 }
 
@@ -1891,7 +1915,7 @@ type TexturesCombineResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
 func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
 	var result TexturesCombineResult
 	err := s.Command("textures.combine", fields, &result)
@@ -1914,7 +1938,7 @@ type TexturesBakeResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
 func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
 	var result TexturesBakeResult
 	err := s.Command("textures.bake", fields, &result)
@@ -1944,12 +1968,32 @@ func (s *Scene) TexturesBakeLight(fields TexturesBakeLightFields) (TexturesBakeL
 	return result, err
 }
 
+// TexturesBakePointLightFields are the fields of textures.bakePointLight.
+type TexturesBakePointLightFields struct {
+	IDs      []string `json:"ids"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesBakePointLightResult is what textures.bakePointLight returns.
+type TexturesBakePointLightResult struct {
+	IDs    []string `json:"ids"`
+	Points int      `json:"points"`
+	Notes  []string `json:"notes"`
+}
+
+// TexturesBakePointLight: Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+func (s *Scene) TexturesBakePointLight(fields TexturesBakePointLightFields) (TexturesBakePointLightResult, error) {
+	var result TexturesBakePointLightResult
+	err := s.Command("textures.bakePointLight", fields, &result)
+	return result, err
+}
+
 // TexturesRemoveLightFields are the fields of textures.removeLight.
 type TexturesRemoveLightFields struct {
 	IDs []string `json:"ids"`
 }
 
-// TexturesRemoveLight: Takes baked light and its UV map away again.
+// TexturesRemoveLight: Takes baked light away again, from images with their UV map and from points.
 func (s *Scene) TexturesRemoveLight(fields TexturesRemoveLightFields) error {
 	return s.Command("textures.removeLight", fields, nil)
 }
@@ -2105,6 +2149,7 @@ type MaterialSettings struct {
 	SheenRoughness         *float64 `json:"sheenRoughness,omitempty"`
 	Transmission           *float64 `json:"transmission,omitempty"`
 	Ior                    *float64 `json:"ior,omitempty"`
+	TintDepth              *float64 `json:"tintDepth,omitempty"`
 	Dispersion             *float64 `json:"dispersion,omitempty"`
 	Iridescence            *float64 `json:"iridescence,omitempty"`
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`

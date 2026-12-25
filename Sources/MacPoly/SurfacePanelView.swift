@@ -214,6 +214,7 @@ struct SurfacePanelView: View {
                 slider("Opacity", mat.baseColorFactor.w) { value in update(mat) { $0.baseColorFactor.w = value } }
             }
             Toggle("Show both sides", isOn: Binding(get: { mat.doubleSided }, set: { on in update(mat) { $0.doubleSided = on } }))
+                .help("For games: engines hide the backs of thin shapes such as leaves and cloth unless this is on. MacPoly always shows them.")
         }
 
         StudioSection("Ready-Made Looks", systemImage: "square.grid.2x2", open: true) {
@@ -226,7 +227,11 @@ struct SurfacePanelView: View {
 
         shapeSections
 
-        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
+        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) {
+            ReliefSign(material: mat, editor: editorState)
+        } content: {
+            imageControls(mat)
+        }
 
         StudioSection("Coat, Glass and Pattern", systemImage: "sparkles") {
             AdvancedPBRMaterialSectionView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
@@ -267,6 +272,7 @@ struct SurfacePanelView: View {
         textureSlotPicker("Bumps", binding: mat.normalTexture, images: images) { new in update(mat) { $0.normalTexture = new } }
             .help("A normal map")
             .disabled(paint != nil)
+        ReliefHint(material: mat, editor: editorState)
         if mat.normalTexture != nil {
             slider("Bump strength", mat.normalScale, range: 0...2) { value in update(mat) { $0.normalScale = value } }
         }

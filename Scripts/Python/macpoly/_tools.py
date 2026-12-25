@@ -14,44 +14,59 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
-    def character_face(self, *, character: str, amount: float | None = None, blush: float | None = None, brow_arch: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lash_tips: float | None = None, lashes: float | None = None, lip_color: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, lower_lashes: float | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_shade: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
-        """Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+    def cad_link_load(self, *, path: str) -> Any:
+        """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
 
-        character: Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
-        amount: How strong the look is, 0 to 1. Default 1.
-        blush: -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
-        brow_arch: -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
-        brow_height: -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
-        brow_thickness: -1 to 1, 0 is the plain style. Thinner or stronger brows.
-        brow_tilt: -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
-        cheeks: -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
-        chin: -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
-        eye_height: -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
-        eye_level: -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
-        eye_spacing: -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
-        eye_tilt: -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
-        eye_width: -1 to 1, 0 is the plain style. Narrower or wider eyes.
-        face_length: -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
-        face_width: -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
-        highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
-        iris: -1 to 1, 0 is the plain style. A smaller or larger iris.
-        jaw: -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
-        lash_tips: -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
-        lashes: -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
-        lip_color: -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
-        lips: -1 to 1, 0 is the plain style. A thin line, or full lips.
-        look: An expression, set with the face sliders. calm puts every slider back to its middle.
-        lower_lashes: -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
-        mouth_level: -1 to 1, 0 is the plain style. The mouth lower or higher.
-        mouth_width: -1 to 1, 0 is the plain style. A smaller or wider mouth.
-        nose_level: -1 to 1, 0 is the plain style. The nose lower or higher.
-        nose_shade: -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
-        nose_size: -1 to 1, 0 is the plain style. A smaller or larger nose.
-        preset: A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.
-        reset: True starts from the plain style before the settings below are used. Default false: what is not named stays.
-        upper_lid: -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+        path: Local .cadlink file from MacCad.
         """
-        return self._run('character_face', {"character": character, "amount": amount, "blush": blush, "browArch": brow_arch, "browHeight": brow_height, "browThickness": brow_thickness, "browTilt": brow_tilt, "cheeks": cheeks, "chin": chin, "eyeHeight": eye_height, "eyeLevel": eye_level, "eyeSpacing": eye_spacing, "eyeTilt": eye_tilt, "eyeWidth": eye_width, "faceLength": face_length, "faceWidth": face_width, "highlight": highlight, "iris": iris, "jaw": jaw, "lashTips": lash_tips, "lashes": lashes, "lipColor": lip_color, "lips": lips, "look": look, "lowerLashes": lower_lashes, "mouthLevel": mouth_level, "mouthWidth": mouth_width, "noseLevel": nose_level, "noseShade": nose_shade, "noseSize": nose_size, "preset": preset, "reset": reset, "upperLid": upper_lid})
+        return self._run('cad_link_load', {"path": path})
+
+    def cad_link_refresh(self, *, path: str) -> Any:
+        """Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+
+        path: Local .cadlink file from MacCad.
+        """
+        return self._run('cad_link_refresh', {"path": path})
+
+    def cad_link_status(self) -> Any:
+        """Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+
+        """
+        return self._run('cad_link_status', {})
+
+    def cad_link_finish(self, *, id: str, color: Vector | None = None, metallic: float | None = None, opacity: float | None = None, roughness: float | None = None) -> Any:
+        """Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+
+        id: MacCad part UUID from cad_link_status.
+        color: sRGB [red, green, blue], each from 0 to 1.
+        metallic: Metallic factor from 0 to 1.
+        opacity: Opacity from 0 to 1.
+        roughness: Roughness from 0 to 1.
+        """
+        return self._run('cad_link_finish', {"id": id, "color": color, "metallic": metallic, "opacity": opacity, "roughness": roughness})
+
+    def cad_link_studio(self, *, view: Literal["hero", "square", "profile"] | None = None) -> Any:
+        """Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+
+        view: Composition. Defaults to hero.
+        """
+        return self._run('cad_link_studio', {"view": view})
+
+    def cad_link_sculpt(self, *, id: str, amount_mm: float | None = None, controls_mm: Sequence[float] | None = None) -> Any:
+        """Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+
+        id: MacCad part UUID from cad_link_status.
+        amount_mm: Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+        controls_mm: Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+        """
+        return self._run('cad_link_sculpt', {"id": id, "amountMM": amount_mm, "controlsMM": controls_mm})
+
+    def cad_link_return(self, *, path: str) -> Any:
+        """Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+
+        path: New local file ending in .cadreturn. Existing files are protected.
+        """
+        return self._run('cad_link_return', {"path": path})
 
     def geo_nodes_create_forest(self, *, object: str, count: int | None = None, coverage: float | None = None, density: float | None = None, distance_min: float | None = None, growth: bool | None = None, seed: int | None = None) -> Any:
         """Attach a seeded tree prototype with editable density and coverage fields.
@@ -392,13 +407,22 @@ class Tools:
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
-    def material_anime(self, *, action: Literal["set", "remove", "inspect"], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, again: bool | None = None, borders: bool | None = None, bounce: float | None = None, calm: float | None = None, contact: float | None = None, contact_size: float | None = None, fade: float | None = None, figures: Sequence[str] | None = None, fold_shade: float | None = None, fold_size: float | None = None, folds: float | None = None, frame: float | None = None, glow: float | None = None, gradient: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, inner_tint: float | None = None, lamp_light: float | None = None, line: float | None = None, materials: Sequence[str] | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "eyes", "hair", "leather", "wood", "metal", "scenery", "stone", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, seam_lines: bool | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, sharp_lines: bool | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, speckle: float | None = None, speckle_size: float | None = None, tones: int | None = None, wear: float | None = None, wear_size: float | None = None) -> Any:
+    def material_relief(self, *, materials: Sequence[str] | None = None, turn: bool | None = None) -> Any:
+        """Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+
+        materials: Leave out to check every material with bumps. Required with turn.
+        turn: Turn the bumps of these materials around, whatever their pictures show.
+        """
+        return self._run('material_relief', {"materials": materials, "turn": turn})
+
+    def material_anime(self, *, action: Literal["set", "remove", "inspect"], accent_color: Sequence[float] | None = None, accent_edge: float | None = None, again: bool | None = None, back_light: bool | None = None, borders: bool | None = None, bounce: float | None = None, calm: float | None = None, contact: float | None = None, contact_size: float | None = None, fade: float | None = None, figures: Sequence[str] | None = None, fold_shade: float | None = None, fold_size: float | None = None, folds: float | None = None, frame: float | None = None, glow: float | None = None, gradient: float | None = None, ink_color: Sequence[float] | None = None, inner_line: float | None = None, inner_tint: float | None = None, lamp_light: float | None = None, line: float | None = None, materials: Sequence[str] | None = None, own_hue: float | None = None, paper: float | None = None, preset: Literal["cloth", "skin", "face", "eyes", "hair", "leather", "wood", "metal", "scenery", "stone", "flat"] | None = None, received_shadow: float | None = None, rim: float | None = None, rim_width: float | None = None, round_faces: bool | None = None, seam_lines: bool | None = None, shadow_color: Sequence[float] | None = None, shadow_edge: float | None = None, sharp_lines: bool | None = None, shine: Literal["none", "spot", "band", "metal"] | None = None, shine_size: float | None = None, shine_strength: float | None = None, softness: float | None = None, speckle: float | None = None, speckle_size: float | None = None, tones: int | None = None, wear: float | None = None, wear_size: float | None = None) -> Any:
         """Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
 
         action: Operation
         accent_color: The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
         accent_edge: Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
         again: With figures and set: start afresh on parts that are drawn already.
+        back_light: A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light.
         borders: Draw a line where this material meets another one on the same object. Both materials have to allow it.
         bounce: Warm light from the ground on the shadow side. From 0.0 to 1.0.
         calm: Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
@@ -418,11 +442,13 @@ class Tools:
         lamp_light: How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
         line: Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
         materials: The materials to change or look at.
+        own_hue: How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0.
         paper: A quiet, uneven pigment as on paper. From 0.0 to 1.0.
         preset: Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights.
         received_shadow: How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
         rim: A bright edge on the side away from the main light. From 0.0 to 1.0.
         rim_width: How far the rim light reaches in. From 0.0 to 1.0.
+        round_faces: Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is.
         seam_lines: Draw an inner line along every edge that is marked as a seam.
         shadow_color: The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
         shadow_edge: Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
@@ -437,7 +463,7 @@ class Tools:
         wear: Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
         wear_size: How wide the worn edge is, in meters. From 0.0001 to 10.0.
         """
-        return self._run('material_anime', {"action": action, "accentColor": accent_color, "accentEdge": accent_edge, "again": again, "borders": borders, "bounce": bounce, "calm": calm, "contact": contact, "contactSize": contact_size, "fade": fade, "figures": figures, "foldShade": fold_shade, "foldSize": fold_size, "folds": folds, "frame": frame, "glow": glow, "gradient": gradient, "inkColor": ink_color, "innerLine": inner_line, "innerTint": inner_tint, "lampLight": lamp_light, "line": line, "materials": materials, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "seamLines": seam_lines, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "sharpLines": sharp_lines, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "speckle": speckle, "speckleSize": speckle_size, "tones": tones, "wear": wear, "wearSize": wear_size})
+        return self._run('material_anime', {"action": action, "accentColor": accent_color, "accentEdge": accent_edge, "again": again, "backLight": back_light, "borders": borders, "bounce": bounce, "calm": calm, "contact": contact, "contactSize": contact_size, "fade": fade, "figures": figures, "foldShade": fold_shade, "foldSize": fold_size, "folds": folds, "frame": frame, "glow": glow, "gradient": gradient, "inkColor": ink_color, "innerLine": inner_line, "innerTint": inner_tint, "lampLight": lamp_light, "line": line, "materials": materials, "ownHue": own_hue, "paper": paper, "preset": preset, "receivedShadow": received_shadow, "rim": rim, "rimWidth": rim_width, "roundFaces": round_faces, "seamLines": seam_lines, "shadowColor": shadow_color, "shadowEdge": shadow_edge, "sharpLines": sharp_lines, "shine": shine, "shineSize": shine_size, "shineStrength": shine_strength, "softness": softness, "speckle": speckle, "speckleSize": speckle_size, "tones": tones, "wear": wear, "wearSize": wear_size})
 
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
@@ -727,7 +753,7 @@ class Tools:
         return self._run('uv_layout_image', {"object": object, "outputPath": output_path, "color": color, "filled": filled, "size": size, "tile": tile})
 
     def texture_set(self, *, objects: Sequence[str], cut: bool | None = None, detail: Literal["even", "asBefore"] | None = None, keep_maps: bool | None = None, name: str | None = None, padding: int | None = None, rotation: Literal["none", "quarter", "any"] | None = None, share_places: bool | None = None, size: int | None = None, trim: bool | None = None) -> Any:
-        """Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
+        """Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step.
 
         objects: 1 to 256 objects. Include every object that uses the same mesh.
         cut: Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
@@ -742,28 +768,31 @@ class Tools:
         """
         return self._run('texture_set', {"objects": objects, "cut": cut, "detail": detail, "keepMaps": keep_maps, "name": name, "padding": padding, "rotation": rotation, "sharePlaces": share_places, "size": size, "trim": trim})
 
-    def detail_bake(self, *, cut: bool | None = None, distance: float | None = None, maps: Sequence[Literal["color", "roughness", "metal", "glow", "normal", "occlusion", "curvature", "height"]] | None = None, match_names: Sequence[str] | None = None, name: str | None = None, occlusion_samples: int | None = None, pack: bool | None = None, padding: int | None = None, pairs: Sequence[Mapping[str, Any]] | None = None, size: int | None = None, trim: bool | None = None) -> Any:
-        """Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    def detail_bake(self, *, again: str | None = None, cut: bool | None = None, distance: float | None = None, maps: Sequence[Literal["color", "roughness", "metal", "glow", "normal", "occlusion", "curvature", "height"]] | None = None, match_names: Sequence[str] | None = None, name: str | None = None, occlusion_samples: int | None = None, pack: bool | None = None, padding: int | None = None, pairs: Sequence[Mapping[str, Any]] | None = None, size: int | None = None, trim: bool | None = None) -> Any:
+        """Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.
 
+        again: Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.
         cut: Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
         distance: How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
         maps: What to bake. Default: color, roughness, metal, glow, normal, occlusion.
         match_names: Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
         name: Name of the material (default Baked Textures).
         occlusion_samples: Rays for each occlusion pixel, 4 to 256 (default 32).
-        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names.
         padding: Pixels kept free around each piece, 1 to 64 (default 8).
         pairs: Which detailed models belong to which low-poly object.
         size: Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
         trim: Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
         """
-        return self._run('detail_bake', {"cut": cut, "distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size, "trim": trim})
+        return self._run('detail_bake', {"again": again, "cut": cut, "distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size, "trim": trim})
 
-    def light_bake(self, *, objects: Sequence[str], bounces: int | None = None, name: str | None = None, padding: int | None = None, remove: bool | None = None, samples: int | None = None, size: int | None = None, smooth: bool | None = None) -> Any:
-        """Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+    def light_bake(self, *, objects: Sequence[str], again: bool | None = None, bounces: int | None = None, into: Literal["image", "points"] | None = None, name: str | None = None, padding: int | None = None, remove: bool | None = None, samples: int | None = None, size: int | None = None, smooth: bool | None = None) -> Any:
+        """Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
 
         objects: 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
+        again: Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).
         bounces: How often light passes on from surface to surface, 0 to 16 (default 3).
+        into: Where the light goes (default image). Points take only samples and bounces.
         name: Name of the image and the UV map (default Light).
         padding: Pixels kept free around each piece (default 4).
         remove: Take baked light away from the objects instead (default false).
@@ -771,7 +800,7 @@ class Tools:
         size: Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
         smooth: Even out noise without crossing edges (default true).
         """
-        return self._run('light_bake', {"objects": objects, "bounces": bounces, "name": name, "padding": padding, "remove": remove, "samples": samples, "size": size, "smooth": smooth})
+        return self._run('light_bake', {"objects": objects, "again": again, "bounces": bounces, "into": into, "name": name, "padding": padding, "remove": remove, "samples": samples, "size": size, "smooth": smooth})
 
     def scene_reference_picture(self, *, action: Literal["list", "add", "update", "calibrate", "duplicate", "remove"], depth: Literal["behind", "inScene"] | None = None, distance: float | None = None, facing: Literal["front", "back", "left", "right", "top", "bottom"] | None = None, flip_horizontal: bool | None = None, flip_vertical: bool | None = None, from_: Sequence[float] | None = None, height: float | None = None, locked: bool | None = None, name: str | None = None, only_straight_on: bool | None = None, opacity: float | None = None, path: str | None = None, picture: str | None = None, position: Vector | None = None, rotation_euler: Vector | None = None, to: Sequence[float] | None = None, visible: bool | None = None, width: float | None = None) -> Any:
         """List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
@@ -858,7 +887,7 @@ class Tools:
         return self._run('rig_pose_edit', {"action": action, "skeleton": skeleton, "amount": amount, "axis": axis, "bones": bones, "clip": clip, "degrees": degrees, "factor": factor, "followChain": follow_chain, "frame": frame, "fromRest": from_rest, "offset": offset, "pose": pose})
 
     def rig_bone_relation(self, *, action: Literal["set", "remove", "list"], skeleton: str, aim_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, bone: str | None = None, chain_length: int | None = None, constraint: str | None = None, curve: str | None = None, enabled: bool | None = None, from_rest: bool | None = None, influence: float | None = None, keep_volume: bool | None = None, kind: Literal["dampedTrack", "limitRotation", "copyRotation", "stretchTo", "splineIK"] | None = None, max_degrees: Vector | None = None, min_degrees: Vector | None = None, name: str | None = None, stretch: bool | None = None, target_bone: str | None = None, target_object: str | None = None, target_position: Vector | None = None, twist_degrees: float | None = None) -> Any:
-        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
 
         action: Operation
         skeleton: Armature name or UUID.
@@ -924,7 +953,7 @@ class Tools:
         """
         return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
-    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, hands: Mapping[str, Any] | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
@@ -944,7 +973,7 @@ class Tools:
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "hands": hands, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
     def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
@@ -981,7 +1010,7 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, picture: Mapping[str, Any] | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
         """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 
         character: Name or UUID of the character, its armature or its hair.
@@ -989,132 +1018,70 @@ class Tools:
         curl: 0 straight to 1 curly.
         density: 0.3 to 4, where 1 is usual. More locks need more triangles.
         finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
-        layers: Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
         length: 0.3 to 3, where 1 is usual for the style.
         mess: 0 tidy to 1 wild.
         part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
-        ribbon_color: For drawn styles: the color of the ribbons, such as #8c0f1e.
         seed: Another number lays the locks a little differently.
-        stiffness: For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
-        style: The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.
-        swing: For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
+        style: The cut. Default short. Another style brings its own curl, mess and part.
         volume: 0.3 to 2.5, where 1 is usual for the style.
         """
-        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "layers": layers, "length": length, "mess": mess, "part": part, "picture": picture, "ribbonColor": ribbon_color, "seed": seed, "stiffness": stiffness, "style": style, "swing": swing, "volume": volume})
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
 
-    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
+    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
         """Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 
         character: Name or UUID of the character, its armature or a piece of its clothing.
         color: Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
-        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
+        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
         looseness: 0 close to the body to 1 wide.
-        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat.
+        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat.
         pieces: Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
         replace: True takes off everything that is not named here. Default false.
-        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
+        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
         take_off: Pieces to take off.
         triangles: A limit for all clothes together. If it is too small, the reply names the smallest that works.
         trim: The color of collars, cuffs, soles and hat bands.
         """
         return self._run('character_dress', {"character": character, "color": color, "length": length, "looseness": looseness, "outfit": outfit, "pieces": pieces, "replace": replace, "sleeves": sleeves, "takeOff": take_off, "triangles": triangles, "trim": trim})
 
-    def character_hands(self, *, character: str, amount: float | None = None, clip: str | None = None, curl: float | None = None, frame: int | None = None, grip: str | None = None, pose: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, side: Literal["left", "right", "both"] | None = None, spread: float | None = None, thumb: float | None = None, toward: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, wrist: bool | None = None) -> Any:
-        """Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+    def character_face(self, *, character: str, amount: float | None = None, blush: float | None = None, brow_arch: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lash_tips: float | None = None, lashes: float | None = None, lip_color: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, lower_lashes: float | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_shade: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
+        """Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
 
-        character: Name or UUID of the character or its armature.
-        amount: How far to go toward it, 0 to 1. Default 0.5.
-        clip: Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
-        curl: On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
-        frame: With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
-        grip: Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
-        pose: The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.
-        side: Which hand. Default both. With grip, a hand that is not near the object only takes the pose.
-        spread: -1 presses the fingers together, 1 fans them out. Default 0.
-        thumb: -1 moves the thumb out to the side, 1 in over the palm. Default 0.
-        toward: A second pose to blend with.
-        wrist: With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+        character: Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+        amount: How strong the look is, 0 to 1. Default 1.
+        blush: -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+        brow_arch: -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+        brow_height: -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+        brow_thickness: -1 to 1, 0 is the plain style. Thinner or stronger brows.
+        brow_tilt: -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+        cheeks: -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+        chin: -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+        eye_height: -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+        eye_level: -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+        eye_spacing: -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+        eye_tilt: -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+        eye_width: -1 to 1, 0 is the plain style. Narrower or wider eyes.
+        face_length: -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+        face_width: -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+        highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
+        iris: -1 to 1, 0 is the plain style. A smaller or larger iris.
+        jaw: -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+        lash_tips: -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+        lashes: -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+        lip_color: -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+        lips: -1 to 1, 0 is the plain style. A thin line, or full lips.
+        look: An expression, set with the face sliders. calm puts every slider back to its middle.
+        lower_lashes: -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+        mouth_level: -1 to 1, 0 is the plain style. The mouth lower or higher.
+        mouth_width: -1 to 1, 0 is the plain style. A smaller or wider mouth.
+        nose_level: -1 to 1, 0 is the plain style. The nose lower or higher.
+        nose_shade: -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+        nose_size: -1 to 1, 0 is the plain style. A smaller or larger nose.
+        preset: A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.
+        reset: True starts from the plain style before the settings below are used. Default false: what is not named stays.
+        upper_lid: -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
         """
-        return self._run('character_hands', {"character": character, "amount": amount, "clip": clip, "curl": curl, "frame": frame, "grip": grip, "pose": pose, "side": side, "spread": spread, "thumb": thumb, "toward": toward, "wrist": wrist})
-
-    def character_ruffle(self, *, action: Literal["add", "change", "remove", "list"], character: str, bloomers: bool | None = None, color: str | None = None, depth: float | None = None, edge: Literal["plain", "folded", "lace"] | None = None, evenness: float | None = None, facing: float | None = None, flare: float | None = None, fullness: float | None = None, gathers: float | None = None, layers: int | None = None, length: float | None = None, lift: float | None = None, opening: float | None = None, over: float | None = None, place: Literal["waist", "neck", "sleeves", "wrists"] | None = None, points: float | None = None, print: Literal["none", "cardSuits", "trim", "dots", "stripes", "checks"] | None = None, rise: float | None = None, ruffle: str | None = None, seed: int | None = None, slit: float | None = None, spread: float | None = None, start: float | None = None, stiffness: float | None = None, stitches: bool | None = None, style: Literal["layeredSkirt", "cardSkirt", "overskirt", "heavyCloth", "collar", "sleeves", "cuffs"] | None = None, swing: float | None = None, swirl: float | None = None, symbol_rows: float | None = None, symbol_size: float | None = None, symbols: Sequence[str] | None = None, top: float | None = None, triangles: int | None = None, trim: str | None = None, waves: float | None = None) -> Any:
-        """Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
-
-        action: add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.
-        character: Name or UUID of the character, its armature or something it wears.
-        bloomers: Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
-        color: The cloth, such as #f0e6d2.
-        depth: How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
-        edge: plain, a folded hem, or lace with holes.
-        evenness: 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
-        facing: Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
-        flare: 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
-        fullness: How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
-        gathers: Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there. 0.0 to 1.0.
-        layers: Tiers above each other, 1 to 8.
-        length: How long it is, where 1 is usual for the place. 0.3 to 2.0.
-        lift: Lets the hems fly up, as in a turn. 0.0 to 1.0.
-        opening: How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
-        over: Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
-        place: For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.
-        points: How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
-        print: A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.
-        rise: How much shorter it is in front than behind. 0.0 to 0.8.
-        ruffle: Name or UUID of the ruffle to change or remove.
-        seed: Another number gives other folds, 0 to 1000000.
-        slit: Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
-        spread: How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
-        start: How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
-        stiffness: For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
-        stitches: A line of stitches above the edge.
-        style: Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds.
-        swing: For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
-        swirl: How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
-        symbol_rows: 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
-        symbol_size: How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
-        symbols: Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
-        top: How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
-        triangles: The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
-        trim: Lace and stitches, such as #fff8e8.
-        waves: Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
-        """
-        return self._run('character_ruffle', {"action": action, "character": character, "bloomers": bloomers, "color": color, "depth": depth, "edge": edge, "evenness": evenness, "facing": facing, "flare": flare, "fullness": fullness, "gathers": gathers, "layers": layers, "length": length, "lift": lift, "opening": opening, "over": over, "place": place, "points": points, "print": print, "rise": rise, "ruffle": ruffle, "seed": seed, "slit": slit, "spread": spread, "start": start, "stiffness": stiffness, "stitches": stitches, "style": style, "swing": swing, "swirl": swirl, "symbolRows": symbol_rows, "symbolSize": symbol_size, "symbols": symbols, "top": top, "triangles": triangles, "trim": trim, "waves": waves})
-
-    def character_strap(self, *, character: str, bow: bool | None = None, closed: bool | None = None, detail: float | None = None, dip: float | None = None, edge: float | None = None, eyelets: int | None = None, fittings: Sequence[Mapping[str, Any]] | None = None, form: Literal["strap", "lacing", "corset", "sole"] | None = None, height: float | None = None, holes: int | None = None, lean: float | None = None, leather: str | None = None, metal: str | None = None, name: str | None = None, overlap: float | None = None, panels: int | None = None, part: Literal["neck", "chest", "waist", "hips", "left_upper_arm", "right_upper_arm", "left_forearm", "right_forearm", "left_shoulder", "right_shoulder", "left_foot", "right_foot", "left_thigh", "right_thigh", "left_shin", "right_shin"] | None = None, points: Sequence[Sequence[float]] | None = None, remove: bool | None = None, set: Literal["corset", "shoulders", "belt", "thigh", "cuffs", "boots"] | None = None, span: float | None = None, stitched: bool | None = None, strap: str | None = None, sweep: float | None = None, thickness: float | None = None, thread: str | None = None, tilt: float | None = None, turn: float | None = None, width: float | None = None) -> Any:
-        """Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
-
-        character: Name or UUID of the character, its armature or something it wears. Dress it first.
-        bow: For a lacing: ends in a bow.
-        closed: For points: true goes back to the first point.
-        detail: 0.5 is light for games, 1 is usual, 2 is for close-ups.
-        dip: For a corset: how far its lower edge comes to a point in front, in meters.
-        edge: 0 square to 1 round.
-        eyelets: For a lacing: 2 to 40 pairs.
-        fittings: Everything on the strap. This list takes the place of the old one.
-        form: Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot.
-        height: How far up the part: 0 at its lower end to 1 at its upper end.
-        holes: 0 to 24.
-        lean: Degrees that it leans to the front, -60 to 60.
-        leather: Such as #6b4a2f.
-        metal: The color of buckles and hooks.
-        name: Name of a new strap.
-        overlap: How far the end goes on beyond the buckle, in meters.
-        panels: For a corset: 4 to 32.
-        part: The part of the body it goes around, or up along with span.
-        points: Instead of a part: places on the surface that it runs along, in the space of the character.
-        remove: True takes off the named strap, or all of them when none is named.
-        set: A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.
-        span: 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
-        stitched: A line of stitches along both edges.
-        strap: Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
-        sweep: Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
-        thickness: Meters. For a lacing, of the cord.
-        thread: The color of stitches and cords.
-        tilt: Degrees that it leans to the side, -60 to 60.
-        turn: Where it closes: degrees from the front of the body toward its left. 0 is the front.
-        width: Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
-        """
-        return self._run('character_strap', {"character": character, "bow": bow, "closed": closed, "detail": detail, "dip": dip, "edge": edge, "eyelets": eyelets, "fittings": fittings, "form": form, "height": height, "holes": holes, "lean": lean, "leather": leather, "metal": metal, "name": name, "overlap": overlap, "panels": panels, "part": part, "points": points, "remove": remove, "set": set, "span": span, "stitched": stitched, "strap": strap, "sweep": sweep, "thickness": thickness, "thread": thread, "tilt": tilt, "turn": turn, "width": width})
+        return self._run('character_face', {"character": character, "amount": amount, "blush": blush, "browArch": brow_arch, "browHeight": brow_height, "browThickness": brow_thickness, "browTilt": brow_tilt, "cheeks": cheeks, "chin": chin, "eyeHeight": eye_height, "eyeLevel": eye_level, "eyeSpacing": eye_spacing, "eyeTilt": eye_tilt, "eyeWidth": eye_width, "faceLength": face_length, "faceWidth": face_width, "highlight": highlight, "iris": iris, "jaw": jaw, "lashTips": lash_tips, "lashes": lashes, "lipColor": lip_color, "lips": lips, "look": look, "lowerLashes": lower_lashes, "mouthLevel": mouth_level, "mouthWidth": mouth_width, "noseLevel": nose_level, "noseShade": nose_shade, "noseSize": nose_size, "preset": preset, "reset": reset, "upperLid": upper_lid})
 
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
@@ -1149,6 +1116,22 @@ class Tools:
         smooth: Curve through the keys. Default true. False moves evenly from key to key.
         """
         return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
+
+    def motion_to_keys(self, *, action: Literal["list", "preview", "apply"], objects: Sequence[str], afterwards: Literal["switch_off", "remove"] | None = None, clip: str | None = None, end_frame: int | None = None, every_frame: bool | None = None, other_clips: bool | None = None, sources: Sequence[Literal["rules", "bones", "drivers", "blinking", "physics"]] | None = None, start_frame: int | None = None, tolerance_mm: float | None = None) -> Any:
+        """Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+
+        action: list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step.
+        objects: Objects to free. A character includes its bones.
+        afterwards: What happens to constraints, goals and physics. Drivers are always removed. Default switch_off.
+        clip: Animation name or ID. Default the active one. Without any animation, one is made.
+        end_frame: Last frame. Default the end of the animation.
+        every_frame: true sets a key on every frame and ignores toleranceMM.
+        other_clips: Also write keys into the other animations that would change. Default true.
+        sources: Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+        start_frame: First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+        tolerance_mm: How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+        """
+        return self._run('motion_to_keys', {"action": action, "objects": objects, "afterwards": afterwards, "clip": clip, "endFrame": end_frame, "everyFrame": every_frame, "otherClips": other_clips, "sources": sources, "startFrame": start_frame, "toleranceMM": tolerance_mm})
 
     def animation_curves(self, *, clip: str | None = None, keys: bool | None = None, object: str | None = None) -> Any:
         """List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
@@ -1421,6 +1404,64 @@ class Tools:
         """
         return self._run('object_shatter', {"action": action, "focus": focus, "focusStrength": focus_strength, "hold": hold, "insideMaterial": inside_material, "mass": mass, "object": object, "pieces": pieces, "seed": seed, "strength": strength})
 
+    def light_edit(self, *, action: Literal["set", "inspect"], light: str, casts_shadows: bool | None = None, color: Vector | None = None, except_objects: Sequence[str] | None = None, exposure: float | None = None, group: str | None = None, height: float | None = None, inner_cone: float | None = None, intensity: float | None = None, only_objects: Sequence[str] | None = None, outer_cone: float | None = None, outline: Literal["rectangle", "ellipse"] | None = None, picture_path: str | None = None, profile: str | None = None, profile_path: str | None = None, size: float | None = None, sun_angle: float | None = None, temperature: float | None = None, width: float | None = None) -> Any:
+        """Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+
+        action: set changes the light. inspect only reports it.
+        light: Light name or UUID.
+        casts_shadows: Whether objects block this light.
+        color: Linear RGB color. The temperature multiplies it.
+        except_objects: The light falls on everything but these. An empty list means everything.
+        exposure: Stops, -20 to 20. Each step up doubles the light.
+        group: Name shared by lights that are mixed together after rendering. null leaves the group.
+        height: Height of an area light in meters.
+        inner_cone: Half angle in degrees where a spot light starts to fade.
+        intensity: Strength before exposure. 0 or more.
+        only_objects: The light falls on these objects only. An empty list means none.
+        outer_cone: Half angle in degrees where a spot light ends, up to 90.
+        outline: Outline of an area light.
+        picture_path: Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+        profile: How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again.
+        profile_path: Path to an .ies file from a lamp maker, instead of profile.
+        size: Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+        sun_angle: Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+        temperature: Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone.
+        width: Width of an area light in meters.
+        """
+        return self._run('light_edit', {"action": action, "light": light, "castsShadows": casts_shadows, "color": color, "exceptObjects": except_objects, "exposure": exposure, "group": group, "height": height, "innerCone": inner_cone, "intensity": intensity, "onlyObjects": only_objects, "outerCone": outer_cone, "outline": outline, "picturePath": picture_path, "profile": profile, "profilePath": profile_path, "size": size, "sunAngle": sun_angle, "temperature": temperature, "width": width})
+
+    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
+        """Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+
+        action: set uses this sky. remove goes back to the preset sky. inspect only reports it.
+        azimuth: Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+        date: Date there, as YYYY-MM-DD.
+        elevation: Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+        haze: 0 is mountain air, 1 a milky summer day. The default is 0.25.
+        latitude: Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+        longitude: Place in degrees, positive to the east.
+        north: Turns north clockwise from -Z, in degrees. East is +X at 0.
+        sun_light: Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.
+        time: Time on clocks there, as HH:MM from 00:00 to 23:59.
+        utc_offset: Hours that clocks there are ahead of UTC, with daylight saving time.
+        """
+        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
+
+    def light_mix(self, *, action: Literal["inspect", "picture", "apply"], camera: str | None = None, frame: int | None = None, height: int | None = None, include_image: bool | None = None, mixes: Sequence[Mapping[str, Any]] | None = None, output_path: str | None = None, samples: int | None = None, width: int | None = None) -> Any:
+        """Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+
+        action: inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.
+        camera: Camera name or UUID. The shot camera by default.
+        frame: Frame. The first by default.
+        height: Height in pixels.
+        include_image: Return the picture in the reply too.
+        mixes: Changes, one for each group. Groups that are left out stay as they are.
+        output_path: Path of a .png or .exr file for the picture. An .exr also holds each light group.
+        samples: Samples for each pixel, 1 to 4096. More gives less grain.
+        width: Width in pixels.
+        """
+        return self._run('light_mix', {"action": action, "camera": camera, "frame": frame, "height": height, "includeImage": include_image, "mixes": mixes, "outputPath": output_path, "samples": samples, "width": width})
+
     def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
         """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
 
@@ -1565,18 +1606,21 @@ class Tools:
         """
         return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "lineWeight": line_weight, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
-    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
-        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, add_new: bool | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, earlier: Literal["add", "replace"] | None = None, edited_here: Literal["ask", "keep", "replace"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
+        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 
         paths: Files to read, at most 64.
         action: Default import. inspect reads the files and changes nothing.
+        add_new: With earlier replace, also add objects that only the file has now (default true).
         alembic_unit: What one unit of an Alembic file is (default meters).
+        earlier: What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again.
+        edited_here: With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file.
         replace_scene: Replace the current document instead of adding to it (default false).
         root: Folder that linked images and layers may be read from.
         static_only: Leave out skeletons, shape keys and all motion (default false).
         versions: Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}.
         """
-        return self._run('import_scene', {"paths": paths, "action": action, "alembicUnit": alembic_unit, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
+        return self._run('import_scene', {"paths": paths, "action": action, "addNew": add_new, "alembicUnit": alembic_unit, "earlier": earlier, "editedHere": edited_here, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
 
     def motion_cache(self, *, action: Literal["record", "open", "save", "set", "remove", "inspect"], object: str, delay: float | None = None, end_frame: int | None = None, path: str | None = None, playing: bool | None = None, repeats: bool | None = None, speed: float | None = None, start_frame: int | None = None, up_axis: Literal["automatic", "y", "z"] | None = None) -> Any:
         """Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
@@ -1621,7 +1665,7 @@ class Tools:
         """
         return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "group": group, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
-    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone", "hand"] | None = None) -> Any:
+    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone"] | None = None) -> Any:
         """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
 
         action: attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.
@@ -1630,31 +1674,68 @@ class Tools:
         clip: Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
         frame: pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
         object: Name or ID of the object to attach. Required except for list.
-        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep.
+        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 
-    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None) -> Any:
+    def object_rule_set(self, *, object: str, bone: str | None = None, clip: str | None = None, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, gap: float | None = None, goes_on: bool | None = None, headroom: float | None = None, influence: float | None = None, largest: Vector | None = None, leans: bool | None = None, length: float | None = None, level: float | None = None, members: Sequence[Mapping[str, Any]] | None = None, result: Mapping[str, Any] | None = None, rule: Literal["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"] | None = None, slide: Literal["none", "x", "y", "z"] | None = None, smallest: Vector | None = None, source: Mapping[str, Any] | None = None, target: str | None = None, way: Literal["rod", "rope", "bumper", "rest", "neverThrough", "ride"] | None = None, width: float | None = None) -> Any:
+        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+
+        object: Name or ID of the object that the rule moves.
+        bone: keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+        clip: Animation name or ID for the pose to go by. Default the active one.
+        constraint_id: Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+        enabled: Whether the rule is on. Default true.
+        frame: The pose to go by for the distance, for followMix and for the result. Default 0.
+        gap: stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
+        goes_on: moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+        headroom: stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+        influence: Strength from 0 to 1. Default 1. It can have keys.
+        largest: limitScale: largest scale [x, y, z].
+        leans: stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
+        length: keepDistance: meters between the two origins. Default the distance at 'frame'.
+        level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
+        members: followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+        result: moveInStepWith: what the object does in answer.
+        rule: The kind of rule. Required for a new one.
+        slide: keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).
+        smallest: limitScale: smallest scale [x, y, z].
+        source: moveInStepWith: the movement of the target that drives it.
+        target: What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+        way: keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps.
+        width: stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
+        """
+        return self._run('object_rule_set', {"object": object, "bone": bone, "clip": clip, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "gap": gap, "goesOn": goes_on, "headroom": headroom, "influence": influence, "largest": largest, "leans": leans, "length": length, "level": level, "members": members, "result": result, "rule": rule, "slide": slide, "smallest": smallest, "source": source, "target": target, "way": way, "width": width})
+
+    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None, screen_pixels: int | None = None) -> Any:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
 
         objects: Mesh objects to set up alike.
-        collision: Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
+        collision: Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
         hide_below: Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
         levels: LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
+        screen_pixels: How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.
         """
-        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels})
+        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels, "screenPixels": screen_pixels})
+
+    def game_asset_textures(self, *, objects: Sequence[str]) -> Any:
+        """Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.
+
+        objects: Mesh objects whose images to bring down, each with everything below it.
+        """
+        return self._run('game_asset_textures', {"objects": objects})
 
     def game_asset_check(self, *, clips: Sequence[str] | None = None, engine: Literal["gltf", "unreal", "unity", "godot"] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, objects: Sequence[str] | None = None) -> Any:
-        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
         format: File format. By default fbx for unreal and unity, glb for godot and gltf.
-        objects: Objects to check, each with everything below it. By default all objects with detail levels or collision.
+        objects: Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.
         """
         return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
 
-    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None, unlit: bool | None = None) -> Any:
         """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
@@ -1670,11 +1751,22 @@ class Tools:
         output_directory: Folder for one file per object. Made when it is not there.
         output_path: One file for all objects, ending in the format's own extension.
         overwrite: Replace files that are already there. Default false.
+        unlit: Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
         """
-        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite, "unlit": unlit})
+
+    def game_asset_far_picture(self, *, objects: Sequence[str], below: float | None = None, cards: int | None = None, from_above: bool | None = None) -> Any:
+        """Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+
+        objects: Mesh objects, each drawn on its own.
+        below: Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images.
+        cards: Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round.
+        from_above: Add a card for a camera that looks down. Default false.
+        """
+        return self._run('game_asset_far_picture', {"objects": objects, "below": below, "cards": cards, "fromAbove": from_above})
 
     def game_asset_hollow(self, *, objects: Sequence[str], keep_others: bool | None = None, limit: int | None = None) -> Any:
-        """Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+        """Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
 
         objects: Mesh objects, each fitted on its own.
         keep_others: Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.
@@ -2024,10 +2116,10 @@ class Tools:
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
 
         object: Object name or UUID to duplicate.
-        alongside: List what belongs to it, such as a held sword or a horse, so the copies stay together.
+        alongside: More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
         offset: How far to move the copy [dx,dy,dz] in meters (default: not at all).
@@ -2254,16 +2346,16 @@ class Tools:
         return self._run('uv_project', {"method": method, "object": object, "axis": axis, "scale": scale})
 
     def uv_unwrap_and_pack(self, *, object: str, auto_mark_seams: bool | None = None, padding_pixels: int | None = None, texture_size: int | None = None) -> Any:
-        """Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+        """Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.
 
         object: Mesh object name or UUID.
-        auto_mark_seams: Automatically mark UV seams if none exist (default true).
+        auto_mark_seams: Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap.
         padding_pixels: Island gutter padding in pixels (default 4).
         texture_size: Target texture resolution for packing padding (default 2048).
         """
         return self._run('uv_unwrap_and_pack', {"object": object, "autoMarkSeams": auto_mark_seams, "paddingPixels": padding_pixels, "textureSize": texture_size})
 
-    def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, transmission: float | None = None) -> Any:
+    def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, tint_depth: float | None = None, transmission: float | None = None) -> Any:
         """Create a material, from a preset or your own values.
 
         base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
@@ -2283,9 +2375,10 @@ class Tools:
         subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
         subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
         surface_pattern: Built-in surface pattern that needs no texture (default 'none').
+        tint_depth: How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
         transmission: Light through glass, 0 to 1.
         """
-        return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "transmission": transmission})
+        return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "tintDepth": tint_depth, "transmission": transmission})
 
     def material_assign(self, *, object: str, material: str | None = None, slot: int | None = None) -> Any:
         """Assign a material (by name or UUID, or null to clear) to an object's material slot.
@@ -2349,7 +2442,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
@@ -2359,19 +2452,22 @@ class Tools:
         clip: Clip name or UUID.
         denoise: Path tracer: remove noise (default true).
         engine: Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).
+        estimate_only: Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
         focus_distance: Focus distance in meters. Defaults to the camera's, then the project's.
         frame: Animation frame to render (default 0).
-        height: Render height in pixels (16-4096, default 512).
+        height: Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         include_base64_image: Return the picture itself (default true).
         output_path: Optional file path to save the rendered PNG.
         quality: Path tracer quality for this picture. spp, bounces and denoise still win.
         samples: Raster samples: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
+        size: Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background (default false).
-        width: Render width in pixels (16-4096, default 512).
+        view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
+        width: Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
@@ -2627,7 +2723,7 @@ class Tools:
         """
         return self._run('rig_pose_joint', {"joint": joint, "skeleton": skeleton, "resetToRest": reset_to_rest, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
-    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, weight: float | None = None) -> Any:
+    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, tilts_with_target: bool | None = None, weight: float | None = None) -> Any:
         """Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object.
 
         end_effector_joint: End-effector joint name or UUID.
@@ -2638,9 +2734,10 @@ class Tools:
         pole_position: Optional pole vector target position [x,y,z] controlling elbow/knee bend plane.
         target_object: Optional scene object name or UUID to follow as IK target.
         target_position: World-space IK target position [x,y,z].
+        tilts_with_target: With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
         weight: IK blend weight in [0, 1] (default 1.0).
         """
-        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "weight": weight})
+        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "tiltsWithTarget": tilts_with_target, "weight": weight})
 
     def shape_key_add(self, *, name: str, object: str, inflate_amount: float | None = None, offset_delta: Vector | None = None, scale_delta: Any | None = None, taper_amount: float | None = None, vertex_deltas: Any | None = None, weight: float | None = None) -> Any:
         """Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
@@ -2740,7 +2837,7 @@ class Tools:
         """
         return self._run('add_area_light', {"castsShadows": casts_shadows, "color": color, "height": height, "intensity": intensity, "name": name, "position": position, "range": range, "target": target, "width": width})
 
-    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_spread: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour", "storybook"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
+    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_spread: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour", "storybook"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, ssao_surroundings_only: bool | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
         """Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.
 
         anamorphic_glare: Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
@@ -2758,10 +2855,11 @@ class Tools:
         ssao_enabled: Enable real-time depth-based Screen-Space Ambient Occlusion.
         ssao_intensity: SSAO strength [0..2].
         ssao_radius: SSAO world-space hemisphere radius in meters [0.05..4].
+        ssao_surroundings_only: Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do.
         tone_mapper: View transform / filmic tone mapper (default 'aces').
         vignette_intensity: Subtle radial studio vignette [0..1].
         """
-        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomSpread": bloom_spread, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "realisticSurfaces": realistic_surfaces, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
+        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomSpread": bloom_spread, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "realisticSurfaces": realistic_surfaces, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "ssaoSurroundingsOnly": ssao_surroundings_only, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
 
     def mesh_auto_repair(self, *, object: str, fill_holes: bool | None = None, max_hole_edges: int | None = None, recalculate_normals: bool | None = None, weld_tolerance: float | None = None) -> Any:
         """One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals.
@@ -2916,7 +3014,7 @@ class Tools:
         return self._run('animation_create_turntable', {"clipName": clip_name, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm, "fps": fps, "frameCount": frame_count, "mode": mode, "object": object})
 
     def uv_smart_unwrap(self, *, object: str, angle_threshold_degrees: float | None = None, clear_existing_seams: bool | None = None, equalize_texel_density: bool | None = None, padding_pixels: int | None = None, target_texels_per_meter: float | None = None, texture_size: int | None = None) -> Any:
-        """One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+        """One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.
 
         object: Mesh object name or UUID to unwrap.
         angle_threshold_degrees: Dihedral angle threshold in degrees for automatic seam marking (default 45).
@@ -5433,7 +5531,7 @@ class Tools:
         return self._run('mesh_proportional_transform', {"object": object, "center": center, "falloff": falloff, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vertexIDs": vertex_i_ds})
 
     def constraint_add(self, *, kind: Literal["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"], object: str, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, influence: float | None = None, inverse: Literal["set", "keep", "clear"] | None = None, max: Vector | None = None, min: Vector | None = None, offset: Vector | None = None, phase_degrees: float | None = None, radius: float | None = None, speed_degrees_per_second: float | None = None, target_bone: str | None = None, target_object: str | None = None, track_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, up_axis: Literal["x", "y", "z"] | None = None, use_x: bool | None = None, use_y: bool | None = None, use_z: bool | None = None) -> Any:
-        """Add an object constraint, or edit an existing Child Of by constraintID.
+        """Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
 
         kind: Constraint kind.
         object: Constrained object name or UUID.
@@ -5448,7 +5546,7 @@ class Tools:
         phase_degrees: Initial orbit angle phase in degrees (default 0.0).
         radius: Orbit radius in meters for orbitAround (default 3.0).
         speed_degrees_per_second: Angular velocity in deg/s for orbitAround (default 45.0).
-        target_bone: Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+        target_bone: Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
         target_object: Target name or UUID, required for a new Child Of.
         track_axis: Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.
         up_axis: Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).
@@ -5459,7 +5557,7 @@ class Tools:
         return self._run('constraint_add', {"kind": kind, "object": object, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "influence": influence, "inverse": inverse, "max": max, "min": min, "offset": offset, "phaseDegrees": phase_degrees, "radius": radius, "speedDegreesPerSecond": speed_degrees_per_second, "targetBone": target_bone, "targetObject": target_object, "trackAxis": track_axis, "upAxis": up_axis, "useX": use_x, "useY": use_y, "useZ": use_z})
 
     def constraint_list(self, *, object: str) -> Any:
-        """List all active Object Constraints on an object.
+        """List the constraints and rules of an object, with their settings.
 
         object: Object name or UUID.
         """

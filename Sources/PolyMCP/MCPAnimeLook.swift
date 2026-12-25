@@ -101,6 +101,8 @@ extension MCPToolRegistry {
             guard let value = raw.doubleValue else { throw invalid("Provide a number for \(setting.key).") }
             look[keyPath: setting.path] = value
         }
+        // Shadow colors that somebody chooses are used as they are.
+        if args["ownHue"] == nil, args["shadowColor"] != nil || args["accentColor"] != nil { look.ownHue = 0 }
         for tint in AnimeLook.tints {
             guard let raw = args[tint.key] else { continue }
             guard let list = raw.arrayValue?.compactMap(\.doubleValue), list.count == 3 else { throw invalid("Provide three numbers for \(tint.key).") }

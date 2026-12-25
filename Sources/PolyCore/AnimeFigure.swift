@@ -59,12 +59,41 @@ public struct AnimeFigure: Sendable {
         shared = elsewhere.intersection(seen)
     }
 
+    /// One line about what drawing the character changed.
+    public var summary: String {
+        let kinds = AnimeLook.Preset.allCases.filter { kind in parts.contains { !$0.isDrawn && $0.preset == kind } }
+        guard !kinds.isEmpty else { return "Everything here is drawn already." }
+        let names = kinds.map { $0 == .flat ? "painted details" : $0.title.lowercased() }.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+        let changed = parts.filter { !$0.isDrawn && shared.contains($0.material) }.count
+        let others = changed == 0 ? "" : " Other objects that share \(changed == 1 ? "a material" : "materials") with it changed too."
+        return "Drew \(names).\(others) Command-Z takes it back."
+    }
+
     private static func follows(_ constraint: ObjectConstraint, _ whole: Set<ObjectID>, _ rigs: Set<SkeletonID>) -> Bool {
         switch constraint.kind {
         case .attachToBone(let bone): rigs.contains(bone.bone.skeletonID)
         case .childOf(let target, _): whole.contains(target)
         default: false
         }
+    }
+
+    /// The look that a new anime figure starts with, the same that drawing the whole character gives it.
+    static func newLook(of part: CharacterBody.Part) -> AnimeLook {
+        let preset: AnimeLook.Preset = switch part {
+        case .skin: .skin
+        case .hair: .hair
+        case .top, .bottom: .cloth
+        case .shoes, .belt: .leather
+        default: .flat
+        }
+        return Part(material: MaterialID(), preset: preset, isDrawn: false, hasDrawnFace: true).look
+    }
+
+    /// Whether the skin of a figure is drawn. Of a figure without skin, any part counts.
+    static func isDrawn(_ figure: SceneObject, in scene: DocumentSnapshot) -> Bool {
+        let all = (figure.kind.meshData?.materialSlots ?? []).compactMap { $0.flatMap { scene.materials[$0] } }
+        let skin = all.filter { [.skin, .face].contains(preset(for: $0, on: figure)) }
+        return (skin.isEmpty ? all : skin).contains { $0.anime != nil }
     }
 
     /// Which kind of surface a material is. Its name says it best, then the object, then how it shines. Nil for clear glass, which stays clear.

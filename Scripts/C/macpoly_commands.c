@@ -736,6 +736,7 @@ mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields) {
     if (!reply) return result;
     result.name = mp_text(mp_get(reply, "name"));
     result.bones = mp_get(reply, "bones");
+    result.groups = mp_get(reply, "groups");
     result.poses = mp_get(reply, "poses");
     result.ik = mp_get(reply, "ik");
     result.shapes = mp_get(reply, "shapes");
@@ -806,6 +807,23 @@ mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_
     const mp_json *reply = mp_command(scene, "rig.mirrorBone", mp_end(&w));
     if (!reply) return result;
     result.bones = mp_get(reply, "bones");
+    return result;
+}
+
+mp_rig_group_result mp_cmd_rig_group(mp_scene *scene, mp_rig_group_fields fields) {
+    mp_rig_group_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "operation", fields.operation, false);
+    mp_put_text(&w, "groupID", fields.group_id, false);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_texts(&w, "bones", fields.bones, false);
+    mp_put_text(&w, "groupColor", fields.group_color, false);
+    if (fields.visible.set) mp_put_bool(&w, "visible", fields.visible.value);
+    const mp_json *reply = mp_command(scene, "rig.group", mp_end(&w));
+    if (!reply) return result;
+    result.groups = mp_get(reply, "groups");
     return result;
 }
 
@@ -1448,6 +1466,20 @@ mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_tex
     result.material_i_ds = mp_take_texts(scene, mp_get(reply, "materialIDs"));
     result.width = (long)mp_value(mp_get(reply, "width"));
     result.height = (long)mp_value(mp_get(reply, "height"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_textures_bake_point_light_result mp_cmd_textures_bake_point_light(mp_scene *scene, mp_textures_bake_point_light_fields fields) {
+    mp_textures_bake_point_light_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "textures.bakePointLight", mp_end(&w));
+    if (!reply) return result;
+    result.ids = mp_take_texts(scene, mp_get(reply, "ids"));
+    result.points = (long)mp_value(mp_get(reply, "points"));
     result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     return result;
 }
@@ -2214,6 +2246,7 @@ static const char *surface(mp_scene *scene, mp_material_settings settings) {
     if (settings.sheen_roughness.set) mp_put_double(&w, "sheenRoughness", settings.sheen_roughness.value);
     if (settings.transmission.set) mp_put_double(&w, "transmission", settings.transmission.value);
     if (settings.ior.set) mp_put_double(&w, "ior", settings.ior.value);
+    if (settings.tint_depth.set) mp_put_double(&w, "tintDepth", settings.tint_depth.value);
     if (settings.dispersion.set) mp_put_double(&w, "dispersion", settings.dispersion.value);
     if (settings.iridescence.set) mp_put_double(&w, "iridescence", settings.iridescence.value);
     if (settings.iridescence_thickness_nm.set) mp_put_double(&w, "iridescenceThicknessNM", settings.iridescence_thickness_nm.value);

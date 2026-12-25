@@ -134,7 +134,7 @@ public:
     mp_object_let_go_result object_let_go(mp_object_let_go_fields fields) const { auto result = mp_cmd_object_let_go(raw, fields); check(raw); return result; }
     /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
     mp_object_detach_from_bone_result object_detach_from_bone(mp_object_detach_from_bone_fields fields) const { auto result = mp_cmd_object_detach_from_bone(raw, fields); check(raw); return result; }
-    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    /// Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
     mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
     /// Deletes an armature. Meshes bound to it keep their shape.
     void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
@@ -148,6 +148,8 @@ public:
     void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
     /// Copies a bone and those below it to the other side.
     mp_rig_mirror_bone_result rig_mirror_bone(mp_rig_mirror_bone_fields fields) const { auto result = mp_cmd_rig_mirror_bone(raw, fields); check(raw); return result; }
+    /// Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+    mp_rig_group_result rig_group(mp_rig_group_fields fields) const { auto result = mp_cmd_rig_group(raw, fields); check(raw); return result; }
     /// Deletes a saved pose.
     void rig_remove_pose(mp_rig_remove_pose_fields fields) const { mp_cmd_rig_remove_pose(raw, fields); check(raw); }
     /// Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.
@@ -222,13 +224,15 @@ public:
     mp_palette_get_result palette_get() const { auto result = mp_cmd_palette_get(raw); check(raw); return result; }
     /// Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
     mp_palette_edit_result palette_edit(mp_palette_edit_fields fields) const { auto result = mp_cmd_palette_edit(raw, fields); check(raw); return result; }
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
-    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
     mp_textures_bake_result textures_bake(mp_textures_bake_fields fields) const { auto result = mp_cmd_textures_bake(raw, fields); check(raw); return result; }
     /// Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
     mp_textures_bake_light_result textures_bake_light(mp_textures_bake_light_fields fields) const { auto result = mp_cmd_textures_bake_light(raw, fields); check(raw); return result; }
-    /// Takes baked light and its UV map away again.
+    /// Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+    mp_textures_bake_point_light_result textures_bake_point_light(mp_textures_bake_point_light_fields fields) const { auto result = mp_cmd_textures_bake_point_light(raw, fields); check(raw); return result; }
+    /// Takes baked light away again, from images with their UV map and from points.
     void textures_remove_light(mp_textures_remove_light_fields fields) const { mp_cmd_textures_remove_light(raw, fields); check(raw); }
     /// Lists the modifiers of an object, first to last.
     mp_modifiers_list_result modifiers_list(mp_modifiers_list_fields fields) const { auto result = mp_cmd_modifiers_list(raw, fields); check(raw); return result; }

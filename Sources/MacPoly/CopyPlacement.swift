@@ -25,7 +25,7 @@ extension DocumentEditorState {
     /// Copies objects and puts the copies beside them, at a distance that fits their size.
     func duplicate(_ ids: [ObjectID], linked: Bool) {
         guard !ids.isEmpty else { return }
-        var way = SIMD3(RestingPlace.aside(Array(boxes(of: ids).values), among: Array(boxes().values)), 0, 0)
+        var way = SIMD3(RestingPlace.aside(Array(boxes(of: snapshot.withCompanions(ids)).values), among: Array(boxes().values)), 0, 0)
         // A parent that is turned or scaled would bend the way.
         let parents = Set(ids.map { snapshot.objects[$0]?.parentID })
         if parents.count == 1, let parent = parents.first ?? nil, let world = currentPacket?.worldMatrices[parent], abs(world.determinant) > 1e-12 {
@@ -52,6 +52,7 @@ struct FigureSection: View {
                         .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }
                     Button { editor.rig.startPosing(rig, editor: editor) } label: { Label("Pose Bones", systemImage: "figure.arms.open").frame(maxWidth: .infinity) }
                         .help("Click and turn bones in the canvas").accessibilityIdentifier("macpoly.inspector.character.pose")
+                    DrawFigureButton(identifier: "macpoly.inspector.character.draw", action: editor.drawChosenFigure)
                 }
             }
         }

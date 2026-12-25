@@ -21,24 +21,27 @@ def build(s):
     s.base(drop=["CappadociaRiver", "MesaLeft_FG", "MesaRight_FG", "FairyChimney_C", "DistantPlateau_L", "DistantPlateau_R",
                  "HeroCrimsonBalloon", "SapphireMidBalloon", "AmberSunriseBalloon", "EmeraldValleyBalloon", "HorizonCrimsonBalloon"],
            change={"CanyonSunriseRiver": dict(baseColor=[.02, .06, .07, 1], surfacePattern="none"),
-                   "AnatoliaSandstone": dict(baseColor=[.58, .34, .22, 1], surfacePattern="venetianPlaster", patternScale=.8, roughness=.92),
+                   "AnatoliaSandstone": dict(baseColor=[.64, .38, .20, 1], surfacePattern="venetianPlaster", patternScale=.8, roughness=.92),
                    "SilkCrimsonSSS": dict(surfacePattern="none", baseColor=[.72, .05, .06, 1], roughness=.5, doubleSided=True),
                    "SilkSapphireSSS": dict(surfacePattern="none", baseColor=[.05, .20, .62, 1], roughness=.5, doubleSided=True),
                    "SilkAmberGoldSSS": dict(surfacePattern="none", baseColor=[.90, .46, .05, 1], roughness=.5, doubleSided=True),
                    "SilkEmeraldSSS": dict(baseColor=[.04, .40, .26, 1], roughness=.5, doubleSided=True),
                    "WickerAndGoldTrim": dict(baseColor=[.50, .30, .13, 1], metallic=0.0, roughness=.75, surfacePattern="wovenRattan", patternScale=6.0),
                    "PropaneBurnerFlame": dict(emissive=[9.0, 4.0, .8]),
-                   "CappadociaDawnKey": dict(position=[-28, 13, 4], target=[0, 5, -14], intensity=5.5, color=[1, .66, .40]),
+                   "CappadociaDawnKey": dict(position=[-22, 21, -46], target=[0, 5, -14], intensity=5.6, color=[1, .62, .34]),
                    "HeroBurnerGlow": dict(position=[-2.6, 8.2, -9.5], intensity=40.0, range=9.0),
                    "SapphireBurnerGlow": dict(position=[6.6, 11.6, -15.5], intensity=30.0, range=8.0),
                    "CappadociaHeroCam": dict(position=[1.2, 3.4, 11.4], target=[.3, 7.7, -14])})
+    # The sun in the sky stands near the left edge of the picture, and the key light comes from the same place.
+    s.tool("environment_set", hdriRotationDegrees=168, ambientIntensity=.5)
+    s.tool("object_add_light", name="Sky Fill", kind="directional", position=[8, 14, 20], target=[0, 6, -14], color=[1, .80, .74], intensity=.9, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", anamorphicGlare=.15, chromaticAberration=.05, vignetteIntensity=.2)
-    s.tool("configure_atmosphere", fogDensity=.010, fogColor=[.72, .46, .36], fogHeightFalloff=.09, fogBaseHeight=1.5, fogStartDistance=18.0, fogMaxOpacity=.75)
+    # No haze: the finished look was chosen without it, because saved scenes used to lose it.
     s.material("TuffCream", (.64, .45, .32), .92, surfacePattern="venetianPlaster", patternScale=.9)
     s.material("TuffRose", (.50, .26, .18), .92, surfacePattern="venetianPlaster", patternScale=.7)
     s.material("CapRock", (.22, .14, .11), .9, surfacePattern="venetianPlaster", patternScale=2.0)
     s.material("SilkCream", (.86, .74, .54), .5, subsurface=.8, subsurfaceColor=[1, .8, .5], doubleSided=True)
-    s.material("SilkPlum", (.26, .04, .12), .5, subsurface=.8, subsurfaceColor=[.9, .2, .3], doubleSided=True)
+    s.material("SilkPlum", (.42, .06, .15), .6, doubleSided=True)
     s.material("Leather", (.13, .06, .03), .55)
     s.material("Steel", (.6, .6, .62), .3, 1.0)
     s.material("Rope", (.30, .22, .13), .9)

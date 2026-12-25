@@ -768,7 +768,7 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         for (id, title, tooltip) in [
-            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas. Run again to stop."),
+            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas, or give them rules: Aim At (Damped Track), Match Rotation (Copy Rotation), Limit Rotation, Stretch To, Follow a Curve (Spline IK). Run again to stop."),
             ("rig.paintWeights", "Paint Weights", "Paint how strongly the selected mesh follows each bone. Run again to stop."),
             ("rig.human", "Add Human Rig", "Place a ready skeleton inside the selected body."),
             ("rig.copyPose", "Copy Pose", "Copy the pose of the selected bones, or of all bones."),
@@ -802,12 +802,21 @@ public final class CommandRegistry: @unchecked Sendable {
             ("object.attachToBone", "Attach to Bone", "Put the selected object in a hand, on a head or on a belt. Then click the bone."),
             ("object.pickUpHere", "Pick Up at This Frame", "From this frame on, a bone holds the selected object. Then click the bone."),
             ("object.letGoHere", "Let Go at This Frame", "From this frame on, the selected object stays where its bone lets it go."),
-            ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is.")
+            ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is."),
+            ("object.motionToKeys", "Turn Motion into Keys", "Bake constraints, attachments, drivers, goals and physics into keys that look the same.")
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
                 guard !ctx.selection.selectedObjectIDs.isEmpty else { return .disabled(reason: "Select an object first.") }
                 return .enabled
+            }
+        }
+
+        for choice in ObjectRuleChoice.allCases {
+            reg.register(CommandDescriptor(id: choice.commandID, title: choice.title, category: "Animation",
+                                           tooltip: "\(choice.help) Also known as: \(choice.otherNames).", scope: .viewport)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return ctx.selection.activeObjectID == nil ? .disabled(reason: "Select an object first.") : .enabled
             }
         }
 

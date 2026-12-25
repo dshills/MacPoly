@@ -14,6 +14,7 @@ final class VolumePipelines: @unchecked Sendable {
     let shade, open: any MTLComputePipelineState
     let volumes, averaged, rested: any MTLRenderPipelineState
     let pointColors: PointColorPipelines
+    let glass: LiveGlass
 
     init(device: any MTLDevice, source: String = VolumeShaderSource.raster()) throws {
         let options = MTLCompileOptions()
@@ -32,7 +33,8 @@ final class VolumePipelines: @unchecked Sendable {
         meshConstants.setConstantValue(&plain, type: .bool, index: 2)
         let mesh = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: library)
-        func surface(cutout: Bool, blends: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLRenderPipelineState {
+        glass = LiveGlass(library: library)
+        func surface(cutout: Bool, blends: Bool, stage: Bool = false, simple: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple
             constants.setConstantValue(&cutout, type: .bool, index: 0)
@@ -45,13 +47,13 @@ final class VolumePipelines: @unchecked Sendable {
             descriptor.fragmentFunction = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
             descriptor.depthAttachmentPixelFormat = .depth32Float
             Self.target(descriptor, blends: blends)
-            return try device.makeRenderPipelineState(descriptor: descriptor)
+            return PendingPipeline(device, descriptor)
         }
-        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: false, blends: false, simple: true),
-                    try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
-        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: false, blends: false, stage: true, simple: true),
-                 try surface(cutout: true, blends: false, stage: true),
-                 try surface(cutout: true, blends: true, stage: true))
+        let usual = (try surface(cutout: false, blends: false), try surface(cutout: false, blends: false, simple: true),
+                     try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
+        let onStage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: false, blends: false, stage: true, simple: true),
+                       try surface(cutout: true, blends: false, stage: true),
+                       try surface(cutout: true, blends: true, stage: true))
         shade = try device.makeComputePipelineState(function: try function("smoke_shade_kernel"))
         open = try device.makeComputePipelineState(function: try function("smoke_open_kernel"))
         let descriptor = MTLRenderPipelineDescriptor()
@@ -69,6 +71,8 @@ final class VolumePipelines: @unchecked Sendable {
         descriptor.fragmentFunction = try function("smoke_rest_fragment")
         Self.target(descriptor, blends: true)
         rested = try device.makeRenderPipelineState(descriptor: descriptor)
+        surfaces = (try usual.0.value(), try usual.1.value(), try usual.2.value(), try usual.3.value())
+        stage = (try onStage.0.value(), try onStage.1.value(), try onStage.2.value(), try onStage.3.value())
     }
 
     /// Premultiplied source over, as the scene pass blends glass.

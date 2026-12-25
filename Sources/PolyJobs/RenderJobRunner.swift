@@ -86,10 +86,15 @@ public enum RenderJobRunner {
     /// Final PNG output is separately checked against the actual volume's free space.
     static func resources(for request: RenderJobRequest, frames: Int) throws -> ResourceRequest {
         let settings = request.settings
-        let range = RenderSettings.minDimension...RenderSettings.maxDimension
+        let range = RenderSettings.minDimension...RenderSettings.maxLargeDimension
         guard range.contains(settings.width), range.contains(settings.height),
               [1, 4].contains(settings.samplesPerPixel) else {
             throw RenderJobError.invalidDimensions("Cannot estimate render attachments for invalid dimensions or sampling.")
+        }
+        if settings.isLarge {
+            // Tiles keep a large picture within a fixed amount. The finished file waits on disk.
+            return ResourceRequest(cpuScratchBytes: LargePictureEstimate.memoryLimit / 2, gpuResidencyBytes: LargePictureEstimate.memoryLimit / 2,
+                                   cacheFileBytes: Int(estimatePNGBytes(width: settings.width, height: settings.height)), backgroundJobs: 1)
         }
         let pixels = settings.width * settings.height
         let cpuFrame = 16 * pixels
@@ -116,20 +121,28 @@ public enum RenderJobRunner {
     public static func preflight(
         request: RenderJobRequest,
         fileSystem: any StorageFileSystem = LocalFileSystem(),
-        evaluator: SceneEvaluator = SceneEvaluator(priority: .background)
+        evaluator: SceneEvaluator = SceneEvaluator(priority: .background),
+        largestSide: Int = RenderSettings.maxDimension
     ) throws -> RenderPreflightSummary {
         let snapshot = request.snapshot
         let settings = request.settings
 
         // 1. Validate dimensions and sample count (REND-02)
-        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(settings.width) else {
+        if settings.isLarge, max(settings.width, settings.height) <= RenderSettings.maxLargeDimension,
+           request.target.isSequence || max(settings.width, settings.height) > largestSide {
+            throw RenderJobError.invalidDimensions("""
+                Only a single realistic picture without separate passes can be larger than \(RenderSettings.maxDimension) pixels a side \
+                (got \(settings.width) × \(settings.height)).
+                """)
+        }
+        guard (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(settings.width) else {
             throw RenderJobError.invalidDimensions(
-                "Render width \(settings.width) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+                "Render width \(settings.width) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxLargeDimension)."
             )
         }
-        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(settings.height) else {
+        guard (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(settings.height) else {
             throw RenderJobError.invalidDimensions(
-                "Render height \(settings.height) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+                "Render height \(settings.height) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxLargeDimension)."
             )
         }
         guard settings.samplesPerPixel == 1 || settings.samplesPerPixel == 4 else {
@@ -647,6 +660,7 @@ public enum RenderJobRunner {
             }
             let pngData: Data
             let count = GraphicsResetCount(), rendering = makeProgress(state: .running, currentFrame: frame)
+            let shown = OSAllocatedUnfairLock(initialState: 0.0)
             func noteResets() {
                 guard let summary = count.summary(of: "frame \(frame)") else { return }
                 diagnostics.append(DiagnosticItem(code: "RENDER_GRAPHICS_RESET", severity: .warning,
@@ -657,6 +671,7 @@ public enum RenderJobRunner {
                     count.hear(event)
                     var update = rendering
                     update.isRepeatingLostWork = event == .repeating
+                    update.pictureProgress = shown.withLock { $0 }
                     update.elapsedSeconds = max(0, CFAbsoluteTimeGetCurrent() - startTime)
                     onProgress?(update)
                 }, {
@@ -666,7 +681,17 @@ public enum RenderJobRunner {
                         height: settings.height,
                         samplesPerPixel: settings.samplesPerPixel,
                         transparentBackground: settings.transparentBackground,
-                        cancellationToken: cancellationToken
+                        cancellationToken: cancellationToken,
+                        progress: { part in
+                            guard shown.withLock({ last in
+                                guard part - last >= 0.01 else { return false }
+                                last = part
+                                return true
+                            }) else { return }
+                            var update = makeProgress(state: .running, currentFrame: frame)
+                            update.pictureProgress = part
+                            onProgress?(update)
+                        }
                     )
                 })
                 noteResets()
@@ -880,6 +905,24 @@ public enum RenderJobRunner {
     }
 
     /// The chosen camera, else the one the clip's markers give this frame, else the active camera.
+    /// Tells how long a large picture takes, and how much memory it needs, before it is rendered.
+    public static func estimate(_ request: RenderJobRequest, tracing: PathTracerSettings, cancellationToken: RenderCancellationToken = .init()) throws
+        -> LargePictureEstimate {
+        guard case .singleFrame(let frame, _) = request.target else {
+            throw RenderJobError.invalidFrameRange("Only a single picture has an estimate.")
+        }
+        let settings = request.settings
+        try settings.validate()
+        guard let camera = shotCamera(for: request, frame: frame) ?? firstSceneCamera(in: request.snapshot)?.id else {
+            throw RenderJobError.invalidCamera("No active camera exists in document '\(request.documentName)'.")
+        }
+        let packet = SceneEvaluator(priority: .background).evaluate(snapshot: request.snapshot, clipID: request.clipID, frame: frame, quality: .full,
+                                                                    cameraObjectID: camera, aspectRatio: settings.aspectRatio)
+        return try PathTracedFrameRenderBackend(settings: tracing).estimate(
+            packet: packet, width: settings.width, height: settings.height, transparentBackground: settings.transparentBackground,
+            cancellationToken: cancellationToken)
+    }
+
     private static func shotCamera(for request: RenderJobRequest, frame: Int) -> ObjectID? {
         request.cameraID ?? request.snapshot.shotCamera(clipID: request.clipID, frame: frame)
     }

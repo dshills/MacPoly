@@ -3770,6 +3770,11 @@
           "type" : "records"
         },
         {
+          "name" : "groups",
+          "required" : true,
+          "type" : "records"
+        },
+        {
           "name" : "poses",
           "required" : true,
           "type" : "records"
@@ -3785,7 +3790,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Lists the bones, saved poses, IK chains and driven shapes of an armature."
+      "summary" : "Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature."
     },
     {
       "changes" : true,
@@ -4088,6 +4093,127 @@
         }
       ],
       "summary" : "Copies a bone and those below it to the other side."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "operation",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "add",
+            "update",
+            "remove",
+            "ready",
+            "colors",
+            "showAll"
+          ]
+        },
+        {
+          "name" : "groupID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "bones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "groupColor",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "blue",
+            "teal",
+            "violet",
+            "yellow",
+            "red",
+            "gray",
+            "none"
+          ]
+        },
+        {
+          "name" : "visible",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "groupColor" : {
+            "enum" : [
+              "blue",
+              "teal",
+              "violet",
+              "yellow",
+              "red",
+              "gray",
+              "none"
+            ],
+            "type" : "string"
+          },
+          "groupID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "operation" : {
+            "enum" : [
+              "add",
+              "update",
+              "remove",
+              "ready",
+              "colors",
+              "showAll"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "visible" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.group",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "groups",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working."
     },
     {
       "changes" : true,
@@ -7899,7 +8025,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object."
     },
     {
       "changes" : true,
@@ -7976,7 +8102,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
+      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."
     },
     {
       "changes" : true,
@@ -8058,6 +8184,61 @@
           "name" : "ids",
           "required" : true,
           "type" : "ids"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.bakePointLight",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "points",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
         }
       ],
       "input" : {
@@ -8082,7 +8263,7 @@
       "result" : [
 
       ],
-      "summary" : "Takes baked light and its UV map away again."
+      "summary" : "Takes baked light away again, from images with their UV map and from points."
     },
     {
       "changes" : false,
@@ -8814,6 +8995,11 @@
     },
     {
       "name" : "ior",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "tintDepth",
       "required" : false,
       "type" : "number"
     },
@@ -10644,6 +10830,7 @@
       "rig.driveShape",
       "rig.get",
       "rig.getWeights",
+      "rig.group",
       "rig.lockBone",
       "rig.matchIK",
       "rig.mirrorBone",
@@ -10659,6 +10846,7 @@
       "shatter.set",
       "textures.bake",
       "textures.bakeLight",
+      "textures.bakePointLight",
       "textures.combine",
       "textures.removeLight",
       "volume.add",

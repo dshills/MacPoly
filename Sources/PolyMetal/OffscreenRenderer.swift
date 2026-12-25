@@ -225,14 +225,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let shadowMap: (any MTLTexture)?
         if baseSetup.hasShadowLight {
-            shadowMap = try makeTexture(
-                pixelFormat: .depth32Float,
-                width: ShaderConstants.shadowMapSize,
-                height: ShaderConstants.shadowMapSize,
-                usage: [.renderTarget, .shaderRead],
-                storage: .private,
-                label: "MacPoly.Offscreen.ShadowMap"
-            )
+            shadowMap = try makeTexture(.shadows(baseSetup.frame), label: "MacPoly.Offscreen.ShadowMap")
         } else {
             shadowMap = nil
         }
@@ -379,7 +372,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 bloomHalfA: bloomA,
                 bloomHalfB: bloomB,
                 packet: packet,
-                drawnParts: drawnParts
+                drawnParts: drawnParts,
+                lighting: SoftShadeScene(frame: baseSetup.frame, lights: baseSetup.lights, shadowMap: shadowMap)
             )
         }
 
@@ -406,7 +400,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             return withExtendedLifetime(buffer) {
                 let source = UnsafeRawBufferPointer(start: buffer.contents(), count: buffer.length)
                 return color.displayRGBA8(linearRows: source, width: width, height: height,
-                                          rowBytes: rowBytes, halfPrecision: half)
+                                          rowBytes: rowBytes, halfPrecision: half, dither: FineDither(width: width))
             }
         }
 
@@ -426,7 +420,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 anamorphicGlare: pp.anamorphicGlare,
                 chromaticAberration: pp.chromaticAberration,
                 colorLook: pp.colorLook,
-                filmGrain: pp.filmGrain
+                filmGrain: pp.filmGrain,
+                fineDither: true
             )
             sceneEncoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -446,7 +441,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 anamorphicGlare: allowPost ? pp.anamorphicGlare : 0.0,
                 chromaticAberration: allowPost ? pp.chromaticAberration : 0.0,
                 colorLook: allowPost ? pp.colorLook : .neutral,
-                filmGrain: allowPost ? pp.filmGrain : 0.0
+                filmGrain: allowPost ? pp.filmGrain : 0.0,
+                fineDither: true
             )
         }
 
@@ -509,14 +505,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let shadowMap: (any MTLTexture)?
         if setup.hasShadowLight && mode == .none {
-            shadowMap = try makeTexture(
-                pixelFormat: .depth32Float,
-                width: ShaderConstants.shadowMapSize,
-                height: ShaderConstants.shadowMapSize,
-                usage: [.renderTarget, .shaderRead],
-                storage: .private,
-                label: "MacPoly.Diagnostic.ShadowMap"
-            )
+            shadowMap = try makeTexture(.shadows(setup.frame), label: "MacPoly.Diagnostic.ShadowMap")
         } else {
             shadowMap = nil
         }
@@ -741,8 +730,12 @@ public final class OffscreenRenderer: @unchecked Sendable {
         )
         desc.usage = usage
         desc.storageMode = storage
+        return try makeTexture(desc, label: label)
+    }
+
+    private func makeTexture(_ desc: MTLTextureDescriptor, label: String) throws -> any MTLTexture {
         guard let tex = device.makeTexture(descriptor: desc) else {
-            throw PolyMetalError.textureAllocationFailed(width: width, height: height)
+            throw PolyMetalError.textureAllocationFailed(width: desc.width, height: desc.height)
         }
         tex.label = label
         return tex

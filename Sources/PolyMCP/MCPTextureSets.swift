@@ -13,7 +13,7 @@ extension MCPToolRegistry {
         let trim = S.boolean("Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.")
         let cut = S.boolean("Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.")
         return [
-            MCPToolSchema(name: "texture_set", description: "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.",
+            MCPToolSchema(name: "texture_set", description: "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step.",
                 inputSchema: S.object(properties: [
                     "objects": S.array(items: names, description: "1 to \(TextureSetSettings.maximumObjects) objects. Include every object that uses the same mesh."),
                     "name": S.string("Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material."),
@@ -24,25 +24,28 @@ extension MCPToolRegistry {
                     "keepMaps": S.boolean("Keep the earlier UV maps beside the new one (default true)."),
                     "trim": trim, "cut": cut
                 ], required: ["objects"])),
-            MCPToolSchema(name: "detail_bake", description: "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.",
+            MCPToolSchema(name: "detail_bake", description: "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.",
                 inputSchema: S.object(properties: [
                     "pairs": S.array(items: S.object(properties: [
                         "low": S.string("Low-poly object name or UUID."),
                         "high": S.array(items: names, description: "Detailed objects in the same place.")
                     ], required: ["low", "high"]), description: "Which detailed models belong to which low-poly object."),
                     "matchNames": S.array(items: names, description: "Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene."),
+                    "again": S.string("Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings."),
                     "maps": S.array(items: S.string("Map", enumValues: DetailMap.allCases.map(\.rawValue)), description: "What to bake. Default: color, roughness, metal, glow, normal, occlusion."),
                     "name": S.string("Name of the material (default Baked Textures)."),
                     "size": size, "padding": padding,
                     "distance": S.number("How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size."),
                     "occlusionSamples": S.integer("Rays for each occlusion pixel, \(DetailBakeSettings.sampleCounts.lowerBound) to \(DetailBakeSettings.sampleCounts.upperBound) (default 32)."),
-                    "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one."),
+                    "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names."),
                     "trim": trim, "cut": cut
                 ], required: [])),
-            MCPToolSchema(name: "light_bake", description: "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.",
+            MCPToolSchema(name: "light_bake", description: "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.",
                 inputSchema: S.object(properties: [
                     "objects": S.array(items: names, description: "1 to \(TextureSetSettings.maximumObjects) mesh objects that share the image. Everything else in the scene still casts shadows on them."),
+                    "again": S.boolean("Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false)."),
                     "remove": S.boolean("Take baked light away from the objects instead (default false)."),
+                    "into": S.string("Where the light goes (default image). Points take only samples and bounces.", enumValues: ["image", "points"]),
                     "name": S.string("Name of the image and the UV map (default Light)."),
                     "size": S.integer("Width of the image, \(LightBakeSettings.sizes.lowerBound) to \(LightBakeSettings.sizes.upperBound) (default 512). Light is soft, so small images are enough."),
                     "samples": S.integer("Rays for each image point, \(LightBakeSettings.sampleCounts.lowerBound) to \(LightBakeSettings.sampleCounts.upperBound) (default 64). More give less noise and take longer."),
@@ -92,6 +95,13 @@ extension MCPToolRegistry {
 
     func handleDetailBake(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot(), pairs: [DetailPair]
+        if let name = try read("again", args, "the name of a low-poly object", { $0.stringValue }) {
+            guard args.count == 1 else { throw problem("again uses the earlier models and settings. Leave the others out.") }
+            guard case .detail(let pairs, let settings) = try earlierBake(of: [try resolveMeshObject(name, in: snapshot).0.id], light: false, in: snapshot) else {
+                throw problem("‘\(name)’ has no baked textures to renew.")
+            }
+            return try await commit(try TextureSetMaker.bake(pairs, settings: settings, in: snapshot, evaluator: renderEngine.evaluator), madeFrom: snapshot, baked: true)
+        }
         switch (args["pairs"], args["matchNames"]) {
         case (let list?, nil):
             guard let rows = list.arrayValue, !rows.isEmpty else { throw problem("Give at least one pair of low and high.") }
@@ -103,7 +113,7 @@ extension MCPToolRegistry {
             let ids = try objects(names, "matchNames", in: snapshot)
             pairs = DetailPair.matching(ids.isEmpty ? nil : ids, in: snapshot)
             guard !pairs.isEmpty else { throw problem("No objects pair up by name.", "Name them like Barrel_low and Barrel_high, or pass pairs.") }
-        default: throw problem("Pass either pairs or matchNames.")
+        default: throw problem("Pass pairs, matchNames or again.")
         }
         var settings = DetailBakeSettings()
         settings.packs = try read("pack", args, "true or false") { $0.boolValue } ?? (pairs.count > 1)
@@ -131,6 +141,14 @@ extension MCPToolRegistry {
             let output = try await host.applyCommand(command, label: command.undoLabel).snapshot
             return .json(.object(["objects": .array(ids.map { .string(output.objects[$0]?.name ?? $0.uuidString) }), "removed": .bool(true)]))
         }
+        if try read("again", args, "true or false", { $0.boolValue }) == true {
+            guard Set(args.keys).isSubset(of: ["objects", "again"]) else { throw problem("again uses the earlier settings. Leave the others out.") }
+            switch try earlierBake(of: ids, light: true, in: snapshot) {
+            case .light(let all, let earlier): return try await traceLight(all, settings: earlier, in: snapshot)
+            case .points(let all, let earlier): return try await tracePoints(all, settings: earlier, in: snapshot)
+            case .detail: throw problem("These objects have no baked light to renew.")
+            }
+        }
         var settings = LightBakeSettings()
         settings.name = try read("name", args, "some text") { $0.stringValue } ?? settings.name
         settings.size = try read("size", args, "a whole number") { $0.intValue } ?? settings.size
@@ -138,6 +156,37 @@ extension MCPToolRegistry {
         settings.bounces = try read("bounces", args, "a whole number") { $0.intValue } ?? settings.bounces
         settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
         settings.smooths = try read("smooth", args, "true or false") { $0.boolValue } ?? settings.smooths
+        switch try read("into", args, "image or points", { $0.stringValue }) {
+        case nil, "image": return try await traceLight(ids, settings: settings, in: snapshot)
+        case "points":
+            guard Set(args.keys).isDisjoint(with: ["name", "size", "padding", "smooth"]) else { throw problem("Light in points takes only samples and bounces.") }
+            return try await tracePoints(ids, settings: settings, in: snapshot)
+        default: throw problem("Light goes into image or points.")
+        }
+    }
+
+    private func tracePoints(_ ids: [ObjectID], settings: LightBakeSettings, in snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
+        let result = try LightBaker.bakePoints(ids, settings: settings, in: snapshot, evaluator: renderEngine.evaluator)
+        try await unchanged(since: snapshot)
+        let output = try await host.applyCommand(result.command, label: result.command.undoLabel).snapshot
+        return .json(.object([
+            "objects": .array(result.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }),
+            "points": .int(Int64(result.points)), "notes": .array(result.notes.map { .string($0) })
+        ]))
+    }
+
+    /// The one bake that these objects show.
+    private func earlierBake(of ids: [ObjectID], light: Bool, in snapshot: DocumentSnapshot) throws -> OldBake.Work {
+        let found = OldBake.find(ids, light: light, current: true, in: snapshot, evaluator: renderEngine.evaluator)
+        guard let first = found.first else {
+            throw problem("MacPoly does not know how \(light ? "this light was" : "these textures were") baked.", "Call \(light ? "light_bake" : "detail_bake with pairs") and the settings you want.")
+        }
+        guard found.count == 1 else { throw problem("These objects belong to \(found.count) bakes.", "Renew them one after the other.") }
+        guard let again = first.again else { throw problem(first.message) }
+        return again
+    }
+
+    private func traceLight(_ ids: [ObjectID], settings: LightBakeSettings, in snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let result = try LightBaker.bake(ids, settings: settings, in: snapshot, evaluator: renderEngine.evaluator)
         try await unchanged(since: snapshot)
         let output = try await host.applyCommand(result.command, label: result.command.undoLabel).snapshot
@@ -172,7 +221,10 @@ extension MCPToolRegistry {
                      "objects": .array(set.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }), "coverage": .double(set.coverage),
                      "width": .int(Int64(set.width)), "height": .int(Int64(set.height)), "pixelsPerMeter": .double(set.pointsPerMeter)])
         })
-        if baked { report["missedShare"] = .double(result.missed) }
+        if baked {
+            report["missedShare"] = .double(result.missed)
+            report["overlappingObjects"] = .array(result.overlapping.map { .string(output.objects[$0]?.name ?? $0.uuidString) })
+        }
         return .json(.object(report))
     }
 }

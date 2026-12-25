@@ -220,8 +220,8 @@ public enum ScriptingAPI {
         .init("object.letGo", .edit, "Lets go of objects from a frame on. They stay where they are at that frame.", "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.detachFromBone", .edit, "Takes objects off their bone for the whole animation, and leaves them where they are at the frame.",
               "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
-        .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
-              returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
+        .init("rig.get", .read, "Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
+              returns: "name:text! bones:records! groups:records! poses:records! ik:records! shapes:records!"),
         .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
         .init("rig.lockBone", .edit, "Protects the weights of a bone from changes, or frees them.", "skeletonID:id! boneID:id! locked:flag!"),
         .init("rig.getWeights", .read, "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.", "id:id!",
@@ -231,6 +231,8 @@ public enum ScriptingAPI {
         .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
               "skeletonID:id! boneID:id! parentBoneID:id"),
         .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
+        .init("rig.group", .edit, "Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.",
+              "skeletonID:id! operation:add|update|remove|ready|colors|showAll groupID:id name:text bones:ids groupColor:" + choice(BoneGroupColor.self) + "|none visible:flag", returns: "groups:records!"),
         .init("rig.removePose", .edit, "Deletes a saved pose.", "skeletonID:id! poseID:id!"),
         .init("rig.matchIK", .edit, "Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.", "skeletonID:id! ikID:id! value:number"),
         .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
@@ -329,13 +331,15 @@ public enum ScriptingAPI {
               + "swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. "
               + "links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.",
               "collect:flag swatches:records looks:records look:text links:records fills:records remove:flag", returns: "notes:texts!"),
-        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.",
+        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.",
               "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
-        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
+        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.",
               "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bakeLight", .materialEdit, "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.",
               "ids:ids! name:text settings:settings", returns: "imageID:id! materialIDs:ids! width:integer! height:integer! notes:texts!"),
-        .init("textures.removeLight", .materialEdit, "Takes baked light and its UV map away again.", "ids:ids!"),
+        .init("textures.bakePointLight", .materialEdit, "Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.",
+              "ids:ids! settings:settings", returns: "ids:ids! points:integer! notes:texts!"),
+        .init("textures.removeLight", .materialEdit, "Takes baked light away again, from images with their UV map and from points.", "ids:ids!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -443,7 +447,7 @@ public enum ScriptingAPI {
 
     static let materialSettings = Field.list("""
         baseColor:color metallic:number roughness:number normalScale:number occlusionStrength:number emissive:vector3 doubleSided:flag \
-        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number dispersion:number \
+        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number tintDepth:number dispersion:number \
         iridescence:number iridescenceThicknessNM:number surfacePattern:\(choice(ProceduralSurfacePattern.self)) patternScale:number \
         subsurface:number subsurfaceColor:vector3 alphaMode:opaque|mask|blend alphaCutoff:number
         """)

@@ -89,8 +89,9 @@ public final class GPUMeshBuffers: @unchecked Sendable {
     public let indexCount: Int
     public let wireIndexCount: Int
     public let byteSize: Int
+    private let open: OpenSurfaces.Slots
 
-    public init(
+    init(
         meshHash: String,
         vertexBuffer: any MTLBuffer,
         indexBuffer: (any MTLBuffer)?,
@@ -99,8 +100,10 @@ public final class GPUMeshBuffers: @unchecked Sendable {
         vertexCount: Int,
         indexCount: Int,
         wireIndexCount: Int,
-        byteSize: Int
+        byteSize: Int,
+        open: OpenSurfaces.Slots? = nil
     ) {
+        self.open = open ?? OpenSurfaces.Slots()
         self.meshHash = meshHash
         self.vertexBuffer = vertexBuffer
         self.indexBuffer = indexBuffer
@@ -110,6 +113,28 @@ public final class GPUMeshBuffers: @unchecked Sendable {
         self.indexCount = indexCount
         self.wireIndexCount = wireIndexCount
         self.byteSize = byteSize
+    }
+
+    /// Whether the part with this material has no inside, so that both of its sides show. Only for buffers from an upload, not
+    /// for one that the graphics chip still fills: those take over the answer from the mesh before.
+    func isOpen(_ slot: UInt32) -> Bool {
+        open.contains(slot) {
+            guard let indexBuffer else { return [] }
+            let vertices = vertexBuffer.contents().bindMemory(to: PGDisplayVertex.self, capacity: vertexCount)
+            let indices = UnsafeBufferPointer(start: indexBuffer.contents().bindMemory(to: UInt32.self, capacity: indexCount), count: indexCount)
+            return OpenSurfaces.slots(count: vertexCount, indices: indices, submeshes: submeshes) {
+                let p = vertices[$0].position
+                return SIMD3(p.x, p.y, p.z)
+            }
+        }
+    }
+
+    /// For a mesh that only moved, with the same triangles. Its open edges stay where they are.
+    func openSlots(for indices: (any MTLBuffer)?, _ submeshes: [GPUSubmeshRange]) -> OpenSurfaces.Slots? {
+        guard let indices, indices === indexBuffer, submeshes == self.submeshes, let first = submeshes.first else { return nil }
+        // Found now, while these vertices are still at hand.
+        _ = isOpen(first.materialSlot)
+        return open
     }
 }
 
@@ -672,7 +697,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             meshHash: key, vertexBuffer: destination, indexBuffer: prior.indexBuffer,
             wireIndexBuffer: prior.wireIndexBuffer, submeshes: Self.ranges(dm),
             vertexCount: dm.vertexCount, indexCount: dm.indexCount, wireIndexCount: dm.wireIndexCount,
-            byteSize: prior.byteSize
+            byteSize: prior.byteSize, open: prior.openSlots(for: prior.indexBuffer, Self.ranges(dm))
         )
         let transferred = UInt64(upload)
         lock.withLock { state in
@@ -769,7 +794,8 @@ public final class GPUResourceCache: @unchecked Sendable {
             vertexCount: vCount,
             indexCount: iCount,
             wireIndexCount: wCount,
-            byteSize: totalBytes
+            byteSize: totalBytes,
+            open: prior?.openSlots(for: indexBuffer, Self.ranges(dm))
         )
 
         let transferred = uploadedBytes
@@ -875,6 +901,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         for environment: EnvironmentSettings,
         images: [ImageID: ImageResource]
     ) -> any MTLTexture {
+        if let sky = environment.sunSky { return skyTexture(sky) }
         if let imageID = environment.hdriImageID,
            let img = images[imageID],
            !img.isMissingOrCorrupt,
@@ -883,6 +910,32 @@ public final class GPUResourceCache: @unchecked Sendable {
             return tex
         }
         return proceduralHDRITexture(preset: environment.preset)
+    }
+
+    /// Paints and caches a calculated sky. Which light follows it makes no difference to the picture.
+    private func skyTexture(_ sky: SunSky) -> any MTLTexture {
+        var plain = sky
+        plain.sunLightID = nil
+        let key = "sky|" + plain.fingerprint
+        let cached: TextureBox? = lock.withLock { s in
+            guard var entry = s.hdriCache[key] else { s.textureMisses += 1; return nil }
+            s.accessClock &+= 1
+            entry.lastAccess = s.accessClock
+            s.hdriCache[key] = entry
+            s.textureHits += 1
+            return TextureBox(texture: entry.texture)
+        }
+        if let cached { return cached.texture }
+        let buffer = HDRILoader.sky(plain)
+        guard let texture = makeHDRITexture(from: buffer, label: "MacPoly.HDRI.Sky") else { return fallbackHDRITexture }
+        let size = buffer.width * buffer.height * 8, box = TextureBox(texture: texture)
+        lock.withLock { s in
+            s.accessClock &+= 1
+            s.textureUploadBytes &+= UInt64(size)
+            s.hdriCache[key] = TextureEntry(texture: box.texture, byteSize: size, lastAccess: s.accessClock)
+            Self.evictTexturesLRU(state: &s, protectedKeys: [], protectedHDRIKeys: [key])
+        }
+        return texture
     }
 
     /// Decodes and caches a Radiance `.hdr` `ImageResource` as `.rgba16Float` keyed by `image.sha256`.

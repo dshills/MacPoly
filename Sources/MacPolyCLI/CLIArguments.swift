@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyMetal
 import PolyExchange
 
 // MARK: - Parsed CLI Commands
@@ -75,6 +76,7 @@ internal struct RenderOptions: Sendable, Equatable {
     let height: Int?
     let samples: Int?
     let transparent: Bool
+    let viewLight: String?
     let resume: Bool
     let overwrite: Bool
     let prefix: String?
@@ -86,6 +88,8 @@ internal struct RenderOptions: Sendable, Equatable {
     let pathTracerFocusDistance: Double?
     let aovDirectoryPath: String?
     let json: Bool
+    /// Only tells how long a large picture takes.
+    var estimateOnly = false
 }
 
 internal struct BenchmarkOptions: Sendable, Equatable {
@@ -560,11 +564,14 @@ internal enum CLIArgumentParser {
         var frameRange: (start: Int, end: Int)?
         var outputPath: String?
         var format: CLIRenderFormat = .png
+        var size: PictureSize?
+        var estimateOnly = false
         var cameraQuery: String?
         var width: Int?
         var height: Int?
         var samples: Int?
         var transparent = false
+        var viewLight: String?
         var resume = false
         var overwrite = false
         var prefix: String?
@@ -645,7 +652,7 @@ internal enum CLIArgumentParser {
                             command: .render,
                             code: "cli.invalid_width",
                             message: "Invalid integer width '\(val)'.",
-                            suggestedAction: "Provide an integer width between 16 and 4096.",
+                            suggestedAction: "Provide an integer width between 16 and 16384.",
                             jsonRequested: jsonHint
                         )
                     }
@@ -658,11 +665,22 @@ internal enum CLIArgumentParser {
                             command: .render,
                             code: "cli.invalid_height",
                             message: "Invalid integer height '\(val)'.",
-                            suggestedAction: "Provide an integer height between 16 and 4096.",
+                            suggestedAction: "Provide an integer height between 16 and 16384.",
                             jsonRequested: jsonHint
                         )
                     }
                     height = parsed
+
+                case "--size":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let named = PictureSize(name: val) else {
+                        throw CLIUsageError(command: .render, code: "cli.invalid_size", message: "Unknown size '\(val)'.",
+                                            suggestedAction: "Use HD, 4K, 8K or 16K.", jsonRequested: jsonHint)
+                    }
+                    size = named
+
+                case "--estimate":
+                    estimateOnly = true
 
                 case "--samples":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
@@ -715,6 +733,19 @@ internal enum CLIArgumentParser {
 
                 case "--prefix":
                     prefix = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
+                case "--view-light":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard ViewLight.names.contains(val) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_view_light",
+                            message: "Unknown light '\(val)'.",
+                            suggestedAction: "Use one of: \(ViewLight.names.joined(separator: ", ")).",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    viewLight = val
 
                 case "--engine":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
@@ -906,6 +937,19 @@ internal enum CLIArgumentParser {
             }
         }
 
+        if let size {
+            guard width == nil, height == nil else {
+                throw CLIUsageError(command: .render, code: "cli.conflicting_size", message: "'--size' cannot be combined with '--width' or '--height'.",
+                                    suggestedAction: "Give a size by name, or its width and height.", jsonRequested: jsonHint)
+            }
+            width = size.width
+            height = size.height
+        }
+        if estimateOnly, engine != .pathTracer || format != .png {
+            throw CLIUsageError(command: .render, code: "cli.invalid_estimate", message: "'--estimate' is for large realistic pictures.",
+                                suggestedAction: "Add '--engine pathtracer --frame N' and a size of more than 4096 pixels, such as '--size 8K'.", jsonRequested: jsonHint)
+        }
+
         return RenderOptions(
             packagePath: positional[0],
             clipQuery: clipQuery,
@@ -917,6 +961,7 @@ internal enum CLIArgumentParser {
             height: height,
             samples: samples,
             transparent: transparent,
+            viewLight: viewLight,
             resume: resume,
             overwrite: overwrite,
             prefix: prefix,
@@ -927,7 +972,8 @@ internal enum CLIArgumentParser {
             pathTracerApertureFStop: pathTracerApertureFStop,
             pathTracerFocusDistance: pathTracerFocusDistance,
             aovDirectoryPath: aovDirectoryPath,
-            json: json
+            json: json,
+            estimateOnly: estimateOnly
         )
     }
 
@@ -1158,10 +1204,10 @@ internal enum CLIArgumentParser {
             Usage: macpoly render <package.macpoly> [--clip <name|uuid>]
                    (--frame <N> | --range <start:end>) --output <path>
                    [--engine <raster|pathtracer>] [--format <png|mp4|hevc|prores|prores4444>]
-                   [--camera <name|uuid>] [--width <W>] [--height <H>] [--samples <1|4>]
-                   [--spp <N>] [--bounces <N>] [--no-denoise]
+                   [--camera <name|uuid>] [--size <HD|4K|8K|16K> | --width <W> --height <H>]
+                   [--samples <1|4>] [--estimate] [--spp <N>] [--bounces <N>] [--no-denoise]
                    [--dof-fstop <F>] [--focus-distance <meters>] [--aov-dir <dir>]
-                   [--transparent] [--resume | --overwrite] [--prefix <name>] [--json]
+                   [--transparent] [--view-light <name>] [--resume | --overwrite] [--prefix <name>] [--json]
 
             Renders a single color-tagged 8-bit sRGB PNG, numbered PNG sequence, or native
             MP4 (H.264/HEVC) / QuickTime ProRes (.mov) movie using the Metal raster PBR
@@ -1175,17 +1221,21 @@ internal enum CLIArgumentParser {
               --engine <engine>         Render engine: raster (default) or pathtracer.
               --format <fmt>            Output format: png (default), mp4, hevc, prores, prores4444.
               --camera <name|uuid>      Shot camera by unique name or UUID (default: active camera).
-              --width <W>               Output width in pixels (16...4096).
-              --height <H>              Output height in pixels (16...4096).
+              --size <name>             HD, 4K (3840x2160), 8K (7680x4320) or 16K (15360x8640).
+              --width <W>               Output width in pixels (16...4096, or 16384 for --frame with pathtracer).
+              --height <H>              Output height in pixels (16...4096, or 16384 for --frame with pathtracer).
+              --estimate                Only tell how long a picture of more than 4096 pixels a side takes, and its memory.
               --samples <1|4>           Raster spatial sampling count (1 or 4).
               --spp <N>                 Path tracer samples per pixel (1...4096, default: the project's, or 32).
               --bounces <N>             Path tracer maximum light bounces (1...16, default: the project's, or 6).
-              --no-denoise              Disable À-Trous wavelet denoiser for path tracer.
+              --no-denoise              Path tracer: keep the noise instead of cleaning the picture.
               --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: the camera's).
               --focus-distance <m>      Thin-lens focus distance in meters (default: the camera's).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,
                                         normal.png, depth.png, beauty-linear.tiff) into <dir>.
               --transparent             Render with straight-alpha transparent background.
+              --view-light <name>       Light a scene that has no lights or sky of its own: gallery, goldenHour or showroom,
+                                        each also with Night at the end, such as goldenHourNight.
               --resume                  Skip manifest-verified frames (mutually exclusive with --overwrite).
               --overwrite               Replace existing outputs (mutually exclusive with --resume).
               --prefix <name>           Filename prefix for sequence frames.

@@ -1563,6 +1563,7 @@ impl Fields for RigGetFields<'_> {
 pub struct RigGetResult {
     pub name: String,
     pub bones: Vec<Json>,
+    pub groups: Vec<Json>,
     pub poses: Vec<Json>,
     pub ik: Vec<Json>,
     pub shapes: Vec<Json>,
@@ -1573,6 +1574,7 @@ impl FromJson for RigGetResult {
         Some(RigGetResult {
             name: needed(json, "name")?,
             bones: needed(json, "bones")?,
+            groups: needed(json, "groups")?,
             poses: needed(json, "poses")?,
             ik: needed(json, "ik")?,
             shapes: needed(json, "shapes")?,
@@ -1716,6 +1718,46 @@ impl FromJson for RigMirrorBoneResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(RigMirrorBoneResult {
             bones: needed(json, "bones")?,
+        })
+    }
+}
+
+/// The fields of rig.group.
+#[derive(Clone, Copy, Default)]
+pub struct RigGroupFields<'a> {
+    pub skeleton_id: &'a str,
+    /// add, update, remove, ready, colors, showAll
+    pub operation: Option<&'a str>,
+    pub group_id: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub bones: Option<&'a [&'a str]>,
+    /// blue, teal, violet, yellow, red, gray, none
+    pub group_color: Option<&'a str>,
+    pub visible: Option<bool>,
+}
+
+impl Fields for RigGroupFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("operation", &self.operation);
+        out.optional("groupID", &self.group_id);
+        out.optional("name", &self.name);
+        out.optional("bones", &self.bones);
+        out.optional("groupColor", &self.group_color);
+        out.optional("visible", &self.visible);
+    }
+}
+
+/// What rig.group returns.
+#[derive(Clone, Debug)]
+pub struct RigGroupResult {
+    pub groups: Vec<Json>,
+}
+
+impl FromJson for RigGroupResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigGroupResult {
+            groups: needed(json, "groups")?,
         })
     }
 }
@@ -3078,6 +3120,38 @@ impl FromJson for TexturesBakeLightResult {
     }
 }
 
+/// The fields of textures.bakePointLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakePointLightFields<'a> {
+    pub ids: &'a [&'a str],
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakePointLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bakePointLight returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakePointLightResult {
+    pub ids: Vec<String>,
+    pub points: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakePointLightResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakePointLightResult {
+            ids: needed(json, "ids")?,
+            points: needed(json, "points")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of textures.removeLight.
 #[derive(Clone, Copy, Default)]
 pub struct TexturesRemoveLightFields<'a> {
@@ -3582,7 +3656,7 @@ impl Scene {
         self.command("object.detachFromBone", &fields)
     }
 
-    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    /// Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
     pub fn rig_get(&self, fields: RigGetFields) -> Result<RigGetResult> {
         self.command("rig.get", &fields)
     }
@@ -3615,6 +3689,11 @@ impl Scene {
     /// Copies a bone and those below it to the other side.
     pub fn rig_mirror_bone(&self, fields: RigMirrorBoneFields) -> Result<RigMirrorBoneResult> {
         self.command("rig.mirrorBone", &fields)
+    }
+
+    /// Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+    pub fn rig_group(&self, fields: RigGroupFields) -> Result<RigGroupResult> {
+        self.command("rig.group", &fields)
     }
 
     /// Deletes a saved pose.
@@ -3802,12 +3881,12 @@ impl Scene {
         self.command("palette.edit", &fields)
     }
 
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
     pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
         self.command("textures.combine", &fields)
     }
 
-    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
     pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
         self.command("textures.bake", &fields)
     }
@@ -3817,7 +3896,12 @@ impl Scene {
         self.command("textures.bakeLight", &fields)
     }
 
-    /// Takes baked light and its UV map away again.
+    /// Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+    pub fn textures_bake_point_light(&self, fields: TexturesBakePointLightFields) -> Result<TexturesBakePointLightResult> {
+        self.command("textures.bakePointLight", &fields)
+    }
+
+    /// Takes baked light away again, from images with their UV map and from points.
     pub fn textures_remove_light(&self, fields: TexturesRemoveLightFields) -> Result<()> {
         self.command("textures.removeLight", &fields).map(|_: Json| ())
     }
@@ -5440,6 +5524,7 @@ pub struct MaterialSettings<'a> {
     pub sheen_roughness: Option<f64>,
     pub transmission: Option<f64>,
     pub ior: Option<f64>,
+    pub tint_depth: Option<f64>,
     pub dispersion: Option<f64>,
     pub iridescence: Option<f64>,
     pub iridescence_thickness_nm: Option<f64>,
@@ -5467,6 +5552,7 @@ impl Fields for MaterialSettings<'_> {
         out.optional("sheenRoughness", &self.sheen_roughness);
         out.optional("transmission", &self.transmission);
         out.optional("ior", &self.ior);
+        out.optional("tintDepth", &self.tint_depth);
         out.optional("dispersion", &self.dispersion);
         out.optional("iridescence", &self.iridescence);
         out.optional("iridescenceThicknessNM", &self.iridescence_thickness_nm);

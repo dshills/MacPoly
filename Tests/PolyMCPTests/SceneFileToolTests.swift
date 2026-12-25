@@ -23,6 +23,37 @@ final class SceneFileToolTests: XCTestCase {
         }
     }
 
+    func testAChangedFileReplacesItsEarlierImport() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), file = folder.appendingPathComponent("Crate.glb")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func save(_ kind: PrimitiveKind) throws {
+            let scene = try DocumentReducer.apply(command: .addPrimitive(name: "Crate", kind: kind), to: .makeEmpty(name: "Crate"), selection: SelectionState()).get().snapshot
+            try GLBExporter.exportGLB(snapshot: scene, options: .init(approvedLosses: GLBExporter.preflightGLBExport(snapshot: scene).requiredLossCodes)).data.write(to: file)
+        }
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func call(_ more: [String: JSONValue] = [:]) async -> MCPToolCallResult {
+            await registry.callTool(name: "import_scene", arguments: more.merging(["paths": .array([.string(file.path)])]) { a, _ in a })
+        }
+        try save(.cube())
+        let early = await call(["earlier": .string("replace")])
+        XCTAssertTrue(early.isError, "There is nothing to replace yet.")
+        let first = await call()
+        XCTAssertFalse(first.isError, "\(first.answer ?? .null)")
+        try save(.uvSphere())
+        let seen = await call(["action": .string("inspect")])
+        XCTAssertEqual(seen.answer?["files"]?.arrayValue?.first?["earlierImport"]?["newShape"]?.arrayValue?.compactMap(\.stringValue), ["Crate"])
+        let before = await host.readSnapshot(), done = await call(["earlier": .string("replace")]), after = await host.readSnapshot()
+        XCTAssertFalse(done.isError, "\(done.answer ?? .null)")
+        XCTAssertEqual(after.objects.count, before.objects.count)
+        let id = try XCTUnwrap(before.objects.values.first { $0.kind.meshData != nil }?.id)
+        XCTAssertGreaterThan(try XCTUnwrap(after.objects[id]?.kind.meshData.flatMap { after.meshes[$0.meshID] }).vertexCount, 24)
+        for bad: [String: JSONValue] in [["earlier": .string("maybe")], ["earlier": .string("replace"), "replaceScene": .bool(true)], ["editedHere": .string("guess")]] {
+            let refused = await call(bad)
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+    }
+
     func testInspectImportRecordSaveAndPlay() async throws {
         let empty = DocumentSnapshot.makeEmpty(), host = InMemoryMCPDocumentHost(initialSnapshot: empty)
         let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())

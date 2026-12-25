@@ -37,6 +37,10 @@ public struct GameAssetRealization: Sendable {
     public private(set) var consumed = Set<ObjectID>()
     public private(set) var warnings = [DiagnosticItem]()
     public private(set) var errors = [DiagnosticItem]()
+    /// Owners whose mesh changed after their hulls were fitted.
+    public private(set) var outdated = Set<ObjectID>()
+    /// Owners that look different from their far-away pictures.
+    public private(set) var outdatedPictures = Set<ObjectID>()
     private var unlitMaterials = [MaterialID: MaterialID]()
 
     /// - Parameter collisionBesideOwner: Place collision next to the owner instead of below it.
@@ -44,7 +48,7 @@ public struct GameAssetRealization: Sendable {
     public init(_ source: DocumentSnapshot, owners: Set<ObjectID>, collisionBesideOwner: Bool = false,
                 evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) {
         snapshot = source
-        let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset != nil }
+        let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset?.hasParts == true }
         guard !hosts.isEmpty else { return }
         var needed = Set(hosts)
         for id in hosts { needed.formUnion(source.objects[id]?.gameAsset?.sourceObjectIDs ?? []) }
@@ -64,7 +68,17 @@ public struct GameAssetRealization: Sendable {
                     roles[object.id] = .level(owner: id, index: offset + 1)
                 } catch { fail(owner, "LOD\(offset + 1): \(error.localizedDescription)") }
             }
-            for (offset, shape) in spec.collisions.enumerated() {
+            if spec.hasOutdatedHulls(for: base) {
+                outdated.insert(id)
+                warn(owner, "changed after its collision was fitted. Fit it again with the round arrow in Game Asset, or with game_asset_hollow.")
+            }
+            if spec.hasFarPicture, FarPictureMaker.isOutdated(id, in: source, evaluator: evaluator) {
+                outdatedPictures.insert(id)
+                warn(owner, "changed after its far-away picture was drawn. Draw it again with the round arrow in Game Asset, or with game_asset_far_picture.")
+            }
+            let around = spec.collisions.contains(where: \.followsMesh) ? Self.points(base) : []
+            for (offset, stored) in spec.collisions.enumerated() {
+                let shape = stored.refitted(to: around)
                 do {
                     let object = try makeCollision(shape, owner: owner, base: base, evaluated: evaluated,
                                                    source: source, beside: collisionBesideOwner)
@@ -147,7 +161,18 @@ public struct GameAssetRealization: Sendable {
         guard let mesh = restMeshes([id], in: source, evaluator: evaluator)[id], mesh.vertexCount > 0 else {
             throw PolyCoreError.invalidOperation("The object has no evaluated mesh.")
         }
-        return withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+        return points(mesh)
+    }
+
+    private static func points(_ mesh: MeshHandle) -> [SIMD3<Double>] {
+        withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+    }
+
+    /// Whether the mesh changed after the object's hulls were fitted.
+    public static func hasOutdatedHulls(_ id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) -> Bool {
+        guard let spec = source.objects[id]?.gameAsset, spec.hullsFittedTo != nil, spec.hasFittedHulls,
+              let mesh = restMeshes([id], in: source, evaluator: evaluator)[id] else { return false }
+        return spec.hasOutdatedHulls(for: mesh)
     }
 
     /// Turns a generated level into a mesh object beside its owner that can be edited by hand.
@@ -228,6 +253,7 @@ public struct GameAssetRealization: Sendable {
                 result.materialSlots[slot] = unlit(lit)
                 warn(owner, "LOD\(index) has no baked light. To light it, choose Make Editable for this level and bake that object too.")
             }
+            if base.hasPointLight { warn(owner, "LOD\(index) has no baked light in its points. To light it, choose Make Editable for this level and bake that object too.") }
             let used = Set(data.materialSlots.compactMap { $0.flatMap { source.materials[$0] } }
                 .flatMap { $0.withoutBakedLight.allTextureBindings.compactMap(\.uvLayerID) })
             // Reduction carries the active map into the new mesh's only layer, which is map 0.
@@ -261,7 +287,7 @@ public struct GameAssetRealization: Sendable {
             transform.scale = other.transform.scale / owner.transform.scale
             let old = base.bounds, new = mesh.bounds.transformed(by: transform.matrix)
             let size = simd_length(old.max - old.min)
-            if simd_distance((old.min + old.max) / 2, (new.min + new.max) / 2) > size * 0.25
+            if level.picture == nil, simd_distance((old.min + old.max) / 2, (new.min + new.max) / 2) > size * 0.25
                 || abs(simd_length(new.max - new.min) - size) > size * 0.25 {
                 warn(owner, "LOD\(index) from ‘\(other.name)’ differs in size or pivot. Apply its transform so both meshes share one origin.")
             }

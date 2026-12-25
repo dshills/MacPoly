@@ -42,6 +42,9 @@ public extension DocumentSnapshot {
         let made = try body.make(name: "\(name) Rig")
         // The figure takes its bones along wherever it goes from here.
         var rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
+        // Again, now that fingers and thumbs are there.
+        rig.rigAuthoring?.collections = []
+        try rig.addReadyGroups()
         rig.carrier = RigCarrier(objectID: objectID, inverse: try ChildOfInverse(targetWorld: spot.matrix))
 
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = [], ownColors = Set<MaterialID>()
@@ -49,6 +52,7 @@ public extension DocumentSnapshot {
             let color = body.colors[part] ?? .one
             var material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
             if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: body.face.style == .anime ? CharacterBody.drawnBrows : ColorLink.brows) }
+            if body.face.style == .anime { material.anime = AnimeFigure.newLook(of: part) }
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
             if color != CharacterBody.ordinaryColor(part, body.detail), material.colorLink == nil { ownColors.insert(material.id) }
@@ -193,6 +197,7 @@ extension SkeletonResource {
         for i in result.ikConstraints.indices {
             result.ikConstraints[i].targetWorldPosition = spot.matrix.transformPoint(result.ikConstraints[i].targetWorldPosition)
             result.ikConstraints[i].poleTargetPosition = result.ikConstraints[i].poleTargetPosition.map(spot.matrix.transformPoint)
+            result.ikConstraints[i].flatTurn = result.ikConstraints[i].flatTurn.map { (spot.rotation * $0).normalized() ?? $0 }
         }
         result.recomputeInverseBindMatrices()
         return result

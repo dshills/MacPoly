@@ -35,7 +35,10 @@ struct StudioGuideBar: View {
         if editor.boneAttach.hasMoments(editor) {
             now.isHeld = editor.boneAttach.shownObject(editor).map { editor.boneAttach.holder(of: $0.object.id, editor) != nil }
         }
-        if editor.boneAttach.owns(editor) { now.boneFor = editor.boneAttach.names(editor) }
+        if editor.boneAttach.owns(editor) {
+            let names = editor.boneAttach.names(editor)
+            if editor.boneAttach.choosesTarget { now.followerNames = names } else { now.boneFor = names }
+        }
         if editor.rig.owns(editor) {
             now.rig = switch editor.rig.stage {
             case .pose: .pose(bones: editor.rig.bones.count)
@@ -189,7 +192,7 @@ struct StudioGuideBar: View {
 
     private var problems: some View {
         let errors = editor.diagnostics.count { $0.severity == .error }
-        let warnings = editor.diagnostics.count { $0.severity == .warning }
+        let warnings = SurfacePreflight.sceneWarnings(editor.diagnostics).count
         return Button { chrome.toggle(.problems) } label: {
             HStack(spacing: 5) {
                 Image(systemName: errors > 0 ? "xmark.octagon.fill" : warnings > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")

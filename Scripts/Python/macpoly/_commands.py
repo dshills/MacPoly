@@ -261,7 +261,7 @@ class Commands:
         return self.command('object.detachFromBone', **{"ids": ids, "clipID": clip_id, "frame": frame})
 
     def rig_get(self, *, skeleton_id: str) -> dict:
-        """Lists the bones, saved poses, IK chains and driven shapes of an armature."""
+        """Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature."""
         return self.command('rig.get', **{"skeletonID": skeleton_id})
 
     def rig_remove(self, *, skeleton_id: str) -> dict:
@@ -287,6 +287,10 @@ class Commands:
     def rig_mirror_bone(self, *, skeleton_id: str, bone_id: str) -> dict:
         """Copies a bone and those below it to the other side."""
         return self.command('rig.mirrorBone', **{"skeletonID": skeleton_id, "boneID": bone_id})
+
+    def rig_group(self, *, skeleton_id: str, operation: Literal["add", "update", "remove", "ready", "colors", "showAll"] | None = None, group_id: str | None = None, name: str | None = None, bones: Sequence[str] | None = None, group_color: Literal["blue", "teal", "violet", "yellow", "red", "gray", "none"] | None = None, visible: bool | None = None) -> dict:
+        """Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working."""
+        return self.command('rig.group', **{"skeletonID": skeleton_id, "operation": operation, "groupID": group_id, "name": name, "bones": bones, "groupColor": group_color, "visible": visible})
 
     def rig_remove_pose(self, *, skeleton_id: str, pose_id: str) -> dict:
         """Deletes a saved pose."""
@@ -437,19 +441,23 @@ class Commands:
         return self.command('palette.edit', **{"collect": collect, "swatches": swatches, "looks": looks, "look": look, "links": links, "fills": fills, "remove": remove})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object."""
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        """Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
     def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
         return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
 
+    def textures_bake_point_light(self, *, ids: Sequence[str], settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces."""
+        return self.command('textures.bakePointLight', **{"ids": ids, "settings": settings})
+
     def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
-        """Takes baked light and its UV map away again."""
+        """Takes baked light away again, from images with their UV map and from points."""
         return self.command('textures.removeLight', **{"ids": ids})
 
     def modifiers_list(self, *, id: str) -> dict:
@@ -815,6 +823,7 @@ MATERIAL_SETTINGS = {
     'sheen_roughness': 'sheenRoughness',
     'transmission': 'transmission',
     'ior': 'ior',
+    'tint_depth': 'tintDepth',
     'dispersion': 'dispersion',
     'iridescence': 'iridescence',
     'iridescence_thickness_nm': 'iridescenceThicknessNM',

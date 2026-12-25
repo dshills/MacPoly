@@ -443,6 +443,7 @@ public final class DocumentEditorState {
 
     // Sheets / overlays driven by document state
     var deletionReview: ObjectDeletion?
+    var motionKeys: MotionKeysRequest?
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
@@ -757,13 +758,19 @@ public final class DocumentEditorState {
 
     @ObservationIgnored private let visibleParts = VisiblePartCache()
 
-    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
+    /// During a Live Link drag, keep the newest sample queued behind the one in progress.
+    /// Apply and cancel use the ordinary synchronous refresh, which discards queued samples.
+    func previewCADChange() {
+        refreshScene(deferred: false, trackingCAD: true)
+    }
+
+    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (trackingCAD || rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -1071,6 +1078,12 @@ public final class DocumentEditorState {
         context.hidesSelectionWire = !shapes.shown(self).isEmpty
         // Bones without a figure are all there is to see. The others wait until somebody works on them.
         if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
+        for skeleton in snapshot.skeletons.values where skeleton.rigAuthoring?.collections.isEmpty == false {
+            context.hiddenBones.formUnion(skeleton.hiddenBones)
+            // While weights are painted, their colors are what counts.
+            if !context.quietSkeletons.contains(skeleton.id), rig.stage != .weights { context.boneColors.merge(skeleton.boneColors) { a, _ in a } }
+        }
+        context.selectedBones = rig.owns(self) ? rig.bones : []
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? hairDraw.marks(editor: self) ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
@@ -2029,6 +2042,28 @@ public final class DocumentEditorState {
         } catch {
             editPreviewError = error.localizedDescription
             statusBannerMessage = editPreviewError
+        }
+    }
+
+    // MARK: - Dragging a light on the canvas
+
+    func beginLightPreview() -> Bool {
+        guard !hasActivePreview, case .success = history.beginPreview(label: "Shape Light") else { return false }
+        return true
+    }
+
+    func updateLightPreview(_ id: ObjectID, _ light: LightData) {
+        guard history.hasActivePreview, case .success = history.updatePreview(command: .updateLight(objectID: id, light: light)) else { return }
+        reevaluateScene()
+    }
+
+    func endLightPreview() {
+        let result = history.commitPreview(policy: .warn)
+        if case .failed = result {
+            history.cancelPreview()
+            reevaluateScene()
+        } else {
+            _ = handleHistoryCommitResult(result, retryCommand: nil)
         }
     }
 
@@ -4682,6 +4717,7 @@ public final class DocumentEditorState {
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)
         case let id where BoneAttachTool.commands.contains(id): boneAttach.run(id, editor: self)
+        case "object.motionToKeys": beginMotionKeys()
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)

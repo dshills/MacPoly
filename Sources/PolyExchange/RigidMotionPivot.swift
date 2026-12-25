@@ -24,7 +24,7 @@ struct RigidMotionPivot {
         let center: (Double, V) throws -> V
 
         switch active[0].kind {
-        case .orbitAround(nil, let radius, let degrees, let plane, _):
+        case .orbitAround(nil, let radius, let degrees, let plane, _) where active[0].targetBone == nil:
             guard (0.001...16).contains(radius), (1...180).contains(abs(degrees)) else { throw issue }
             switch plane {
             case .x: axis = [1, 0, 0]
