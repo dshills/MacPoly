@@ -276,7 +276,7 @@ struct HairLayerGrowth {
             }
         }
         let long = middle.length * share * (1 - from)
-        let curve = HairCurve(line), count = Double(HairLinePicture.strips), part = min(0.94, max(0.12, wide / 0.12)), strip = Double(Int(next(0...(count - 0.01))))
+        let curve = HairCurve(line), count = Double(HairLinePicture.columns), part = min(0.94, max(0.12, wide / 0.12)), strip = Double(Int(next(0...(Double(HairLinePicture.strips) - 0.01))))
         // Every lock shows another part of the picture, and a narrow one as many lines as fit it.
         mesh.strip = ((strip + 0.03 + next(0...1) * (0.94 - part)) / count, part / count)
         if !isFree { (mesh.span.start, mesh.span.end) = (from * share, share) }
@@ -309,25 +309,26 @@ struct HairLayerGrowth {
         // It begins slim below the hair that runs into it.
         func size(_ t: Double) -> Double { let grow = min(1, t * curve.length / 0.32); return (1 - 0.35 * t * layer.taper) * (0.45 + 0.55 * grow * grow * (3 - 2 * grow)) }
         for k in 0..<3 {
-            var line: [SIMD3<Double>] = [], outs = line, sizes: [SIMD2<Double>] = [], fronts: [Double] = []
+            var line: [SIMD3<Double>] = [], outs = line, sizes: [SIMD2<Double>] = [], fronts: [Double] = [], links = fronts
             // Most rings lie at the edges of the braid, where a strand turns.
             let first = 2 * .pi * Double(k) / 3, whole = 2 * .pi * around
             func shift(_ q: Double) -> Double { 0.36 * sin(2 * q) }
             for i in 0...steps {
                 let even = Double(i) / Double(steps), t = min(1, max(0, even + (shift(first + even * whole) - shift(first) * (1 - even) - shift(first + whole) * even) / whole))
                 let q = first + t * whole, (at, side, out) = frame(t), s = size(t)
-                // In front and behind a strand comes from the edge to the middle. It is widest near the edge and narrows on its way under the others, like a long leaf.
-                let front = -sin(2 * q), along = (q / (.pi / 2)).truncatingRemainder(dividingBy: 1), plump = 0.7 + 0.3 * sin(.pi * pow(along, 0.4))
+                // In front and behind a strand comes from the edge to the middle. It begins round, is widest near the edge and runs to a point under the others, like a long leaf.
+                let front = -sin(2 * q), along = (q / (.pi / 2)).truncatingRemainder(dividingBy: 1), plump = 0.35 + 0.7 * pow(sin(.pi * pow(along, 0.33)), 0.7)
                 line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.7 * s * front))
                 // It leans outward, in front as behind.
                 outs.append(out + side * (0.55 * sin(q) * (front < 0 ? max(-1, 1 + 4 * front) : 1)))
-                sizes.append([wide * 0.52 * s * plump, layer.thickness * 0.85 * s * plump])
+                sizes.append([wide * 0.56 * s * plump, layer.thickness * 0.85 * s * plump])
                 fronts.append(front)
+                links.append(q / (.pi / 2))
             }
-            // The lines of the picture begin and end where the strand dives below the others.
-            let count = Double(HairLinePicture.strips)
-            mesh.strip = (Double(k) / count, 1 / count)
-            strand(line, outs: outs, sizes: sizes, fronts: fronts, phase: Double(k) * 2 / 3, layer)
+            // Each link shows its lines once, from its beginning at the edge to its point in the middle.
+            let count = Double(HairLinePicture.columns)
+            mesh.strip = (Double(HairLinePicture.strips + k) / count, 1 / count)
+            strand(line, outs: outs, sizes: sizes, fronts: fronts, links: links, layer)
         }
         let (end, side, out) = frame(1), way = curve.way(1), thin = size(1)
         if layer.tuft > 0 {
@@ -358,7 +359,7 @@ struct HairLayerGrowth {
     }
 
     /// One strand of a braid. Darker lines run along it, and light catches the plump places in front.
-    private mutating func strand(_ line: [SIMD3<Double>], outs: [SIMD3<Double>], sizes: [SIMD2<Double>], fronts: [Double], phase: Double, _ layer: HairLayer) {
+    private mutating func strand(_ line: [SIMD3<Double>], outs: [SIMD3<Double>], sizes: [SIMD2<Double>], fronts: [Double], links: [Double], _ layer: HairLayer) {
         let last = line.count - 1, isRound = layer.roundness > 0.4
         /// Light is widest where the strand lies on top, and run out in points on both sides.
         func open(_ front: Double, _ from: Double) -> Double { max(0, (front - from) / (1 - from)).squareRoot() }
@@ -380,7 +381,7 @@ struct HairLayerGrowth {
             let (a, b) = (max(i - 1, 0), min(i + 1, last)), run = max(simd_distance(line[a], line[b]), 1e-9), swell = simd_clamp((sizes[b] - sizes[a]) / run, SIMD2(repeating: -1.2), SIMD2(repeating: 1.2))
             let row = angles.map { angle -> (Int, SIMD3<Double>, SIMD2<Float>) in
                 let a = angle * .pi / 180, spot = SIMD2(sin(a), cos(a)), flat = simd_normalize(spot / sizes[i])
-                return (mesh.put(line[i] + side * (sizes[i].x * spot.x) + out * (sizes[i].y * spot.y), at: Double(i) / Double(last)), side * flat.x + out * flat.y - way * simd_dot(swell, spot * flat), mesh.mark(across(angle), Double(i) / Double(last) * layer.plaits * 2 + phase))
+                return (mesh.put(line[i] + side * (sizes[i].x * spot.x) + out * (sizes[i].y * spot.y), at: Double(i) / Double(last)), side * flat.x + out * flat.y - way * simd_dot(swell, spot * flat), mesh.mark(across(angle), links[i]))
             }
             if i > 0 {
                 let front = max(fronts[i], prior)
