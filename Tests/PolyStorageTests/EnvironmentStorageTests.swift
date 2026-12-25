@@ -77,6 +77,20 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
     }
 
+    func testOnlyNewScenesHaveSunbeams() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let old = try write(scene)
+        XCTAssertFalse(old.json.contains("sunShafts"))
+        XCTAssertFalse(old.manifest.requiredFeatures.contains("sun-shafts.v1"))
+        XCTAssertEqual(old.scene.environment.sunShafts, 0)
+        XCTAssertEqual(scene.asNewScene().environment.sunShafts, 1)
+        scene.environment.sunShafts = 0.5
+        let new = try write(scene)
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("sun-shafts.v1"))
+        XCTAssertEqual(new.scene.environment, scene.environment)
+        XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
+    }
+
     /// Northern lights chosen before the gentle ones existed keep their brightness, and earlier versions may still open them.
     func testOnlyNewlyChosenNorthernLightsAreGentle() throws {
         var scene = DocumentSnapshot.makeDefault()
@@ -138,7 +152,7 @@ final class EnvironmentStorageTests: XCTestCase {
             "studioPreviewOverride": { $0.studioPreviewOverride = true }, "hdriImageID": { $0.hdriImageID = sky.id },
             "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
             "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
-            "atmosphere": { $0.atmosphere = .alpineFog }, "waterLight": { $0.waterLight = 0.5 }, "softAurora": { $0.softAurora = true }, "fullSkyLight": { $0.fullSkyLight = true },
+            "atmosphere": { $0.atmosphere = .alpineFog }, "waterLight": { $0.waterLight = 0.5 }, "sunShafts": { $0.sunShafts = 0.5 }, "softAurora": { $0.softAurora = true }, "fullSkyLight": { $0.fullSkyLight = true },
             "sunSky": { $0.sunSky = SunSky(placement: .angles(elevation: 12, azimuth: 250), northDegrees: 30, haze: 0.6) }
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [

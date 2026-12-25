@@ -105,6 +105,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case softAurora = "soft-aurora.v1"
     case waterLight = "water-light.v1"
     case fullSkyLight = "full-sky-light.v1"
+    case sunShafts = "sun-shafts.v1"
     case boneGroups = "bone-groups.v1"
 
     public var minimumReader: String {
@@ -112,7 +113,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .fullSkyLight, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -160,6 +161,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .softAurora: return "Keep the northern lights gentle."
         case .waterLight: return "Keep the light patterns under water."
         case .fullSkyLight: return "Give final pictures all the light of a sun in the sky."
+        case .sunShafts: return "Keep the sunbeams in haze and fog."
         case .faceShapes: return "Keep faces adjustable."
         case .ruffles: return "Keep ruffles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
@@ -383,6 +385,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.environment.showsSoftAurora { features.append(.softAurora) }
         if snapshot.environment.waterLight != 0 { features.append(.waterLight) }
         if snapshot.environment.fullSkyLight { features.append(.fullSkyLight) }
+        if snapshot.environment.sunShafts != 0 { features.append(.sunShafts) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if snapshot.usesAnimationEditing { features.append(.animationEditing) }

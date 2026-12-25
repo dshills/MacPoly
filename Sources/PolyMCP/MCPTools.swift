@@ -582,7 +582,8 @@ internal struct MCPToolRegistry: Sendable {
                 "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Show the HDRI in the background."),
                 "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light."),
                 "waterLight": MCPSchemaBuilder.number("Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33."),
-                "fullSkyLight": MCPSchemaBuilder.boolean("Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.")
+                "fullSkyLight": MCPSchemaBuilder.boolean("Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies."),
+                "sunShafts": MCPSchemaBuilder.number("Sunbeams in haze and fog, 0 to 1. Needs fog and a sun that casts shadows.")
             ])
         ),
 
@@ -5460,7 +5461,8 @@ internal struct MCPToolRegistry: Sendable {
                 "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground),
                 "softAurora": .bool(snapshot.environment.softAurora),
                 "waterLight": .double(snapshot.environment.waterLight),
-                "fullSkyLight": .bool(snapshot.environment.fullSkyLight)
+                "fullSkyLight": .bool(snapshot.environment.fullSkyLight),
+                "sunShafts": .double(snapshot.environment.sunShafts)
             ]),
             "renderSettings": .object([
                 "width": .int(Int64(snapshot.renderSettings.width)),
@@ -6689,6 +6691,9 @@ internal struct MCPToolRegistry: Sendable {
         if let full = args["fullSkyLight"]?.boolValue {
             env.fullSkyLight = full
         }
+        if let shafts = args["sunShafts"]?.doubleValue {
+            env.sunShafts = min(max(shafts, 0), 1)
+        }
 
         _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
@@ -6701,7 +6706,8 @@ internal struct MCPToolRegistry: Sendable {
             "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground),
             "softAurora": .bool(env.softAurora),
             "waterLight": .double(env.waterLight),
-            "fullSkyLight": .bool(env.fullSkyLight)
+            "fullSkyLight": .bool(env.fullSkyLight),
+            "sunShafts": .double(env.sunShafts)
         ]))
     }
 

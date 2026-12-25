@@ -147,6 +147,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private let fallbackShadowTexture: any MTLTexture
     private let fallbackSkyLight: any MTLTexture
     private let skyLight = SkyLight()
+    let shaftTargets = LightShafts.Targets()
     let clearOrder = ClearOrder()
     private let keptBrightTiles = OSAllocatedUnfairLock<(any MTLTexture)?>(uncheckedState: nil)
     private enum OverlayBatch { case depthLines, axisRibbons, editTriangles, editLines, editRibbons, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }

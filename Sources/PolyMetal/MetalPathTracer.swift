@@ -208,6 +208,8 @@ internal struct PTFrameUniforms: Sendable {
     var film = SIMD4<Float>(1, -1, 0, 0)
     /// How much more of a night sky reaches matte surfaces than mirrors.
     var nightSky = SIMD4<Float>.zero
+    /// x = strength of sunbeams in haze.
+    var air = SIMD4<Float>.zero
 }
 
 internal struct PTDenoiseUniforms: Sendable {
@@ -1984,7 +1986,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse,
             film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds),
-            nightSky: SIMD4(Float(env.nightLift - 1), 0, 0, 0)
+            nightSky: SIMD4(Float(env.nightLift - 1), 0, 0, 0),
+            air: SIMD4(env.atmosphere.isActive ? Float(env.sunShafts) : 0, 0, 0, 0)
         )
     }
 

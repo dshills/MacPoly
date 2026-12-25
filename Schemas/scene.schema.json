@@ -2965,6 +2965,13 @@
           "type": "boolean",
           "default": false
         },
+        "sunShafts": {
+          "description": "Strength of sunbeams in haze and fog. Left out when it is 0, as in older projects. Anything else needs sun-shafts.v1.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "atmosphere": {
           "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",
           "type": "object",

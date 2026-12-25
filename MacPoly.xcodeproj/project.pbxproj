@@ -179,6 +179,7 @@
 		12BA51E12F9C065AD73BD7DC /* HairPaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19FF74FDA761C3B39AB80D33 /* HairPaletteTests.swift */; };
 		12DFBD4700C2D7CFEC883190 /* SceneImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBCC5BDDBE5EC2B04406A214 /* SceneImportView.swift */; };
 		12E64886D4E242EDF22877EE /* BoneDisplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5507910F0CEC06A5E7AC7889 /* BoneDisplayTests.swift */; };
+		12E94D2107C0CE035D381176 /* LightShafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3671FE1345D5E37FF212CC84 /* LightShafts.swift */; };
 		12EB7F13E9C9CF8434F4A1E9 /* StripsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1FFA7CE16C0FCC884435F7B /* StripsPanel.swift */; };
 		12F4D7DDDEEC6FB6BEAFBDF2 /* MediterraneanColosseumGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = B612E2B13EEE92C92F7547CC /* MediterraneanColosseumGenerators.swift */; };
 		1307BFAD3932DE77DDF0CA2E /* BoneExtrusionExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D327F6EA461B37BE1F9FDBB7 /* BoneExtrusionExchangeTests.swift */; };
@@ -651,6 +652,7 @@
 		4945F6BFF21B069FA90CD2A5 /* LatticeSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4363C43545F05103D2C6C668 /* LatticeSourceTests.swift */; };
 		4950E9A8654650C1EE964706 /* AlembicExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 443BFF8DC77FC93F3A5DD31C /* AlembicExporter.swift */; };
 		49685024EC96FD83FC6397E7 /* ActionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2CFCD20A322B342700635A0 /* ActionEditor.swift */; };
+		49A954992586EF42854E8C12 /* SunShaftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FF0E3210C2EB101F336E62 /* SunShaftTests.swift */; };
 		49B4CDE18E82AE331F953651 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D944A051C946F4E0BF7BAE8 /* main.swift */; };
 		49E92FF2A77526B308F71FE2 /* PoseClothTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10AAB735C720C9E2A555FACF /* PoseClothTests.swift */; };
 		49ED711909ABC9C4C34BEB98 /* GameAssetToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7967C55CE95AC013B3B1AD98 /* GameAssetToolTests.swift */; };
@@ -3277,6 +3279,7 @@
 		21BF0A7B5FBA2D99BBAA9C65 /* CompositePicking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositePicking.swift; sourceTree = "<group>"; };
 		21DA0219E6A30FF40AF0577F /* CompositeGraphStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeGraphStorageTests.swift; sourceTree = "<group>"; };
 		21F01BA9A39B792B5DE0D96E /* DeformationLayerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeformationLayerTests.swift; sourceTree = "<group>"; };
+		21FF0E3210C2EB101F336E62 /* SunShaftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SunShaftTests.swift; sourceTree = "<group>"; };
 		2232D44A3B37D6425911A83E /* BoneGroupStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoneGroupStorageTests.swift; sourceTree = "<group>"; };
 		227DF410FFE041CAEF68590A /* MeshCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshCache.swift; sourceTree = "<group>"; };
 		2363D3AD5C7A87426EE97803 /* SequenceTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceTimeline.swift; sourceTree = "<group>"; };
@@ -3461,6 +3464,7 @@
 		364F1DB934DAE73618C5E748 /* GroomBrush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroomBrush.swift; sourceTree = "<group>"; };
 		365FF352CBDFCE2EF564F900 /* ColorSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorSnapshots.swift; sourceTree = "<group>"; };
 		3670619CD3922E6ECD316E45 /* ScriptNeedsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptNeedsTests.swift; sourceTree = "<group>"; };
+		3671FE1345D5E37FF212CC84 /* LightShafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightShafts.swift; sourceTree = "<group>"; };
 		36813C836B6CC77663431E8F /* MCPOutfit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPOutfit.swift; sourceTree = "<group>"; };
 		3682B53F277C8368D87C8A6F /* AccessibilityParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityParts.swift; sourceTree = "<group>"; };
 		36A84485E9C64F58EFA3DC07 /* LineWeightPaint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineWeightPaint.swift; sourceTree = "<group>"; };
@@ -7531,6 +7535,7 @@
 				83448885FE38820BF3A4FC9F /* LargePictureFile.swift */,
 				4ADB2483B41B1E847A95E3AC /* LightGroupPasses.swift */,
 				1F941C353B8675B898943F5E /* LightMix.swift */,
+				3671FE1345D5E37FF212CC84 /* LightShafts.swift */,
 				B0861F82975F80CC9848FD9E /* LightShapes.swift */,
 				3868582ECEBA8161E5186C30 /* LightTracer.swift */,
 				DF59E8325FAA2DC1253BC1F6 /* LinearFilm.swift */,
@@ -7688,6 +7693,7 @@
 				ECE154DE449BA2B339285153 /* SmoothGlowTests.swift */,
 				EB58BFBF0DF36ADEDFFBE5C2 /* SoftShadeTests.swift */,
 				A5C4A75FF2A0002E8CDC4206 /* StageTests.swift */,
+				21FF0E3210C2EB101F336E62 /* SunShaftTests.swift */,
 				01477678252F55D0DA8EA469 /* SurfaceMapMetalTests.swift */,
 				249122548A49DF7862EFDCCF /* SurfacePatternTests.swift */,
 				85E76F4EA610A2701A8570B4 /* SurfaceWearRenderTests.swift */,
@@ -10363,6 +10369,7 @@
 				59AFE0B2C06822F815FE7DF6 /* LargePictureFile.swift in Sources */,
 				C109F086C21E4F53F7D22BA0 /* LightGroupPasses.swift in Sources */,
 				BC28CA31E39E4E85945C6F81 /* LightMix.swift in Sources */,
+				12E94D2107C0CE035D381176 /* LightShafts.swift in Sources */,
 				8F7959CDC99835C224D74459 /* LightShapes.swift in Sources */,
 				3ECFC8CB66AD5C77DD50A34A /* LightTracer.swift in Sources */,
 				7D1DA4682875C5C598D57FA4 /* LinearFilm.swift in Sources */,
@@ -10877,6 +10884,7 @@
 				18BBB57B03C28AA71933F6A9 /* SmoothGlowTests.swift in Sources */,
 				686487DF1ACFE7D32B0305B2 /* SoftShadeTests.swift in Sources */,
 				5D97BEAB29D539CE04DDF8DA /* StageTests.swift in Sources */,
+				49A954992586EF42854E8C12 /* SunShaftTests.swift in Sources */,
 				778CC4FB5DCC7C391A5509C6 /* SurfaceMapMetalTests.swift in Sources */,
 				AA59516ED6C82834CFEE7DE4 /* SurfacePatternTests.swift in Sources */,
 				9657FA6F7F7F6D3E56F2BB31 /* SurfaceWearRenderTests.swift in Sources */,

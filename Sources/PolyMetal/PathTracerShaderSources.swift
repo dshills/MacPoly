@@ -690,6 +690,7 @@ struct PTFrameUniforms {
     float4x4 nextViewProjMatrix;
     float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
     float4 nightSky;   // x = how much more of a night sky reaches matte surfaces than mirrors, 0 = no more, yzw = free
+    float4 air;        // x = strength of sunbeams in haze
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -3929,6 +3930,95 @@ inline void ptShaderPasses(device float4* planes, device const PTShaderWord* cod
     }
 }
 
+// What is left of light that comes along `r` to a place in the air. Solid things stop it and clear ones tint it.
+inline float3 ptLightLeft(ray r, thread intersector<triangle_data, instancing>& inter, bool units, constant PTFrameUniforms& params,
+                          instance_acceleration_structure tlas, device const PTVertex* vertices, device const uint* indices,
+                          device const PTSubmeshMeta* submeshes, device const PTInstanceMeta* instances, device const PTMaterial* materials,
+                          device const float2* coordinates, device const uint2* tiles, texture2d_array<float, access::sample> baseColorArray,
+                          texture2d_array<float, access::sample> metallicRoughnessArray, sampler texSampler) {
+    float3 through = float3(1.0f);
+    for (uint step = 0u; ; ++step) {
+        if (step >= kPTMaxSheets) { through = float3(0.0f); break; }
+        auto hit = inter.intersect(r, tlas, 0xFFu);
+        if (hit.type != intersection_type::triangle) break;
+        if (params.hasAlphaMask == 0u) { through = float3(0.0f); break; }
+        PTInstanceMeta inst = instances[hit.instance_id];
+        PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
+        PTMaterial mat = materials[sm.materialIndex];
+        float4 base = mat.baseColor * ptInstanceColor(inst, mat.maps.drawn.z)
+            * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+        if (mat.baseColorTexIndex >= 0) {
+            base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
+                hit.triangle_barycentric_coord, vertices, indices), mat.maps.base, tiles);
+        }
+        float metal = saturate(mat.pbrParams.x);
+        if (!units && mat.coatTransParams.z > 0.05f && mat.metallicRoughnessTexIndex >= 0) {
+            metal *= sampleSurfaceMap(metallicRoughnessArray, texSampler, ptInterpolateHitUV(mat.maps.combined, coordinates, sm,
+                hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices), mat.maps.combined, tiles).b;
+        }
+        float clear = saturate(mat.coatTransParams.z) * (1.0f - saturate(metal));
+        if ((mat.materialFlags & kPTBlend) != 0u) through *= 1.0f - saturate(base.a);
+        else if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u && base.a < mat.emissiveAndCutoff.w) {}
+        else if (!units && clear > 0.05f) {
+            through *= sqrt(max(saturate(mix(float3(1.0f), base.rgb * 1.25f, 0.92f) * (0.28f + 0.72f * clear)), float3(0.005f)));
+        } else through = float3(0.0f);
+        if (all(through < 0.01f)) { through = float3(0.0f); break; }
+        r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+    }
+    return through;
+}
+
+// How strongly haze sends sunlight on toward the eye: half evenly, half forward. The live view uses the same rule (hazePhase).
+inline float ptHazePhase(float cosine) {
+    const float g = 0.6f;
+    return (0.5f + 0.5f * (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 1e-3f), 1.5f)) / (4.0f * kPTPi);
+}
+
+// What haze gains where the sun reaches it and loses where something stands in the way. `haze` is its share of the view up to
+// `distance`. One place is picked at random, more often where more haze lies.
+inline float3 ptSunbeams(float3 origin, float3 direction, float distance, float haze, bool units, float nearRay, thread uint& rng,
+                         constant PTFrameUniforms& params, instance_acceleration_structure tlas, device const PTVertex* vertices,
+                         device const uint* indices, device const PTSubmeshMeta* submeshes, device const PTInstanceMeta* instances,
+                         device const PTMaterial* materials, device const PTLightUniform* lights, device const uint* lightExtra,
+                         device const float2* coordinates, device const uint2* tiles, texture2d_array<float, access::sample> baseColorArray,
+                         texture2d_array<float, access::sample> metallicRoughnessArray, sampler texSampler) {
+    if (params.air.x <= 0.0f || haze <= 1e-5f || params.camForwardAndOrthoFlag.w > 0.5f) return float3(0.0f);
+    int sun = -1;
+    for (uint i = 0u; i < params.lightCount && sun < 0; ++i) {
+        if (lights[i].positionAndKind.w < 0.5f && lights[i].spotParams.z > 0.5f && lights[i].colorAndIntensity.w > 0.0f) sun = int(i);
+    }
+    if (sun < 0) return float3(0.0f);
+    const PTLightUniform light = lights[sun];
+    const float wanted = rngNextFloat(rng) * haze;
+    float low = 0.0f, high = distance;
+    for (uint i = 0u; i < 14u; ++i) {
+        const float middle = 0.5f * (low + high);
+        if (ptComputeHeightFogFactor(origin, direction, middle, params.fogColorAndDensity, params.fogHeightParams) < wanted) low = middle; else high = middle;
+    }
+    float3 L = -ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+    float power = units ? radiantIntensity(0u, light.colorAndIntensity.w, light.spotParams.xy) : light.colorAndIntensity.w;
+    if (kShapedLights && ptLightShape(lightExtra, uint(sun)).size > 0.0f) {
+        const float a = rngNextFloat(rng), b = rngNextFloat(rng);
+        power *= ptAimInCone(L, ptLightShape(lightExtra, uint(sun)).size, float2(a, b));
+    }
+    float3 lit = float3(1.0f);
+    if (params.hasGeometry != 0u) {
+        ray r;
+        r.origin = origin + direction * high;
+        r.direction = L;
+        r.min_distance = nearRay;
+        r.max_distance = 1e5f;
+        intersector<triangle_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle);
+        inter.force_opacity(forced_opacity::opaque);
+        inter.accept_any_intersection(params.hasAlphaMask == 0u);
+        lit = ptLightLeft(r, inter, units, params, tlas, vertices, indices, submeshes, instances, materials, coordinates, tiles,
+                          baseColorArray, metallicRoughnessArray, texSampler);
+    }
+    const float3 gain = light.colorAndIntensity.rgb * (power * ptHazePhase(dot(direction, L))) * lit;
+    return (gain - 0.5f * params.fogColorAndDensity.rgb * (1.0f - lit)) * (haze * params.air.x);
+}
+
 #if MACPOLY_VOLUMES
 // Light from every lamp that smoke at `position` scatters along a path that travels in `direction`. Surfaces and other
 // smoke on the way to a lamp shade it. At most sixteen lamps, kPTMaxSheets cut-outs and `set.info.z` steps per volume.
@@ -4009,34 +4099,8 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                 r.direction = L;
                 r.min_distance = nearRay;
                 r.max_distance = reach;
-                for (uint step = 0u; ; ++step) {
-                    if (step >= kPTMaxSheets) { through = float3(0.0f); break; }
-                    auto hit = inter.intersect(r, tlas, 0xFFu);
-                    if (hit.type != intersection_type::triangle) break;
-                    if (params.hasAlphaMask == 0u) { through = float3(0.0f); break; }
-                    PTInstanceMeta inst = instances[hit.instance_id];
-                    PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
-                    PTMaterial mat = materials[sm.materialIndex];
-                    float4 base = mat.baseColor * ptInstanceColor(inst, mat.maps.drawn.z)
-                        * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
-                    if (mat.baseColorTexIndex >= 0) {
-                        base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
-                            hit.triangle_barycentric_coord, vertices, indices), mat.maps.base, tiles);
-                    }
-                    float metal = saturate(mat.pbrParams.x);
-                    if (!units && mat.coatTransParams.z > 0.05f && mat.metallicRoughnessTexIndex >= 0) {
-                        metal *= sampleSurfaceMap(metallicRoughnessArray, texSampler, ptInterpolateHitUV(mat.maps.combined, coordinates, sm,
-                            hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices), mat.maps.combined, tiles).b;
-                    }
-                    float clear = saturate(mat.coatTransParams.z) * (1.0f - saturate(metal));
-                    if ((mat.materialFlags & kPTBlend) != 0u) through *= 1.0f - saturate(base.a);
-                    else if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u && base.a < mat.emissiveAndCutoff.w) {}
-                    else if (!units && clear > 0.05f) {
-                        through *= sqrt(max(saturate(mix(float3(1.0f), base.rgb * 1.25f, 0.92f) * (0.28f + 0.72f * clear)), float3(0.005f)));
-                    } else through = float3(0.0f);
-                    if (all(through < 0.01f)) { through = float3(0.0f); break; }
-                    r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
-                }
+                through = ptLightLeft(r, inter, units, params, tlas, vertices, indices, submeshes, instances, materials, coordinates, tiles,
+                                      baseColorArray, metallicRoughnessArray, texSampler);
             }
             if (any(through > 0.0f)) through *= smokeThrough(set, density, position, L, reach, random);
         }
@@ -4478,6 +4542,10 @@ kernel void pathtrace_rows_kernel(
                     if (params.fogColorAndDensity.w > 1e-6f) {
                         float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
                         sky = mix(sky, params.fogColorAndDensity.rgb, skyFog);
+                        const float3 beams = throughput * ptSunbeams(rayOrigin, rayDir, 60.0f, skyFog, units, nearRay, rng, params, tlas, vertices, indices, submeshes,
+                                        instances, materials, lights, lightExtra, coordinates, tiles, baseColorArray, metallicRoughnessArray, texSampler);
+                        radiance += beams;
+                        layers.volume += beams;
                     }
                     radiance += throughput * sky;
                     layers.emission += throughput * sky;
@@ -4737,7 +4805,12 @@ kernel void pathtrace_rows_kernel(
             float hitFog = ptComputeHeightFogFactor(rayOrigin, rayDir, hit.distance, params.fogColorAndDensity, params.fogHeightParams);
             if (hitFog > 1e-5f) {
                 radiance += ptIndirect(throughput * params.fogColorAndDensity.rgb * hitFog, limit, survival);
-                if (bounce == 0u) layers.volume += throughput * params.fogColorAndDensity.rgb * hitFog;
+                if (bounce == 0u) {
+                    const float3 beams = throughput * ptSunbeams(rayOrigin, rayDir, hit.distance, hitFog, units, nearRay, rng, params, tlas, vertices, indices, submeshes,
+                                instances, materials, lights, lightExtra, coordinates, tiles, baseColorArray, metallicRoughnessArray, texSampler);
+                    radiance += beams;
+                    layers.volume += throughput * params.fogColorAndDensity.rgb * hitFog + beams;
+                }
                 throughput *= (1.0f - hitFog);
             }
         }
