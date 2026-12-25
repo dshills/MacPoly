@@ -26,6 +26,8 @@ struct StudioGuideBar: View {
             now.toolTakesValue = editor.meshToolField != nil
             now.toolHasChoices = !tool.parameters.isEmpty
         }
+        now.drawsLocks = editor.hairDraw.owns(editor)
+        now.shapesLocks = editor.hairShape.owns(editor) ? editor.hairShape.chosen != nil : nil
         now.sculptOutline = editor.sculptTool.owns(editor) ? editor.sculptTool.gesture?.result : nil
         now.knifePoints = editor.knife.owns(editor) ? editor.knife.pointCount : nil
         now.canAttach = editor.boneAttach.couldAttach(editor)
@@ -33,7 +35,10 @@ struct StudioGuideBar: View {
         if editor.boneAttach.hasMoments(editor) {
             now.isHeld = editor.boneAttach.shownObject(editor).map { editor.boneAttach.holder(of: $0.object.id, editor) != nil }
         }
-        if editor.boneAttach.owns(editor) { now.boneFor = editor.boneAttach.names(editor) }
+        if editor.boneAttach.owns(editor) {
+            let names = editor.boneAttach.names(editor)
+            if editor.boneAttach.choosesTarget { now.followerNames = names } else { now.boneFor = names }
+        }
         if editor.rig.owns(editor) {
             now.rig = switch editor.rig.stage {
             case .pose: .pose(bones: editor.rig.bones.count)

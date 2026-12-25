@@ -887,7 +887,7 @@ class Tools:
         return self._run('rig_pose_edit', {"action": action, "skeleton": skeleton, "amount": amount, "axis": axis, "bones": bones, "clip": clip, "degrees": degrees, "factor": factor, "followChain": follow_chain, "frame": frame, "fromRest": from_rest, "offset": offset, "pose": pose})
 
     def rig_bone_relation(self, *, action: Literal["set", "remove", "list"], skeleton: str, aim_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, bone: str | None = None, chain_length: int | None = None, constraint: str | None = None, curve: str | None = None, enabled: bool | None = None, from_rest: bool | None = None, influence: float | None = None, keep_volume: bool | None = None, kind: Literal["dampedTrack", "limitRotation", "copyRotation", "stretchTo", "splineIK"] | None = None, max_degrees: Vector | None = None, min_degrees: Vector | None = None, name: str | None = None, stretch: bool | None = None, target_bone: str | None = None, target_object: str | None = None, target_position: Vector | None = None, twist_degrees: float | None = None) -> Any:
-        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
 
         action: Operation
         skeleton: Armature name or UUID.
@@ -953,7 +953,7 @@ class Tools:
         """
         return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
-    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, hands: Mapping[str, Any] | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
@@ -973,7 +973,7 @@ class Tools:
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "hands": hands, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
     def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
@@ -1010,7 +1010,7 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, picture: Mapping[str, Any] | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
         """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 
         character: Name or UUID of the character, its armature or its hair.
@@ -1018,26 +1018,30 @@ class Tools:
         curl: 0 straight to 1 curly.
         density: 0.3 to 4, where 1 is usual. More locks need more triangles.
         finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
+        layers: Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
         length: 0.3 to 3, where 1 is usual for the style.
         mess: 0 tidy to 1 wild.
         part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+        ribbon_color: For drawn styles: the color of the ribbons, such as #8c0f1e.
         seed: Another number lays the locks a little differently.
-        style: The cut. Default short. Another style brings its own curl, mess and part.
+        stiffness: For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+        style: The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.
+        swing: For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
         volume: 0.3 to 2.5, where 1 is usual for the style.
         """
-        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "layers": layers, "length": length, "mess": mess, "part": part, "picture": picture, "ribbonColor": ribbon_color, "seed": seed, "stiffness": stiffness, "style": style, "swing": swing, "volume": volume})
 
-    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
+    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
         """Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 
         character: Name or UUID of the character, its armature or a piece of its clothing.
         color: Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
-        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
         looseness: 0 close to the body to 1 wide.
-        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat.
+        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat.
         pieces: Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
         replace: True takes off everything that is not named here. Default false.
-        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
         take_off: Pieces to take off.
         triangles: A limit for all clothes together. If it is too small, the reply names the smallest that works.
         trim: The color of collars, cuffs, soles and hat bands.
@@ -1116,6 +1120,22 @@ class Tools:
         smooth: Curve through the keys. Default true. False moves evenly from key to key.
         """
         return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
+
+    def motion_to_keys(self, *, action: Literal["list", "preview", "apply"], objects: Sequence[str], afterwards: Literal["switch_off", "remove"] | None = None, clip: str | None = None, end_frame: int | None = None, every_frame: bool | None = None, other_clips: bool | None = None, sources: Sequence[Literal["rules", "bones", "drivers", "blinking", "physics"]] | None = None, start_frame: int | None = None, tolerance_mm: float | None = None) -> Any:
+        """Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+
+        action: list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step.
+        objects: Objects to free. A character includes its bones.
+        afterwards: What happens to constraints, goals and physics. Drivers are always removed. Default switch_off.
+        clip: Animation name or ID. Default the active one. Without any animation, one is made.
+        end_frame: Last frame. Default the end of the animation.
+        every_frame: true sets a key on every frame and ignores toleranceMM.
+        other_clips: Also write keys into the other animations that would change. Default true.
+        sources: Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+        start_frame: First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+        tolerance_mm: How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+        """
+        return self._run('motion_to_keys', {"action": action, "objects": objects, "afterwards": afterwards, "clip": clip, "endFrame": end_frame, "everyFrame": every_frame, "otherClips": other_clips, "sources": sources, "startFrame": start_frame, "toleranceMM": tolerance_mm})
 
     def animation_curves(self, *, clip: str | None = None, keys: bool | None = None, object: str | None = None) -> Any:
         """List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
@@ -1414,7 +1434,7 @@ class Tools:
         """
         return self._run('light_edit', {"action": action, "light": light, "castsShadows": casts_shadows, "color": color, "exceptObjects": except_objects, "exposure": exposure, "group": group, "height": height, "innerCone": inner_cone, "intensity": intensity, "onlyObjects": only_objects, "outerCone": outer_cone, "outline": outline, "picturePath": picture_path, "profile": profile, "profilePath": profile_path, "size": size, "sunAngle": sun_angle, "temperature": temperature, "width": width})
 
-    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
+    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, stars: bool | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
         """Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
 
         action: set uses this sky. remove goes back to the preset sky. inspect only reports it.
@@ -1425,11 +1445,12 @@ class Tools:
         latitude: Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
         longitude: Place in degrees, positive to the east.
         north: Turns north clockwise from -Z, in degrees. East is +X at 0.
+        stars: Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
         sun_light: Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.
         time: Time on clocks there, as HH:MM from 00:00 to 23:59.
         utc_offset: Hours that clocks there are ahead of UTC, with daylight saving time.
         """
-        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
+        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "stars": stars, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
 
     def light_mix(self, *, action: Literal["inspect", "picture", "apply"], camera: str | None = None, frame: int | None = None, height: int | None = None, include_image: bool | None = None, mixes: Sequence[Mapping[str, Any]] | None = None, output_path: str | None = None, samples: int | None = None, width: int | None = None) -> Any:
         """Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
@@ -1649,7 +1670,7 @@ class Tools:
         """
         return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "group": group, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
-    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone"] | None = None) -> Any:
+    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone", "hand"] | None = None) -> Any:
         """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
 
         action: attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.
@@ -1658,9 +1679,38 @@ class Tools:
         clip: Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
         frame: pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
         object: Name or ID of the object to attach. Required except for list.
-        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.
+        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep.
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
+
+    def object_rule_set(self, *, object: str, bone: str | None = None, clip: str | None = None, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, gap: float | None = None, goes_on: bool | None = None, headroom: float | None = None, influence: float | None = None, largest: Vector | None = None, leans: bool | None = None, length: float | None = None, level: float | None = None, members: Sequence[Mapping[str, Any]] | None = None, result: Mapping[str, Any] | None = None, rule: Literal["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"] | None = None, slide: Literal["none", "x", "y", "z"] | None = None, smallest: Vector | None = None, source: Mapping[str, Any] | None = None, target: str | None = None, way: Literal["rod", "rope", "bumper", "rest", "neverThrough", "ride"] | None = None, width: float | None = None) -> Any:
+        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+
+        object: Name or ID of the object that the rule moves.
+        bone: keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+        clip: Animation name or ID for the pose to go by. Default the active one.
+        constraint_id: Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+        enabled: Whether the rule is on. Default true.
+        frame: The pose to go by for the distance, for followMix and for the result. Default 0.
+        gap: stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
+        goes_on: moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+        headroom: stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+        influence: Strength from 0 to 1. Default 1. It can have keys.
+        largest: limitScale: largest scale [x, y, z].
+        leans: stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
+        length: keepDistance: meters between the two origins. Default the distance at 'frame'.
+        level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
+        members: followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+        result: moveInStepWith: what the object does in answer.
+        rule: The kind of rule. Required for a new one.
+        slide: keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).
+        smallest: limitScale: smallest scale [x, y, z].
+        source: moveInStepWith: the movement of the target that drives it.
+        target: What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+        way: keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps.
+        width: stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
+        """
+        return self._run('object_rule_set', {"object": object, "bone": bone, "clip": clip, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "gap": gap, "goesOn": goes_on, "headroom": headroom, "influence": influence, "largest": largest, "leans": leans, "length": length, "level": level, "members": members, "result": result, "rule": rule, "slide": slide, "smallest": smallest, "source": source, "target": target, "way": way, "width": width})
 
     def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None, screen_pixels: int | None = None) -> Any:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
@@ -1956,6 +2006,103 @@ class Tools:
         symmetric: Keep left and right alike when they are (default true).
         """
         return self._run('mesh_budget', {"object": object, "triangles": triangles, "onlyTell": only_tell, "protect": protect, "protection": protection, "symmetric": symmetric})
+
+    def character_hands(self, *, character: str, amount: float | None = None, clip: str | None = None, curl: float | None = None, frame: int | None = None, grip: str | None = None, pose: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, side: Literal["left", "right", "both"] | None = None, spread: float | None = None, thumb: float | None = None, toward: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, wrist: bool | None = None) -> Any:
+        """Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+
+        character: Name or UUID of the character or its armature.
+        amount: How far to go toward it, 0 to 1. Default 0.5.
+        clip: Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+        curl: On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+        frame: With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+        grip: Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+        pose: The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.
+        side: Which hand. Default both. With grip, a hand that is not near the object only takes the pose.
+        spread: -1 presses the fingers together, 1 fans them out. Default 0.
+        thumb: -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+        toward: A second pose to blend with.
+        wrist: With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+        """
+        return self._run('character_hands', {"character": character, "amount": amount, "clip": clip, "curl": curl, "frame": frame, "grip": grip, "pose": pose, "side": side, "spread": spread, "thumb": thumb, "toward": toward, "wrist": wrist})
+
+    def character_ruffle(self, *, action: Literal["add", "change", "remove", "list"], character: str, bloomers: bool | None = None, color: str | None = None, depth: float | None = None, edge: Literal["plain", "folded", "lace"] | None = None, evenness: float | None = None, facing: float | None = None, flare: float | None = None, fullness: float | None = None, gathers: float | None = None, layers: int | None = None, length: float | None = None, lift: float | None = None, opening: float | None = None, over: float | None = None, place: Literal["waist", "neck", "sleeves", "wrists"] | None = None, points: float | None = None, print: Literal["none", "cardSuits", "trim", "dots", "stripes", "checks"] | None = None, rise: float | None = None, ruffle: str | None = None, seed: int | None = None, slit: float | None = None, spread: float | None = None, start: float | None = None, stiffness: float | None = None, stitches: bool | None = None, style: Literal["layeredSkirt", "cardSkirt", "overskirt", "heavyCloth", "collar", "sleeves", "cuffs"] | None = None, swing: float | None = None, swirl: float | None = None, symbol_rows: float | None = None, symbol_size: float | None = None, symbols: Sequence[str] | None = None, top: float | None = None, triangles: int | None = None, trim: str | None = None, waves: float | None = None) -> Any:
+        """Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+
+        action: add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.
+        character: Name or UUID of the character, its armature or something it wears.
+        bloomers: Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
+        color: The cloth, such as #f0e6d2.
+        depth: How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+        edge: plain, a folded hem, or lace with holes.
+        evenness: 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+        facing: Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+        flare: 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
+        fullness: How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+        gathers: Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
+        layers: Tiers above each other, 1 to 8.
+        length: How long it is, where 1 is usual for the place. 0.3 to 2.0.
+        lift: Lets the hems fly up, as in a turn. 0.0 to 1.0.
+        opening: How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
+        over: Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
+        place: For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.
+        points: How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+        print: A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.
+        rise: How much shorter it is in front than behind. 0.0 to 0.8.
+        ruffle: Name or UUID of the ruffle to change or remove.
+        seed: Another number gives other folds, 0 to 1000000.
+        slit: Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+        spread: How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+        start: How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
+        stiffness: For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
+        stitches: A line of stitches above the edge.
+        style: Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds.
+        swing: For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
+        swirl: How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+        symbol_rows: 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
+        symbol_size: How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
+        symbols: Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+        top: How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+        triangles: The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+        trim: Lace and stitches, such as #fff8e8.
+        waves: Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
+        """
+        return self._run('character_ruffle', {"action": action, "character": character, "bloomers": bloomers, "color": color, "depth": depth, "edge": edge, "evenness": evenness, "facing": facing, "flare": flare, "fullness": fullness, "gathers": gathers, "layers": layers, "length": length, "lift": lift, "opening": opening, "over": over, "place": place, "points": points, "print": print, "rise": rise, "ruffle": ruffle, "seed": seed, "slit": slit, "spread": spread, "start": start, "stiffness": stiffness, "stitches": stitches, "style": style, "swing": swing, "swirl": swirl, "symbolRows": symbol_rows, "symbolSize": symbol_size, "symbols": symbols, "top": top, "triangles": triangles, "trim": trim, "waves": waves})
+
+    def character_strap(self, *, character: str, bow: bool | None = None, closed: bool | None = None, detail: float | None = None, dip: float | None = None, edge: float | None = None, eyelets: int | None = None, fittings: Sequence[Mapping[str, Any]] | None = None, form: Literal["strap", "lacing", "corset", "sole"] | None = None, height: float | None = None, holes: int | None = None, lean: float | None = None, leather: str | None = None, metal: str | None = None, name: str | None = None, overlap: float | None = None, panels: int | None = None, part: Literal["neck", "chest", "waist", "hips", "left_upper_arm", "right_upper_arm", "left_forearm", "right_forearm", "left_shoulder", "right_shoulder", "left_foot", "right_foot", "left_thigh", "right_thigh", "left_shin", "right_shin"] | None = None, points: Sequence[Sequence[float]] | None = None, remove: bool | None = None, set: Literal["corset", "shoulders", "belt", "thigh", "cuffs", "boots"] | None = None, span: float | None = None, stitched: bool | None = None, strap: str | None = None, sweep: float | None = None, thickness: float | None = None, thread: str | None = None, tilt: float | None = None, turn: float | None = None, width: float | None = None) -> Any:
+        """Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+
+        character: Name or UUID of the character, its armature or something it wears. Dress it first.
+        bow: For a lacing: ends in a bow.
+        closed: For points: true goes back to the first point.
+        detail: 0.5 is light for games, 1 is usual, 2 is for close-ups.
+        dip: For a corset: how far its lower edge comes to a point in front, in meters.
+        edge: 0 square to 1 round.
+        eyelets: For a lacing: 2 to 40 pairs.
+        fittings: Everything on the strap. This list takes the place of the old one.
+        form: Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot.
+        height: How far up the part: 0 at its lower end to 1 at its upper end.
+        holes: 0 to 24.
+        lean: Degrees that it leans to the front, -60 to 60.
+        leather: Such as #6b4a2f.
+        metal: The color of buckles and hooks.
+        name: Name of a new strap.
+        overlap: How far the end goes on beyond the buckle, in meters.
+        panels: For a corset: 4 to 32.
+        part: The part of the body it goes around, or up along with span.
+        points: Instead of a part: places on the surface that it runs along, in the space of the character.
+        remove: True takes off the named strap, or all of them when none is named.
+        set: A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.
+        span: 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+        stitched: A line of stitches along both edges.
+        strap: Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+        sweep: Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+        thickness: Meters. For a lacing, of the cord.
+        thread: The color of stitches and cords.
+        tilt: Degrees that it leans to the side, -60 to 60.
+        turn: Where it closes: degrees from the front of the body toward its left. 0 is the front.
+        width: Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+        """
+        return self._run('character_strap', {"character": character, "bow": bow, "closed": closed, "detail": detail, "dip": dip, "edge": edge, "eyelets": eyelets, "fittings": fittings, "form": form, "height": height, "holes": holes, "lean": lean, "leather": leather, "metal": metal, "name": name, "overlap": overlap, "panels": panels, "part": part, "points": points, "remove": remove, "set": set, "span": span, "stitched": stitched, "strap": strap, "sweep": sweep, "thickness": thickness, "thread": thread, "tilt": tilt, "turn": turn, "width": width})
 
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
@@ -2344,7 +2491,7 @@ class Tools:
         """
         return self._run('material_assign', {"object": object, "material": material, "slot": slot})
 
-    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None) -> Any:
+    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None, soft_aurora: bool | None = None) -> Any:
         """Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
 
         ambient_intensity: Ambient/IBL intensity (>= 0).
@@ -2354,8 +2501,9 @@ class Tools:
         hdri_rotation_degrees: HDRI dome azimuth rotation in degrees.
         hdri_visible_in_background: Display HDRI dome in the background.
         preset: Environment lighting preset.
+        soft_aurora: Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
         """
-        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset})
+        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset, "softAurora": soft_aurora})
 
     def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
         """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
@@ -2397,7 +2545,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
@@ -2407,20 +2555,22 @@ class Tools:
         clip: Clip name or UUID.
         denoise: Path tracer: remove noise (default true).
         engine: Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).
+        estimate_only: Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
         focus_distance: Focus distance in meters. Defaults to the camera's, then the project's.
         frame: Animation frame to render (default 0).
-        height: Render height in pixels (16-4096, default 512).
+        height: Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         include_base64_image: Return the picture itself (default true).
         output_path: Optional file path to save the rendered PNG.
         quality: Path tracer quality for this picture. spp, bounces and denoise still win.
         samples: Raster samples: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
+        size: Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background (default false).
         view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
-        width: Render width in pixels (16-4096, default 512).
+        width: Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
@@ -2676,7 +2826,7 @@ class Tools:
         """
         return self._run('rig_pose_joint', {"joint": joint, "skeleton": skeleton, "resetToRest": reset_to_rest, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
-    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, weight: float | None = None) -> Any:
+    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, tilts_with_target: bool | None = None, weight: float | None = None) -> Any:
         """Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object.
 
         end_effector_joint: End-effector joint name or UUID.
@@ -2687,9 +2837,10 @@ class Tools:
         pole_position: Optional pole vector target position [x,y,z] controlling elbow/knee bend plane.
         target_object: Optional scene object name or UUID to follow as IK target.
         target_position: World-space IK target position [x,y,z].
+        tilts_with_target: With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
         weight: IK blend weight in [0, 1] (default 1.0).
         """
-        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "weight": weight})
+        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "tiltsWithTarget": tilts_with_target, "weight": weight})
 
     def shape_key_add(self, *, name: str, object: str, inflate_amount: float | None = None, offset_delta: Vector | None = None, scale_delta: Any | None = None, taper_amount: float | None = None, vertex_deltas: Any | None = None, weight: float | None = None) -> Any:
         """Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
@@ -5483,7 +5634,7 @@ class Tools:
         return self._run('mesh_proportional_transform', {"object": object, "center": center, "falloff": falloff, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vertexIDs": vertex_i_ds})
 
     def constraint_add(self, *, kind: Literal["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"], object: str, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, influence: float | None = None, inverse: Literal["set", "keep", "clear"] | None = None, max: Vector | None = None, min: Vector | None = None, offset: Vector | None = None, phase_degrees: float | None = None, radius: float | None = None, speed_degrees_per_second: float | None = None, target_bone: str | None = None, target_object: str | None = None, track_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, up_axis: Literal["x", "y", "z"] | None = None, use_x: bool | None = None, use_y: bool | None = None, use_z: bool | None = None) -> Any:
-        """Add an object constraint, or edit an existing Child Of by constraintID.
+        """Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
 
         kind: Constraint kind.
         object: Constrained object name or UUID.
@@ -5498,7 +5649,7 @@ class Tools:
         phase_degrees: Initial orbit angle phase in degrees (default 0.0).
         radius: Orbit radius in meters for orbitAround (default 3.0).
         speed_degrees_per_second: Angular velocity in deg/s for orbitAround (default 45.0).
-        target_bone: Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+        target_bone: Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
         target_object: Target name or UUID, required for a new Child Of.
         track_axis: Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.
         up_axis: Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).
@@ -5509,7 +5660,7 @@ class Tools:
         return self._run('constraint_add', {"kind": kind, "object": object, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "influence": influence, "inverse": inverse, "max": max, "min": min, "offset": offset, "phaseDegrees": phase_degrees, "radius": radius, "speedDegreesPerSecond": speed_degrees_per_second, "targetBone": target_bone, "targetObject": target_object, "trackAxis": track_axis, "upAxis": up_axis, "useX": use_x, "useY": use_y, "useZ": use_z})
 
     def constraint_list(self, *, object: str) -> Any:
-        """List all active Object Constraints on an object.
+        """List the constraints and rules of an object, with their settings.
 
         object: Object name or UUID.
         """

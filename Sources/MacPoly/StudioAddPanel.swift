@@ -146,7 +146,7 @@ struct AddPanel: View {
     } + [
         Entry(id: "detailed.anime", title: "Anime", symbol: "figure.walk", keywords: "anime manga cartoon drawn detailed character person hero woman girl game rig walk run face eyes",
               help: "A grown-up figure with a drawn face. Shape the face in the inspector.",
-              picture: { try CharacterBody(.hero, detail: .medium, face: .init(.anime)).make(name: "Anime").mesh }) { $0.addCharacter(CharacterBody(.hero, detail: .high, face: .init(.anime)), title: "Anime Hero") }
+              picture: { try CharacterBody(.hero, detail: .medium, face: .init(.anime)).make(name: "Anime").mesh }) { $0.addAnimeFigure() }
     ]
 
     private static let models: [Entry] = [

@@ -18,12 +18,12 @@ enum MissingTargets {
     }
 
     static func constraint(_ constraint: ObjectConstraint, on object: SceneObject, problem: String) -> DiagnosticItem {
-        note("‘\(constraint.name)’ on ‘\(object.name)’ has no effect, because \(problem).", on: object.id,
-             advice: "Choose another object for ‘\(constraint.name)’, or remove it.")
+        note("‘\(constraint.shownName)’ on ‘\(object.name)’ has no effect, because \(problem).", on: object.id,
+             advice: "Choose another object for ‘\(constraint.shownName)’, or remove it.")
     }
 
     static func choice(_ constraint: ObjectConstraint, on object: SceneObject) -> DiagnosticItem {
-        DiagnosticItem(code: choiceCode, severity: .info, message: "Choose the object to follow for ‘\(constraint.name)’ on ‘\(object.name)’.",
+        DiagnosticItem(code: choiceCode, severity: .info, message: "Choose the object to follow for ‘\(constraint.shownName)’ on ‘\(object.name)’.",
                        targetEntity: object.id.uuidString)
     }
 }
@@ -34,6 +34,7 @@ public extension ObjectConstraint {
         guard targetBone == nil else { return false }
         switch kind {
         case .trackTo(nil, _, _), .copyLocation(nil, _, _, _, _), .copyRotation(nil, _, _, _), .copyScale(nil, _, _, _): return true
+        case .rule(let rule): return rule.waits
         default: return false
         }
     }
@@ -45,6 +46,10 @@ extension ObjectConstraint {
         func check(_ id: ObjectID?) -> String? {
             guard let id else { return nil }
             return snapshot.objects[id] == nil ? "the object it follows was deleted" : nil
+        }
+        if case .rule(.mix(let members)) = kind {
+            // Parts that are gone are left out. See `withoutMissingMembers`.
+            return !members.isEmpty && withoutMissingMembers(in: snapshot, hasBone: hasBone) == nil ? "everything it follows was deleted" : nil
         }
         if let bone {
             guard snapshot.skeletons[bone.skeletonID] != nil, check(bone.characterID) == nil else { return "the object it follows was deleted" }
@@ -58,8 +63,19 @@ extension ObjectConstraint {
         case .orbitAround(let id, _, _, _, _):
             // Without an object it circles the middle of the world.
             return check(id)
+        case .rule(let rule):
+            return check(rule.target)
         case .followPath, .limitLocation, .limitRotation, .attachToBone:
             return nil
+        }
+    }
+}
+
+extension ObjectConstraint {
+    func withoutMissingMembers(in snapshot: DocumentSnapshot, hasBone: (BoneLink) -> Bool) -> ObjectConstraint? {
+        keepingMembers { member in
+            if let bone = member.bone { return snapshot.skeletons[bone.skeletonID] != nil && hasBone(bone) && bone.characterID.map { snapshot.objects[$0] != nil } ?? true }
+            return member.objectID.map { snapshot.objects[$0] != nil } ?? false
         }
     }
 }
@@ -135,7 +151,7 @@ extension SkeletonResource {
         notes += ikConstraints.filter { goal in
             goal.weight != 0 && !isMissing(goal) && goal.poleObjectID.map { objects[$0] == nil } == true
         }.map { note($0.name, "bends toward its fixed point, because the object for the elbow or knee was deleted.") }
-        notes += relations.filter { isMissing($0) }.map { note($0.name, "has no effect, because the object it follows was deleted.") }
+        notes += relations.filter { isMissing($0) }.map { note($0.shownName, "has no effect, because the object it follows was deleted.") }
         guard !notes.isEmpty else { return (self, []) }
         var rig = self
         rig.ikConstraints.removeAll { isMissing($0) }

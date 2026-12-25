@@ -22,6 +22,7 @@ struct BoneNames {
             }
             let twice = Dictionary(grouping: skeleton.joints) { Self.clean($0.name) }.filter { $0.value.count > 1 && !$0.key.isEmpty }.keys.sorted()
             if !twice.isEmpty { notes.append("“\(skeleton.name)” has more than one bone called \(twice.prefix(5).map { "“\($0)”" }.joined(separator: ", ")). Give each its own name, or animations cannot tell them apart.") }
+            if !skeleton.hiddenBones.isEmpty { notes.append("“\(skeleton.name)” has hidden bone groups. All bones are exported, the hidden ones too.") }
             taken.formUnion(own)
         }
         taken.remove("")

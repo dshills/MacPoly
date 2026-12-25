@@ -213,15 +213,15 @@ public enum ScriptingAPI {
         .init("shatter.set", .edit, "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.", "id:id! settings:settings!"),
         .init("shatter.restore", .edit, "Deletes the pieces and brings the original back as it was.", "id:id!", returns: "id:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
-        .init("object.attachToBone", .edit, "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.",
-              "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
+        .init("object.attachToBone", .edit, "Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand.",
+              "ids:ids! skeletonID:id! boneID:id! place:keep|bone|hand clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.pickUp", .edit, "Lets a bone take objects from a frame on.",
-              "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
+              "ids:ids! skeletonID:id! boneID:id! place:keep|bone|hand clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.letGo", .edit, "Lets go of objects from a frame on. They stay where they are at that frame.", "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.detachFromBone", .edit, "Takes objects off their bone for the whole animation, and leaves them where they are at the frame.",
               "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
-        .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
-              returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
+        .init("rig.get", .read, "Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
+              returns: "name:text! bones:records! groups:records! poses:records! ik:records! shapes:records!"),
         .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
         .init("rig.lockBone", .edit, "Protects the weights of a bone from changes, or frees them.", "skeletonID:id! boneID:id! locked:flag!"),
         .init("rig.getWeights", .read, "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.", "id:id!",
@@ -231,28 +231,54 @@ public enum ScriptingAPI {
         .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
               "skeletonID:id! boneID:id! parentBoneID:id"),
         .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
+        .init("rig.group", .edit, "Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.",
+              "skeletonID:id! operation:add|update|remove|ready|colors|showAll groupID:id name:text bones:ids groupColor:" + choice(BoneGroupColor.self) + "|none visible:flag", returns: "groups:records!"),
         .init("rig.removePose", .edit, "Deletes a saved pose.", "skeletonID:id! poseID:id!"),
         .init("rig.matchIK", .edit, "Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.", "skeletonID:id! ikID:id! value:number"),
         .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
         .init("rig.driveShape", .edit, "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.",
               "skeletonID:id! id:id! shapeKeyID:id! boneID:id rotation:quaternion falloffDegrees:number value:number enabled:flag"),
-        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.",
-              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " faceStyle:" + choice(FaceShape.Style.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color brows:color mouth:color expressions:flag blinks:flag "
+        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear.",
+              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " faceStyle:" + choice(FaceShape.Style.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color brows:color mouth:color nails:color hands:full|simple handSize:number fingerLength:number fingerThickness:number knuckles:number nailLength:number expressions:flag blinks:flag "
                   + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
               returns: "id:id! name:text! skeletonID:id! clips:records! expressions:texts! grip:record gunGrip:records"),
         .init("character.hair", .edit, "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. "
-                  + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.",
-              "id:id! skeletonID:id! style:" + choice(HairStyle.Cut.self) + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color",
-              returns: "id:id! triangles:integer!"),
+                  + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. "
+                  + "\(LayeredCut.allCases.map(\.toolName).joined(separator: ", ")) are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, "
+                  + HairLayerSetting.all.map(\.key).joined(separator: ", ") + "}. A new name makes a layer from guides, or from the layer named in like. "
+                  + "Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. "
+                  + "A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. "
+                  + "To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. "
+                  + "They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. "
+                  + HairLayerSetting.all.map { "\($0.key): \($0.words)" }.joined(separator: " "),
+              "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records picture:settings swing:number stiffness:number ribbonColor:color",
+              returns: "id:id! triangles:integer! layers:records swing:number stiffness:number"),
         .init("character.face", .edit, "Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. "
                   + "The settings are \(FaceShape.Setting.allCases.map(\.rawValue).joined(separator: ", ")). A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.",
               "id:id! preset:" + choice(FaceShape.Preset.self) + " settings:settings look:" + choice(FaceLook.self) + " amount:number reset:flag", returns: "id:id! look:text! settings:record!"),
         .init("character.blink", .edit, "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.",
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
+        .init("character.ruffle", .edit, "Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. "
+                  + "Settings: style (\(RuffleStyle.allCases.map(\.rawValue).joined(separator: ", ")), a finished look to begin with), layers (1 to 8), \(Ruffle.numbers.map { "\($0.key) (\($0.range.lowerBound.formatted()) to \($0.range.upperBound.formatted()))" }.joined(separator: ", ")), edge (\(Ruffle.Edge.allCases.map(\.rawValue).joined(separator: ", "))), "
+                  + "print (\(ClothPrint.allCases.map(\.rawValue).joined(separator: ", "))), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.",
+              "id:id! skeletonID:id! place:" + choice(Ruffle.Place.self) + " settings:settings", returns: "id:id! triangles:integer!"),
+        .init("character.hands", .edit, "Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. "
+                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers.",
+              "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id wrist:flag clipID:id frame:integer",
+              returns: "touching:records! clips:texts! notes:texts!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
                   + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.",
               "skeletonID:id! outfit:" + choice(Outfit.self) + " pieces:texts takeOff:texts looseness:number length:number sleeves:number color:color trim:color triangles:integer replace:flag",
               returns: "pieces:records! triangles:integer!"),
+        .init("character.strap", .edit, "Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. "
+                  + "strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. "
+                  + "strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. "
+                  + "form is \(Strap.Form.allCases.map(\.rawValue).joined(separator: " or ")). part is \(Strap.Part.allCases.map(\.rawValue).joined(separator: ", ")). height goes from 0 to 1 up the part. "
+                  + "span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. "
+                  + "A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. "
+                  + "fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind \(Strap.Fitting.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
+                  + "Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks.",
+              "skeletonID:id! id:id strapSet:" + choice(StrapSet.self) + " strap:settings remove:flag", returns: "straps:records! triangles:integer!"),
         .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.",
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record gunGrip:records"),
         .init("character.gun", .edit, "Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. "

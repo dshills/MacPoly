@@ -87,7 +87,7 @@ public struct LightTracer: Sendable {
            let decoded = try? HDRILoader.decodeRadianceHDR(data: image.encodedBytes) {
             dome = decoded
         } else {
-            dome = HDRILoader.generateProceduralHDRI(preset: environment.preset)
+            dome = HDRILoader.generateProceduralHDRI(preset: environment.preset, softAurora: environment.softAurora)
         }
         sky = Sky(width: dome.width, height: dome.height, values: dome.float32RGBA, strength: Float(environment.ambientIntensity),
                   turn: Float(environment.hdriRotationDegrees * .pi / 180))

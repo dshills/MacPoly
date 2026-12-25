@@ -31,7 +31,8 @@
           "chainLength": { "type": "integer", "minimum": 1, "maximum": 32 },
           "maxIterations": { "type": "integer", "minimum": 1, "maximum": 64 },
           "weight": { "$ref": "#/$defs/unit" },
-          "poleObjectID": { "$ref": "#/$defs/id" }
+          "poleObjectID": { "$ref": "#/$defs/id" },
+          "flatTurn": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" } }
         }
       }
     },
@@ -50,7 +51,10 @@
       "properties": {
         "mode": { "enum": ["edit", "pose", "weight"] },
         "bindRevision": { "type": "integer", "minimum": 0 },
-        "collections": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
+        "collections": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"], "properties": {
+          "color": { "enum": ["blue", "teal", "violet", "yellow", "red", "gray"] },
+          "hidden": { "const": true }
+        } } },
         "poses": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"], "properties": {
           "goals": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["jointID", "offset"], "properties": {
             "jointID": { "$ref": "#/$defs/id" }, "offset": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } } } } }

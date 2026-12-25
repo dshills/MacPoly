@@ -71,6 +71,53 @@ final class BlendCharacterTests: XCTestCase {
         XCTAssertNoThrow(try write(copy))
     }
 
+    /// MacPoly writes at most four bones for a point, so the test puts a point with six into the finished file.
+    func testReviewSaysHowManyPointsLoseBones() throws {
+        var (doc,rig,_) = try rigged()
+        for i in 0..<4 { rig.joints.append(.init(name:"Extra \(i)",parentJointID:rig.joints[0].id,restLocalTransform:.init(translation:[0,0.1*Double(i+1),0]),boneLength:0.1)) }
+        rig.recomputeInverseBindMatrices()
+        doc.skeletons[rig.id] = rig
+        let (_,bytes) = try write(doc)
+        func review(_ data: Data) throws -> [String] {
+            try BlendProject(source:URL(fileURLWithPath:"Cast.blend"),data:data).inventory.conversionLosses.filter { $0.contains("more than four bones") }
+        }
+        XCTAssertEqual(try review(bytes),[],"Four bones at most: nothing is lost, so nothing is said.")
+
+        let archive = try BlendArchive(bytes)
+        let last = try XCTUnwrap(archive.blocks.last { archive.layouts[$0.schema].name == "MDeformWeight" })
+        let points = try XCTUnwrap(archive.blocks.first { archive.layouts[$0.schema].name == "MDeformVert" })
+        let shares: [Float] = [0.05,0.3,0.1,0.25,0.2,0.1], address = 9_000_000
+        var entry = Data()
+        for (bone,share) in shares.enumerated() {
+            entry.append(try BlendSchema.current.record("MDeformWeight",["def_nr":.i(bone),"weight":.f(Double(share))]))
+        }
+        var crowded = bytes
+        let point = try archive.record(points)
+        let link = try point.field("dw")
+        crowded.replaceSubrange(link..<link+8,with:withUnsafeBytes(of:UInt64(address).littleEndian) { Data($0) })
+        crowded[try point.field("totweight")] = 6
+        crowded.insert(contentsOf:try BlendSchema.current.block("DATA","MDeformWeight",address,entry,count:6),at:last.start+last.length)
+
+        XCTAssertEqual(try review(crowded),["1 vertices of ‘Skin’ follow more than four bones. The four strongest are kept."])
+        let skin = try XCTUnwrap(read(crowded).objects.values.first { $0.name == "Skin" })
+        let kept = try XCTUnwrap(skin.kind.meshData?.skinBinding?.vertexWeights.values.first { $0.jointIndices == [1,3,4,2] })
+        XCTAssertEqual(kept.weights.sum(),1,accuracy:1e-6)
+        XCTAssertEqual(kept.weights.x,0.3/0.85,accuracy:1e-6)
+    }
+
+    /// Blender shows a bone when any of its collections shows. A group is hidden here only when Blender showed none of its bones.
+    func testHiddenGroupsReturn() throws {
+        var (doc,rig,_) = try rigged()
+        let ids = rig.joints.map(\.id)
+        rig.rigAuthoring?.collections = [.init(name:"Upper",joints:[ids[0]]),.init(name:"Both",joints:[ids[0],ids[1]],isHidden:true),
+                                         .init(name:"Tip",joints:[ids[2]],color:.teal,isHidden:true)]
+        doc.skeletons[rig.id] = rig
+        let groups = try XCTUnwrap(try read(write(doc).1).skeletons.values.first?.rigAuthoring?.collections)
+        XCTAssertEqual(groups.map(\.name),["Upper","Both","Tip"])
+        XCTAssertEqual(groups.map(\.isHidden),[false,false,true],"Both holds a bone that Blender shows.")
+        XCTAssertEqual(groups.map(\.joints.count),[1,2,1])
+    }
+
     func testVerificationCatchesEveryLostPart() throws {
         let (doc,_,id) = try rigged()
         let (plan,bytes) = try write(doc)

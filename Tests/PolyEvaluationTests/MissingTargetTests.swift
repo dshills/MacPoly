@@ -220,7 +220,7 @@ final class MissingTargetTests: XCTestCase {
                 let packet = look(lost, quality: quality)
                 XCTAssertEqual(packet.instances.map(\.objectID), [follower], kind.displayName)
                 XCTAssertEqual(packet.worldMatrices[follower], Transform(translation: [3, 0, 0]).matrix, kind.displayName)
-                expectReport(packet, constraint.name, on: follower.uuidString)
+                expectReport(packet, constraint.shownName, on: follower.uuidString)
             }
             // The same evaluator, so its memory of the last solution must not survive the undo.
             XCTAssertEqual(look(scene).worldMatrices, before.worldMatrices, kind.displayName)
@@ -243,7 +243,7 @@ final class MissingTargetTests: XCTestCase {
     func testALostCurveOrParentTouchesOnlyItsOwnObject() throws {
         var curve = doc
         curve.objects[follower]?.constraints = [.init(kind: .followCurve(targetObjectID: ObjectID(), speed: 1, phase: 0, alignToTangent: true))]
-        expectReport(look(curve), "Follow Curve", on: follower.uuidString)
+        expectReport(look(curve), "Follow a Curve", on: follower.uuidString)
         // An object that is there but is no curve is another matter. That stays an error.
         curve.objects[follower]?.constraints = [.init(kind: .followCurve(targetObjectID: box, speed: 1, phase: 0, alignToTangent: true))]
         XCTAssertTrue(look(curve).hasBlockingErrors)
@@ -480,8 +480,10 @@ final class MissingTargetTests: XCTestCase {
     func testBoneConstraintsWithoutTheirObjectAreSkipped() throws {
         var arm = SkeletonResource.makeTwoBoneRig()
         let gone = ObjectID(), bone = arm.joints[1].id
-        for kind in [BoneRelation.Kind.dampedTrack(target: .object(gone), axis: .posY), .stretchTo(target: .object(gone), keepVolume: true),
-                     .splineIK(curve: gone, chainLength: 2, stretch: false, twistDegrees: 0)] {
+        // The report uses the names on screen, not the stored ones.
+        for (kind, shown) in [(BoneRelation.Kind.dampedTrack(target: .object(gone), axis: .posY), "Aim At"),
+                              (.stretchTo(target: .object(gone), keepVolume: true), "Stretch To"),
+                              (.splineIK(curve: gone, chainLength: 2, stretch: false, twistDegrees: 0), "Follow a Curve")] {
             let relation = BoneRelation(jointID: bone, kind: kind)
             var rig = RigAuthoring(mode: .pose)
             rig.relations = [relation]
@@ -490,7 +492,7 @@ final class MissingTargetTests: XCTestCase {
             let packet = look(doc)
             XCTAssertEqual(packet.skeletons.first?.bones.count, 3, relation.name)
             XCTAssertEqual(packet.instances.count, 2)
-            expectReport(packet, relation.name, on: arm.id.uuidString)
+            expectReport(packet, shown, on: arm.id.uuidString)
         }
     }
 
@@ -517,7 +519,7 @@ final class MissingTargetTests: XCTestCase {
             XCTAssertEqual(waiting.instances.count, 1)
             XCTAssertEqual(waiting.worldMatrices, before.worldMatrices)
             XCTAssertEqual(waiting.diagnostics.filter(FollowTarget.isProblem).map(\.message), [], "The status bar says No problems")
-            XCTAssertEqual(waiting.diagnostics.map(\.message), ["Choose the object to follow for ‘Track To’ on ‘Follower’."], "Agents get the hint")
+            XCTAssertEqual(waiting.diagnostics.map(\.message), ["Choose the object to follow for ‘Aim At’ on ‘Follower’."], "Agents get the hint")
             XCTAssertEqual(waiting.diagnostics.map(\.severity), [.info])
         }
         // A target arrives and is chosen in the picker.

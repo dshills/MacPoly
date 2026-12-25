@@ -28,6 +28,7 @@ public enum SharedShaders {
     private struct State {
         var raster: [String: Slot<PipelineCatalog>] = [:]
         var tracer: [UInt64: Slot<TracerPipelines>] = [:]
+        var film: [UInt64: Slot<FilmPipelines>] = [:]
         var volumes: [UInt64: Slot<VolumePipelines>] = [:]
         var volumeTracer: [UInt64: Slot<TracingKernel>] = [:]
         /// Compiled on the side for a live view, one entry for each device and kind.
@@ -55,6 +56,17 @@ public enum SharedShaders {
             return slot
         }
         return try slot.value { try TracerPipelines(device: device, library: nil) }
+    }
+
+    /// The noise filter for final pictures.
+    static func film(device: any MTLDevice) throws -> FilmPipelines {
+        let slot = state.withLockUnchecked { state in
+            if let slot = state.film[device.registryID] { return slot }
+            let slot = Slot<FilmPipelines>()
+            state.film[device.registryID] = slot
+            return slot
+        }
+        return try slot.value { try FilmPipelines(device: device) }
     }
 
     /// Only pictures with smoke, fire or fog ask for these two.
@@ -115,7 +127,10 @@ public enum SharedShaders {
             guard let device = MTLCreateSystemDefaultDevice() else { return }
             _ = try? raster(device: device, bundle: bundle)
             guard MetalPathTracer.isSupported(device: device) else { return }
-            DispatchQueue.global(qos: .utility).async { _ = try? tracer(device: device) }
+            DispatchQueue.global(qos: .utility).async {
+                _ = try? tracer(device: device)
+                _ = try? film(device: device)
+            }
         }
     }
 }

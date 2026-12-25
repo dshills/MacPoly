@@ -23,6 +23,8 @@ public enum BoneAttachmentMotion {
         case keep
         /// Its origin goes to the bone's head and its Y axis points along the bone.
         case bone
+        /// Its handle goes into the closed hand, with the blade the way every weapon move holds it.
+        case hand
     }
 
     /// The bone with the character it belongs to filled in.
@@ -115,6 +117,18 @@ public enum BoneAttachmentMotion {
 
     private static func tolerance(_ world: simd_double4x4) -> Double { 1e-6 * max(1, simd_length(world.transformPoint(.zero))) }
 
+    /// Where the object goes, and what a person should know about it.
+    static func goal(_ place: Place, _ link: BoneLink, _ shown: Shown, _ id: ObjectID, _ world: simd_double4x4, _ notes: inout [String]) throws -> simd_double4x4 {
+        switch place {
+        case .keep: return world
+        case .bone: return try placeOnBone(link, shown, size: world)
+        case .hand:
+            let found = try placeInHand(link, shown, id, size: world)
+            if let note = found.note { notes.append(note) }
+            return found.goal
+        }
+    }
+
     /// Origin on the head, Y along the bone, in the size the object has now.
     static func placeOnBone(_ link: BoneLink, _ shown: Shown, size world: simd_double4x4) throws -> simd_double4x4 {
         let frame = try shown.bone(link), rig = try shown.skeleton(link.skeletonID)
@@ -174,11 +188,11 @@ public enum BoneAttachmentMotion {
         for index in change.placements.indices {
             let id = change.placements[index].objectID
             guard let object = scene.objects[id] else { continue }
-            let world = try shown.world(id), goal = place == .bone ? try placeOnBone(link, shown, size: world) : world
+            let world = try shown.world(id), goal = try self.goal(place, link, shown, id, world, &change.notes)
             goals[id] = goal
             change.placements[index].constraints.removeAll { $0.kind.attachment != nil }
             // An object that never moves by itself also stands at its new place without the bone. Rounding must not touch one that stays.
-            if object.isAttachedToBone || place == .bone, !hasOwnMotion(id, in: scene), !change.placements[index].constraints.contains(where: \.enabled),
+            if object.isAttachedToBone || place != .keep, !hasOwnMotion(id, in: scene), !change.placements[index].constraints.contains(where: \.enabled),
                let own = try? transform(shown.base(of: object).inverse * goal), own.exact { change.placements[index].transform = own.value }
         }
         change.keepOnlyKnownInfluence()
@@ -295,6 +309,13 @@ public enum BoneAttachmentMotion {
         var held = [ObjectID](), constraints = Set<UUID>(), watching = [ObjectID: Set<UUID>]()
         for id in scene.objectOrder where !gone.objects.contains(id) {
             for constraint in scene.objects[id]?.constraints ?? [] {
+                guard constraint.bone != nil || constraint.links.isEmpty else {
+                    // The deletion itself takes out the parts of a mix whose character goes.
+                    if constraint.links.contains(where: { (gone.rigs.contains($0.skeletonID) || gone.joints.contains($0.jointID)) && $0.characterID.map(gone.objects.contains) != true }) {
+                        watching[id, default: []].insert(constraint.id)
+                    }
+                    continue
+                }
                 guard let link = constraint.bone, gone.rigs.contains(link.skeletonID) || gone.joints.contains(link.jointID)
                         || link.characterID.map(gone.objects.contains) == true else { continue }
                 // The deletion itself takes this rule off and names the object.
@@ -320,7 +341,10 @@ public enum BoneAttachmentMotion {
         change.influence += added.influence
         for index in change.placements.indices {
             guard let lost = watching[change.placements[index].objectID] else { continue }
-            change.placements[index].constraints.removeAll { lost.contains($0.id) }
+            change.placements[index].constraints = change.placements[index].constraints.compactMap { constraint in
+                guard lost.contains(constraint.id) else { return constraint }
+                return constraint.mappingBones { gone.rigs.contains($0.skeletonID) || gone.joints.contains($0.jointID) ? nil : $0 }
+            }
         }
         if !watching.isEmpty { change.notes.append("\(watching.count == 1 ? "One object" : "\(watching.count) objects") followed a bone that is gone, and no longer does.") }
         if held.isEmpty { return .batch(commands: [.changeAttachments(change), command], label: command.undoLabel) }
@@ -343,7 +367,12 @@ public enum BoneAttachmentMotion {
             stage.objects[id]?.locked = false
             for index in stage.objects[id]?.constraints.indices ?? 0..<0 {
                 // A bone that is known without its character goes with it all the same.
-                guard let rule = stage.objects[id]?.constraints[index], rules.contains(rule.id), let old = rule.bone, old.characterID == nil else { continue }
+                guard let rule = stage.objects[id]?.constraints[index], rules.contains(rule.id) else { continue }
+                guard let old = rule.bone else {
+                    stage.objects[id]?.constraints[index] = rule.mappingBones { BoneLink(skeletonID: $0.skeletonID, jointID: $0.jointID, characterID: $0.characterID ?? scene.skeletons[$0.skeletonID]?.carrier?.objectID) } ?? rule
+                    continue
+                }
+                guard old.characterID == nil else { continue }
                 let bone = BoneLink(skeletonID: old.skeletonID, jointID: old.jointID, characterID: scene.skeletons[old.skeletonID]?.carrier?.objectID)
                 if var attachment = rule.kind.attachment {
                     attachment.bone = bone

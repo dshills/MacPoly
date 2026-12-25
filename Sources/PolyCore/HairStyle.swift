@@ -34,6 +34,14 @@ public struct HairStyle: Sendable, Hashable, Codable {
     /// How many locks: 1 is as drawn.
     public var density: Double
     public var seed: UInt64
+    /// Hair drawn in layers of locks and braids along guides. Without them the cut and its settings decide.
+    public var layers: [HairLayer]?
+    /// The drawn style that the layers started from.
+    public var drawn: LayeredCut?
+    /// How braids and long locks of drawn hair swing behind the head. Without it they swing as usual.
+    public var swing: HairSwing?
+    /// Linear color of the ribbons of drawn hair. Without one they are red, or keep the color their material was given.
+    public var ribbonColor: SIMD3<Double>?
 
     public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
@@ -65,6 +73,12 @@ public struct HairStyle: Sendable, Hashable, Codable {
         guard (0...1).contains(curl), (0...1).contains(mess) else { return "Curl and mess go from 0 to 1." }
         guard (0.3...4).contains(density) else { return "The density goes from 0.3 to 4, where 1 is usual." }
         guard color.isFinite, color.min() >= 0, color.max() <= 1 else { return "Color values go from 0 to 1." }
+        if let layers {
+            guard finish == .locks else { return "Drawn hair is made of locks. Choose another style for cards or strands." }
+            if let problem = swing?.problem { return problem }
+            if let ribbonColor, !ribbonColor.isFinite || ribbonColor.min() < 0 || ribbonColor.max() > 1 { return "Color values go from 0 to 1." }
+            return Self.problem(of: layers)
+        }
         return nil
     }
 }
@@ -125,7 +139,10 @@ public struct HairHead: Sendable {
         }
         brow = brows.isFinite ? min(max(brows + 0.012, -0.12), 0.22) : eyes.isFinite ? min(max(eyes + 0.015, -0.12), 0.12) : -0.085
         guard !counts.isEmpty else { throw PolyCoreError.invalidOperation("The head has no faces of its own.") }
-        let shell = try MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh, skull = try shell.makeSurfaceIndex().get()
+        // Where faces of the head touch in one point only, each gets points of its own. The surface is only measured.
+        let shell = try (try? MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh)
+            ?? MeshHandle.buildFromRaw(positions: corners.map { own[Int($0)] }, faceCornerCounts: counts, faceVertexIndices: Array(0..<UInt32(corners.count))).get().mesh
+        let skull = try shell.makeSurfaceIndex().get()
         let marked = Set(zip(shell.faces, painted).filter(\.1).map(\.0.id))
         body = try mesh.makeSurfaceIndex().get()
         var table = [Double](repeating: 0, count: Self.turns * Self.tilts)

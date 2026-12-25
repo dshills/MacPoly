@@ -170,12 +170,13 @@ extension DocumentSnapshot {
             sum &+= hash.value
         }
         var sky = BakeRecord.Stir()
-        sky.add(environment.hdriImageID.flatMap { images[$0]?.sha256 } ?? environment.preset.rawValue)
+        sky.add(environment.hdriImageID.flatMap { images[$0]?.sha256 } ?? (environment.showsSoftAurora ? "soft-aurora" : environment.preset.rawValue))
         sky.add(environment.ambientIntensity, step: 1e6)
         if environment.ambientIntensity > 0 { sky.add(environment.hdriRotationDegrees, step: 1e4) }
         if let sun = environment.sunSky {
             sky.add("sun and sky")
             for value in [sun.sunAngles.elevation, sun.sunAngles.azimuth, sun.northDegrees, sun.haze] { sky.add(value, step: 1e4) }
+            if sun.starryNight { sky.add("starry night") }
         }
         return String(sum &+ sky.value, radix: 16)
     }

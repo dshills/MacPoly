@@ -167,6 +167,8 @@ private struct RareParts: Sendable, Hashable {
     var garment: Apart<Garment> = .none
     var source: Apart<ImportSource> = .none
     var figure: Apart<FigureShape> = .none
+    var strap: Apart<Strap> = .none
+    var ruffle: Apart<Ruffle> = .none
 }
 
 public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
@@ -238,6 +240,16 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         get { rare.figure.value }
         set { rare.figure = Apart(newValue) }
     }
+    /// The settings that made this strap or lacing, so that it can be laid again. Nil on everything else.
+    public var strap: Strap? {
+        get { rare.strap.value }
+        set { rare.strap = Apart(newValue) }
+    }
+    /// The settings that gathered this cloth, so that it can be made again. Nil on everything else.
+    public var ruffle: Ruffle? {
+        get { rare.ruffle.value }
+        set { rare.ruffle = Apart(newValue) }
+    }
 
     public init(
         id: ObjectID = ObjectID(),
@@ -259,8 +271,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceField: ForceField? = nil,
         hair: HairStyle? = nil,
         garment: Garment? = nil,
+        strap: Strap? = nil,
         importSource: ImportSource? = nil,
-        figure: FigureShape? = nil
+        figure: FigureShape? = nil,
+        ruffle: Ruffle? = nil
     ) {
         self.id = id
         self.name = name
@@ -280,13 +294,13 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.particlesApart = Apart(particles)
         self.rareApart = .none
         rare = RareParts(force: Apart(forceField), hair: Apart(hair), garment: Apart(garment), source: Apart(importSource),
-                         figure: Apart(figure))
+                         figure: Apart(figure), strap: Apart(strap), ruffle: Apart(ruffle))
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment, importSource, figure
+        case particles, forceField, hair, garment, strap, importSource, figure, ruffle
     }
 
     public init(from decoder: any Decoder) throws {
@@ -312,7 +326,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
                          hair: Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair)),
                          garment: Apart(try c.decodeIfPresent(Garment.self, forKey: .garment)),
                          source: Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource)),
-                         figure: Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure)))
+                         figure: Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure)),
+                         strap: Apart(try c.decodeIfPresent(Strap.self, forKey: .strap)),
+                         ruffle: Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle)))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -336,8 +352,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(forceField, forKey: .forceField)
         try c.encodeIfPresent(hair, forKey: .hair)
         try c.encodeIfPresent(garment, forKey: .garment)
+        try c.encodeIfPresent(strap, forKey: .strap)
         try c.encodeIfPresent(importSource, forKey: .importSource)
         try c.encodeIfPresent(figure, forKey: .figure)
+        try c.encodeIfPresent(ruffle, forKey: .ruffle)
     }
 }
 
@@ -1141,6 +1159,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedString(bone.jointID.uuidString)
                         feedOptionalID(bone.characterID)
                     }
+                    if let rule = c.kind.rule {
+                        let encoder = JSONEncoder()
+                        encoder.outputFormatting = [.sortedKeys]
+                        if let data = try? encoder.encode(rule) { hasher.update(data: data) }
+                    }
                     if case .followCurve(let id, let speed, let phase, let align) = c.kind {
                         feedString(id.uuidString)
                         feedDouble(speed)
@@ -1189,11 +1212,19 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("figure")
                 if let data = try? LibraryCoding.data(figure) { feedJSON(data) }
             }
+            if let ruffle = o.ruffle {
+                feedTag("ruffle")
+                if let data = try? LibraryCoding.data(ruffle) { feedJSON(data) }
+            }
             if let garment = o.garment {
                 feedTag("garment")
                 if let data = try? LibraryCoding.data(garment) { feedJSON(data) }
             }
 
+            if let strap = o.strap {
+                feedTag("strap")
+                if let data = try? LibraryCoding.data(strap) { feedJSON(data) }
+            }
             if let source = o.importSource {
                 feedTag("importSource")
                 if let data = try? LibraryCoding.data(source) { feedJSON(data) }
@@ -1552,6 +1583,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if pp.bloomSpread > 0 { feedTag("bloomSpread"); feedDouble(pp.bloomSpread) }
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
+        if environment.softAurora { feedTag("soft-aurora.v1") }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")
@@ -1604,7 +1636,7 @@ public extension DocumentSnapshot {
             for constraint in object.constraints {
                 guard case .followCurve(let target, let speed, let phase, _) = constraint.kind else { continue }
                 guard object.id != target, curveSource(for: target) != nil, speed.isFinite, phase.isFinite else {
-                    throw PolyCoreError.invalidOperation("Check the Follow Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
+                    throw PolyCoreError.invalidOperation("Check the Follow a Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
                 }
             }
         }

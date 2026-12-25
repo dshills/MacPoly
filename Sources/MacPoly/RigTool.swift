@@ -313,7 +313,7 @@ final class RigTool {
 
     func selectAll(editor: DocumentEditorState) {
         guard let rig = rig(editor) else { return }
-        select(Set(rig.joints.map(\.id)), rig: rig)
+        select(Set(rig.joints.map(\.id)).subtracting(rig.hiddenBones), rig: rig)
         redraw(editor)
     }
 
@@ -325,7 +325,8 @@ final class RigTool {
 
     private func picker(_ lens: QuadDrawTool.Lens?, _ editor: DocumentEditorState) -> BonePicker? {
         guard let lens, let found = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID }) else { return nil }
-        return BonePicker(bones: found.bones, viewProjection: lens.viewProjection, viewport: lens.size)
+        let hidden = rig(editor)?.hiddenBones ?? []
+        return BonePicker(bones: found.bones.filter { !hidden.contains($0.jointID) }, viewProjection: lens.viewProjection, viewport: lens.size)
     }
 
     /// True when a bone was under the pointer.
@@ -423,21 +424,29 @@ final class RigTool {
         return finishPreview(editor)
     }
 
-    func cancelDrag() { pose = nil; startWorlds = nil }
+    func cancelDrag() { pose = nil; startWorlds = nil; shown = nil }
+
+    /// The pose on the canvas while bones move. Hair settles in it once the bones are let go.
+    @ObservationIgnored private var shown: DocumentCommand?
 
     private func show(_ change: PoseChange, start: [JointID: Transform], label: String, _ editor: DocumentEditorState) throws {
         guard let skeletonID else { return }
-        if case .failure(let error) = try editor.history.updatePreview(command: command(change, start: start, label: label, id: skeletonID, editor)) { throw error }
+        let next = try command(change, start: start, label: label, id: skeletonID, editor)
+        if case .failure(let error) = editor.history.updatePreview(command: next) { throw error }
+        shown = next
     }
 
     /// Coming back to where the drag began must leave nothing behind, not the step before.
     private func backToStart(_ label: String, _ editor: DocumentEditorState) {
+        shown = nil
         editor.history.cancelPreview()
         _ = editor.history.beginPreview(label: label)
     }
 
     private func finishPreview(_ editor: DocumentEditorState) -> Bool {
         let before = editor.history.currentSelection
+        if let shown { _ = editor.history.updatePreview(command: HairMotion.settling(shown, in: editor.committedSnapshot)) }
+        shown = nil
         let result = editor.history.commitPreview(policy: .warn)
         switch result {
         case .committed, .requiresConfirmation:
@@ -644,6 +653,7 @@ final class RigTool {
     }
 
     func cancelLive(editor: DocumentEditorState) {
+        shown = nil
         live = nil
         liveStart = nil
         startWorlds = nil
@@ -757,7 +767,8 @@ final class RigTool {
             Self.addBone(bone, fill: stage == .weights ? 0.25 : 0.5, to: &overlay)
         }
         if !editor.overlayOptions.showIcons, !editor.overlayOptions.showOutlines {
-            overlay.lines.append(.init(found.bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: SIMD4(0.22, 0.74, 0.97, 1)))
+            let hidden = rig(editor)?.hiddenBones ?? []
+            overlay.lines.append(.init(found.bones.filter { !hidden.contains($0.jointID) }.flatMap { [$0.headWorld, $0.tailWorld] }, color: SIMD4(0.22, 0.74, 0.97, 1)))
         }
         weights.addGuide(to: &overlay)
         return overlay

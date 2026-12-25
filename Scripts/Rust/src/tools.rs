@@ -2222,6 +2222,7 @@ pub struct CharacterAddTool<'a> {
     pub face_style: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
+    pub hands: Option<&'a Json>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
     pub head: Option<f64>,
     /// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -2251,6 +2252,7 @@ impl Fields for CharacterAddTool<'_> {
         out.optional("expressions", &self.expressions);
         out.optional("faceStyle", &self.face_style);
         out.optional("fps", &self.fps);
+        out.optional("hands", &self.hands);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
         out.optional("legs", &self.legs);
@@ -2354,16 +2356,25 @@ pub struct CharacterHairTool<'a> {
     pub density: Option<f64>,
     /// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
     pub finish: Option<&'a str>,
+    /// Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
+    pub layers: Option<&'a Json>,
     /// 0.3 to 3, where 1 is usual for the style.
     pub length: Option<f64>,
     /// 0 tidy to 1 wild.
     pub mess: Option<f64>,
     /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
     pub part: Option<f64>,
+    pub picture: Option<&'a Json>,
+    /// For drawn styles: the color of the ribbons, such as #8c0f1e.
+    pub ribbon_color: Option<&'a str>,
     /// Another number lays the locks a little differently.
     pub seed: Option<i64>,
-    /// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+    /// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+    pub stiffness: Option<f64>,
+    /// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail.
     pub style: Option<&'a str>,
+    /// For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
+    pub swing: Option<f64>,
     /// 0.3 to 2.5, where 1 is usual for the style.
     pub volume: Option<f64>,
 }
@@ -2374,11 +2385,16 @@ impl Fields for CharacterHairTool<'_> {
         out.optional("curl", &self.curl);
         out.optional("density", &self.density);
         out.optional("finish", &self.finish);
+        out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("mess", &self.mess);
         out.optional("part", &self.part);
+        out.optional("picture", &self.picture);
+        out.optional("ribbonColor", &self.ribbon_color);
         out.optional("seed", &self.seed);
+        out.optional("stiffness", &self.stiffness);
         out.optional("style", &self.style);
+        out.optional("swing", &self.swing);
         out.optional("volume", &self.volume);
     }
 }
@@ -2390,17 +2406,17 @@ pub struct CharacterDressTool<'a> {
     pub character: &'a str,
     /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
     pub color: Option<&'a str>,
-    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
     pub length: Option<f64>,
     /// 0 close to the body to 1 wide.
     pub looseness: Option<f64>,
-    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
     pub outfit: Option<&'a str>,
     /// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
     pub pieces: Option<&'a [&'a str]>,
     /// True takes off everything that is not named here. Default false.
     pub replace: Option<bool>,
-    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
     pub sleeves: Option<f64>,
     /// Pieces to take off.
     pub take_off: Option<&'a [&'a str]>,
@@ -2614,6 +2630,45 @@ impl Fields for RigAnimateTool<'_> {
         out.optional("fps", &self.fps);
         out.optional("loopFrame", &self.loop_frame);
         out.optional("smooth", &self.smooth);
+    }
+}
+
+/// The settings of `Tools::motion_to_keys`.
+#[derive(Clone, Copy, Default)]
+pub struct MotionToKeysTool<'a> {
+    /// list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply.
+    pub action: &'a str,
+    /// Objects to free. A character includes its bones.
+    pub objects: &'a [&'a str],
+    /// What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove.
+    pub afterwards: Option<&'a str>,
+    /// Animation name or ID. Default the active one. Without any animation, one is made.
+    pub clip: Option<&'a str>,
+    /// Last frame. Default the end of the animation.
+    pub end_frame: Option<i64>,
+    /// true sets a key on every frame and ignores toleranceMM.
+    pub every_frame: Option<bool>,
+    /// Also write keys into the other animations that would change. Default true.
+    pub other_clips: Option<bool>,
+    /// Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+    pub sources: Option<&'a [&'a str]>,
+    /// First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+    pub start_frame: Option<i64>,
+    /// How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+    pub tolerance_mm: Option<f64>,
+}
+impl Fields for MotionToKeysTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("objects", &self.objects);
+        out.optional("afterwards", &self.afterwards);
+        out.optional("clip", &self.clip);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("everyFrame", &self.every_frame);
+        out.optional("otherClips", &self.other_clips);
+        out.optional("sources", &self.sources);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("toleranceMM", &self.tolerance_mm);
     }
 }
 
@@ -3401,6 +3456,8 @@ pub struct SkyEditTool<'a> {
     pub longitude: Option<f64>,
     /// Turns north clockwise from -Z, in degrees. East is +X at 0.
     pub north: Option<f64>,
+    /// Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
+    pub stars: Option<bool>,
     /// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. `Json::Null` clears it.
     pub sun_light: Option<&'a Json>,
     /// Time on clocks there, as HH:MM from 00:00 to 23:59.
@@ -3418,6 +3475,7 @@ impl Fields for SkyEditTool<'_> {
         out.optional("latitude", &self.latitude);
         out.optional("longitude", &self.longitude);
         out.optional("north", &self.north);
+        out.optional("stars", &self.stars);
         out.optional("sunLight", &self.sun_light);
         out.optional("time", &self.time);
         out.optional("utcOffset", &self.utc_offset);
@@ -3994,7 +4052,7 @@ pub struct ObjectAttachToBoneTool<'a> {
     pub frame: Option<i64>,
     /// Name or ID of the object to attach. Required except for list.
     pub object: Option<&'a str>,
-    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand.
     pub place: Option<&'a str>,
 }
 impl Fields for ObjectAttachToBoneTool<'_> {
@@ -4006,6 +4064,84 @@ impl Fields for ObjectAttachToBoneTool<'_> {
         out.optional("frame", &self.frame);
         out.optional("object", &self.object);
         out.optional("place", &self.place);
+    }
+}
+
+/// The settings of `Tools::object_rule_set`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectRuleSetTool<'a> {
+    /// Name or ID of the object that the rule moves.
+    pub object: &'a str,
+    /// keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+    pub bone: Option<&'a str>,
+    /// Animation name or ID for the pose to go by. Default the active one.
+    pub clip: Option<&'a str>,
+    /// Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+    pub constraint_id: Option<&'a str>,
+    /// Whether the rule is on. Default true.
+    pub enabled: Option<bool>,
+    /// The pose to go by for the distance, for followMix and for the result. Default 0.
+    pub frame: Option<i64>,
+    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
+    pub gap: Option<f64>,
+    /// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+    pub goes_on: Option<bool>,
+    /// stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+    pub headroom: Option<f64>,
+    /// Strength from 0 to 1. Default 1. It can have keys.
+    pub influence: Option<f64>,
+    /// limitScale: largest scale \[x, y, z\].
+    pub largest: Option<Vector>,
+    /// stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
+    pub leans: Option<bool>,
+    /// keepDistance: meters between the two origins. Default the distance at 'frame'.
+    pub length: Option<f64>,
+    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
+    pub level: Option<f64>,
+    /// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+    pub members: Option<&'a Json>,
+    /// moveInStepWith: what the object does in answer.
+    pub result: Option<&'a Json>,
+    /// The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith.
+    pub rule: Option<&'a str>,
+    /// keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). One of: none, x, y, z.
+    pub slide: Option<&'a str>,
+    /// limitScale: smallest scale \[x, y, z\].
+    pub smallest: Option<Vector>,
+    /// moveInStepWith: the movement of the target that drives it.
+    pub source: Option<&'a Json>,
+    /// What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+    pub target: Option<&'a str>,
+    /// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
+    pub way: Option<&'a str>,
+    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
+    pub width: Option<f64>,
+}
+impl Fields for ObjectRuleSetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("bone", &self.bone);
+        out.optional("clip", &self.clip);
+        out.optional("constraintID", &self.constraint_id);
+        out.optional("enabled", &self.enabled);
+        out.optional("frame", &self.frame);
+        out.optional("gap", &self.gap);
+        out.optional("goesOn", &self.goes_on);
+        out.optional("headroom", &self.headroom);
+        out.optional("influence", &self.influence);
+        out.optional("largest", &self.largest);
+        out.optional("leans", &self.leans);
+        out.optional("length", &self.length);
+        out.optional("level", &self.level);
+        out.optional("members", &self.members);
+        out.optional("result", &self.result);
+        out.optional("rule", &self.rule);
+        out.optional("slide", &self.slide);
+        out.optional("smallest", &self.smallest);
+        out.optional("source", &self.source);
+        out.optional("target", &self.target);
+        out.optional("way", &self.way);
+        out.optional("width", &self.width);
     }
 }
 
@@ -4711,6 +4847,270 @@ impl Fields for MeshBudgetTool<'_> {
         out.optional("protect", &self.protect);
         out.optional("protection", &self.protection);
         out.optional("symmetric", &self.symmetric);
+    }
+}
+
+/// The settings of `Tools::character_hands`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHandsTool<'a> {
+    /// Name or UUID of the character or its armature.
+    pub character: &'a str,
+    /// How far to go toward it, 0 to 1. Default 0.5.
+    pub amount: Option<f64>,
+    /// Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+    pub clip: Option<&'a str>,
+    /// On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+    pub curl: Option<f64>,
+    /// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+    pub frame: Option<i64>,
+    /// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+    pub grip: Option<&'a str>,
+    /// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+    pub pose: Option<&'a str>,
+    /// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
+    pub side: Option<&'a str>,
+    /// -1 presses the fingers together, 1 fans them out. Default 0.
+    pub spread: Option<f64>,
+    /// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+    pub thumb: Option<f64>,
+    /// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+    pub toward: Option<&'a str>,
+    /// With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+    pub wrist: Option<bool>,
+}
+impl Fields for CharacterHandsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("amount", &self.amount);
+        out.optional("clip", &self.clip);
+        out.optional("curl", &self.curl);
+        out.optional("frame", &self.frame);
+        out.optional("grip", &self.grip);
+        out.optional("pose", &self.pose);
+        out.optional("side", &self.side);
+        out.optional("spread", &self.spread);
+        out.optional("thumb", &self.thumb);
+        out.optional("toward", &self.toward);
+        out.optional("wrist", &self.wrist);
+    }
+}
+
+/// The settings of `Tools::character_ruffle`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterRuffleTool<'a> {
+    /// add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list.
+    pub action: &'a str,
+    /// Name or UUID of the character, its armature or something it wears.
+    pub character: &'a str,
+    /// Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
+    pub bloomers: Option<bool>,
+    /// The cloth, such as #f0e6d2.
+    pub color: Option<&'a str>,
+    /// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+    pub depth: Option<f64>,
+    /// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
+    pub edge: Option<&'a str>,
+    /// 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+    pub evenness: Option<f64>,
+    /// Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+    pub facing: Option<f64>,
+    /// 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
+    pub flare: Option<f64>,
+    /// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+    pub fullness: Option<f64>,
+    /// Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
+    pub gathers: Option<f64>,
+    /// Tiers above each other, 1 to 8.
+    pub layers: Option<i64>,
+    /// How long it is, where 1 is usual for the place. 0.3 to 2.0.
+    pub length: Option<f64>,
+    /// Lets the hems fly up, as in a turn. 0.0 to 1.0.
+    pub lift: Option<f64>,
+    /// How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
+    pub opening: Option<f64>,
+    /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
+    pub over: Option<f64>,
+    /// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
+    pub place: Option<&'a str>,
+    /// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+    pub points: Option<f64>,
+    /// A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks.
+    pub print: Option<&'a str>,
+    /// How much shorter it is in front than behind. 0.0 to 0.8.
+    pub rise: Option<f64>,
+    /// Name or UUID of the ruffle to change or remove.
+    pub ruffle: Option<&'a str>,
+    /// Another number gives other folds, 0 to 1000000.
+    pub seed: Option<i64>,
+    /// Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+    pub slit: Option<f64>,
+    /// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+    pub spread: Option<f64>,
+    /// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
+    pub start: Option<f64>,
+    /// For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
+    pub stiffness: Option<f64>,
+    /// A line of stitches above the edge.
+    pub stitches: Option<bool>,
+    /// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs.
+    pub style: Option<&'a str>,
+    /// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
+    pub swing: Option<f64>,
+    /// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+    pub swirl: Option<f64>,
+    /// 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
+    pub symbol_rows: Option<f64>,
+    /// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
+    pub symbol_size: Option<f64>,
+    /// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+    pub symbols: Option<&'a [&'a str]>,
+    /// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+    pub top: Option<f64>,
+    /// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+    pub triangles: Option<i64>,
+    /// Lace and stitches, such as #fff8e8.
+    pub trim: Option<&'a str>,
+    /// Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
+    pub waves: Option<f64>,
+}
+impl Fields for CharacterRuffleTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("character", &self.character);
+        out.optional("bloomers", &self.bloomers);
+        out.optional("color", &self.color);
+        out.optional("depth", &self.depth);
+        out.optional("edge", &self.edge);
+        out.optional("evenness", &self.evenness);
+        out.optional("facing", &self.facing);
+        out.optional("flare", &self.flare);
+        out.optional("fullness", &self.fullness);
+        out.optional("gathers", &self.gathers);
+        out.optional("layers", &self.layers);
+        out.optional("length", &self.length);
+        out.optional("lift", &self.lift);
+        out.optional("opening", &self.opening);
+        out.optional("over", &self.over);
+        out.optional("place", &self.place);
+        out.optional("points", &self.points);
+        out.optional("print", &self.print);
+        out.optional("rise", &self.rise);
+        out.optional("ruffle", &self.ruffle);
+        out.optional("seed", &self.seed);
+        out.optional("slit", &self.slit);
+        out.optional("spread", &self.spread);
+        out.optional("start", &self.start);
+        out.optional("stiffness", &self.stiffness);
+        out.optional("stitches", &self.stitches);
+        out.optional("style", &self.style);
+        out.optional("swing", &self.swing);
+        out.optional("swirl", &self.swirl);
+        out.optional("symbolRows", &self.symbol_rows);
+        out.optional("symbolSize", &self.symbol_size);
+        out.optional("symbols", &self.symbols);
+        out.optional("top", &self.top);
+        out.optional("triangles", &self.triangles);
+        out.optional("trim", &self.trim);
+        out.optional("waves", &self.waves);
+    }
+}
+
+/// The settings of `Tools::character_strap`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStrapTool<'a> {
+    /// Name or UUID of the character, its armature or something it wears. Dress it first.
+    pub character: &'a str,
+    /// For a lacing: ends in a bow.
+    pub bow: Option<bool>,
+    /// For points: true goes back to the first point.
+    pub closed: Option<bool>,
+    /// 0.5 is light for games, 1 is usual, 2 is for close-ups.
+    pub detail: Option<f64>,
+    /// For a corset: how far its lower edge comes to a point in front, in meters.
+    pub dip: Option<f64>,
+    /// 0 square to 1 round.
+    pub edge: Option<f64>,
+    /// For a lacing: 2 to 40 pairs.
+    pub eyelets: Option<i64>,
+    /// Everything on the strap. This list takes the place of the old one.
+    pub fittings: Option<&'a Json>,
+    /// Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole.
+    pub form: Option<&'a str>,
+    /// How far up the part: 0 at its lower end to 1 at its upper end.
+    pub height: Option<f64>,
+    /// 0 to 24.
+    pub holes: Option<i64>,
+    /// Degrees that it leans to the front, -60 to 60.
+    pub lean: Option<f64>,
+    /// Such as #6b4a2f.
+    pub leather: Option<&'a str>,
+    /// The color of buckles and hooks.
+    pub metal: Option<&'a str>,
+    /// Name of a new strap.
+    pub name: Option<&'a str>,
+    /// How far the end goes on beyond the buckle, in meters.
+    pub overlap: Option<f64>,
+    /// For a corset: 4 to 32.
+    pub panels: Option<i64>,
+    /// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+    pub part: Option<&'a str>,
+    /// Instead of a part: places on the surface that it runs along, in the space of the character.
+    pub points: Option<&'a Json>,
+    /// True takes off the named strap, or all of them when none is named.
+    pub remove: Option<bool>,
+    /// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots.
+    pub set: Option<&'a str>,
+    /// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+    pub span: Option<f64>,
+    /// A line of stitches along both edges.
+    pub stitched: Option<bool>,
+    /// Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+    pub strap: Option<&'a str>,
+    /// Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+    pub sweep: Option<f64>,
+    /// Meters. For a lacing, of the cord.
+    pub thickness: Option<f64>,
+    /// The color of stitches and cords.
+    pub thread: Option<&'a str>,
+    /// Degrees that it leans to the side, -60 to 60.
+    pub tilt: Option<f64>,
+    /// Where it closes: degrees from the front of the body toward its left. 0 is the front.
+    pub turn: Option<f64>,
+    /// Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+    pub width: Option<f64>,
+}
+impl Fields for CharacterStrapTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("bow", &self.bow);
+        out.optional("closed", &self.closed);
+        out.optional("detail", &self.detail);
+        out.optional("dip", &self.dip);
+        out.optional("edge", &self.edge);
+        out.optional("eyelets", &self.eyelets);
+        out.optional("fittings", &self.fittings);
+        out.optional("form", &self.form);
+        out.optional("height", &self.height);
+        out.optional("holes", &self.holes);
+        out.optional("lean", &self.lean);
+        out.optional("leather", &self.leather);
+        out.optional("metal", &self.metal);
+        out.optional("name", &self.name);
+        out.optional("overlap", &self.overlap);
+        out.optional("panels", &self.panels);
+        out.optional("part", &self.part);
+        out.optional("points", &self.points);
+        out.optional("remove", &self.remove);
+        out.optional("set", &self.set);
+        out.optional("span", &self.span);
+        out.optional("stitched", &self.stitched);
+        out.optional("strap", &self.strap);
+        out.optional("sweep", &self.sweep);
+        out.optional("thickness", &self.thickness);
+        out.optional("thread", &self.thread);
+        out.optional("tilt", &self.tilt);
+        out.optional("turn", &self.turn);
+        out.optional("width", &self.width);
     }
 }
 
@@ -5633,6 +6033,8 @@ pub struct EnvironmentSetTool<'a> {
     pub hdri_visible_in_background: Option<bool>,
     /// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
     pub preset: Option<&'a str>,
+    /// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+    pub soft_aurora: Option<bool>,
 }
 impl Fields for EnvironmentSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5643,6 +6045,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("hdriRotationDegrees", &self.hdri_rotation_degrees);
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);
         out.optional("preset", &self.preset);
+        out.optional("softAurora", &self.soft_aurora);
     }
 }
 
@@ -5749,11 +6152,13 @@ pub struct RenderFrameTool<'a> {
     pub denoise: Option<bool>,
     /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
+    /// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+    pub estimate_only: Option<bool>,
     /// Focus distance in meters. Defaults to the camera's, then the project's.
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
-    /// Render height in pixels (16-4096, default 512).
+    /// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
     pub height: Option<i64>,
     /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
@@ -5765,13 +6170,15 @@ pub struct RenderFrameTool<'a> {
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
+    /// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+    pub size: Option<&'a str>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
     /// Transparent background (default false).
     pub transparent: Option<bool>,
     /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
     pub view_light: Option<&'a str>,
-    /// Render width in pixels (16-4096, default 512).
+    /// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
     pub width: Option<i64>,
 }
 impl Fields for RenderFrameTool<'_> {
@@ -5783,6 +6190,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("clip", &self.clip);
         out.optional("denoise", &self.denoise);
         out.optional("engine", &self.engine);
+        out.optional("estimateOnly", &self.estimate_only);
         out.optional("focusDistance", &self.focus_distance);
         out.optional("frame", &self.frame);
         out.optional("height", &self.height);
@@ -5791,6 +6199,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("size", &self.size);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
         out.optional("viewLight", &self.view_light);
@@ -6399,6 +6808,8 @@ pub struct RigAddIkTool<'a> {
     pub target_object: Option<&'a str>,
     /// World-space IK target position \[x,y,z\].
     pub target_position: Option<Vector>,
+    /// With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
+    pub tilts_with_target: Option<bool>,
     /// IK blend weight in \[0, 1\] (default 1.0).
     pub weight: Option<f64>,
 }
@@ -6412,6 +6823,7 @@ impl Fields for RigAddIkTool<'_> {
         out.optional("polePosition", &self.pole_position);
         out.optional("targetObject", &self.target_object);
         out.optional("targetPosition", &self.target_position);
+        out.optional("tiltsWithTarget", &self.tilts_with_target);
         out.optional("weight", &self.weight);
     }
 }
@@ -12867,7 +13279,7 @@ pub struct ConstraintAddTool<'a> {
     pub radius: Option<f64>,
     /// Angular velocity in deg/s for orbitAround (default 45.0).
     pub speed_degrees_per_second: Option<f64>,
-    /// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+    /// Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
     pub target_bone: Option<&'a str>,
     /// Target name or UUID, required for a new Child Of.
     pub target_object: Option<&'a str>,
@@ -13545,7 +13957,7 @@ impl Tools<'_> {
         self.0.tool("rig_pose_edit", &settings)
     }
 
-    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
     pub fn rig_bone_relation(&self, settings: RigBoneRelationTool) -> Result<ToolReply> {
         self.0.tool("rig_bone_relation", &settings)
     }
@@ -13613,6 +14025,11 @@ impl Tools<'_> {
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.
     pub fn rig_animate(&self, settings: RigAnimateTool) -> Result<ToolReply> {
         self.0.tool("rig_animate", &settings)
+    }
+
+    /// Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+    pub fn motion_to_keys(&self, settings: MotionToKeysTool) -> Result<ToolReply> {
+        self.0.tool("motion_to_keys", &settings)
     }
 
     /// List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
@@ -13750,6 +14167,11 @@ impl Tools<'_> {
         self.0.tool("object_attach_to_bone", &settings)
     }
 
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    pub fn object_rule_set(&self, settings: ObjectRuleSetTool) -> Result<ToolReply> {
+        self.0.tool("object_rule_set", &settings)
+    }
+
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
     pub fn game_asset_set(&self, settings: GameAssetSetTool) -> Result<ToolReply> {
         self.0.tool("game_asset_set", &settings)
@@ -13848,6 +14270,21 @@ impl Tools<'_> {
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
+    }
+
+    /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+    pub fn character_hands(&self, settings: CharacterHandsTool) -> Result<ToolReply> {
+        self.0.tool("character_hands", &settings)
+    }
+
+    /// Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+    pub fn character_ruffle(&self, settings: CharacterRuffleTool) -> Result<ToolReply> {
+        self.0.tool("character_ruffle", &settings)
+    }
+
+    /// Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+    pub fn character_strap(&self, settings: CharacterStrapTool) -> Result<ToolReply> {
+        self.0.tool("character_strap", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
@@ -15165,12 +15602,12 @@ impl Tools<'_> {
         self.0.tool("mesh_proportional_transform", &settings)
     }
 
-    /// Add an object constraint, or edit an existing Child Of by constraintID.
+    /// Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
     pub fn constraint_add(&self, settings: ConstraintAddTool) -> Result<ToolReply> {
         self.0.tool("constraint_add", &settings)
     }
 
-    /// List all active Object Constraints on an object.
+    /// List the constraints and rules of an object, with their settings.
     pub fn constraint_list(&self, settings: ConstraintListTool) -> Result<ToolReply> {
         self.0.tool("constraint_list", &settings)
     }

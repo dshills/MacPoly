@@ -11,13 +11,18 @@ enum AutomationRigging {
         "rig.lockBone": ["skeletonID", "boneID", "locked"], "rig.parentBone": ["skeletonID", "boneID", "parentBoneID"],
         "rig.getWeights": ["id"], "rig.setWeights": ["id", "skeletonID", "bones", "joints", "weights", "indices"],
         "rig.mirrorBone": ["skeletonID", "boneID"], "rig.removePose": ["skeletonID", "poseID"],
+        "rig.group": ["skeletonID", "operation", "groupID", "name", "bones", "groupColor", "visible"],
         "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "faceStyle", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
-                          "translation", "turnDegrees", "moves", "style", "speed", "fps"],
-        "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
+                          "translation", "turnDegrees", "moves", "style", "speed", "fps",
+                          "hands", "handSize", "fingerLength", "fingerThickness", "knuckles", "nailLength", "nails"],
+        "character.hands": ["skeletonID", "side", "pose", "toward", "amount", "curl", "spread", "thumb", "gripID", "wrist", "clipID", "frame"],
+        "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color", "layers", "picture", "swing", "stiffness", "ribbonColor"],
         "character.blink": ["id", "enabled"], "character.face": ["id", "preset", "settings", "look", "amount", "reset"],
+        "character.ruffle": ["id", "skeletonID", "place", "settings"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
+        "character.strap": ["skeletonID", "id", "strapSet", "strap", "remove"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
@@ -26,6 +31,12 @@ enum AutomationRigging {
         "mesh.layers": ["id"], "mesh.addLayer": ["id", "layer", "name"], "mesh.setLayer": ["id", "layer", "layerID", "name", "index", "active", "render"],
         "mesh.removeLayer": ["id", "layer", "layerID"], "physics.refine": ["id"]
     ]
+
+    private static func groupRecords(_ rig: SkeletonResource) -> [[String: Any]] {
+        (rig.rigAuthoring?.collections ?? []).map {
+            ["id": $0.id.uuidString, "name": $0.name, "bones": $0.joints.map(\.uuidString), "color": $0.color?.rawValue ?? "none", "visible": !$0.isHidden]
+        }
+    }
 
     /// Nil when the command belongs to someone else.
     static func perform(_ a: Action, scene: DocumentSnapshot, services: AutomationServices) throws -> Outcome? {
@@ -50,7 +61,7 @@ enum AutomationRigging {
         if let action = BoneAttachmentRequest.Action(rawValue: a.op) {
             guard let attachments = services.attachments else { throw AutomationError("\(a.op) is not available here.") }
             guard let ids = a.ids, !ids.isEmpty, ids.allSatisfy({ scene.objects[$0] != nil }) else { throw AutomationError("\(a.op): 'ids' must name existing objects.") }
-            guard a.place == nil || ["keep", "bone"].contains(a.place) else { throw AutomationError("\(a.op): 'place' must be keep or bone.") }
+            guard a.place == nil || ["keep", "bone", "hand"].contains(a.place) else { throw AutomationError("\(a.op): 'place' must be keep, bone or hand.") }
             guard a.clipID.map({ scene.clips[$0] != nil }) ?? true else { throw AutomationError("\(a.op): 'clipID' must name an animation.") }
             guard let frame = Int(exactly: a.frame ?? 0) else { throw AutomationError("\(a.op): 'frame' must be a whole number.") }
             if action == .attach || action == .pickUp {
@@ -58,7 +69,7 @@ enum AutomationRigging {
                     throw AutomationError("\(a.op): 'skeletonID' and 'boneID' must name a bone. rigs.list and rig.get list them.")
                 }
             }
-            let result = try attachments(.init(action: action, objectIDs: ids, skeletonID: a.skeletonID, jointID: a.boneID, movesOntoBone: a.place == "bone",
+            let result = try attachments(.init(action: action, objectIDs: ids, skeletonID: a.skeletonID, jointID: a.boneID, movesOntoBone: a.place == "bone", movesIntoHand: a.place == "hand",
                                                clipID: a.clipID, frame: frame), scene)
             var outcome = Outcome(command: result.command)
             outcome.output = ["notes": result.notes]
@@ -72,10 +83,13 @@ enum AutomationRigging {
             outcome.output = ["id": id.uuidString, "enabled": on]
             return outcome
         }
-        if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
         if a.op == "character.face" { return try AutomationFace.perform(a, scene: scene) }
+        if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
+        if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene, services: services) }
+        if a.op == "character.hands" { return try AutomationHands.perform(a, scene: scene, services: services) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
-        if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
+        if a.op == "character.strap" { return try AutomationStrap.perform(a, scene: scene) }
+        if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene, services: services) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 
         guard let id = a.skeletonID, var rig = scene.skeletons[id] else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
@@ -101,6 +115,7 @@ enum AutomationRigging {
                     return item
                 },
                 "poses": settings.poses.map { ["id": $0.id.uuidString, "name": $0.name] },
+                "groups": groupRecords(rig),
                 "ik": rig.ikConstraints.map { ["id": $0.id.uuidString, "name": $0.name, "boneID": $0.endEffectorJointID.uuidString, "weight": $0.weight] as [String: Any] },
                 "shapes": settings.correctives.map { ["shapeKeyID": $0.shapeKeyID.uuidString, "boneID": $0.jointID.uuidString] }
             ])
@@ -125,6 +140,48 @@ enum AutomationRigging {
             let made = try rig.mirrorBranch(try bone(a.boneID).id)
             var outcome = changed("Mirror Bones")
             outcome.output = ["bones": made.map { ["boneID": $0.key.uuidString, "newBoneID": $0.value.uuidString] }.sorted { $0["boneID"]! < $1["boneID"]! }]
+            return outcome
+
+        case "rig.group":
+            func group() throws -> UUID {
+                guard let found = settings.collections.first(where: { $0.id == a.groupID }) else { throw AutomationError("\(a.op): 'groupID' must name a bone group of this armature. rig.get lists them.") }
+                return found.id
+            }
+            /// Only what is given changes. A color of none takes the color away.
+            func edit(_ id: UUID) throws {
+                let color = try a.groupColor.flatMap { name -> BoneGroupColor? in
+                    guard name == "none" || BoneGroupColor(rawValue: name) != nil else {
+                        throw AutomationError("\(a.op): 'groupColor' must be \(BoneGroupColor.allCases.map(\.rawValue).joined(separator: ", ")) or none.")
+                    }
+                    return BoneGroupColor(rawValue: name)
+                }
+                let joints = try a.bones.map { ids in
+                    for id in ids { _ = try bone(id, "bones") }
+                    return rig.joints.map(\.id).filter(ids.contains)
+                }
+                try rig.editBoneGroup(id) { group in
+                    if let name = a.name { group.name = name }
+                    if a.groupColor != nil { group.color = color }
+                    if let visible = a.visible { group.isHidden = !visible }
+                    if let joints { group.joints = joints }
+                }
+            }
+            let label: String
+            switch a.operation ?? "update" {
+            case "add":
+                guard let bones = a.bones, !bones.isEmpty else { throw AutomationError("\(a.op): 'bones' must name the bones of the new group.") }
+                for id in bones { _ = try bone(id, "bones") }
+                try edit(try rig.addBoneGroup(name: a.name, joints: Set(bones)))
+                label = "New Bone Group"
+            case "update": try edit(try group()); label = "Change Bone Group"
+            case "remove": try rig.removeBoneGroup(try group()); label = "Delete Bone Group"
+            case "ready": try rig.addReadyGroups(); label = "Make Bone Groups"
+            case "colors": try rig.addGroupColors(); label = "Color Bone Groups"
+            case "showAll": rig.showAllBones(); label = "Show All Bones"
+            default: throw AutomationError("\(a.op): 'operation' must be add, update, remove, ready, colors or showAll.")
+            }
+            var outcome = changed(label)
+            outcome.output = ["groups": groupRecords(rig)]
             return outcome
 
         case "rig.removePose":

@@ -381,7 +381,7 @@ public final class ViewportMTKView: MTKView {
         editorState.hoverPoint = pt
         if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
             || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState)
-            || editorState.boneAttach.hover(pt, view: quadDrawView(), editor: editorState)
+            || editorState.boneAttach.hover(pt, view: quadDrawView(), surface: { self.surfaceHit(at: pt)?.objectID }, editor: editorState)
             || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             || editorState.curve.hover(pt, view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             renderer.recordInput()
@@ -455,7 +455,7 @@ public final class ViewportMTKView: MTKView {
         }
         if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
             || editorState.knife.press(pt, view: quadDrawView(), editor: editorState)
-            || editorState.boneAttach.press(pt, view: quadDrawView(), editor: editorState)
+            || editorState.boneAttach.press(pt, view: quadDrawView(), surface: { self.surfaceHit(at: pt)?.objectID }, editor: editorState)
             || editorState.rig.press(pt, mods, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             || editorState.curve.pressGrip(pt, pressure: penPressure(event), view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             dragMode = .none
@@ -468,6 +468,20 @@ public final class ViewportMTKView: MTKView {
         guard let token = selectionContext() else {
             dragMode = .none
             renderer.requestRedraw()
+            return
+        }
+
+        if editorState.hairDraw.owns(editorState) {
+            dragMode = .none
+            if let ray = worldRayForViewportPoint(pt) { editorState.hairDraw.press((ray.origin, ray.direction), editor: editorState) }
+            return
+        }
+
+        if editorState.hairShape.owns(editorState) {
+            dragMode = .none
+            if let ray = worldRayForViewportPoint(pt), let beside = worldRayForViewportPoint(NSPoint(x: pt.x + HairShapeTool.reach, y: pt.y)) {
+                editorState.hairShape.press((ray.origin, ray.direction), beside: (beside.origin, beside.direction), editor: editorState)
+            }
             return
         }
 
@@ -606,6 +620,14 @@ public final class ViewportMTKView: MTKView {
         if onlyLooks { return otherMouseDragged(with: event) }
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
+        if editorState.hairDraw.isDrawing {
+            if let ray = worldRayForViewportPoint(pt) { editorState.hairDraw.drag((ray.origin, ray.direction), editor: editorState) }
+            return
+        }
+        if editorState.hairShape.isDragging {
+            if let ray = worldRayForViewportPoint(pt) { editorState.hairShape.drag((ray.origin, ray.direction), editor: editorState) }
+            return
+        }
         if editorState.groomTool.drawing {
             sampleGroom(at: pt, event: event)
             return
@@ -737,6 +759,14 @@ public final class ViewportMTKView: MTKView {
 
     public override func mouseUp(with event: NSEvent) {
         if onlyLooks { return otherMouseUp(with: event) }
+        if editorState.hairDraw.isDrawing {
+            editorState.hairDraw.release(editor: editorState)
+            return
+        }
+        if editorState.hairShape.isDragging {
+            editorState.hairShape.release(editor: editorState)
+            return
+        }
         if editorState.groomTool.drawing {
             editorState.groomTool.finish(editor: editorState)
             return
@@ -1037,6 +1067,14 @@ public final class ViewportMTKView: MTKView {
             || editorState.lattice.key(keyCode, mods.intersection([.command, .option, .control, .shift]), editor: editorState) { return }
         if keyCode == 53 && editorState.quadDraw.owns(editorState) {
             editorState.quadDraw.escape(editor: editorState)
+            return
+        }
+        if keyCode == 53 && editorState.hairDraw.owns(editorState) {
+            editorState.hairDraw.escape(editor: editorState)
+            return
+        }
+        if editorState.hairShape.owns(editorState), mods.intersection([.command, .option, .control]).isEmpty, [51, 53, 117].contains(keyCode) {
+            if keyCode == 53 { editorState.hairShape.escape(editor: editorState) } else { editorState.hairShape.remove(editor: editorState) }
             return
         }
         if keyCode == 53 && editorState.references.isMarking(in: editorState) {

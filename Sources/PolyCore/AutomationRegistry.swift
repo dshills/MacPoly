@@ -99,7 +99,8 @@ public enum AutomationRegistry {
         // Armatures and mesh layers
         let skeletonID: SkeletonID?
         let boneID, parentBoneID: JointID?
-        let poseID, ikID: UUID?
+        let poseID, ikID, groupID: UUID?
+        let groupColor: String?
         let shapeKeyID: ShapeKeyID?
         let falloffDegrees: Double?
         let joints, weights: Data?
@@ -111,13 +112,23 @@ public enum AutomationRegistry {
         let blinks: Bool?
         let detail: String?
         let faceStyle, preset: String?
-        let amount: Double?
         let reset: Bool?
+        let hands, pose, toward: String?
+        let wrist: Bool?
+        let handSize, fingerLength, fingerThickness, knuckles, nailLength, amount, spread, thumb: Double?
+        let nails: [Double]?
+        let gripID: ObjectID?
         let moves: [String]?
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?
+        let layers: [HairLayerEdit]?
+        let picture: HairTrace?
+        let swing, stiffness: Double?
+        let ribbonColor: [Double]?
         let seed: Int?
         let outfit: String?
+        let strapSet: String?
+        let strap: StrapEdit?
         let pieces, takeOff: [String]?
         let looseness, sleeves: Double?
         let trim: [Double]?
@@ -547,6 +558,12 @@ public enum AutomationRegistry {
             "selection":current.selectedObjectIDs.map(\.uuidString)]
         let reply = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys,.withoutEscapingSlashes])
         guard reply.count <= maxBytes else { throw AutomationError("Reply exceeds 24 MiB.", code: .limit) }
+        // Once for all commands together: hair and skirts lie as the last pose wants it.
+        if let settled = services.settlePoses?(.batch(commands: edits, label: label), snapshot) {
+            let chosen = edits.filter { if case .selectObjects = $0 { true } else { false } }.suffix(1)
+            edits = [settled] + chosen
+            scene = try DocumentReducer.apply(command: settled, to: snapshot, selection: selection, nextRevision: snapshot.revision).get().snapshot
+        }
         progress.edits = edits
         if !edits.isEmpty {
             edits.insert(.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), at: 0)

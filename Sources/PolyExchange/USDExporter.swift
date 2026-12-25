@@ -16,6 +16,8 @@ public struct USDExportOptions: Sendable {
     public var clipID: ClipID?
     public var approvedLosses: Set<ExchangeLossCode>
     public var evaluator: SceneEvaluator?
+    /// What a selected character holds comes along.
+    public var takesHeldObjects = true
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
@@ -74,7 +76,7 @@ public enum USDExporter {
         }
         let frame = options.currentPoseFrame ?? (options.includeAnimation ? nil : clip?.startFrame ?? 0)
         let activeClip = frame == nil ? clip : nil
-        let payloadIDs = options.selectedObjectIDs ?? Set(snapshot.objectOrder.filter {
+        let payloadIDs = options.selectedObjectIDs.map { options.takesHeldObjects ? $0.union(snapshot.heldBy($0)) : $0 } ?? Set(snapshot.objectOrder.filter {
             snapshot.effectiveRenderVisible(objectID: $0)
         })
         if frame == nil {
@@ -626,7 +628,7 @@ public enum USDExporter {
             lines.append("            def Shader \"STReader\"")
             lines.append("            {")
             lines.append("                uniform token info:id = \"UsdPrimvarReader_float2\"")
-            lines.append("                token inputs:varname = \"st\"")
+            lines.append("                string inputs:varname = \"st\"")
             lines.append("                float2 outputs:result")
             lines.append("            }")
         }
@@ -965,6 +967,8 @@ public enum USDExporter {
                 lines.append("\(mi)rel material:binding = </Scene/Materials/\(matPrim)>")
             }
         } else {
+            // Every triangle has one material at most.
+            lines.append("\(mi)uniform token subsetFamily:materialBind:familyType = \"nonOverlapping\"")
             for (sIdx, sub) in submeshes.enumerated() {
                 let slotIdx = Int(sub.materialSlot)
                 let startTri = Int(sub.indexOffset) / 3

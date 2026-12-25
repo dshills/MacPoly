@@ -1523,7 +1523,7 @@ typedef struct {
     mp_vector target_position; /* dampedTrack and stretchTo: world position. */
     mp_number twist_degrees; /* splineIK: twist from start to end. */
 } mp_tool_rig_bone_relation_settings;
-/* Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. */
+/* Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve. */
 static inline mp_tool_reply mp_tool_rig_bone_relation(mp_scene *scene, mp_tool_rig_bone_relation_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -1626,6 +1626,7 @@ typedef struct {
     mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
     const char *face_style; /* natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
+    const char *hands; /* JSON. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
@@ -1647,6 +1648,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
     mp_set_flag(&w, "expressions", settings.expressions);
     mp_set_text(&w, "faceStyle", settings.face_style);
     mp_set_integer(&w, "fps", settings.fps);
+    mp_set_json(&w, "hands", settings.hands);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
     mp_set_number(&w, "legs", settings.legs);
@@ -1723,11 +1725,16 @@ typedef struct {
     mp_number curl; /* 0 straight to 1 curly. */
     mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
     const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
+    const char *layers; /* JSON. Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
     mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
     mp_number mess; /* 0 tidy to 1 wild. */
     mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+    const char *picture; /* JSON. */
+    const char *ribbon_color; /* For drawn styles: the color of the ribbons, such as #8c0f1e. */
     mp_integer seed; /* Another number lays the locks a little differently. */
-    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid. */
+    mp_number stiffness; /* For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
+    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail. */
+    mp_number swing; /* For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
     mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
 } mp_tool_character_hair_settings;
 /* Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
@@ -1738,11 +1745,16 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_number(&w, "curl", settings.curl);
     mp_set_number(&w, "density", settings.density);
     mp_set_text(&w, "finish", settings.finish);
+    mp_set_json(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "mess", settings.mess);
     mp_set_number(&w, "part", settings.part);
+    mp_set_json(&w, "picture", settings.picture);
+    mp_set_text(&w, "ribbonColor", settings.ribbon_color);
     mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "stiffness", settings.stiffness);
     mp_set_text(&w, "style", settings.style);
+    mp_set_number(&w, "swing", settings.swing);
     mp_set_number(&w, "volume", settings.volume);
     return mp_tool(scene, "character_hair", mp_end(&w));
 }
@@ -1750,12 +1762,12 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
 typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or a piece of its clothing. */
     const char *color; /* Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
-    mp_number length; /* 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+    mp_number length; /* 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */
     mp_number looseness; /* 0 close to the body to 1 wide. */
-    const char *outfit; /* Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter. */
+    const char *outfit; /* Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter. */
     mp_texts pieces; /* Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
     mp_flag replace; /* True takes off everything that is not named here. Default false. */
-    mp_number sleeves; /* For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+    mp_number sleeves; /* For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands. */
     mp_texts take_off; /* Pieces to take off. */
     mp_integer triangles; /* A limit for all clothes together. If it is too small, the reply names the smallest that works. */
     const char *trim; /* The color of collars, cuffs, soles and hat bands. */
@@ -1909,6 +1921,34 @@ static inline mp_tool_reply mp_tool_rig_animate(mp_scene *scene, mp_tool_rig_ani
     mp_set_integer(&w, "loopFrame", settings.loop_frame);
     mp_set_flag(&w, "smooth", settings.smooth);
     return mp_tool(scene, "rig_animate", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply. */
+    mp_texts objects; /* Required. Objects to free. A character includes its bones. */
+    const char *afterwards; /* What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove. */
+    const char *clip; /* Animation name or ID. Default the active one. Without any animation, one is made. */
+    mp_integer end_frame; /* Last frame. Default the end of the animation. */
+    mp_flag every_frame; /* true sets a key on every frame and ignores toleranceMM. */
+    mp_flag other_clips; /* Also write keys into the other animations that would change. Default true. */
+    mp_texts sources; /* Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here. */
+    mp_integer start_frame; /* First frame. Default the start of the animation. Outside the frames only the objects' own keys play. */
+    mp_number tolerance_mm; /* How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys. */
+} mp_tool_motion_to_keys_settings;
+/* Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame. */
+static inline mp_tool_reply mp_tool_motion_to_keys(mp_scene *scene, mp_tool_motion_to_keys_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "afterwards", settings.afterwards);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_flag(&w, "everyFrame", settings.every_frame);
+    mp_set_flag(&w, "otherClips", settings.other_clips);
+    mp_set_texts(&w, "sources", settings.sources);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_number(&w, "toleranceMM", settings.tolerance_mm);
+    return mp_tool(scene, "motion_to_keys", mp_end(&w));
 }
 
 typedef struct {
@@ -2458,6 +2498,7 @@ typedef struct {
     mp_number latitude; /* Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
     mp_number longitude; /* Place in degrees, positive to the east. */
     mp_number north; /* Turns north clockwise from -Z, in degrees. East is +X at 0. */
+    mp_flag stars; /* Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees. */
     const char *sun_light; /* JSON. Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. null clears it. */
     const char *time; /* Time on clocks there, as HH:MM from 00:00 to 23:59. */
     mp_number utc_offset; /* Hours that clocks there are ahead of UTC, with daylight saving time. */
@@ -2473,6 +2514,7 @@ static inline mp_tool_reply mp_tool_sky_edit(mp_scene *scene, mp_tool_sky_edit_s
     mp_set_number(&w, "latitude", settings.latitude);
     mp_set_number(&w, "longitude", settings.longitude);
     mp_set_number(&w, "north", settings.north);
+    mp_set_flag(&w, "stars", settings.stars);
     mp_set_json(&w, "sunLight", settings.sun_light);
     mp_set_text(&w, "time", settings.time);
     mp_set_number(&w, "utcOffset", settings.utc_offset);
@@ -2878,7 +2920,7 @@ typedef struct {
     const char *clip; /* Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips. */
     mp_integer frame; /* pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0. */
     const char *object; /* Name or ID of the object to attach. Required except for list. */
-    const char *place; /* attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone. */
+    const char *place; /* attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand. */
 } mp_tool_object_attach_to_bone_settings;
 /* Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
 static inline mp_tool_reply mp_tool_object_attach_to_bone(mp_scene *scene, mp_tool_object_attach_to_bone_settings settings) {
@@ -2891,6 +2933,60 @@ static inline mp_tool_reply mp_tool_object_attach_to_bone(mp_scene *scene, mp_to
     mp_set_text(&w, "object", settings.object);
     mp_set_text(&w, "place", settings.place);
     return mp_tool(scene, "object_attach_to_bone", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Name or ID of the object that the rule moves. */
+    const char *bone; /* keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'. */
+    const char *clip; /* Animation name or ID for the pose to go by. Default the active one. */
+    const char *constraint_id; /* Edit this rule instead of adding one. Settings that are left out stay. See constraint_list. */
+    mp_flag enabled; /* Whether the rule is on. Default true. */
+    mp_integer frame; /* The pose to go by for the distance, for followMix and for the result. Default 0. */
+    mp_number gap; /* stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch. */
+    mp_flag goes_on; /* moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
+    mp_number headroom; /* stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default). */
+    mp_number influence; /* Strength from 0 to 1. Default 1. It can have keys. */
+    mp_vector largest; /* limitScale: largest scale [x, y, z]. */
+    mp_flag leans; /* stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it. */
+    mp_number length; /* keepDistance: meters between the two origins. Default the distance at 'frame'. */
+    mp_number level; /* stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was. */
+    const char *members; /* JSON. followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
+    const char *result; /* JSON. moveInStepWith: what the object does in answer. */
+    const char *rule; /* The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith. */
+    const char *slide; /* keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). One of: none, x, y, z. */
+    mp_vector smallest; /* limitScale: smallest scale [x, y, z]. */
+    const char *source; /* JSON. moveInStepWith: the movement of the target that drives it. */
+    const char *target; /* What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor. */
+    const char *way; /* keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride. */
+    mp_number width; /* stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot. */
+} mp_tool_object_rule_set_settings;
+/* Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+static inline mp_tool_reply mp_tool_object_rule_set(mp_scene *scene, mp_tool_object_rule_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_text(&w, "constraintID", settings.constraint_id);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_number(&w, "gap", settings.gap);
+    mp_set_flag(&w, "goesOn", settings.goes_on);
+    mp_set_number(&w, "headroom", settings.headroom);
+    mp_set_number(&w, "influence", settings.influence);
+    mp_set_vector(&w, "largest", settings.largest);
+    mp_set_flag(&w, "leans", settings.leans);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "level", settings.level);
+    mp_set_json(&w, "members", settings.members);
+    mp_set_json(&w, "result", settings.result);
+    mp_set_text(&w, "rule", settings.rule);
+    mp_set_text(&w, "slide", settings.slide);
+    mp_set_vector(&w, "smallest", settings.smallest);
+    mp_set_json(&w, "source", settings.source);
+    mp_set_text(&w, "target", settings.target);
+    mp_set_text(&w, "way", settings.way);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_rule_set", mp_end(&w));
 }
 
 typedef struct {
@@ -3401,6 +3497,188 @@ static inline mp_tool_reply mp_tool_mesh_budget(mp_scene *scene, mp_tool_mesh_bu
     mp_set_number(&w, "protection", settings.protection);
     mp_set_flag(&w, "symmetric", settings.symmetric);
     return mp_tool(scene, "mesh_budget", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of the character or its armature. */
+    mp_number amount; /* How far to go toward it, 0 to 1. Default 0.5. */
+    const char *clip; /* Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
+    mp_number curl; /* On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
+    mp_integer frame; /* With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
+    const char *grip; /* Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
+    const char *pose; /* The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold. */
+    const char *side; /* Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both. */
+    mp_number spread; /* -1 presses the fingers together, 1 fans them out. Default 0. */
+    mp_number thumb; /* -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
+    const char *toward; /* A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold. */
+    mp_flag wrist; /* With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+} mp_tool_character_hands_settings;
+/* Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
+static inline mp_tool_reply mp_tool_character_hands(mp_scene *scene, mp_tool_character_hands_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_number(&w, "curl", settings.curl);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "grip", settings.grip);
+    mp_set_text(&w, "pose", settings.pose);
+    mp_set_text(&w, "side", settings.side);
+    mp_set_number(&w, "spread", settings.spread);
+    mp_set_number(&w, "thumb", settings.thumb);
+    mp_set_text(&w, "toward", settings.toward);
+    mp_set_flag(&w, "wrist", settings.wrist);
+    return mp_tool(scene, "character_hands", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list. */
+    const char *character; /* Required. Name or UUID of the character, its armature or something it wears. */
+    mp_flag bloomers; /* Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
+    const char *color; /* The cloth, such as #f0e6d2. */
+    mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
+    const char *edge; /* plain, a folded hem, or lace with holes. One of: plain, folded, lace. */
+    mp_number evenness; /* 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
+    mp_number facing; /* Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
+    mp_number flare; /* 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
+    mp_number fullness; /* How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+    mp_number gathers; /* Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
+    mp_integer layers; /* Tiers above each other, 1 to 8. */
+    mp_number length; /* How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+    mp_number lift; /* Lets the hems fly up, as in a turn. 0.0 to 1.0. */
+    mp_number opening; /* How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
+    mp_number over; /* Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0. */
+    const char *place; /* For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists. */
+    mp_number points; /* How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+    const char *print; /* A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks. */
+    mp_number rise; /* How much shorter it is in front than behind. 0.0 to 0.8. */
+    const char *ruffle; /* Name or UUID of the ruffle to change or remove. */
+    mp_integer seed; /* Another number gives other folds, 0 to 1000000. */
+    mp_number slit; /* Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
+    mp_number spread; /* How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
+    mp_number start; /* How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
+    mp_number stiffness; /* For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
+    mp_flag stitches; /* A line of stitches above the edge. */
+    const char *style; /* Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs. */
+    mp_number swing; /* For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
+    mp_number swirl; /* How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
+    mp_number symbol_rows; /* 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
+    mp_number symbol_size; /* How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
+    mp_texts symbols; /* Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
+    mp_number top; /* How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
+    mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
+    const char *trim; /* Lace and stitches, such as #fff8e8. */
+    mp_number waves; /* Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0. */
+} mp_tool_character_ruffle_settings;
+/* Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_character_ruffle_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_flag(&w, "bloomers", settings.bloomers);
+    mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "edge", settings.edge);
+    mp_set_number(&w, "evenness", settings.evenness);
+    mp_set_number(&w, "facing", settings.facing);
+    mp_set_number(&w, "flare", settings.flare);
+    mp_set_number(&w, "fullness", settings.fullness);
+    mp_set_number(&w, "gathers", settings.gathers);
+    mp_set_integer(&w, "layers", settings.layers);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "lift", settings.lift);
+    mp_set_number(&w, "opening", settings.opening);
+    mp_set_number(&w, "over", settings.over);
+    mp_set_text(&w, "place", settings.place);
+    mp_set_number(&w, "points", settings.points);
+    mp_set_text(&w, "print", settings.print);
+    mp_set_number(&w, "rise", settings.rise);
+    mp_set_text(&w, "ruffle", settings.ruffle);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "slit", settings.slit);
+    mp_set_number(&w, "spread", settings.spread);
+    mp_set_number(&w, "start", settings.start);
+    mp_set_number(&w, "stiffness", settings.stiffness);
+    mp_set_flag(&w, "stitches", settings.stitches);
+    mp_set_text(&w, "style", settings.style);
+    mp_set_number(&w, "swing", settings.swing);
+    mp_set_number(&w, "swirl", settings.swirl);
+    mp_set_number(&w, "symbolRows", settings.symbol_rows);
+    mp_set_number(&w, "symbolSize", settings.symbol_size);
+    mp_set_texts(&w, "symbols", settings.symbols);
+    mp_set_number(&w, "top", settings.top);
+    mp_set_integer(&w, "triangles", settings.triangles);
+    mp_set_text(&w, "trim", settings.trim);
+    mp_set_number(&w, "waves", settings.waves);
+    return mp_tool(scene, "character_ruffle", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of the character, its armature or something it wears. Dress it first. */
+    mp_flag bow; /* For a lacing: ends in a bow. */
+    mp_flag closed; /* For points: true goes back to the first point. */
+    mp_number detail; /* 0.5 is light for games, 1 is usual, 2 is for close-ups. */
+    mp_number dip; /* For a corset: how far its lower edge comes to a point in front, in meters. */
+    mp_number edge; /* 0 square to 1 round. */
+    mp_integer eyelets; /* For a lacing: 2 to 40 pairs. */
+    const char *fittings; /* JSON. Everything on the strap. This list takes the place of the old one. */
+    const char *form; /* Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole. */
+    mp_number height; /* How far up the part: 0 at its lower end to 1 at its upper end. */
+    mp_integer holes; /* 0 to 24. */
+    mp_number lean; /* Degrees that it leans to the front, -60 to 60. */
+    const char *leather; /* Such as #6b4a2f. */
+    const char *metal; /* The color of buckles and hooks. */
+    const char *name; /* Name of a new strap. */
+    mp_number overlap; /* How far the end goes on beyond the buckle, in meters. */
+    mp_integer panels; /* For a corset: 4 to 32. */
+    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
+    const char *points; /* JSON. Instead of a part: places on the surface that it runs along, in the space of the character. */
+    mp_flag remove; /* True takes off the named strap, or all of them when none is named. */
+    const char *set; /* A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots. */
+    mp_number span; /* 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
+    mp_flag stitched; /* A line of stitches along both edges. */
+    const char *strap; /* Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
+    mp_number sweep; /* Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle. */
+    mp_number thickness; /* Meters. For a lacing, of the cord. */
+    const char *thread; /* The color of stitches and cords. */
+    mp_number tilt; /* Degrees that it leans to the side, -60 to 60. */
+    mp_number turn; /* Where it closes: degrees from the front of the body toward its left. 0 is the front. */
+    mp_number width; /* Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
+} mp_tool_character_strap_settings;
+/* Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step. */
+static inline mp_tool_reply mp_tool_character_strap(mp_scene *scene, mp_tool_character_strap_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_flag(&w, "bow", settings.bow);
+    mp_set_flag(&w, "closed", settings.closed);
+    mp_set_number(&w, "detail", settings.detail);
+    mp_set_number(&w, "dip", settings.dip);
+    mp_set_number(&w, "edge", settings.edge);
+    mp_set_integer(&w, "eyelets", settings.eyelets);
+    mp_set_json(&w, "fittings", settings.fittings);
+    mp_set_text(&w, "form", settings.form);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_integer(&w, "holes", settings.holes);
+    mp_set_number(&w, "lean", settings.lean);
+    mp_set_text(&w, "leather", settings.leather);
+    mp_set_text(&w, "metal", settings.metal);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "overlap", settings.overlap);
+    mp_set_integer(&w, "panels", settings.panels);
+    mp_set_text(&w, "part", settings.part);
+    mp_set_json(&w, "points", settings.points);
+    mp_set_flag(&w, "remove", settings.remove);
+    mp_set_text(&w, "set", settings.set);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_flag(&w, "stitched", settings.stitched);
+    mp_set_text(&w, "strap", settings.strap);
+    mp_set_number(&w, "sweep", settings.sweep);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_text(&w, "thread", settings.thread);
+    mp_set_number(&w, "tilt", settings.tilt);
+    mp_set_number(&w, "turn", settings.turn);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "character_strap", mp_end(&w));
 }
 
 typedef struct {
@@ -4072,6 +4350,7 @@ typedef struct {
     mp_number hdri_rotation_degrees; /* HDRI dome azimuth rotation in degrees. */
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
     const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
+    mp_flag soft_aurora; /* Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
 } mp_tool_environment_set_settings;
 /* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
@@ -4083,6 +4362,7 @@ static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_env
     mp_set_number(&w, "hdriRotationDegrees", settings.hdri_rotation_degrees);
     mp_set_flag(&w, "hdriVisibleInBackground", settings.hdri_visible_in_background);
     mp_set_text(&w, "preset", settings.preset);
+    mp_set_flag(&w, "softAurora", settings.soft_aurora);
     return mp_tool(scene, "environment_set", mp_end(&w));
 }
 
@@ -4160,18 +4440,20 @@ typedef struct {
     const char *clip; /* Clip name or UUID. */
     mp_flag denoise; /* Path tracer: remove noise (default true). */
     const char *engine; /* Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer. */
+    mp_flag estimate_only; /* Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
     mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's, then the project's. */
     mp_integer frame; /* Animation frame to render (default 0). */
-    mp_integer height; /* Render height in pixels (16-4096, default 512). */
+    mp_integer height; /* Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
     mp_flag include_base64_image; /* Return the picture itself (default true). */
     const char *output_path; /* Optional file path to save the rendered PNG. */
     const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Raster samples: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
+    const char *size; /* Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent background (default false). */
     const char *view_light; /* Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
-    mp_integer width; /* Render width in pixels (16-4096, default 512). */
+    mp_integer width; /* Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
 } mp_tool_render_frame_settings;
 /* Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
 static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
@@ -4183,6 +4465,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "clip", settings.clip);
     mp_set_flag(&w, "denoise", settings.denoise);
     mp_set_text(&w, "engine", settings.engine);
+    mp_set_flag(&w, "estimateOnly", settings.estimate_only);
     mp_set_number(&w, "focusDistance", settings.focus_distance);
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_integer(&w, "height", settings.height);
@@ -4191,6 +4474,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_text(&w, "size", settings.size);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_flag(&w, "transparent", settings.transparent);
     mp_set_text(&w, "viewLight", settings.view_light);
@@ -4635,6 +4919,7 @@ typedef struct {
     mp_vector pole_position; /* Optional pole vector target position [x,y,z] controlling elbow/knee bend plane. */
     const char *target_object; /* Optional scene object name or UUID to follow as IK target. */
     mp_vector target_position; /* World-space IK target position [x,y,z]. */
+    mp_flag tilts_with_target; /* With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false. */
     mp_number weight; /* IK blend weight in [0, 1] (default 1.0). */
 } mp_tool_rig_add_ik_settings;
 /* Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object. */
@@ -4648,6 +4933,7 @@ static inline mp_tool_reply mp_tool_rig_add_ik(mp_scene *scene, mp_tool_rig_add_
     mp_set_vector(&w, "polePosition", settings.pole_position);
     mp_set_text(&w, "targetObject", settings.target_object);
     mp_set_vector(&w, "targetPosition", settings.target_position);
+    mp_set_flag(&w, "tiltsWithTarget", settings.tilts_with_target);
     mp_set_number(&w, "weight", settings.weight);
     return mp_tool(scene, "rig_add_ik", mp_end(&w));
 }
@@ -9391,7 +9677,7 @@ typedef struct {
     mp_number phase_degrees; /* Initial orbit angle phase in degrees (default 0.0). */
     mp_number radius; /* Orbit radius in meters for orbitAround (default 3.0). */
     mp_number speed_degrees_per_second; /* Angular velocity in deg/s for orbitAround (default 45.0). */
-    const char *target_bone; /* Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+    const char *target_bone; /* Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
     const char *target_object; /* Target name or UUID, required for a new Child Of. */
     const char *track_axis; /* Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y. */
     const char *up_axis; /* Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y). One of: x, y, z. */
@@ -9399,7 +9685,7 @@ typedef struct {
     mp_flag use_y; /* Follow the target on Y (default true). */
     mp_flag use_z; /* Follow the target on Z (default true). */
 } mp_tool_constraint_add_settings;
-/* Add an object constraint, or edit an existing Child Of by constraintID. */
+/* Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set. */
 static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_constraint_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "kind", settings.kind);
@@ -9428,7 +9714,7 @@ static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_cons
 typedef struct {
     const char *object; /* Required. Object name or UUID. */
 } mp_tool_constraint_list_settings;
-/* List all active Object Constraints on an object. */
+/* List the constraints and rules of an object, with their settings. */
 static inline mp_tool_reply mp_tool_constraint_list(mp_scene *scene, mp_tool_constraint_list_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

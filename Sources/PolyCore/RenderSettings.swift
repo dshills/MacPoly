@@ -470,6 +470,9 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var atmosphere: AtmosphereSettings
     /// A calculated sky with its sun. Replaces the preset and the picture while it is set.
     public var sunSky: SunSky?
+    /// Northern lights as gentle as at night, so that their colors stay rich and the stars show. Skies chosen before this existed are
+    /// about ten times as bright and stay so.
+    public var softAurora: Bool
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -483,9 +486,11 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriVisibleInBackground: Bool = false,
         postProcess: PostProcessSettings = PostProcessSettings(),
         atmosphere: AtmosphereSettings = AtmosphereSettings(),
-        sunSky: SunSky? = nil
+        sunSky: SunSky? = nil,
+        softAurora: Bool = false
     ) {
         self.sunSky = sunSky
+        self.softAurora = softAurora
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -502,7 +507,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere, sunSky
+        case postProcess, atmosphere, sunSky, softAurora
     }
 
     public init(from decoder: any Decoder) throws {
@@ -519,6 +524,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
         atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
         sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
+        softAurora = try c.decodeIfPresent(Bool.self, forKey: .softAurora) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -539,6 +545,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
             try c.encode(atmosphere, forKey: .atmosphere)
         }
         try c.encodeIfPresent(sunSky, forKey: .sunSky)
+        if softAurora { try c.encode(true, forKey: .softAurora) }
     }
 }
 
@@ -652,7 +659,10 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
 
 public struct RenderSettings: Sendable, Hashable, Codable {
     public static let minDimension: Int = 16
+    /// The largest side of movies, image sequences and quick pictures.
     public static let maxDimension: Int = 4096
+    /// The largest side of a single realistic picture, which is rendered in tiles.
+    public static let maxLargeDimension: Int = 16384
 
     public var width: Int
     public var height: Int
@@ -704,12 +714,15 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         Double(max(width, 1)) / Double(max(height, 1))
     }
 
+    /// Whether only a single realistic picture can have this size.
+    public var isLarge: Bool { max(width, height) > Self.maxDimension }
+
     public func validate() throws {
-        guard (Self.minDimension...Self.maxDimension).contains(width) else {
-            throw PolyCoreError.invalidOperation("Render width \(width) must be between \(Self.minDimension) and \(Self.maxDimension).")
+        guard (Self.minDimension...Self.maxLargeDimension).contains(width) else {
+            throw PolyCoreError.invalidOperation("Render width \(width) must be between \(Self.minDimension) and \(Self.maxLargeDimension).")
         }
-        guard (Self.minDimension...Self.maxDimension).contains(height) else {
-            throw PolyCoreError.invalidOperation("Render height \(height) must be between \(Self.minDimension) and \(Self.maxDimension).")
+        guard (Self.minDimension...Self.maxLargeDimension).contains(height) else {
+            throw PolyCoreError.invalidOperation("Render height \(height) must be between \(Self.minDimension) and \(Self.maxLargeDimension).")
         }
         guard samplesPerPixel == 1 || samplesPerPixel == 4 else {
             throw PolyCoreError.invalidOperation("Samples per pixel must be 1 or 4 (got \(samplesPerPixel)).")
