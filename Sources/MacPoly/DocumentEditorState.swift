@@ -356,7 +356,7 @@ public final class DocumentEditorState {
     let shapes = ShapeKeyTool()
     @ObservationIgnored private var showedShapeStage = false
     let boneAttach = BoneAttachTool()
-    let hairDraw = HairDrawTool()
+    let hairDraw = HairDrawTool(), hairShape = HairShapeTool()
     let areas = ModifierAreas()
     let curve = CurveTool()
     let curves = CurveDesk()
@@ -963,7 +963,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !hairDraw.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !hairDraw.owns(self) && !hairShape.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -1070,7 +1070,7 @@ public final class DocumentEditorState {
         // Bones without a figure are all there is to see. The others wait until somebody works on them.
         if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? hairDraw.overlay(editor: self) ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
+            ?? hairDraw.marks(editor: self) ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
         context.hidesFaceDots = modalSession != nil
         rig.trails.add(to: &context.sketch, editor: self)

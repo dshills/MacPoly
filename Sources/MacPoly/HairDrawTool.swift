@@ -18,18 +18,29 @@ final class HairDrawTool {
 
     /// It rests while something else is chosen or shown.
     func owns(_ editor: DocumentEditorState) -> Bool {
-        guard let hair, editor.selection.mode == .object, editor.workspace != .render, !editor.hasActivePreview, let active = editor.selection.activeObjectID,
+        hair.map { Self.canWork(on: $0, in: editor) } ?? false
+    }
+
+    static func canWork(on hair: ObjectID, in editor: DocumentEditorState) -> Bool {
+        guard editor.selection.mode == .object, editor.workspace != .render, !editor.hasActivePreview, let active = editor.selection.activeObjectID,
               editor.snapshot.objects[hair]?.hair?.layers != nil else { return false }
         return active == hair || editor.snapshot.wearer(ofHair: hair) == active
     }
 
-    func toggle(_ id: ObjectID, editor: DocumentEditorState) {
-        if owns(editor), hair == id { return stop(editor: editor) }
+    /// Puts away what else would answer to the pointer.
+    static func makeRoom(in editor: DocumentEditorState) {
+        editor.hairDraw.stop(editor: editor)
+        editor.hairShape.stop(editor: editor)
         if editor.quadDraw.isActive { editor.quadDraw.stop(editor: editor) }
         editor.groomTool.activeHost = nil
         editor.setTexturePaintMode(false)
         if editor.selection.mode != .object { editor.setInteractionMode(.object) }
         editor.stopPlayback()
+    }
+
+    func toggle(_ id: ObjectID, editor: DocumentEditorState) {
+        if owns(editor), hair == id { return stop(editor: editor) }
+        Self.makeRoom(in: editor)
         (hair, stroke) = (id, nil)
         editor.statusBannerMessage = Self.help
         editor.onRequestViewportRedraw?()
@@ -89,6 +100,9 @@ final class HairDrawTool {
         }
     }
 
+    /// What drawing or shaping locks shows in the view.
+    func marks(editor: DocumentEditorState) -> SketchOverlayState? { overlay(editor: editor) ?? editor.hairShape.overlay(editor: editor) }
+
     func overlay(editor: DocumentEditorState) -> SketchOverlayState? {
         guard owns(editor), let stroke, let first = stroke.points.first else { return nil }
         let line = stroke.points.map(world.transformPoint)
@@ -106,12 +120,19 @@ struct HairDrawButton: View {
     let hair: ObjectID
 
     var body: some View {
-        let isOn = editor.hairDraw.hair == hair && editor.hairDraw.owns(editor)
+        let isOn = editor.hairDraw.hair == hair && editor.hairDraw.owns(editor), isShaping = editor.hairShape.hair == hair && editor.hairShape.owns(editor)
         VStack(alignment: .leading, spacing: 4) {
-            Button { editor.hairDraw.toggle(hair, editor: editor) } label: {
-                Label(isOn ? "Stop Drawing" : "Draw Locks", systemImage: isOn ? "checkmark" : "pencil.and.scribble").frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                Button { editor.hairDraw.toggle(hair, editor: editor) } label: {
+                    Label(isOn ? "Stop Drawing" : "Draw Locks", systemImage: isOn ? "checkmark" : "pencil.and.scribble").frame(maxWidth: .infinity)
+                }
+                .controlSize(.regular).help("Draw locks in the 3D view, from root to tip").accessibilityIdentifier("macpoly.hair.draw")
+                Button { editor.hairShape.toggle(hair, editor: editor) } label: {
+                    Label(isShaping ? "Stop Shaping" : "Shape Locks", systemImage: isShaping ? "checkmark" : "point.topleft.down.to.point.bottomright.curvepath").frame(maxWidth: .infinity)
+                }
+                .controlSize(.regular).help("Drag the points of a lock in the 3D view to bend it").accessibilityIdentifier("macpoly.hair.shape")
             }
-            .controlSize(.regular).help("Draw locks in the 3D view, from root to tip").accessibilityIdentifier("macpoly.hair.draw")
+            if isShaping { StudioHint("Drag a point to bend its lock. Points of the layer chosen below show in the view. Click a lock of another layer to choose that one.") }
             if isOn { StudioHint("Drag from the head to the tip. To trace a picture, choose File > Add Reference Pictures and turn the view until the head fits. All drawn locks share one layer below.") }
         }
     }
