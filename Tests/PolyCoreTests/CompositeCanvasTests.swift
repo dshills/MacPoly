@@ -6,6 +6,20 @@ final class CompositeCanvasTests: XCTestCase {
 
     private func effect(_ kind: CompositeEffectKind, _ values: [String: NodeValue] = [:]) -> CompositeOperation { .effect(.init(kind, values)) }
 
+    /// The source keeps naming the camera, so its card can say what is missing, and undo brings everything back. A render says to choose another one.
+    func testDeletingACameraKeepsTheSourceThatReadsIt() throws {
+        var scene = DocumentSnapshot.makeEmpty(name: "Shot")
+        let camera = SceneObject(name: "Side", collectionID: scene.rootCollectionID, kind: .camera(.init()))
+        var graph = CompositeGraph.starter(canvas: .init(width: 64, height: 48))
+        graph.sources = ["Render": .render(scene: nil, layer: nil, camera: camera.id)]
+        for command in [DocumentCommand.addObject(object: camera, mesh: nil), .setCompositeGraph(graph), .deleteObjects(objectIDs: [camera.id], keepChildren: false)] {
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        }
+        XCTAssertNil(scene.objects[camera.id])
+        XCTAssertEqual(scene.compositeGraph?.sources, graph.sources)
+        XCTAssertNoThrow(try scene.compositeGraph?.validateStructure())
+    }
+
     func testOlderGraphsKeepTheirBytes() throws {
         struct Before: Encodable {
             let formatVersion: Int, canvas: CompositeCanvas, nodes: [CompositeNode], links: [NodeLink], outputs: [CompositeOutput]
