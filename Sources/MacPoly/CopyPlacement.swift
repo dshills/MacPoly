@@ -52,6 +52,7 @@ struct FigureSection: View {
                         .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }
                     Button { editor.rig.startPosing(rig, editor: editor) } label: { Label("Pose Bones", systemImage: "figure.arms.open").frame(maxWidth: .infinity) }
                         .help("Click and turn bones in the canvas").accessibilityIdentifier("macpoly.inspector.character.pose")
+                    DrawFigureButton(identifier: "macpoly.inspector.character.draw", action: editor.drawChosenFigure)
                 }
             }
         }

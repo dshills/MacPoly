@@ -14,7 +14,8 @@ final class ObjectReferenceCoverageTests: XCTestCase {
             "TrackTarget.cameraFocalLength", "TrackTarget.shapeKeyWeight", "AssetTarget.id"],
         "the constraint goes too (removeLinks)": [
             "ObjectConstraintKind.trackTo", "ObjectConstraintKind.copyLocation", "ObjectConstraintKind.copyRotation", "ObjectConstraintKind.copyScale",
-            "ObjectConstraintKind.orbitAround"],
+            "ObjectConstraintKind.orbitAround", "ObjectRule.distance", "ObjectRule.surface", "ObjectRule.match", "ObjectRule.move"],
+        "this part of the mix goes, and the rule with the last one (removeLinks)": ["MixMember.objectID"],
         "the modifier goes too (removeLinks)": [
             "ModifierKind.boolean", "ShrinkwrapSettings.target", "AttributeTransferSettings.target", "CurveDeformSettings.target", "CurveArraySettings.target",
             "SpanSettings.from", "SpanSettings.to", "FollowSettings.target", "PictureProjectionSettings.source", "NearArea.object"],
@@ -27,6 +28,7 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         "the sky stays where it is, without a lamp for its sun (removeFromLightReach)": ["SunSky.sunLightID"],
         "the bond goes, and pieces without their original stay as they are (DocumentSnapshot.pruneEffects)": [
             "ShatterGroup.original", "ShatterGroup.Bond.a", "ShatterGroup.Bond.b"],
+        "locked until the assembly refreshes (protectCADParts)": ["CADLink.Part.id", "CADLink.Pose.id"],
         "refuses the deletion": ["ObjectConstraintKind.childOf", "ObjectConstraintKind.followCurve", "ActionSlot.source", "ActionSlot.target",
                                  "BoneTarget.object", "BoneRelation.Kind.splineIK"],
         "stays on purpose, and the panel names what is gone": ["GasEmitter.objectID", "GasObstacle.objectID", "ShaderNodeMaps.Surface.objectID"],
@@ -34,6 +36,7 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         "the rule goes too, or the object is let go first (removeLinks, BoneAttachmentMotion.releasing)": ["BoneLink.characterID"],
         "stays, so that the library link knows what it brought in": ["LibraryRecord.localID"],
         "holds something else than an object of this scene": [
+            "CADLink.linkID", "CADLink.revision", "CADLink.acceptedRevision",
             "ActionSettings.tweakStripID", "AnimatedPath.element", "DrawingStroke.material", "LibraryRecord.remoteID", "ProjectPalette.activeLookID", "SequenceSource.asset",
             "SequenceSource.nested", "TrackingMask.markerIDs"]
     ]

@@ -45,6 +45,22 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 > **While a tool is at work**, such as Extrude, Inset or Bevel, press **Return** to keep the change or **Escape** to drop it. Saving and rendering leave an unfinished change out.
 
+### Bring a MacCad assembly into MacPoly
+
+1. Choose **File > MacCad Live Link…** and select the `.cadlink` snapshot from MacCad. Choose **Play Motion** to see moving parts, then pause to edit. If the file isn’t a MacCad snapshot, or it is damaged, MacPoly says so and opens nothing.
+2. Choose a part in the panel. The viewfinder button frames it. Adjust color, metallic, roughness or opacity. Watch the preview in the viewport, then choose **Apply Finish** to keep it or **Reset** to cancel. **Restore CAD Finish** removes your local finish changes.
+3. For parts with a sculpt region, set the offset in millimeters and click **Apply Sculpt**. For a shaped grip, choose **Four corners** when available and set each corner separately. **Uniform** starts at their average. Only the weighted area moves. **Zero** followed by **Apply Sculpt** restores the original shape.
+4. Choose **Save Return for Review…** to write a `.cadreturn` for MacCad. The source assembly stays untouched.
+5. Use **Refresh** for the next revision, or enable **Watch for new revisions** while the panel is open. Apply or reset unfinished edits first. A confirmed review becomes the new base. If there is a conflict, save your MacPoly project before reconciling the changes.
+
+**Studio Preview** sets up a photograph of the linked assembly. Choose **Landscape**, **Square** or **Side View**. MacPoly adds a camera, soft lights, a dark tabletop and fine surface detail, then opens Render Preview. Try the finish sliders with that window open. To remove the setup or switch to another composition immediately, choose **Edit > Undo**. A project saved with the studio already set up shows **Render Preview** instead.
+
+If you already added lights, choose **Preview Existing Lighting** to keep them as they are. Studio Preview adds its lights alongside yours, which can overexpose the image. Start with a fresh link to use the preset alone.
+
+The studio changes the local presentation, including lighting and render settings. Your return still includes only finish and sculpt edits. New links have smooth reflections on curved parts. Older projects get the same shading when you set up the studio.
+
+Saving the MacPoly project keeps the assembly and local edits. After reopening, use **Choose Snapshot…** to reconnect to the local file. See [MacCad Live Link over MCP](MCP.md#maccad-live-link) for automation.
+
 ---
 
 ## 2. Trackpad, Mouse & Keyboard-Only Controls
@@ -187,7 +203,9 @@ Place a human rig by dragging dots into the joints, turn bones on the canvas and
 
 Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
 
-Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. See [Outfits](OUTFITS.md).
+Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. Characters from a file can wear them too, whatever their bones are called. If MacPoly does not know an arm or a leg, the Outfit section says which bones to name. See [Outfits](OUTFITS.md).
+
+Pose the fingers of a detailed character under **Hands**, or close them around an object. See [Hands](HANDS.md).
 
 ### Make and animate faces
 
@@ -201,7 +219,7 @@ Combine patterns, pictures and colors in the node editor, and the material chang
 
 Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
 
-Bake light and shadow into a second UV map, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
+Bake light and shadow into a second UV map or into the points, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
 
 ### Scripts
 
@@ -216,6 +234,39 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **How things behave:** [Rigid bodies and joints](RIGID_BODIES.md), [Cloth and soft bodies](CLOTH.md) and [Collision shapes](COLLISION_SHAPES.md).
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
+
+### Let objects follow each other
+
+A piston, a foot on a hill, a latch that opens with its lid: a rule moves such parts for you, without keys.
+
+1. Select the object that should follow.
+2. In the inspector, open **Follow and Limit** and choose **Add**. You can also find each rule by its name with **Find a Command**.
+3. The canvas asks what to follow. Click an object or a bone, or use **Choose by Name**. Escape cancels.
+
+The rule appears as a card with its settings. To follow something else later, press the target button beside **Target** (**Click in Canvas**), then click it. Quiet lines and rings in the canvas show what a selected object holds on to. The order of the cards counts: each rule starts from what the one above it made.
+
+| Rule | What it does |
+| --- | --- |
+| **Match Another Object** | Takes the place, turn and size of something else |
+| **Follow a Mix** | Follows up to eight things together, such as a ball between two hands. A bigger share pulls harder. |
+| **Move in Step With** | One movement drives another, such as a lid that opens a latch |
+| **Keep a Distance** | Stays as far away as a **Rod**, a **Rope** or a **Bumper** would keep it |
+| **Stay on a Surface** | Stands on the ground, also when it is uneven |
+| **Limit Scale** | Grows and shrinks only so far |
+
+- **A piston:** give it **Keep a Distance** to the pin on the wheel, and set **Slides** to the direction of its cylinder.
+- **A lid and its latch:** close both. Give the latch **Move in Step With** and click the lid. Then open both by hand and choose **Set End**.
+- **On the ground:** **Gap** is the space between the underside of the object and the ground. At 0 they touch. An empty has no shape, so its gap starts at its pivot.
+- **A walk over hills:** choose **Ride over it**. The steps keep their own ups and downs, and the ground is added.
+- **On a slope:** **Lean with the slope** turns the object along with the ground. Inside a house, **Pass by roofs** ignores the ceiling.
+
+A character’s foot follows the height of the ground and tilts with the slope, so heel and toes both stay down. **Tilt with the goal** on the leg’s card turns that on or off.
+
+Bones can lead almost every rule, so a sword can aim along a finger and a lamp can keep its distance from a head. Only **Carried By**, **Follow a Curve** and the ground need an object. To let a bone carry something, use **Attach to Bone**.
+
+**Influence** fades a rule in and out, and can have keys for the six rules above. If two rules cannot both be right, the object stands in the middle and the card says so. A turn can only be read within one full circle, so choose a start and an end that are less than 360° apart.
+
+Renders show the result. GLB and FBX files carry it as finished motion.
 
 ### Smoke, fire and fog
 
@@ -320,11 +371,14 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 
 | Shortcut | Action |
 | --- | --- |
-| `G` | Move (Grab) selection |
-| `R` | Rotate selection |
-| `S` | Scale selection |
-| `X` / `Y` / `Z` (during `G`/`R`/`S`) | Constrain transform to X, Y, or Z axis |
-| Type number + optional unit (`m`, `cm`, `mm`) | Enter exact numeric delta (e.g. `G`, `Y`, `25cm`, `Return`) |
+| `G` | Move the selection with the pointer or an exact number |
+| `⇧R` | Turn the selection the same way. In Edit mode, `R` does it too |
+| `S` | Resize the selection the same way |
+| `W` | Show the arrows of the **Move** tool |
+| `E` / `R` (Object mode) | Show the rings of the **Rotate** tool (`E`) or the handles of the **Scale** tool (`R`) |
+| `G` / `R` / `S` (while posing bones) | Show the arrows, rings or handles for the selected bones. Drag them to pose |
+| `X` / `Y` / `Z` (during `G`, `⇧R` or `S`) | Keep to the X, Y or Z axis. With `Shift`, leave that axis out |
+| Type a number, with `m`, `cm` or `mm` if you like | Set the exact amount, such as `G`, `Y`, `25cm`, `Return`. A turn is in degrees |
 | `Return` | Commit active transform or tool preview |
 | `Escape` | Cancel active transform or tool preview (restores prior state) |
 | `Shift-Tab` | Turn snapping on or off. The **Snap** panel sets the targets, steps, directions and turning point |
@@ -338,7 +392,7 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 | `I` | **Inset** the selected faces. Faces in one plane share a border, or turn on **Each Face** to give every face its own |
 | `⌘B` | **Bevel** the selected edges (width and 1–32 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
-| `M` | **Merge** vertices (to Active or Center) |
+| `M` | **Merge** the selected vertices at their center |
 | `Delete` / `⌫` | Delete selected domain elements (or dissolve edges via menu) |
 | `Shift-D` | Duplicate object (independent mesh copy) |
 | `Option-D` | Duplicate Linked (shares base mesh data) |
@@ -357,13 +411,13 @@ In Edit mode, press Return to apply a preview or Escape to cancel it. Each appli
 | --- | --- |
 | `Space` | Play / Pause active animation clip |
 | `K` | Insert keyframe(s) for selected transform/property channels |
-| `←` / `→` | Step backward / forward one frame |
+| `←` / `→` (after a click in the timeline) | Step backward / forward one frame |
 | `⌘Z` | Undo named transaction in active document |
 | `⌘⇧Z` | Redo named transaction in active document |
 | `⌥⌘Z` | Show the history and go to any step |
 | `.` | Repeat the last action |
 | `,` | Show or close the card with the values of the last action |
-| `⌘S` / `⌘⇧S` | Save / Duplicate document |
+| `⌘S` / `⌘⇧S` | Save / Save As |
 
 ---
 
@@ -426,6 +480,22 @@ Press `⌘S` and choose a place. You can still change everything later: change t
 GLB opens as an unsaved document by default. Choose **Add to current scene** to import into the current project. Unsupported features can be inspected in a separate read-only preview when you enable partial previews. OBJ displays converted bounds as you adjust the source units or up axis and imports into the current project.
 
 Choose **Cancel Import** or press Escape to dismiss a running import. Parsing checks for cancellation as it works. The scene changes only when a complete import is ready. One Undo removes the imported group, including its new meshes, images, rigs and actions. A change to the destination during loading invalidates the pending import.
+
+### Bring in a new version of a file
+
+Objects remember the file they came from. When you change that file in another program and import it again, the import window says **Already in Your Scene** and offers **Replace It**:
+
+- The new shapes come from the file. Names, places, materials, modifiers, collision and motion stay as they are in your scene.
+- Objects that you have not moved go where the file has them now. Objects that you moved stay where you put them.
+- New objects are added. Objects that the file no longer has stay in your scene, and the window names them.
+- If you changed a shape here too, the window asks which version stays.
+- One Undo brings everything back.
+
+**Add Another Copy** imports the file beside the first one. MacPoly remembers the name of the file, not its folder.
+
+**Characters** with bones can be replaced too. The window says how many bones match and which moves change. The body, the skin weights and the bones come from the file. Moves that you made or changed in MacPoly stay and are fitted to the new body: with longer arms, the hands reach further and nothing snaps back. Moves you never touched follow the file, and new ones are added. A sword in a hand stays there. If you changed the body here as well, MacPoly asks which version stays. Clothes and hair from MacPoly are made again for the new body, with the settings and colors you chose. A piece that you shaped by hand keeps its shape and only moves along with the bones, and the window names it, so look how it sits.
+
+**Shape keys** take their new form from the file. Their sliders, keyframes, face controls and blinking keep working, and shapes you made in MacPoly are fitted to the new mesh.
 
 MacPoly never silently drops scene features on export. Every export runs a preflight check and classifies unavoidable format omissions using five stable **Loss Codes**:
 

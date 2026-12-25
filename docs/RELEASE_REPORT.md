@@ -82,8 +82,23 @@ The native driver at `ab760e8` measured a p95 of 3.70 ms on the 250k-triangle so
 
 ## 4. Reference Artifacts & Digests
 
-The entries below describe each scene as first released. On 2026-12-22 every scene except `Windmill` and `StarterProp` was rebuilt with more detailed geometry and a picture 2560 pixels wide, so sample counts and object details below can differ from the current files. `Scripts/examples/README.md` explains how to build them.
+The entries below describe each scene as first released. On 2026-12-22 every scene except `Windmill` and `StarterProp` was rebuilt with more detailed geometry and a picture 2560 pixels wide, so sample counts and object details below can differ from the current files. `Scripts/examples/README.md` explains how to build them. On 2026-12-25, 20 of the older scenes made room for new ones. Their entries stay here as history, and their files are in git. The new scenes are listed first.
 
+- `Examples/Hummingbird.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A hummingbird with shiny green feathers drinks from a red trumpet flower, close up in soft light.
+- `Examples/LanternExplorer.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A girl in a yellow coat walks through an old mossy forest with her lantern. She can also stand still and run.
+- `Examples/PirateCoveGameSet.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A pirate ship, a harbor hut, palms, a cannon and a treasure chest on a sunny beach, all made as separate game parts.
+- `Examples/VillageGameSet.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Timbered houses, a windmill, a well and a stone bridge on a small floating island, all made as separate game parts.
+- `Examples/RainyLibrary.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A ginger cat sleeps on a window seat between bookshelves while rain runs down the window.
+- `Examples/BlacksmithForge.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A glowing sword on an anvil with flying sparks, in front of a brick hearth with a real fire.
+- `Examples/SlowMorning.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A croissant, figs, blueberries, honey and coffee beside wildflowers on a wooden table in morning sun.
+- `Examples/PerfumeBottle.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A glass perfume bottle on a wet stone with a pink rose and a silk ribbon, like a photo in a magazine.
+- `Examples/MarbleRun.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Glass marbles roll down a wooden track, through a brass funnel and past small bells. Press Play to watch.
+- `Examples/EmberDragon.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A green dragon with red wings sits on a broken tower and breathes fire over a town at dusk.
+- `Examples/GoldenHourStreet.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A cobbled Italian street after the rain, with a small cafe, flowers, laundry and a bicycle in low evening sun.
+- `Examples/SkyWhale.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A humpback whale flies through golden clouds and carries a village, a lighthouse and a waterfall on its back.
+- `Examples/MoonlitDuel.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Two sword fighters in flowing robes cross their blades in tall grass, in front of a huge full moon.
+- `Examples/TurtleReef.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A green sea turtle glides over colorful coral, with small fish and sun rays falling through clear blue water.
+- `Examples/SnowFox.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A red fox with thick fur walks through fresh snow between birch trees in warm winter light.
 - `Examples/Windmill.macpoly` — Built deterministically from empty via normal editor commands (`WindmillBuilder`), relocated and verified offline with embedded 4-quadrant blade texture and 4 linked blades.
 - `Examples/StarterProp.macpoly` — Guided 5-minute crate prop with inset, extrude, bevel, Mirror modifier, and LSCM UVs.
 - `Examples/MechanicalShowcase.macpoly` (+ `.usdz` + 64-spp Path-Traced `.png`) — Parametric Rounded Titanium Chassis, 18-Tooth Machined Gold Spur Gear, Clearcoat Crimson Helical Coil Spring, Twisted Sapphire Crystal (`Subdivide` + `SimpleDeform` Twist), `Auto Studio Stage (darkDramatic)`, and 360° Gear Drive Turntable clip.

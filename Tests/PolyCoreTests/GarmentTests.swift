@@ -28,6 +28,52 @@ final class GarmentTests: XCTestCase {
         }
     }
 
+    /// Hair inside a hat comes back with the hat gone, while the clothes stay as they are.
+    func testHairComesBackWhenAHatIsDeleted() throws {
+        let (plain, id, _) = try dressed(CharacterBody(.hero, detail: .medium), [])
+        var scene = try run(plain.hairCommand(HairStyle(HairStyle.Cut.allCases[0], finish: .locks), on: id).command, plain)
+        let dress = try scene.dressCommand([Garment(.shirt), Garment(.hat)], on: id)
+        scene = try run(dress.command, scene)
+        let locks = scene.hair(on: id), hat = dress.pieces.first { $0.kind == .hat }!.id
+        XCTAssertTrue(locks.contains { scene.objects[$0]!.kind.meshData!.coveredBy != nil })
+        let less = try run(.deleteObjects(objectIDs: [hat], keepChildren: true), scene)
+        XCTAssertFalse(locks.contains { less.objects[$0]!.kind.meshData!.coveredBy != nil })
+        // The hat had the top of the head to itself, and the shirt keeps what it covers.
+        let covered = less.objects[id]!.kind.meshData!.coveredPoints, shirt = try run(plain.dressCommand([Garment(.shirt)], on: id).command, plain).objects[id]!.kind.meshData!.coveredPoints
+        XCTAssertFalse(shirt.isEmpty)
+        XCTAssertEqual(covered, shirt)
+    }
+
+    /// Whoever deletes a piece, by key, menu, script or agent, gets the skin and hair below it back in the same step, but not what other pieces still cover.
+    func testSkinComesBackWhenAPieceIsDeleted() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let (scene, id, made) = try dressed(CharacterBody(.hero, detail: detail), [Garment(.trousers), Garment(.shirt), Garment(.boots)])
+            func piece(_ kind: Garment.Kind) -> ObjectID { made.first { $0.kind == kind }!.id }
+            let data = try XCTUnwrap(scene.objects[id]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), rig = try XCTUnwrap(scene.skeletons.values.first), body = try FittingBody(mesh, binding: data.skinBinding!, rig: rig, world: scene.matrix(of: id, asSeenBy: rig))
+            func hidden(_ scene: DocumentSnapshot) -> Set<UInt64> { scene.objects[id]!.kind.meshData!.coveredPoints }
+            /// The points in the middle of the thighs, and of the chest.
+            let thighs = Set(body.points.indices.filter { i in body.leg[i] > 0.9 && (0.35...0.6).contains(body.legs.map { FittingBody.along($0, body.points[i]) }.min()!) }.map { body.ids[$0] })
+            let chest = Set(body.points.indices.filter { i in body.arm[i] < 0.1 && body.leg[i] < 0.1 && (0.3...0.8).contains((simd_dot(body.points[i], body.up) - body.crotch) / body.trunk) }.map { body.ids[$0] })
+            XCTAssertFalse(chest.isEmpty)
+            XCTAssertTrue(chest.isSubset(of: hidden(scene)))
+            let less = try run(.deleteObjects(objectIDs: [piece(.trousers)], keepChildren: true), scene)
+            print("SKIN \(detail): \(hidden(scene).count) hidden, \(hidden(less).count) without trousers, thighs \(thighs.count) of which \(thighs.intersection(hidden(less)).count) stay hidden")
+            XCTAssertTrue(thighs.isDisjoint(with: hidden(less)), "\(detail): the legs come back")
+            XCTAssertTrue(chest.isSubset(of: hidden(less)), "\(detail): what the shirt covers stays hidden")
+            // No large face goes missing at an edge that is new: what the shirt covers only in part was whole skin before, and is again.
+            if detail == .lowPoly {
+                let shirt = CoveredBody(body, slots: mesh.faces.map(\.materialSlot), pieces: [Garment(.shirt), Garment(.boots)]).points, gone = hidden(less), old = hidden(scene)
+                for face in body.faces { let ids = face.map { body.ids[$0] }; if ids.allSatisfy(old.contains), !ids.allSatisfy(shirt.contains) { XCTAssertLessThan(2 * ids.count(where: gone.contains), ids.count, "a hole at an edge") } }
+            }
+            let bare = try run(.deleteObjects(objectIDs: [piece(.shirt), piece(.boots)], keepChildren: true), less)
+            XCTAssertNil(bare.objects[id]?.kind.meshData?.coveredBy, "\(detail): nothing is left out any more")
+            XCTAssertEqual(bare.objects[id]?.kind.meshData?.vertexGroups.contains { $0.name == MeshObjectData.coveredTitle }, false)
+            // Several commands in one step end the same way.
+            let once = try run(.batch(commands: made.map { .deleteObjects(objectIDs: [$0.id], keepChildren: true) }, label: "Delete"), scene)
+            XCTAssertEqual(once.objects[id], bare.objects[id])
+        }
+    }
+
     private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
 
     /// Single pieces, wide and close, short and long, on a standing figure.
@@ -140,6 +186,51 @@ final class GarmentTests: XCTestCase {
                     let off = try run(worn.dressCommand([], on: id).command, worn)
                     XCTAssertEqual(off.objects[made.objectID]?.kind.meshData?.modifiers.count, 0, "\(cut)")
                 }
+            }
+        }
+    }
+
+    /// A finger that bends takes its glove along. When the glove stays behind instead, the finger comes through, and the check says so.
+    func testAFingerThatLeavesItsGloveIsFound() throws {
+        for side in ["L", "R"] {
+            var (scene, id, made) = try dressed(CharacterBody(.hero, detail: .medium), [Garment(.gloves)])
+            let rig = try XCTUnwrap(scene.skeletons.values.first), rest = rig.restWorldMatrices(), names = rig.joints.map(\.name)
+            let first = try XCTUnwrap(rig.joints.first { $0.name == "Index 1.\(side)" }), hand = try XCTUnwrap(names.firstIndex(of: "Hand.\(side)"))
+            let m = try XCTUnwrap(rest[first.id]), p = SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            let chain = Set((1...3).compactMap { names.firstIndex(of: "Index \($0).\(side)") })
+            func bent(_ degrees: Double) -> [simd_double4x4] {
+                let r = simd_double3x3(simd_quatd(angle: degrees * .pi / 180, axis: simd_normalize(SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z))))
+                let move = simd_double4x4(columns: (SIMD4(r[0], 0), SIMD4(r[1], 0), SIMD4(r[2], 0), SIMD4(p - r * p, 1)))
+                return rig.joints.indices.map { chain.contains($0) ? move : matrix_identity_double4x4 }
+            }
+            let whole = try XCTUnwrap(OutfitProbe(id, in: scene))
+            for degrees in [-20.0, 20, 40, -40] { XCTAssertEqual(whole.holes(bent(degrees)).count, 0, "\(side) \(degrees)") }
+
+            // The same glove, but its index finger is stiff.
+            let glove = try XCTUnwrap(made.first).id
+            var object = try XCTUnwrap(scene.objects[glove]), data = try XCTUnwrap(object.kind.meshData), skin = try XCTUnwrap(data.skinBinding)
+            for (vertex, pull) in skin.vertexWeights where (0..<4).contains(where: { pull.weights[$0] > 0 && chain.contains(Int(pull.jointIndices[$0])) }) {
+                skin.vertexWeights[vertex] = VertexSkinInfluence(jointIndices: [UInt16(hand), 0, 0, 0], weights: [1, 0, 0, 0])
+            }
+            data.skinBinding = skin
+            object.kind = .mesh(data)
+            scene.objects[glove] = object
+            let stiff = try XCTUnwrap(OutfitProbe(id, in: scene))
+            XCTAssertEqual(stiff.holes(bent(0)).count, 0)
+            for degrees in [20.0, 40, -20, -40] { XCTAssertGreaterThan(stiff.holes(bent(degrees)).count, 0, "\(side) \(degrees)") }
+        }
+    }
+
+    /// Small, large, close and wide: a glove can always be made, and nothing comes through it at rest.
+    func testGlovesFitEveryHandSize() throws {
+        for size in [0.6, 0.8, 0.95, 1.08, 1.3, 1.6] {
+            for looseness in [0.0, 0.5, 0.75, 1] {
+                var look = HandModel.Look.ordinary
+                look.size = size
+                let (scene, id, made) = try dressed(CharacterBody(.realistic, detail: .medium, hand: look), [Garment(.gloves, looseness: looseness, length: 1.2, sleeves: 0)])
+                XCTAssertEqual(made.count, 1, "\(size) \(looseness)")
+                let count = try XCTUnwrap(scene.skeletons.values.first).joints.count
+                XCTAssertEqual(try XCTUnwrap(OutfitProbe(id, in: scene)).holes([simd_double4x4](repeating: matrix_identity_double4x4, count: count)).count, 0, "\(size) \(looseness)")
             }
         }
     }

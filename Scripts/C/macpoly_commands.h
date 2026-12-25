@@ -1194,21 +1194,21 @@ typedef struct {
     mp_texts ids;
     const char *skeleton_id;
     const char *bone_id;
-    const char *place; /* keep, bone, optional */
+    const char *place; /* keep, bone, hand, optional */
     const char *clip_id; /* optional */
     mp_integer frame; /* optional */
 } mp_object_attach_to_bone_fields;
 typedef struct {
     mp_texts notes;
 } mp_object_attach_to_bone_result;
-/* Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+/* Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand. */
 mp_object_attach_to_bone_result mp_cmd_object_attach_to_bone(mp_scene *scene, mp_object_attach_to_bone_fields fields);
 
 typedef struct {
     mp_texts ids;
     const char *skeleton_id;
     const char *bone_id;
-    const char *place; /* keep, bone, optional */
+    const char *place; /* keep, bone, hand, optional */
     const char *clip_id; /* optional */
     mp_integer frame; /* optional */
 } mp_object_pick_up_fields;
@@ -1246,11 +1246,12 @@ typedef struct {
 typedef struct {
     const char *name;
     const mp_json *bones;
+    const mp_json *groups;
     const mp_json *poses;
     const mp_json *ik;
     const mp_json *shapes;
 } mp_rig_get_result;
-/* Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+/* Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature. */
 mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields);
 
 typedef struct {
@@ -1313,6 +1314,21 @@ mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_
 
 typedef struct {
     const char *skeleton_id;
+    const char *operation; /* add, update, remove, ready, colors, showAll, optional */
+    const char *group_id; /* optional */
+    const char *name; /* optional */
+    mp_texts bones; /* optional */
+    const char *group_color; /* blue, teal, violet, yellow, red, gray, none, optional */
+    mp_flag visible; /* optional */
+} mp_rig_group_fields;
+typedef struct {
+    const mp_json *groups;
+} mp_rig_group_result;
+/* Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working. */
+mp_rig_group_result mp_cmd_rig_group(mp_scene *scene, mp_rig_group_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
     const char *pose_id;
 } mp_rig_remove_pose_fields;
 /* Deletes a saved pose. */
@@ -1356,6 +1372,7 @@ typedef struct {
     mp_number legs; /* optional */
     mp_number width; /* optional */
     const char *detail; /* lowPoly, medium, high, highest, optional */
+    const char *face_style; /* natural, anime, optional */
     mp_color skin; /* optional */
     mp_color hair; /* optional */
     mp_color top; /* optional */
@@ -1368,6 +1385,13 @@ typedef struct {
     mp_color pupils; /* optional */
     mp_color brows; /* optional */
     mp_color mouth; /* optional */
+    mp_color nails; /* optional */
+    const char *hands; /* full, simple, optional */
+    mp_number hand_size; /* optional */
+    mp_number finger_length; /* optional */
+    mp_number finger_thickness; /* optional */
+    mp_number knuckles; /* optional */
+    mp_number nail_length; /* optional */
     mp_flag expressions; /* optional */
     mp_flag blinks; /* optional */
     mp_vector translation; /* optional */
@@ -1386,7 +1410,7 @@ typedef struct {
     const mp_json *grip; /* optional */
     const mp_json *gun_grip; /* optional */
 } mp_character_add_result;
-/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
+/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear. */
 mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
 
 typedef struct {
@@ -1402,13 +1426,37 @@ typedef struct {
     mp_number density; /* optional */
     mp_integer seed; /* optional */
     mp_color color; /* optional */
+    const char *layers; /* JSON, optional */
+    const char *picture; /* JSON, optional */
+    mp_number swing; /* optional */
+    mp_number stiffness; /* optional */
+    mp_color ribbon_color; /* optional */
 } mp_character_hair_fields;
 typedef struct {
     const char *id;
     long triangles;
+    const mp_json *layers; /* optional */
+    mp_number swing; /* optional */
+    mp_number stiffness; /* optional */
 } mp_character_hair_result;
-/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
+/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. tuft: How long the loose end of a braid is. 1 is the height of the head. */
 mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *preset; /* classic, fighter, gentle, optional */
+    const char *settings; /* JSON, optional */
+    const char *look; /* calm, smirk, fierce, optional */
+    mp_number amount; /* optional */
+    mp_flag reset; /* optional */
+} mp_character_face_fields;
+typedef struct {
+    const char *id;
+    const char *look;
+    const mp_json *settings;
+} mp_character_face_result;
+/* Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
+mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_face_fields fields);
 
 typedef struct {
     const char *id;
@@ -1420,6 +1468,41 @@ typedef struct {
 } mp_character_blink_result;
 /* Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
 mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *place; /* waist, neck, sleeves, wrists, optional */
+    const char *settings; /* JSON, optional */
+} mp_character_ruffle_fields;
+typedef struct {
+    const char *id;
+    long triangles;
+} mp_character_ruffle_result;
+/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), waves (0 to 1), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
+mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *side; /* left, right, both, optional */
+    const char *pose; /* rest, relaxed, open, fist, point, hip, hold, optional */
+    const char *toward; /* rest, relaxed, open, fist, point, hip, hold, optional */
+    mp_number amount; /* optional */
+    mp_number curl; /* optional */
+    mp_number spread; /* optional */
+    mp_number thumb; /* optional */
+    const char *grip_id; /* optional */
+    mp_flag wrist; /* optional */
+    const char *clip_id; /* optional */
+    mp_integer frame; /* optional */
+} mp_character_hands_fields;
+typedef struct {
+    const mp_json *touching;
+    mp_texts clips;
+    mp_texts notes;
+} mp_character_hands_result;
+/* Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it, and to anything else the hand moves with its arm. wrist false moves only the fingers. */
+mp_character_hands_result mp_cmd_character_hands(mp_scene *scene, mp_character_hands_fields fields);
 
 typedef struct {
     const char *skeleton_id;
@@ -1438,8 +1521,22 @@ typedef struct {
     const mp_json *pieces;
     long triangles;
 } mp_character_dress_result;
-/* Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+/* Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
 mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_dress_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *id; /* optional */
+    const char *strap_set; /* corset, shoulders, belt, thigh, cuffs, boots, optional */
+    const char *strap; /* JSON, optional */
+    mp_flag remove; /* optional */
+} mp_character_strap_fields;
+typedef struct {
+    const mp_json *straps;
+    long triangles;
+} mp_character_strap_result;
+/* Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks. */
+mp_character_strap_result mp_cmd_character_strap(mp_scene *scene, mp_character_strap_fields fields);
 
 typedef struct {
     const char *skeleton_id;
@@ -1807,8 +1904,20 @@ mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_tex
 
 typedef struct {
     mp_texts ids;
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_point_light_fields;
+typedef struct {
+    mp_texts ids;
+    long points;
+    mp_texts notes;
+} mp_textures_bake_point_light_result;
+/* Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+mp_textures_bake_point_light_result mp_cmd_textures_bake_point_light(mp_scene *scene, mp_textures_bake_point_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
 } mp_textures_remove_light_fields;
-/* Takes baked light and its UV map away again. */
+/* Takes baked light away again, from images with their UV map and from points. */
 void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
 
 typedef struct {

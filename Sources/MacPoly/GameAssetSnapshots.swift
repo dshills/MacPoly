@@ -47,10 +47,15 @@ extension InterfacePicture {
         ], label: "Set Up Picture"))
     }
 
-    private static func panel(_ name: String, light: Bool = false, textures: Bool = false) -> InterfacePicture {
-        InterfacePicture("\(textures ? "budget" : "collision")-panel-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 1500) { controller in
+    private static func panel(_ name: String, light: Bool = false, textures: Bool = false, far: Bool = false) -> InterfacePicture {
+        InterfacePicture("\(far ? "far" : textures ? "budget" : "collision")-panel-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 1500) { controller in
             let state = controller.macPolyDocument.editorState, id = try gate(state)
             if textures { try dress(state, id) }
+            if far {
+                try change(state, .setGameAsset(objectID: id, spec: GameAssetSpec(levels: GameAssetSpec.generatedLevels())))
+                try change(state, FarPictureMaker.command(for: id, in: state.snapshot))
+                try change(state, .selectObjects(ids: [id]))
+            }
             guard let object = state.snapshot.objects[id] else { return }
             let palette = state.preferences.appearance.palette(scheme: light ? .light : .dark)
             let host = NSHostingController(rootView: ScrollView { GameAssetSection(editor: state, object: object).padding(10) }
@@ -65,6 +70,7 @@ extension InterfacePicture {
     }
 
     static let collisions: [InterfacePicture] = [canvas("canvas"), canvas("canvas-light", .light), panel("dark"), panel("light", light: true),
-                                                 panel("dark", textures: true), panel("light", light: true, textures: true)]
+                                                 panel("dark", textures: true), panel("light", light: true, textures: true),
+                                                 panel("dark", far: true), panel("light", light: true, far: true)]
 }
 #endif

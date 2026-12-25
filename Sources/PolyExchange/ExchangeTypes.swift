@@ -142,6 +142,8 @@ public struct GLBExportOptions: Sendable {
     public var gameAssets: GameAssetConvention?
     /// Put plain colors into one small picture, so that they share one material.
     public var joinsColors = false
+    /// Give objects with light in their points a material that lamps in the engine do not change.
+    public var unlit = false
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
@@ -789,7 +791,7 @@ extension ExchangeImportResult {
             throw ExchangeError.unsupportedFeature("Partial imports can only open in a separate read-only document.")
         }
         let plan = try LibraryService.prepare(.append, source: snapshot, path: snapshot.name,
-                                              destination: destination)
+                                              destination: destination, isFile: true)
         try Task.checkCancellation()
         let command = try plan.command()
         try Task.checkCancellation()

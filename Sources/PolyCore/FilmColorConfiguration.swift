@@ -72,31 +72,31 @@ public struct FilmColorConfiguration: Codable, Hashable, Sendable {
 
     /// Input is scene-linear, output is straight display RGBA. Scalar passes
     /// and alpha are never sent through a transfer function.
-    public func displayRGBA8(_ pixels: [SIMD4<Float>], premultiplied: Bool) -> [UInt8] {
-        convert(count: pixels.count, premultiplied: premultiplied) { pixels[$0] }
+    public func displayRGBA8(_ pixels: [SIMD4<Float>], premultiplied: Bool, dither: FineDither? = nil) -> [UInt8] {
+        convert(count: pixels.count, premultiplied: premultiplied, dither: dither) { pixels[$0] }
     }
 
     /// Convert premultiplied RGBA16F or RGBA32F readback, including row padding.
     /// The caller retains the immutable source until the synchronous conversion returns.
     public func displayRGBA8(linearRows source: UnsafeRawBufferPointer, width: Int, height: Int,
-                             rowBytes: Int, halfPrecision: Bool) -> [UInt8] {
+                             rowBytes: Int, halfPrecision: Bool, dither: FineDither? = nil) -> [UInt8] {
         let stride = halfPrecision ? 8 : 16
         guard width > 0, height > 0, width <= rowBytes / stride, height <= source.count / rowBytes else { return [] }
         // All workers read the same immutable buffer and join before returning.
         nonisolated(unsafe) let rows = source
         if halfPrecision {
-            return convert(count: width * height, premultiplied: true) { i in
+            return convert(count: width * height, premultiplied: true, dither: dither) { i in
                 let offset = i / width * rowBytes + i % width * 8
                 return SIMD4<Float>(rows.loadUnaligned(fromByteOffset: offset, as: SIMD4<Float16>.self))
             }
         }
-        return convert(count: width * height, premultiplied: true) { i in
+        return convert(count: width * height, premultiplied: true, dither: dither) { i in
             let offset = i / width * rowBytes + i % width * 16
             return rows.loadUnaligned(fromByteOffset: offset, as: SIMD4<Float>.self)
         }
     }
 
-    private func convert(count: Int, premultiplied: Bool,
+    private func convert(count: Int, premultiplied: Bool, dither: FineDither?,
                          read: @escaping @Sendable (Int) -> SIMD4<Float>) -> [UInt8] {
         guard count > 0 else { return [] }
         let gain = exp2f(Float(exposure))
@@ -113,10 +113,10 @@ public struct FilmColorConfiguration: Codable, Hashable, Sendable {
                         var rgb = SIMD3(pixel.x, pixel.y, pixel.z)
                         if premultiplied { rgb = pixel.w > 0 ? rgb / pixel.w : .zero }
                         let result = transform(rgb, data: data, gain: gain)
-                        let p = i * 4
-                        bytes[p] = ColorService.linearToUInt8(result.x)
-                        bytes[p+1] = ColorService.linearToUInt8(result.y)
-                        bytes[p+2] = ColorService.linearToUInt8(result.z)
+                        let p = i * 4, shift = dither?.shift(i) ?? 0
+                        bytes[p] = ColorService.linearToUInt8(result.x, shift: shift)
+                        bytes[p+1] = ColorService.linearToUInt8(result.y, shift: shift)
+                        bytes[p+2] = ColorService.linearToUInt8(result.z, shift: shift)
                         bytes[p+3] = ColorService.linearToUInt8(pixel.w)
                     }
                 }

@@ -141,7 +141,10 @@ public struct InspectorView: View {
                             case .mesh(let mData):
                                 let hair = HairSection(editor: editorState, object: obj)
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
+                                FaceSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                RuffleSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
+                                HandSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
@@ -167,7 +170,7 @@ public struct InspectorView: View {
                                 else { ForceSection(editor: editorState) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj).onlyActive(in: editorState) }
-                            objectConstraintsSection(obj).onlyActive(in: editorState)
+                            objectConstraintsSection(obj).onlyActive(in: editorState).id("macpoly.rules")
                             PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id).onlyActive(in: editorState)
                             measurementsSection
                         } else if let picture = editorState.references.selected(in: editorState) {
@@ -193,7 +196,11 @@ public struct InspectorView: View {
                         if let obj = editorState.activeObject, case .mesh(let mData) = obj.kind {
                             objectHeaderSection(obj)
                             SharedEditingRow(editor: editorState)
+                            if editorState.hasActiveFigure { DrawFigureButton(action: editorState.drawChosenFigure) }
                             materialSlotsSection(obj: obj, meshData: mData)
+                            if let id = mData.materialSlots.lazy.compactMap({ $0 }).first, let material = editorState.snapshot.materials[id] {
+                                AnimeLookSection(material: material, drawFigure: editorState.hasActiveFigure ? nil : editorState.drawChosenFigure) { editorState.sharing.change(.updateMaterial(material: $0), in: editorState) }
+                            }
                         } else {
                             VStack(spacing: 8) {
                                 Image(systemName: "paintpalette")
@@ -231,6 +238,15 @@ public struct InspectorView: View {
             .task(id: editorState.selectedPhysicsJointID) {
                 guard let joint = editorState.selectedPhysicsJointID, (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(PhysicsJointList.place(of: joint)) }
+            }
+            // So do the settings of a rule that was just made, wherever it was made.
+            .task(id: editorState.boneAttach.newRule) {
+                guard editorState.boneAttach.newRule != nil else { return }
+                activeTab = .object
+                StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
+                guard (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
+                reader.scrollTo("macpoly.rules", anchor: .top)
+                editorState.boneAttach.newRule = nil
             } }
         }
         .background(colors.sidebar)
@@ -393,55 +409,7 @@ public struct InspectorView: View {
                     editorState.boneAttach.start(.attach, editor: editorState)
                 }
                 .help("Put it in a hand, on a head or on a belt. Then click the bone.")
-                Menu("Child Of") {
-                    ForEach(otherObjects, id: \.id) { target in
-                        Button(target.name) {
-                            ChildOfControls.bind(editor: editorState, owner: obj.id, target: target.id)
-                        }
-                    }
-                }
-                .disabled(otherObjects.isEmpty)
-                .help("Choose a target and preserve this pose with Set Inverse.")
-                Button("Track To (Aim At Target)") {
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: FollowTarget.trackTo(for: obj.id, in: editorState.snapshot)))
-                }
-                Button("Copy Location") {
-                    let c = ObjectConstraint(kind: .copyLocation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true, offset: .zero))
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                }
-                Button("Copy Rotation") {
-                    let c = ObjectConstraint(kind: .copyRotation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                }
-                Button("Copy Scale") {
-                    let c = ObjectConstraint(kind: .copyScale(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                }
-                Divider()
-                Button("Limit Location") {
-                    let c = ObjectConstraint(kind: .limitLocation(min: SIMD3(-10, 0, -10), max: SIMD3(10, 10, 10)))
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                }
-                Button("Limit Rotation") {
-                    let c = ObjectConstraint(kind: .limitRotation(minDegrees: SIMD3(-90, -180, -90), maxDegrees: SIMD3(90, 180, 90)))
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                }
-                Menu("Follow Curve") {
-                    ForEach(otherObjects, id: \.id) { target in
-                        if editorState.snapshot.curveSource(for: target.id) != nil {
-                            Button(target.name) {
-                                let c = ObjectConstraint(kind: .followCurve(targetObjectID: target.id,
-                                    speed: 0.25, phase: 0, alignToTangent: true))
-                                _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                            }
-                        }
-                    }
-                }
-                .disabled(!otherObjects.contains { editorState.snapshot.curveSource(for: $0.id) != nil })
-                Button("Orbit Around Target") {
-                    let c = ObjectConstraint(kind: .orbitAround(targetObjectID: otherObjects.first?.id, radius: 3.0, speedDegreesPerSecond: 45.0, axis: .y, phaseDegrees: 0.0))
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
-                }
+                ObjectRuleMenu(editor: editorState, owner: obj.id)
             } label: {
                 Text("Add")
             }
@@ -449,7 +417,7 @@ public struct InspectorView: View {
             .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
         } content: {
             if obj.constraints.isEmpty {
-                StudioHint("Make this object follow, aim at or orbit another one, hold it with a bone, or keep it within limits.")
+                StudioHint("Make this object follow or aim at something, stand on the ground, ride on a bone, or stay within limits. Choose Add, then click what it should follow.")
             }
             ForEach(obj.constraints) { c in
                 VStack(alignment: .leading, spacing: 5) {
@@ -464,11 +432,11 @@ public struct InspectorView: View {
                         ))
                         .toggleStyle(.checkbox)
                         .labelsHidden()
-                        .accessibilityLabel("Enable \(c.name)")
+                        .accessibilityLabel("Enable \(c.shownName)")
                         if let attachment = c.kind.attachment {
                             HeldByLabel(editor: editorState, owner: obj, attachment: attachment)
                         } else {
-                            Text(c.name)
+                            Label(c.shownName, systemImage: ObjectRuleChoice(c.kind)?.symbol ?? "link")
                                 .font(.caption.weight(.semibold))
                         }
                         Spacer()
@@ -496,6 +464,12 @@ public struct InspectorView: View {
                         BoneAttachmentControls(editor: editorState, owner: obj, constraint: c, attachment: attachment)
                     case .trackTo, .copyLocation, .copyRotation, .copyScale:
                         ConstraintTargetMenu(editor: editorState, owner: obj.id, constraint: c, choices: otherObjects)
+                    case .limitLocation(let low, let high):
+                        LimitControls(editor: editorState, owner: obj.id, constraint: c, unit: "", low: low, high: high) { .limitLocation(min: $0, max: $1) }
+                    case .limitRotation(let low, let high):
+                        LimitControls(editor: editorState, owner: obj.id, constraint: c, unit: "°", low: low, high: high) { .limitRotation(minDegrees: $0, maxDegrees: $1) }
+                    case .rule(let rule):
+                        ObjectRuleControls(editor: editorState, owner: obj, constraint: c, rule: rule, choices: otherObjects)
 
                     case .followCurve(let id, let speed, let phase, let align):
                         FollowCurveControls(name: editorState.snapshot.objects[id]?.name ?? "Missing curve",
@@ -507,19 +481,7 @@ public struct InspectorView: View {
                         }
 
                     case .orbitAround(let tid, let rad, let spd, let ax, let ph):
-                        Picker("Center", selection: Binding<ObjectID?>(
-                            get: { tid },
-                            set: { newT in
-                                var updated = c
-                                updated.kind = .orbitAround(targetObjectID: newT, radius: rad, speedDegreesPerSecond: spd, axis: ax, phaseDegrees: ph)
-                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                            }
-                        )) {
-                            Text("World Origin").tag(ObjectID?.none)
-                            DeletedObjectChoice(id: tid, scene: editorState.snapshot)
-                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                        }
-                        .controlSize(.mini)
+                        ConstraintTargetMenu(editor: editorState, owner: obj.id, constraint: c, choices: otherObjects, title: "Center", nothing: "World Origin")
                         HStack(spacing: 6) {
                             Text(String(format: "R: %.1fm", rad)).font(.caption2.monospacedDigit())
                             Slider(value: Binding(
@@ -535,8 +497,15 @@ public struct InspectorView: View {
                     default:
                         EmptyView()
                     }
+                    if c.kind.rule != nil { ObjectRuleRemarks(editor: editorState, owner: obj.id, constraint: c) }
                     if let invitation = FollowTarget.invitation(c) { StudioHint(invitation) }
                     if let problem = FollowTarget.problem(c, in: editorState.snapshot) { MissingLinkNote(problem) }
+                    if MotionKeys.isAtWork(c, on: obj.id, in: editorState.snapshot) {
+                        Button("Turn into Keys…") { editorState.beginMotionKeys([obj.id]) }
+                            .controlSize(.small)
+                            .help("Keep the motion as plain keys and switch this off. All constraints of an object go together, because each builds on the one before.")
+                            .accessibilityLabel("Turn \(c.shownName) into Keys").accessibilityIdentifier("macpoly.constraint.motionToKeys")
+                    }
 
                     // Held on cue, the keys decide, and the stored value would read as if nothing held it.
                     if c.kind.attachment == nil || editorState.snapshot.propertyAnimation?.curves.contains(where: {
@@ -552,7 +521,7 @@ public struct InspectorView: View {
                                     _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
                                 }
                             ), in: 0...1)
-                            .accessibilityLabel("\(c.name) influence")
+                            .accessibilityLabel("\(c.shownName) influence")
                             Text("\(Int((c.influence * 100).rounded()))%")
                                 .font(.caption2.monospacedDigit())
                                 .frame(width: 32, alignment: .trailing)
@@ -665,11 +634,11 @@ public struct InspectorView: View {
 
     @ViewBuilder
     private func transformActions(_ obj: SceneObject) -> some View {
-        Button("Apply Size") {
-            changeEachMesh("Apply Size") { .applyObjectTransform(objectID: $0, rotation: false, scale: true) }
+        Button("Apply Scale") {
+            changeEachMesh("Apply Scale") { .applyObjectTransform(objectID: $0, rotation: false, scale: true) }
         }
-        Button("Apply Turn") {
-            changeEachMesh("Apply Turn") { .applyObjectTransform(objectID: $0, rotation: true, scale: false) }
+        Button("Apply Rotation") {
+            changeEachMesh("Apply Rotation") { .applyObjectTransform(objectID: $0, rotation: true, scale: false) }
         }
         .accessibilityLabel("Apply rotation")
         Button("Center Pivot") {
@@ -2246,6 +2215,21 @@ public struct InspectorView: View {
                 editorState.updateIKConstraint(skeletonID: skeleton.id, constraint: copy)
             }
 
+            if FootTilt.canTilt(constraint, of: skeleton, in: editorState.snapshot) {
+                Toggle(isOn: Binding(get: { constraint.flatTurn != nil }, set: { on in
+                    guard editorState.personMayEdit() else { return }
+                    do {
+                        var copy = constraint
+                        copy.flatTurn = nil
+                        if on { copy = try FootTilt.tilting(constraint, of: skeleton.id, in: editorState.snapshot, at: BoneAttachTool.moment(editorState)) }
+                        editorState.updateIKConstraint(skeletonID: skeleton.id, constraint: copy)
+                    } catch { editorState.statusBannerMessage = error.localizedDescription }
+                })) { Text("Tilt with the goal").padding(.leading, 3) }
+                .controlSize(.mini).font(.caption2)
+                .help("The foot turns with the object it reaches for. On a slope, heel and toes both stay on the ground.")
+                .accessibilityIdentifier("macpoly.inspector.ik.tilt")
+            }
+
             HStack(spacing: 4) {
                 Text("Wt")
                     .font(.caption2.weight(.semibold))
@@ -2404,6 +2388,20 @@ public struct InspectorView: View {
                 .accessibilityLabel("Environment Preset")
                 .accessibilityIdentifier("macpoly.inspector.env.preset")
 
+                if env.preset == .auroraNight, env.sunSky == nil, activeHDRI == nil {
+                    Toggle("Gentle Northern Lights", isOn: Binding(
+                        get: { env.softAurora },
+                        set: { soft in
+                            var copy = env
+                            copy.softAurora = soft
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ))
+                    .controlSize(.small)
+                    .help("Rich colors and a dark night. Off gives brighter lights that also light the scene more.")
+                    .accessibilityIdentifier("macpoly.inspector.env.softAurora")
+                }
+
                 HStack {
                     Text("Brightness")
                         .font(.caption)
@@ -2474,6 +2472,18 @@ public struct InspectorView: View {
                 .font(.caption)
                 .accessibilityLabel("Show HDRI Skybox")
                 .accessibilityIdentifier("macpoly.inspector.env.showSkybox")
+
+                Toggle("Full sunlight from the sky", isOn: Binding(
+                    get: { env.fullSkyLight },
+                    set: { v in
+                        var copy = env
+                        copy.fullSkyLight = v
+                        _ = editorState.commit(.updateEnvironment(copy))
+                    }
+                ))
+                .font(.caption)
+                .help("Realistic pictures get all the light of a sun in the sky, with less grain. Off keeps the darker look of older projects.")
+                .accessibilityIdentifier("macpoly.inspector.env.fullSkyLight")
 
                 HStack {
                     Text("Turn sky")

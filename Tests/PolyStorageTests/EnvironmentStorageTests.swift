@@ -46,6 +46,55 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertEqual(reopened.environment, scene.environment)
     }
 
+    /// Calculated night skies from before the stars stay dark, and earlier versions may still open them.
+    func testOnlyNewNightsHaveStars() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.sunSky = SunSky(placement: .angles(elevation: -30, azimuth: 80), starryNight: false)
+        let old = try write(scene)
+        XCTAssertFalse(old.json.contains("starryNight"))
+        XCTAssertFalse(old.manifest.requiredFeatures.contains("starry-night.v1"))
+        XCTAssertEqual(old.scene.environment.sunSky?.starryNight, false)
+        scene.environment.sunSky = SunSky(placement: .angles(elevation: -30, azimuth: 80))
+        let new = try write(scene)
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("starry-night.v1"))
+        XCTAssertEqual(new.scene.environment, scene.environment)
+        XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
+    }
+
+    /// Northern lights chosen before the gentle ones existed keep their brightness, and earlier versions may still open them.
+    func testOnlyNewlyChosenNorthernLightsAreGentle() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.preset = .auroraNight
+        scene.environment.hdriVisibleInBackground = true
+        let (old, reopened, json) = try write(scene)
+        XCTAssertFalse(json.contains("softAurora"))
+        XCTAssertFalse(old.requiredFeatures.contains("soft-aurora.v1"))
+        XCTAssertFalse(reopened.environment.softAurora)
+
+        scene.environment.choose(.auroraNight)
+        XCTAssertFalse(scene.environment.softAurora, "choosing the same sky again changed it")
+        scene.environment.choose(.sunset)
+        XCTAssertFalse(scene.environment.softAurora)
+        scene.environment.choose(.auroraNight)
+        XCTAssertTrue(scene.environment.softAurora)
+        let new = try write(scene)
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("soft-aurora.v1"))
+        XCTAssertTrue(new.scene.environment.softAurora)
+        XCTAssertNotEqual(new.scene.semanticHash(), reopened.semanticHash())
+    }
+
+    /// Projects from before the repair keep their look, and earlier versions may still open them. New ones get all the light.
+    func testOnlyNewProjectsGetAllTheSunlightOfTheSky() throws {
+        let (old, reopened, json) = try write(DocumentSnapshot.makeDefault())
+        XCTAssertFalse(json.contains("fullSkyLight"))
+        XCTAssertFalse(old.requiredFeatures.contains("full-sky-light.v1"))
+        XCTAssertFalse(reopened.environment.fullSkyLight)
+        let new = try write(DocumentSnapshot.makeDefault().asNewScene())
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("full-sky-light.v1"))
+        XCTAssertTrue(new.scene.environment.fullSkyLight)
+        XCTAssertNotEqual(new.scene.semanticHash(), reopened.semanticHash())
+    }
+
     /// A writer checks its copy by this hash, so haze that gets lost must show in it.
     func testHazeIsPartOfTheHash() {
         let clear = DocumentSnapshot.makeDefault()
@@ -73,12 +122,12 @@ final class EnvironmentStorageTests: XCTestCase {
             "studioPreviewOverride": { $0.studioPreviewOverride = true }, "hdriImageID": { $0.hdriImageID = sky.id },
             "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
             "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
-            "atmosphere": { $0.atmosphere = .alpineFog },
+            "atmosphere": { $0.atmosphere = .alpineFog }, "softAurora": { $0.softAurora = true }, "fullSkyLight": { $0.fullSkyLight = true },
             "sunSky": { $0.sunSky = SunSky(placement: .angles(elevation: 12, azimuth: 250), northDegrees: 30, haze: 0.6) }
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [
             "ssaoEnabled": { $0.postProcess.ssaoEnabled = true }, "ssaoIntensity": { $0.postProcess.ssaoIntensity = 1.2 },
-            "ssaoRadius": { $0.postProcess.ssaoRadius = 1.1 }, "bloomEnabled": { $0.postProcess.bloomEnabled = true },
+            "ssaoRadius": { $0.postProcess.ssaoRadius = 1.1 }, "ssaoSurroundingsOnly": { $0.postProcess.ssaoSurroundingsOnly = false }, "bloomSpread": { $0.postProcess.bloomSpread = 0.1 }, "bloomEnabled": { $0.postProcess.bloomEnabled = true },
             "bloomThreshold": { $0.postProcess.bloomThreshold = 2 }, "bloomIntensity": { $0.postProcess.bloomIntensity = 0.9 },
             "fxaaEnabled": { $0.postProcess.fxaaEnabled = true }, "vignetteIntensity": { $0.postProcess.vignetteIntensity = 0.3 },
             "toneMapper": { $0.postProcess.toneMapper = ToneMapperMode.allCases.first { $0 != .aces }! },
@@ -100,5 +149,21 @@ final class EnvironmentStorageTests: XCTestCase {
                 XCTAssertEqual(try write(scene).scene.environment, scene.environment, "\(name) is lost on saving")
             }
         }
+    }
+
+    /// Projects saved with the effect on, before it could leave sun and lamps alone, keep their look. All others get the new way.
+    func testDarkenedCornersKeepTheWayTheyWereSaved() throws {
+        for (on, new) in [(true, true), (true, false), (false, true), (false, false)] {
+            var scene = DocumentSnapshot.makeDefault()
+            scene.environment.postProcess = PostProcessSettings(ssaoEnabled: on, ssaoSurroundingsOnly: new, fxaaEnabled: true)
+            XCTAssertEqual(try write(scene).scene.environment.postProcess, scene.environment.postProcess)
+        }
+        func read(_ json: String) throws -> PostProcessSettings { try JSONDecoder().decode(PostProcessSettings.self, from: Data(json.utf8)) }
+        XCTAssertFalse(try read(#"{"ssaoEnabled": true}"#).ssaoSurroundingsOnly)
+        XCTAssertTrue(try read(#"{"bloomEnabled": true}"#).ssaoSurroundingsOnly)
+        var old = DocumentSnapshot.makeDefault(), new = old
+        old.environment.postProcess = PostProcessSettings(ssaoEnabled: true, ssaoSurroundingsOnly: false)
+        new.environment.postProcess = PostProcessSettings(ssaoEnabled: true)
+        XCTAssertNotEqual(old.semanticHash(), new.semanticHash())
     }
 }

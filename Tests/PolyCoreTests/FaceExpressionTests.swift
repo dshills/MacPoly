@@ -21,7 +21,7 @@ final class FaceExpressionTests: XCTestCase {
         for build in CharacterBody.Build.allCases {
             for detail in [CharacterBody.Detail.lowPoly, .medium] {
                 let body = CharacterBody(build, detail: detail), made = try body.make(name: "Test"), u = body.height * body.head
-                XCTAssertEqual(made.expressions.map(\.expression), FaceExpression.allCases)
+                XCTAssertEqual(made.expressions.map(\.expression), FaceExpression.basic)
                 let known = Set(made.mesh.vertices.map(\.id)), hair = points(made, .hair)
                 for (expression, deltas) in made.expressions {
                     let note = "\(build) \(detail) \(expression)"
@@ -59,6 +59,29 @@ final class FaceExpressionTests: XCTestCase {
             let smile = places(made, [.mouthSmileLeft: 1, .mouthSmileRight: 1]), corner = lips.max { rest[$0]!.x < rest[$1]!.x }!
             XCTAssertGreaterThan(smile[corner]!.y, rest[corner]!.y + u * 0.02)
             XCTAssertGreaterThan(smile[corner]!.x, rest[corner]!.x + u * 0.01)
+        }
+    }
+
+    /// Brows that dip toward the nose look angry, and a new figure should look friendly.
+    func testTheFaceIsFriendlyAtRestAndSmilesWithTheEyes() throws {
+        for build in CharacterBody.Build.allCases {
+            for detail in [CharacterBody.Detail.lowPoly, .medium] {
+                let body = CharacterBody(build, detail: detail), made = try body.make(name: "Test"), u = body.height * body.head, chin = body.height * (1 - body.head), note = "\(build) \(detail)"
+                let rest = places(made, [:]), brow = points(made, .brows).filter { rest[$0]!.x > 0 }.map { rest[$0]! }
+                func level(_ part: [SIMD3<Double>]) -> Double { (part.map(\.y).max()! + part.map(\.y).min()!) / 2 }
+                let near = brow.map(\.x).min()!, far = brow.map(\.x).max()!, inner = brow.filter { $0.x < near + u * 0.03 }, outer = brow.filter { $0.x > far - u * 0.03 }
+                XCTAssertGreaterThan(level(inner), level(outer) - u * 0.004, note)
+                // Raised brows stay clear of the hair.
+                let up = places(made, [.browInnerUp: 1, .browOuterUpLeft: 1, .browOuterUpRight: 1]), top = points(made, .brows).map { up[$0]!.y }.max()!
+                if detail == .lowPoly { XCTAssertLessThan(top, chin + u * (0.55 - 0.018), note); continue }
+                let lips = points(made, .lips), corner = rest[lips.max { rest[$0]!.x < rest[$1]!.x }!]!, middle = lips.map { rest[$0]! }.filter { abs($0.x) < u * 0.02 }
+                XCTAssertGreaterThan(corner.y, level(middle) + u * 0.002, note)
+                // The lower lid and the cheek take part in a smile.
+                let smile = made.expressions.first { $0.expression == .mouthSmileLeft }!.deltas
+                func lift(_ x: Double, _ y: Double) -> Double { smile.filter { let p = rest[$0.key]!; return p.z > 0 && simd_distance(SIMD2(p.x, p.y), SIMD2(x * u, chin + y * u)) < u * 0.03 }.map(\.value.y).max() ?? 0 }
+                XCTAssertGreaterThan(lift(0.142, 0.470), u * 0.004, note)
+                XCTAssertGreaterThan(lift(0.160, 0.360), u * 0.010, note)
+            }
         }
     }
 
@@ -104,7 +127,7 @@ final class FaceExpressionTests: XCTestCase {
         let made = try scene.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [.walk]))
         let done = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
         let data = try XCTUnwrap(done.objects[id]?.kind.meshData)
-        XCTAssertEqual(data.shapeKeys.map(\.name), FaceExpression.allCases.map(\.rawValue))
+        XCTAssertEqual(data.shapeKeys.map(\.name), FaceExpression.basic.map(\.rawValue))
         XCTAssertTrue(data.shapeKeys.allSatisfy { $0.weight == 0 && !$0.usesShapeTools })
         XCTAssertEqual(data.faceControls.map(\.name), ["Brows", "Blink", "Smile", "Open Mouth"])
         XCTAssertNoThrow(try data.validateFaceControls())

@@ -12,6 +12,8 @@ public struct BoneAttachmentRequest: Sendable {
     public var jointID: JointID?
     /// Moves the object onto the bone instead of leaving it where it is.
     public var movesOntoBone: Bool
+    /// Lays the handle of the object into the closed hand.
+    public var movesIntoHand = false
     public var clipID: ClipID?
     public var frame: Int
 }
@@ -114,9 +116,11 @@ extension DocumentSnapshot {
         for id in copied {
             guard let object = objects[id] else { continue }
             for constraint in object.constraints {
-                guard let link = constraint.bone, let character = link.characterID ?? skeletons[link.skeletonID]?.carrier?.objectID, !copied.contains(character) else { continue }
-                lost[id, default: []].insert(constraint.id)
-                characters.insert(character)
+                for link in constraint.links {
+                    guard let character = link.characterID ?? skeletons[link.skeletonID]?.carrier?.objectID, !copied.contains(character) else { continue }
+                    lost[id, default: []].insert(constraint.id)
+                    characters.insert(character)
+                }
             }
             if let figure = object.kind.meshData?.skinBinding.flatMap({ skeletons[$0.skeletonID]?.carrier?.objectID }), !copied.contains(figure), objects[figure] != nil {
                 characters.insert(figure)
@@ -149,7 +153,7 @@ extension DocumentSnapshot {
         for id in objects.keys.sorted() {
             guard let object = objects[id] else { continue }
             let lost = object.constraints.filter { constraint in
-                constraint.bone.map { !($0.characterID.map(own.contains) ?? false) } == true
+                constraint.links.contains { !($0.characterID.map(own.contains) ?? false) }
             }
             guard !lost.isEmpty else { continue }
             gone.formUnion(lost.map(\.id))
@@ -170,8 +174,15 @@ extension DocumentSnapshot {
             guard let new = copies[old], let original = source.objects[old], original.followsBone, let placed = objects[new]?.transform.matrix else { continue }
             var joins = false, rules = [UUID: UUID]()
             for (index, constraint) in original.constraints.enumerated() {
-                guard let bone = constraint.bone else { continue }
+                guard !constraint.links.isEmpty else { continue }
                 rules[constraint.id] = objects[new]?.constraints[index].id
+                guard let bone = constraint.bone else {
+                    // Each part of a mix goes to the copy when its character was copied too.
+                    guard constraint.links.contains(where: { figures.link($0, objects: copies) != nil }) else { continue }
+                    joins = true
+                    if let moved = objects[new]?.constraints[index].mappingBones({ figures.link($0, objects: copies) ?? $0 }) { objects[new]?.constraints[index] = moved }
+                    continue
+                }
                 guard let link = figures.link(bone, objects: copies) else { continue }
                 joins = true
                 if var attachment = constraint.kind.attachment {

@@ -42,13 +42,17 @@ public extension DocumentSnapshot {
         let made = try body.make(name: "\(name) Rig")
         // The figure takes its bones along wherever it goes from here.
         var rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
+        // Again, now that fingers and thumbs are there.
+        rig.rigAuthoring?.collections = []
+        try rig.addReadyGroups()
         rig.carrier = RigCarrier(objectID: objectID, inverse: try ChildOfInverse(targetWorld: spot.matrix))
 
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = [], ownColors = Set<MaterialID>()
         for part in made.slots {
             let color = body.colors[part] ?? .one
             var material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
-            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: ColorLink.brows) }
+            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: body.face.style == .anime ? CharacterBody.drawnBrows : ColorLink.brows) }
+            if body.face.style == .anime { material.anime = AnimeFigure.newLook(of: part) }
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
             if color != CharacterBody.ordinaryColor(part, body.detail), material.colorLink == nil { ownColors.insert(material.id) }
@@ -56,7 +60,8 @@ public extension DocumentSnapshot {
         let face = expressions ? body.face(made) : ([], [])
         var data = MeshObjectData(meshID: made.mesh.meshID, materialSlots: slots, shapeKeys: face.0, faceControls: face.1)
         if blinks, expressions { data.blinking = Blinking(keys: data.blinkKeys) }
-        let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(data))
+        var object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(data))
+        if body.face.style == .anime { object.figure = FigureShape(body) }
         commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: MeshSkinBinding(skeletonID: skeletonID, vertexWeights: made.binding.vertexWeights))]
         var clips = [MadeMove]()
         if !moves.moves.isEmpty {
@@ -168,6 +173,7 @@ public extension CharacterBody.Part {
         switch self {
         case .eyes: 0.35
         case .eyeWhites, .pupils: 0.2
+        case .nails: 0.35
         case .lips: 0.6
         default: 0.85
         }
@@ -191,6 +197,7 @@ extension SkeletonResource {
         for i in result.ikConstraints.indices {
             result.ikConstraints[i].targetWorldPosition = spot.matrix.transformPoint(result.ikConstraints[i].targetWorldPosition)
             result.ikConstraints[i].poleTargetPosition = result.ikConstraints[i].poleTargetPosition.map(spot.matrix.transformPoint)
+            result.ikConstraints[i].flatTurn = result.ikConstraints[i].flatTurn.map { (spot.rotation * $0).normalized() ?? $0 }
         }
         result.recomputeInverseBindMatrices()
         return result

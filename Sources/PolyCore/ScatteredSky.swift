@@ -14,13 +14,17 @@ public struct ScatteredSky: Sendable {
     private let mie: Double
     private let table: [SIMD3<Float>]
     private let flatSun: SIMD3<Double>
+    private let night: Double
+    private let moonlight: SIMD3<Double>
 
     public init(_ sky: SunSky) {
-        self.init(toSun: sky.directionToSun, haze: sky.haze)
+        self.init(toSun: sky.directionToSun, haze: sky.haze, night: sky.nightAmount, moonlight: sky.moonlight)
     }
 
-    public init(toSun: SIMD3<Double>, haze: Double) {
+    public init(toSun: SIMD3<Double>, haze: Double, night: Double = 0, moonlight: SIMD3<Double> = .zero) {
         self.toSun = toSun
+        self.night = night
+        self.moonlight = moonlight
         mie = Self.mie(haze)
         let flat = SIMD3(toSun.x, 0, toSun.z)
         flatSun = simd_length(flat) > 1e-9 ? simd_normalize(flat) : SIMD3(0, 0, -1)
@@ -60,7 +64,7 @@ public struct ScatteredSky: Sendable {
         guard direction.y < 0 else { return sky(direction) }
         // The ground takes the light of the sky just above the horizon, so there is no seam.
         let near = sky(SIMD3(direction.x, 0, direction.z)), fade = min(1, -direction.y * 7)
-        let lit = (sky(SIMD3(0, 1, 0)) * 0.9 + sunlight * max(0, toSun.y) * 0.75) * SIMD3(0.30, 0.27, 0.23)
+        let lit = (sky(SIMD3(0, 1, 0)) * 0.9 + (sunlight * max(0, toSun.y) + moonlight * max(0, -toSun.y)) * 0.75) * SIMD3(0.30, 0.27, 0.23)
         return near + (lit - near) * (fade * fade * (3 - 2 * fade))
     }
 
@@ -83,7 +87,15 @@ public struct ScatteredSky: Sendable {
         func cell(_ row: Int, _ column: Int) -> SIMD3<Float> { table[row * Self.columns + column] }
         let low = simd_mix(cell(r0, c0), cell(r0, c0 + 1), SIMD3(repeating: fc)), high = simd_mix(cell(r0 + 1, c0), cell(r0 + 1, c0 + 1), SIMD3(repeating: fc))
         // Starlight, so that night is never pure black.
-        return SIMD3<Double>(simd_mix(low, high, SIMD3(repeating: fr))) + SIMD3(0.003, 0.005, 0.012)
+        let dark = SIMD3<Double>(simd_mix(low, high, SIMD3(repeating: fr))) + SIMD3(0.003, 0.005, 0.012)
+        return night > 0 ? dark + nightBlue(direction, up: y) * night : dark
+    }
+
+    /// Moonlit air: deep blue overhead, paler toward the horizon and around the moon.
+    private func nightBlue(_ direction: SIMD3<Double>, up: Double) -> SIMD3<Double> {
+        let high = SIMD3(0.004, 0.010, 0.032), low = SIMD3(0.024, 0.040, 0.082), air = pow(1 - up, 3)
+        let near = pow(max(0, -simd_dot(direction, toSun)), 10)
+        return (high + (low - high) * air) * (1 + 1.1 * near)
     }
 
     /// The disc sinks below the horizon over about half a degree.

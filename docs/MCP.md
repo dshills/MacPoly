@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**410 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**425 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -134,12 +134,14 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 ### Materials, UVs, Cameras, Lighting & Animation
 - **PBR 2.0 materials & Smart UVs (V2.4):** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, run UV projection/unwrap/packing, or run one-click **Smart UV Auto-Seam, LSCM Unwrap & Texel Density Equalizer (`uv_smart_unwrap`)**. Edit a map in place with `uv_edit` and save it as a picture with `uv_layout_image`, see [Editing UVs](UV_EDITING.md). Set how large a material's pictures are in the real world with `material_real_size`, see [Real materials](REAL_MATERIALS.md), and age an object with edges, dirt, dust, drips, fingerprints and wetness in one step with `object_wear`, see [Wear and dirt](WEAR_AND_DIRT.md).
 - **[Shared textures](TEXTURE_SETS.md):** Give several textured objects one material and one set of images (`texture_set`), bake light and shadow into a second UV map (`light_bake`), or draw color, roughness, metal, glow, normal, occlusion, curvature and height from detailed models onto their low-poly copies (`detail_bake`).
+- **[Anime look](ANIME_LOOK.md):** Draw materials with clean tones and ink lines, the same in the working view and in final pictures (`material_anime`). Start with a `preset`, then change single settings: tones, shade in folds (`foldShade`) and in gaps (`contact`, above 1 for the dark gaps between strands of hair), shine, ink lines (`line`, `innerLine`, `frame` for faces), flecks as in stone (`speckle`) and worn edges (`wear`). Sizes are in meters. `figures` draws a whole character in one step.
 - **Cameras, Auto Studio Stage, Volumetric Atmosphere & cinema post-FX (V2.2–V2.9):** Create/position perspective and orthographic cameras, auto-frame any subject at exact azimuth/elevation/focal length with calibrated DoF `focusDistance` (**`camera_frame_subject`**), configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, stage an entire scene in one atomic step with **Auto Studio Stage (`studio_stage_scene`: seamless cyclorama + 3-point softboxes + 50mm Hero Camera + Cinema Post-FX)**, select HDRI IBL environments, configure **Physically-Based Analytical Exponential Height Fog & Atmospheric Haze (`configure_atmosphere`: `clear`, `goldenMist`, `blueHourHaze`, `alpineFog`)** shared identically across Raster and Path Tracer, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
 - **Animation & 360° Turntables (V2.3):** Inspect/create animation clips, set/delete keyframes on transform tracks, evaluate posed frames deterministically, or generate a seamless looping 360° orbital camera or object spin clip in one step (**`animation_create_turntable`**).
+- **Motion into keys:** `motion_to_keys` turns constraints, bone attachments, drivers, goals and physics into plain keys that look the same on every frame. `preview` says how many keys and how far off, and changes nothing.
 - **Objects on bones:** `object_attach_to_bone` puts a sword in a hand or a hat on a head, picks it up and lets it go at a frame, and lists who holds what. `constraint_add` with `targetBone` lets a light or camera look at a bone, or copies its place, turn or size.
 
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)
-- **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, render engine (`raster` or hardware ray-traced `pathtracer` with À-Trous wavelet denoising, textured PBR, and thin-lens DoF), shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`, `pathTraced`), resolution (`16..4096`), sampling, and optional straight-alpha transparency. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.
+- **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, render engine (`raster` or hardware ray-traced `pathtracer` with a noise filter that keeps fine detail, textured PBR, and thin-lens DoF), shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`, `pathTraced`), resolution (`16..4096`, or up to 16,384 a side with `pathtracer` and an `outputPath`; `size` takes `HD`, `4K`, `8K` or `16K`, and `estimateOnly` tells the time and memory first), sampling, optional straight-alpha transparency, and optionally the light of one of the app's looks (`viewLight`, such as `goldenHour` or `goldenHourNight`) for a scene without lights or a sky of its own. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.
 - **`render_multiview_contact_sheet`:** Computes exact evaluated world bounds and renders a single 2×2 auto-framed contact sheet via Metal `OffscreenRenderer` containing four labeled views:
   1. **Top-Left (`FRONT +Z`)** — Orthographic front elevation
   2. **Top-Right (`RIGHT +X`)** — Orthographic right profile
@@ -150,10 +152,15 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Interchange, 3D Printing (STL), Round-Trip USDZ & One-Click Asset Delivery (V1.7–V2.8)
 - **STL approvals**. Pass `allowLoss` to `export_stl` only for the omissions you accept. A missing approval returns `UNAPPROVED_EXCHANGE_LOSS` with the required codes before output changes. Existing files require `overwrite: true`. An unstyled triangle mesh in an empty transparent scene requires no loss approval. See [exchange profiles](PARITY_ADDITIONAL_FORMATS.md).
-- **Game Assets:** Give props detail levels and collision (`game_asset_set`), let characters walk through arches and into huts with collision that keeps openings free (`game_asset_hollow`), see what the engine will read and what the file would lose (`game_asset_check`), bring down images that are too big for the size on screen (`game_asset_textures`), then write FBX, GLB or glTF for Unreal, Unity or Godot, one file per object (`game_asset_export`). `joinColors` lets all plain colors in a file share one material, so the game has fewer draw calls, and the check tells how many it would save. An object that can't be exported is listed with its reason and the others are still written, unless the agent asks for all or nothing. Choose which clips go in, such as only Idle and Walk. Each call takes a list of objects.
+- **Game Assets:** Give props detail levels and collision (`game_asset_set`), let characters walk through arches and into huts with collision that keeps openings free (`game_asset_hollow`), see what the engine will read and what the file would lose (`game_asset_check`), bring down images that are too big for the size on screen (`game_asset_textures`), draw flat cards that replace a prop far away (`game_asset_far_picture`), then write FBX, GLB or glTF for Unreal, Unity or Godot, one file per object (`game_asset_export`). `joinColors` lets all plain colors in a file share one material, so the game has fewer draw calls, and the check tells how many it would save. An object that can't be exported is listed with its reason and the others are still written, unless the agent asks for all or nothing. Choose which clips go in, such as only Idle and Walk. Each call takes a list of objects.
 - **Characters that move:** `character_add` makes a body with bones, weights, colors and clips for idle, walk, run, jump and attack in one call and one undo step. Choose a build (hero, tall, small, stocky, realistic), sizes, colors, a feel (natural, bouncy, heavy) and a pace. `detail` goes from `lowPoly`, about 820 triangles, to `highest`, with folds in the clothes, separate fingers and about 250,000 triangles. Every detail has the same skeleton and takes the same moves. The face has shape keys with ARKit names, such as `eyeBlinkLeft`, `jawOpen` and `mouthSmileLeft`, and four sliders for them; set `expressions` to false to leave them out. `character_moves` gives the same moves to any human armature, also an imported one with common bone names. Each move is worked out from the legs and shoes at hand, so feet stay flat and do not slide, and the reply gives the speed at which the game has to move the character. It also has front, back and side flips that fall at real gravity, and a stance and a blow each for a one-handed and a two-handed sword. For those, the hands close and the reply says where the handle goes. `motion_check` finds sliding or sunken feet, flights that fall too fast or too slowly, loops that jump, sudden jumps and gaps between parts, with the frame and what helps. `move_transfer` brings any move to another armature in one call: name the target and either a clip or a motion file (BVH, FBX, GLB, USD). It matches the bones, keeps planted feet and two-handed grips, fits the pace to the legs, checks the result and replies with the matches, the speed and what looks wrong. `dryRun` shows all that first, `matches` corrects a bone. Scripts have `character.add`, `character.moves`, `motion.transfer` and `motion.check`.
-- **Hair:** `character_hair` puts one of nine hairstyles on a character, fitted to its head and skinned to its bones, as solid locks, cards or fine strands. Call it again with only the settings that should change. The reply gives the triangle count. Curl, fray or braid hand-groomed hair with `configure` in `mesh_groom`. Scripts have `character.hair`. See [Hair](HAIR.md).
+- **Hair:** `character_hair` puts a hairstyle on a character, fitted to its head and skinned to its bones, as solid locks, cards or fine strands. Drawn styles such as `twin_braids` have layers of pointed locks and braids, which `layers` changes. Call it again with only the settings that should change. The reply gives the triangle count. Curl, fray or braid hand-groomed hair with `configure` in `mesh_groom`. Scripts have `character.hair`. See [Hair](HAIR.md).
 - **Clothes:** `character_dress` puts a whole outfit or single pieces on a character: trousers, shirt, boots, jacket, hat. They fit any build and detail, bend with the bones and go out with the character. Call it again with only the settings that should change. `triangles` limits all clothes together. The reply lists the pieces, their triangles, and the moments in the clips of the character where something shows through. Scripts have `character.dress`. See [Outfits](OUTFITS.md).
+- **Ruffles:** `character_ruffle` gathers cloth around a figure: a layered skirt or an overskirt at the `waist`, a collar at the `neck`, puffed `sleeves`, and cuffs at the `wrists`. The cloth is fitted to the body and to what it wears, falls in folds and follows the bones. Under every skirt are short `bloomers`, cut from the body, so hips and upper thighs stay covered in every pose. Set `bloomers` to false when the character already wears some. `add` makes a ruffle, `change` keeps every setting that you leave out, and `list` returns the ruffles with their settings. Numbers without a unit are shares, and `facing` is in degrees, positive to the wearer's left. `triangles` limits one ruffle. If the limit is too small, the reply names the smallest one that works. Examples, each with `"action": "add"` and the `skeleton`:
+  - A skirt with a long smooth layer, four short ones and a slit: `{"place": "waist", "layers": 5, "length": 1.4, "top": 0.46, "rise": 0.35, "spread": 0.45, "opening": 0.12, "slit": 0.45, "facing": 24, "fullness": 2, "depth": 0.3, "flare": 0.12, "print": "cardSuits"}`
+  - An overskirt in deep folds that is open in front: `{"place": "waist", "layers": 1, "length": 1.45, "opening": 0.36, "rise": 0.7, "spread": 1, "points": 0.7, "depth": 0.8, "fullness": 2.8, "edge": "plain", "color": [0.13, 0.01, 0.018, 1]}`
+  - Sleeves with two puffs and a tight band between them: `{"place": "sleeves", "layers": 2, "length": 1.35, "flare": 0.32, "depth": 0.5}`
+  - A skirt in a turn takes `lift` and `swirl`. `waves` curls its hems, also when it does not fly, and `gathers` sets the fine folds below the belt. Of two ruffles at the waist the newer one lies over the other, or the one with the higher `over`. When the lower one changes, the upper one is fitted again. With `swing` above 0 a skirt swings in every move and makes way for a leg that comes forward, and `stiffness` sets how springy it is. New skirts have it off. The swing is written into the clips as ordinary keys. After you change a clip by hand, change the skirt once more to write it again. `symbolSize` and `symbolRows` set how large the hearts and clubs of a print are and whether they stand in two rows. `symbols` gives each one a place of its own: `["heart 1 -20 0.5 0.8", "club 2 35"]` is a heart on the first tier, 20 degrees to the right of the wearer, half way down and a little smaller, and a club on the second. They always stay whole. An overskirt with `opening` near 0.86 and `lift` flies as a ribbon.
 - **Guns:** `character_gun` gives a character a rifle or a pistol in one call: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The bolt or slide and the magazine are objects of their own that move in the clips. `hitFrame` tells when a shot leaves. Call it again to change the moves of a gun that is there. A hand shows one gun, so the other kind is hidden.
 - **Characters:** Put bones in a standing figure (`rig_add_human`), then animate it with a list of whole poses measured from rest (`rig_animate`). Cycles can mirror a step and loop. Feet can stay flat however the leg bends. One color palette for a whole set (`game_asset_palette`) lets all assets share a material, and changing a swatch recolors them all. Bring in a picture with `image_add`. `mesh.add` in `build_steps` takes plain lists of points and faces.
 - **Export, Import & 3D Print Prep:** Export `.glb` (with skins & morph targets), `.obj`, **Binary/ASCII millimeter `.stl` (`export_stl`)**, or 64-byte-aligned Apple Quick Look / RealityKit `.usdz` / `.usda` (`export_usdz`), **round-trip import `.stl` with automatic spatial vertex welding (`import_stl`)** USD scenes in text or binary form (`import_usdz`) and binary FBX with skeletons, shape keys and clips (`import_fbx`), look at or add several files of any kind at once, Alembic included (`import_scene`), record a mesh's motion or play and save PC2 and MDD files (`motion_cache`), run **`scene_print_prep_check`** to inspect watertightness, build-plate fit (mm), exact volume (cm³), and estimated PLA filament weight (g), or invoke **`deliver_asset_package`** to atomically produce `.glb`, `.usdz`, `.obj`, a 2×2 multiview contact sheet PNG (with inline base64 preview), and a SHA-256 checksummed `delivery-manifest.json` in one call!
@@ -216,3 +223,55 @@ MacPoly's MCP architecture is designed to be **local-first, zero-network, and no
 ### B. Headless Batch Inspection & Turntable Preview (CI / Scripted)
 1. Start `macpoly mcp --file Examples/Windmill.macpoly` from an MCP client or automation harness without launching the GUI.
 2. Inspect scene bounds, cameras, and animation clips, render diagnostic `render_frame` or `render_multiview_contact_sheet` PNGs via Apple Silicon Metal, and export a validated `.glb` artifact.
+
+## MacCad Live Link
+
+Run `macpoly mcp --all-tools` over stdio. For a new headless session, start with
+`scene_new` and `{"template":"empty"}`. Skip that step when editing a project.
+Use absolute local paths. Each document holds one assembly.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `cad_link_load` | `path` to a .cadlink | Import parts and an active motion clip when poses are available. |
+| `cad_link_status` | None | Inspect the revision, part UUIDs, finishes, offsets and limits. |
+| `cad_link_studio` | Optional `view` of `hero`, `square` or `profile` | Set up calibrated product lighting, surface detail, backdrop and camera in one undoable step. |
+| `cad_link_finish` | `id` and any of `color`, `metallic`, `roughness`, `opacity` | Set only the supplied values, each in 0–1. Color is an sRGB triple. |
+| `cad_link_sculpt` | `id`, `amountMM` or `controlsMM` | Set the signed offset in the authorized region. Zero restores the base. |
+| `cad_link_return` | New .cadreturn `path` | Write the current edits for review. Existing files are protected. |
+| `cad_link_refresh` | `path` to a .cadlink | Update the assembly. Repeating the same snapshot returns `changed: false`. |
+
+If a part reports `controlsMM`, pass four signed offsets in lower left, lower
+right, upper left, upper right order. Each must be within ±`limitMM`.
+A single `amountMM` resets all four to that value. Omit `amountMM` when
+sending independent offsets. Fixed vertices always stay put.
+
+Send the returned bytes to MacCad unchanged. A new snapshot can acknowledge
+the review with `acceptedRevision` and `acceptedSHA256` (lowercase hex).
+MacPoly checks the receipt against its current edits before dropping overrides.
+If the review differs, refresh stops and the current document stays intact.
+Unacknowledged revisions retain local finish channels and compatible offsets.
+Use `scene_save` to keep that state across sessions.
+
+To verify a disposable Argento II snapshot after a Debug build, run
+`python3 Scripts/Parity/cad_link_mcp.py /path/to/Argento.cadlink /tmp/new-review-directory`.
+The probe chooses the first fixed part and the first region permitting a 1.5 mm
+offset. With `--accepted /path/to/approved.cadlink` it also checks that accepting
+that exact review leaves no edits behind. For a four-corner grip, add
+`--controls-mm -1.25 0.75 1.5 -0.5`. To reproduce a review of a specific
+fixed part, add `--finish-part "Magnesium deck"`.
+
+Use `--studio hero` in the probe to compare reviews before and after studio setup.
+To create a photograph from a fresh session call `scene_new` with the empty
+template, `cad_link_load`, then `cad_link_studio`. Existing lights stay active, so combining
+this preset with `studio_stage_scene` or other lights can overexpose the render. For the large landscape shot
+pass these arguments to `render_frame` and choose a local output path.
+
+```json
+{"engine":"pathtracer","width":3000,"height":2000,"spp":80,"bounces":5,"denoise":true,
+ "frame":0,"shadingMode":"pathTraced","outputPath":"/absolute/path/Hero.png","includeBase64Image":false}
+```
+
+For square and profile shots use 1800 × 1800 and 48 samples. Save the staged
+scene with `scene_save` to retain the lighting. Begin each composition from the
+original link or undo the previous setup first. Staging older flat-shaded
+projects also upgrades their CAD normals without changing review geometry.

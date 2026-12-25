@@ -463,6 +463,7 @@ public enum HDRILoader {
 
     private struct HDRICacheKey: Hashable, Sendable {
         let preset: EnvironmentPreset
+        let soft: Bool
         let width: Int
         let height: Int
     }
@@ -482,12 +483,13 @@ public enum HDRILoader {
     public static func generateProceduralHDRI(
         preset: EnvironmentPreset,
         width: Int = 256,
-        height: Int = 128
+        height: Int = 128,
+        softAurora: Bool = false
     ) -> HDRIImageBuffer {
         let w = max(16, min(width, maxDimension))
         let h = max(8, min(height, maxDimension))
         let effectivePreset: EnvironmentPreset = (preset == .transparent) ? .studio : preset
-        let cacheKey = HDRICacheKey(preset: effectivePreset, width: w, height: h)
+        let cacheKey = HDRICacheKey(preset: effectivePreset, soft: softAurora && effectivePreset == .auroraNight, width: w, height: h)
         if let cached = proceduralHDRICache.withLock({ state -> HDRIImageBuffer? in
             guard let hit = state.entries[cacheKey] else { return nil }
             if let idx = state.order.firstIndex(of: cacheKey), idx != state.order.count - 1 {
@@ -530,7 +532,7 @@ public enum HDRILoader {
                     let rowBase = py * w * 4
                     for px in 0..<w {
                         let dir = SIMD3<Float>(sinT * cosPhiRO[px], cosT, sinT * sinPhiRO[px])
-                        let rgb = evaluateProceduralDome(preset: effectivePreset, dir: dir)
+                        let rgb = evaluateProceduralDome(preset: effectivePreset, dir: dir, softAurora: softAurora)
                         let idx = rowBase + px * 4
                         let r = max(0.0, rgb.x)
                         let g = max(0.0, rgb.y)
@@ -620,11 +622,11 @@ public enum HDRILoader {
     }
 
     /// One direction of a built-in sky, without rotation.
-    static func dome(_ preset: EnvironmentPreset, _ direction: SIMD3<Float>) -> SIMD3<Float> {
-        simd_max(evaluateProceduralDome(preset: preset, dir: simd_normalize(direction)), .zero)
+    static func dome(_ preset: EnvironmentPreset, _ direction: SIMD3<Float>, softAurora: Bool = false) -> SIMD3<Float> {
+        simd_max(evaluateProceduralDome(preset: preset, dir: simd_normalize(direction), softAurora: softAurora), .zero)
     }
 
-    private static func evaluateProceduralDome(preset: EnvironmentPreset, dir: SIMD3<Float>) -> SIMD3<Float> {
+    private static func evaluateProceduralDome(preset: EnvironmentPreset, dir: SIMD3<Float>, softAurora: Bool) -> SIMD3<Float> {
         let y = dir.y
 
         switch preset {
@@ -819,7 +821,7 @@ public enum HDRILoader {
             return col
 
         case .auroraNight:
-            // V4.5 Arctic Aurora Borealis & Crisp Pinpoint Starfield Night Sky HDRI Dome
+            // V4.5 Arctic Aurora Borealis Night Sky HDRI Dome. NightStars draws the stars.
             let az = atan2(dir.z, dir.x)
             let moonDir = simd_normalize(SIMD3<Float>(-0.52, 0.48, -0.70))
             let cosMoon = max(simd_dot(dir, moonDir), 0.0)
@@ -829,6 +831,9 @@ public enum HDRILoader {
                 let zenith = SIMD3<Float>(0.003, 0.007, 0.022)
                 let horizon = SIMD3<Float>(0.012, 0.028, 0.058)
                 var col = simd_mix(horizon, zenith, SIMD3<Float>(repeating: smoothstep(0.0, 0.55, y)))
+
+                // Gentle curtains keep their colors in a finished picture. At full strength they turn nearly white.
+                let strength: Float = softAurora ? 0.1 : 1
 
                 // Primary Luminous Emerald-to-Violet Aurora Borealis Curtain Ribbon sweeping across northern horizon
                 let el1 = 0.095 + 0.055 * sin(az * 2.0 + 0.55) + 0.032 * cos(az * 5.0 - 0.75)
@@ -841,7 +846,7 @@ public enum HDRILoader {
                     SIMD3<Float>(0.68, 0.14, 1.35),
                     SIMD3<Float>(repeating: smoothstep(0.04, 0.22, dy1))
                 )
-                col += altColor1 * (env1 * rays1 * 2.8)
+                col += altColor1 * (env1 * rays1 * 2.8 * strength)
 
                 // Secondary High-Altitude Electric Cyan-to-Magenta Aurora Ribbon
                 let el2 = 0.23 + 0.065 * cos(az * 3.0 - 1.15) + 0.035 * sin(az * 6.0 + 0.4)
@@ -853,43 +858,11 @@ public enum HDRILoader {
                     SIMD3<Float>(0.92, 0.15, 0.78),
                     SIMD3<Float>(repeating: smoothstep(0.03, 0.20, dy2))
                 )
-                col += altColor2 * (env2 * rays2 * 2.1)
+                col += altColor2 * (env2 * rays2 * 2.1 * strength)
 
                 // Soft Arctic Moonlight Aura + Crisp Lunar Disc
                 col += SIMD3<Float>(0.16, 0.24, 0.40) * pow(cosMoon, 10.0) * 0.45
                 col += SIMD3<Float>(4.5, 5.0, 6.0) * smoothstep(0.9965, 0.9992, cosMoon)
-
-                // V5.8 Crisp Multi-Layer Gaussian Pinpoint Starfield (1024x512 anti-aliased stars, no square texels!)
-                let elev = asin(min(max(y, 0.0), 1.0))
-                let gridAz1 = floor((az + Float.pi) * 140.0)
-                let gridEl1 = floor(elev * 140.0)
-                let cellHash1 = sin(gridAz1 * 127.1 + gridEl1 * 311.7) * 43758.5453
-                let starSeed1 = cellHash1 - floor(cellHash1)
-                if starSeed1 > 0.968 && y > 0.020 {
-                    let fAz = ((az + Float.pi) * 140.0) - gridAz1 - 0.5
-                    let fEl = (elev * 140.0) - gridEl1 - 0.5
-                    let dist2 = fAz * fAz + fEl * fEl
-                    let pinpoint = exp(-dist2 * 56.0)
-                    let mag = pow((starSeed1 - 0.968) / 0.032, 1.8)
-                    let tintHash = sin(gridAz1 * 269.5 + gridEl1 * 183.3) * 19531.17
-                    let tint = tintHash - floor(tintHash)
-                    let starColor = simd_mix(
-                        SIMD3<Float>(0.72, 0.86, 1.0),
-                        SIMD3<Float>(1.0, 0.92, 0.74),
-                        SIMD3<Float>(repeating: tint)
-                    )
-                    col += starColor * (pinpoint * (0.95 + mag * 4.8))
-                }
-                let gridAz2 = floor((az + Float.pi) * 235.0)
-                let gridEl2 = floor(elev * 235.0)
-                let cellHash2 = sin(gridAz2 * 211.3 + gridEl2 * 419.9) * 31947.271
-                let starSeed2 = cellHash2 - floor(cellHash2)
-                if starSeed2 > 0.980 && y > 0.030 {
-                    let fAz2 = ((az + Float.pi) * 235.0) - gridAz2 - 0.5
-                    let fEl2 = (elev * 235.0) - gridEl2 - 0.5
-                    let pinpoint2 = exp(-(fAz2 * fAz2 + fEl2 * fEl2) * 64.0)
-                    col += SIMD3<Float>(0.80, 0.88, 1.0) * (pinpoint2 * 0.75)
-                }
                 return col
             } else {
                 // Deep dark nocturnal arctic fjord below horizon
@@ -901,7 +874,6 @@ public enum HDRILoader {
 
         case .cosmicNebula:
             // V5.8 Ultra-Crisp Deep-Space Hubble Cosmic Nebula & Milky Way Starfield HDRI Dome (1024x512 FP16)
-            let az = atan2(dir.z, dir.x)
             let galDist = abs(dir.y * 0.82 - dir.x * 0.42 + dir.z * 0.38)
             let galBand = exp(-galDist * galDist * 7.5)
             let n1 = 0.5 + 0.5 * sin(dir.x * 5.2 + dir.y * 4.1 - dir.z * 3.7 + sin(dir.z * 8.3 + dir.y * 6.1) * 1.4)
@@ -914,35 +886,6 @@ public enum HDRILoader {
             let amberCore    = SIMD3<Float>(1.85, 0.92, 0.24) * (exp(-galDist * galDist * 22.0) * pow(n2, 2.0) * 1.55 * dustLane)
             let sapphireHalo = SIMD3<Float>(0.12, 0.52, 1.65) * (exp(-galDist * galDist * 3.8) * (1.0 - n1 * 0.45) * 0.90)
             col += magentaCloud + amberCore + sapphireHalo
-            let elev = asin(min(max(dir.y, -1.0), 1.0))
-            let gridAz = floor((az + Float.pi) * 150.0)
-            let gridEl = floor((elev + Float.pi * 0.5) * 150.0)
-            let cellHash = sin(gridAz * 127.1 + gridEl * 311.7) * 43758.5453
-            let starSeed = cellHash - floor(cellHash)
-            if starSeed > 0.966 {
-                let fAz = ((az + Float.pi) * 150.0) - gridAz - 0.5
-                let fEl = ((elev + Float.pi * 0.5) * 150.0) - gridEl - 0.5
-                let pinpoint = exp(-(fAz * fAz + fEl * fEl) * 58.0)
-                let mag = pow((starSeed - 0.966) / 0.034, 1.7)
-                let tintHash = sin(gridAz * 269.5 + gridEl * 183.3) * 19531.17
-                let tint = tintHash - floor(tintHash)
-                let starCol = simd_mix(
-                    SIMD3<Float>(0.68, 0.84, 1.0),
-                    SIMD3<Float>(1.0, 0.88, 0.65),
-                    SIMD3<Float>(repeating: tint)
-                )
-                col += starCol * (pinpoint * (0.95 + mag * 5.2))
-            }
-            let gridAz2 = floor((az + Float.pi) * 255.0)
-            let gridEl2 = floor((elev + Float.pi * 0.5) * 255.0)
-            let cellHash2 = sin(gridAz2 * 193.7 + gridEl2 * 389.1) * 29413.81
-            let starSeed2 = cellHash2 - floor(cellHash2)
-            if starSeed2 > 0.978 {
-                let fAz2 = ((az + Float.pi) * 255.0) - gridAz2 - 0.5
-                let fEl2 = ((elev + Float.pi * 0.5) * 255.0) - gridEl2 - 0.5
-                let pinpoint2 = exp(-(fAz2 * fAz2 + fEl2 * fEl2) * 66.0)
-                col += SIMD3<Float>(0.78, 0.86, 1.0) * (pinpoint2 * (0.55 + galBand * 0.85))
-            }
             return col
 
         case .marsDustSky:
@@ -970,21 +913,6 @@ public enum HDRILoader {
                 col += SIMD3<Float>(0.85, 0.36, 0.16) * (broadWarmHalo * 0.65)
                 col += SIMD3<Float>(0.78, 1.38, 2.25) * (blueMieHalo * 1.85)
                 col += SIMD3<Float>(16.0, 18.5, 22.0) * sunDisc
-
-                // Faint upper-zenith stars visible through thin Martian CO2 atmosphere
-                if y > 0.42 {
-                    let elev = asin(min(max(y, 0.0), 1.0))
-                    let gAz = floor((az + Float.pi) * 145.0)
-                    let gEl = floor(elev * 145.0)
-                    let h = sin(gAz * 127.1 + gEl * 311.7) * 43758.5453
-                    let seed = h - floor(h)
-                    if seed > 0.978 {
-                        let fA = ((az + Float.pi) * 145.0) - gAz - 0.5
-                        let fE = (elev * 145.0) - gEl - 0.5
-                        let pt = exp(-(fA * fA + fE * fE) * 60.0)
-                        col += SIMD3<Float>(0.92, 0.94, 1.0) * (pt * smoothstep(0.42, 0.72, y) * 1.4)
-                    }
-                }
                 return col
             } else {
                 let gT = smoothstep(0.0, 0.65, -y)
@@ -1051,7 +979,6 @@ public enum HDRILoader {
 
         case .imperialTwilight:
             // V7.0 Royal Indigo & Burnished Copper Imperial Dusk HDRI Dome with Early Evening Stars (1024x512 FP16)
-            let az = atan2(dir.z, dir.x)
             let moonDir = simd_normalize(SIMD3<Float>(-0.46, 0.38, -0.80))
             let cosMoon = max(simd_dot(dir, moonDir), 0.0)
             if y >= 0.0 {
@@ -1063,20 +990,6 @@ public enum HDRILoader {
                 // Silver crescent moon halo
                 col += SIMD3<Float>(0.36, 0.48, 0.78) * (pow(cosMoon, 14.0) * 0.75)
                 col += SIMD3<Float>(7.5, 8.2, 9.6) * smoothstep(0.9972, 0.9993, cosMoon)
-                // Crisp pinpoint evening stars above dusk band
-                if y > 0.22 {
-                    let elev = asin(min(max(y, 0.0), 1.0))
-                    let gAz = floor((az + Float.pi) * 150.0)
-                    let gEl = floor(elev * 150.0)
-                    let h = sin(gAz * 127.1 + gEl * 311.7) * 43758.5453
-                    let seed = h - floor(h)
-                    if seed > 0.974 {
-                        let fA = ((az + Float.pi) * 150.0) - gAz - 0.5
-                        let fE = (elev * 150.0) - gEl - 0.5
-                        let pt = exp(-(fA * fA + fE * fE) * 62.0)
-                        col += SIMD3<Float>(0.96, 0.92, 0.84) * (pt * smoothstep(0.22, 0.52, y) * 2.8)
-                    }
-                }
                 return col
             } else {
                 let gT = smoothstep(0.0, 0.55, -y)
@@ -1221,14 +1134,6 @@ public enum HDRILoader {
                 } else {
                     // Atmospheric cyan halo around the giant moon
                     col += SIMD3<Float>(0.18, 0.48, 0.85) * pow(max(0.0, cosP), 42.0) * 1.15
-                }
-                // Crisp high-sky starfield + floating cyan bioluminescent spores near horizon
-                let sGrid = floor(dir * 165.0)
-                let rawH: Float = sin(simd_dot(sGrid, SIMD3<Float>(12.9898, 78.233, 37.719))) * Float(43758.5453)
-                let h: Float = rawH - floor(rawH)
-                if h > 0.992 {
-                    let starBright = (h - 0.992) / 0.008
-                    col += SIMD3<Float>(0.80, 0.95, 1.0) * (starBright * 5.5)
                 }
                 return col
             } else {

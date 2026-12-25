@@ -242,6 +242,8 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
     case moonlightTeal
     /// V6.0 Golden Hour luxury editorial grade (champagne-gold highlights, honey midtones, soft violet shadows).
     case goldenHour
+    /// Quiet colors on cream paper, for drawn pictures.
+    case storybook
 
     public var shaderCode: UInt32 {
         switch self {
@@ -253,6 +255,7 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .fujiVelvia: return 5
         case .moonlightTeal: return 6
         case .goldenHour: return 7
+        case .storybook: return 8
         }
     }
 
@@ -266,6 +269,7 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .fujiVelvia: return "Fuji Velvia 50"
         case .moonlightTeal: return "Moonlight Teal"
         case .goldenHour: return "Golden Hour"
+        case .storybook: return "Storybook"
         }
     }
 }
@@ -276,9 +280,14 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var ssaoEnabled: Bool
     public var ssaoIntensity: Double
     public var ssaoRadius: Double
+    /// Darkened corners take only light of the surroundings. Sun, lamps and glow stay bright. Off darkens all light alike, as projects
+    /// did that were saved with the effect on before this existed.
+    public var ssaoSurroundingsOnly: Bool
     public var bloomEnabled: Bool
     public var bloomThreshold: Double
     public var bloomIntensity: Double
+    /// How far the glow reaches, as a share of the picture's height. 0 is a narrow glow of a few pixels.
+    public var bloomSpread: Double
     public var fxaaEnabled: Bool
     public var vignetteIntensity: Double
     /// V4.2 Active cinema view transform (default `.aces`).
@@ -296,9 +305,11 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         ssaoEnabled: Bool = false,
         ssaoIntensity: Double = 0.65,
         ssaoRadius: Double = 0.45,
+        ssaoSurroundingsOnly: Bool = true,
         bloomEnabled: Bool = false,
         bloomThreshold: Double = 1.0,
         bloomIntensity: Double = 0.28,
+        bloomSpread: Double = 0.0,
         fxaaEnabled: Bool = false,
         vignetteIntensity: Double = 0.0,
         toneMapper: ToneMapperMode = .aces,
@@ -310,9 +321,11 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         self.ssaoEnabled = ssaoEnabled
         self.ssaoIntensity = max(0.0, min(2.0, ssaoIntensity))
         self.ssaoRadius = max(0.05, min(4.0, ssaoRadius))
+        self.ssaoSurroundingsOnly = ssaoSurroundingsOnly
         self.bloomEnabled = bloomEnabled
         self.bloomThreshold = max(0.1, min(10.0, bloomThreshold))
         self.bloomIntensity = max(0.0, min(2.0, bloomIntensity))
+        self.bloomSpread = max(0.0, min(0.5, bloomSpread))
         self.fxaaEnabled = fxaaEnabled
         self.vignetteIntensity = max(0.0, min(1.0, vignetteIntensity))
         self.toneMapper = toneMapper
@@ -323,7 +336,7 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity
+        case ssaoEnabled, ssaoIntensity, ssaoRadius, ssaoSurroundingsOnly, bloomEnabled, bloomThreshold, bloomIntensity, bloomSpread
         case fxaaEnabled, vignetteIntensity, toneMapper, anamorphicGlare, chromaticAberration
         case colorLook, filmGrain
     }
@@ -333,9 +346,11 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         ssaoEnabled = try c.decodeIfPresent(Bool.self, forKey: .ssaoEnabled) ?? false
         ssaoIntensity = try c.decodeIfPresent(Double.self, forKey: .ssaoIntensity) ?? 0.65
         ssaoRadius = try c.decodeIfPresent(Double.self, forKey: .ssaoRadius) ?? 0.45
+        ssaoSurroundingsOnly = try c.decodeIfPresent(Bool.self, forKey: .ssaoSurroundingsOnly) ?? !ssaoEnabled
         bloomEnabled = try c.decodeIfPresent(Bool.self, forKey: .bloomEnabled) ?? false
         bloomThreshold = try c.decodeIfPresent(Double.self, forKey: .bloomThreshold) ?? 1.0
         bloomIntensity = try c.decodeIfPresent(Double.self, forKey: .bloomIntensity) ?? 0.28
+        bloomSpread = max(0.0, min(0.5, try c.decodeIfPresent(Double.self, forKey: .bloomSpread) ?? 0.0))
         fxaaEnabled = try c.decodeIfPresent(Bool.self, forKey: .fxaaEnabled) ?? false
         vignetteIntensity = try c.decodeIfPresent(Double.self, forKey: .vignetteIntensity) ?? 0.0
         toneMapper = try c.decodeIfPresent(ToneMapperMode.self, forKey: .toneMapper) ?? .aces
@@ -455,6 +470,12 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var atmosphere: AtmosphereSettings
     /// A calculated sky with its sun. Replaces the preset and the picture while it is set.
     public var sunSky: SunSky?
+    /// Northern lights as gentle as at night, so that their colors stay rich and the stars show. Skies chosen before this existed are
+    /// about ten times as bright and stay so.
+    public var softAurora: Bool
+    /// Final pictures get all the light of a sun in the sky, with less grain. New scenes have it. Projects from before lost
+    /// a part of that light and keep their look.
+    public var fullSkyLight: Bool
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -468,9 +489,13 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriVisibleInBackground: Bool = false,
         postProcess: PostProcessSettings = PostProcessSettings(),
         atmosphere: AtmosphereSettings = AtmosphereSettings(),
-        sunSky: SunSky? = nil
+        sunSky: SunSky? = nil,
+        softAurora: Bool = false,
+        fullSkyLight: Bool = false
     ) {
         self.sunSky = sunSky
+        self.softAurora = softAurora
+        self.fullSkyLight = fullSkyLight
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -487,7 +512,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere, sunSky
+        case postProcess, atmosphere, sunSky, softAurora, fullSkyLight
     }
 
     public init(from decoder: any Decoder) throws {
@@ -504,6 +529,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
         atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
         sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
+        softAurora = try c.decodeIfPresent(Bool.self, forKey: .softAurora) ?? false
+        fullSkyLight = try c.decodeIfPresent(Bool.self, forKey: .fullSkyLight) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -524,6 +551,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
             try c.encode(atmosphere, forKey: .atmosphere)
         }
         try c.encodeIfPresent(sunSky, forKey: .sunSky)
+        if softAurora { try c.encode(true, forKey: .softAurora) }
+        if fullSkyLight { try c.encode(true, forKey: .fullSkyLight) }
     }
 }
 
@@ -637,7 +666,10 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
 
 public struct RenderSettings: Sendable, Hashable, Codable {
     public static let minDimension: Int = 16
+    /// The largest side of movies, image sequences and quick pictures.
     public static let maxDimension: Int = 4096
+    /// The largest side of a single realistic picture, which is rendered in tiles.
+    public static let maxLargeDimension: Int = 16384
 
     public var width: Int
     public var height: Int
@@ -648,6 +680,9 @@ public struct RenderSettings: Sendable, Hashable, Codable {
     public var activeClipID: ClipID?
     /// Saved Realistic settings. Nil in projects that never changed them.
     public var realistic: PathTracerSettings?
+    /// Whether the app renders a scene without lights of its own in the light of the view. Nil in projects that never chose.
+    /// The command line and agents name a light themselves.
+    public var viewLight: Bool?
 
     public init(
         width: Int = 1920,
@@ -656,7 +691,8 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         transparentBackground: Bool = false,
         activeCameraID: ObjectID? = nil,
         activeClipID: ClipID? = nil,
-        realistic: PathTracerSettings? = nil
+        realistic: PathTracerSettings? = nil,
+        viewLight: Bool? = nil
     ) {
         self.width = width
         self.height = height
@@ -665,6 +701,7 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         self.activeCameraID = activeCameraID
         self.activeClipID = activeClipID
         self.realistic = realistic
+        self.viewLight = viewLight
     }
 
     /// The settings a Realistic picture uses when the caller chooses only some of them.
@@ -684,12 +721,15 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         Double(max(width, 1)) / Double(max(height, 1))
     }
 
+    /// Whether only a single realistic picture can have this size.
+    public var isLarge: Bool { max(width, height) > Self.maxDimension }
+
     public func validate() throws {
-        guard (Self.minDimension...Self.maxDimension).contains(width) else {
-            throw PolyCoreError.invalidOperation("Render width \(width) must be between \(Self.minDimension) and \(Self.maxDimension).")
+        guard (Self.minDimension...Self.maxLargeDimension).contains(width) else {
+            throw PolyCoreError.invalidOperation("Render width \(width) must be between \(Self.minDimension) and \(Self.maxLargeDimension).")
         }
-        guard (Self.minDimension...Self.maxDimension).contains(height) else {
-            throw PolyCoreError.invalidOperation("Render height \(height) must be between \(Self.minDimension) and \(Self.maxDimension).")
+        guard (Self.minDimension...Self.maxLargeDimension).contains(height) else {
+            throw PolyCoreError.invalidOperation("Render height \(height) must be between \(Self.minDimension) and \(Self.maxLargeDimension).")
         }
         guard samplesPerPixel == 1 || samplesPerPixel == 4 else {
             throw PolyCoreError.invalidOperation("Samples per pixel must be 1 or 4 (got \(samplesPerPixel)).")

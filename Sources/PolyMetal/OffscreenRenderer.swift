@@ -225,14 +225,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let shadowMap: (any MTLTexture)?
         if baseSetup.hasShadowLight {
-            shadowMap = try makeTexture(
-                pixelFormat: .depth32Float,
-                width: ShaderConstants.shadowMapSize,
-                height: ShaderConstants.shadowMapSize,
-                usage: [.renderTarget, .shaderRead],
-                storage: .private,
-                label: "MacPoly.Offscreen.ShadowMap"
-            )
+            shadowMap = try makeTexture(.shadows(baseSetup.frame), label: "MacPoly.Offscreen.ShadowMap")
         } else {
             shadowMap = nil
         }
@@ -269,6 +262,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 shadowMap: shadowTex,
                 forRender: forRender
             )
+        }
+        var closeShadow: CloseShadow?
+        if shadowMap != nil, let maps = sceneEncoder.cache.maps(packet),
+           let area = CloseShadow.area(packet: packet, maps: maps, light: baseSetup.frame.lightViewProjMatrix, forRender: forRender) {
+            let texture = try makeTexture(pixelFormat: .depth32Float, width: ShaderConstants.shadowMapSize, height: ShaderConstants.shadowMapSize,
+                                          usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.CloseShadow")
+            sceneEncoder.encodeCloseShadow(area, commandBuffer: cmdBuf, packet: packet, frameUniforms: baseSetup.frame, texture: texture, forRender: forRender)
+            closeShadow = CloseShadow(texture: texture, area: area)
         }
 
         // Volumes take the longest, so each band of them has a command buffer of its own.
@@ -312,7 +313,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     xRay: false,
                     forRender: forRender,
                     includeSelectionTint: false,
-                    volumes: smoke
+                    volumes: smoke, closeShadow: closeShadow
                 )
                 try drawVolumes(sampleSetup.frame, sampleSetup.lights)
                 sceneEncoder.encodeAccumulatePass(
@@ -342,7 +343,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 xRay: false,
                 forRender: forRender,
                 includeSelectionTint: false,
-                volumes: smoke
+                volumes: smoke, closeShadow: closeShadow
             )
             try drawVolumes(baseSetup.frame, baseSetup.lights)
             resolveSource = hdrTex
@@ -351,6 +352,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
         // 1.5 Optional V1.8 Post-Processing (SSAO, HDR Bloom, Vignette) when active
         var finalLinearSource: any MTLTexture = resolveSource
         let pp = packet.environment.postProcess
+        let drawsInk = shadingMode == .sceneLit || shadingMode == .materialPreview
+        let ink = InkRenderer(), inkPart = InkPart(resolveSource)
+        let drawnParts = drawsInk ? try ink.prepare(inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender) : nil
         let allowPost = pp.isActive && (shadingMode == .sceneLit || shadingMode == .materialPreview)
         if allowPost && (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4) {
             let postA = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.PostA")
@@ -367,8 +371,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 postTargetB: postB,
                 bloomHalfA: bloomA,
                 bloomHalfB: bloomB,
-                packet: packet
+                packet: packet,
+                drawnParts: drawnParts,
+                lighting: SoftShadeScene(frame: baseSetup.frame, lights: baseSetup.lights, shadowMap: shadowMap)
             )
+        }
+
+        if drawnParts != nil {
+            finalLinearSource = try ink.draw(over: finalLinearSource, part: inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender)
         }
 
         // A configured view replaces the legacy tone map and display look.
@@ -390,7 +400,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             return withExtendedLifetime(buffer) {
                 let source = UnsafeRawBufferPointer(start: buffer.contents(), count: buffer.length)
                 return color.displayRGBA8(linearRows: source, width: width, height: height,
-                                          rowBytes: rowBytes, halfPrecision: half)
+                                          rowBytes: rowBytes, halfPrecision: half, dither: FineDither(width: width))
             }
         }
 
@@ -410,7 +420,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 anamorphicGlare: pp.anamorphicGlare,
                 chromaticAberration: pp.chromaticAberration,
                 colorLook: pp.colorLook,
-                filmGrain: pp.filmGrain
+                filmGrain: pp.filmGrain,
+                fineDither: true
             )
             sceneEncoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -430,7 +441,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 anamorphicGlare: allowPost ? pp.anamorphicGlare : 0.0,
                 chromaticAberration: allowPost ? pp.chromaticAberration : 0.0,
                 colorLook: allowPost ? pp.colorLook : .neutral,
-                filmGrain: allowPost ? pp.filmGrain : 0.0
+                filmGrain: allowPost ? pp.filmGrain : 0.0,
+                fineDither: true
             )
         }
 
@@ -493,14 +505,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let shadowMap: (any MTLTexture)?
         if setup.hasShadowLight && mode == .none {
-            shadowMap = try makeTexture(
-                pixelFormat: .depth32Float,
-                width: ShaderConstants.shadowMapSize,
-                height: ShaderConstants.shadowMapSize,
-                usage: [.renderTarget, .shaderRead],
-                storage: .private,
-                label: "MacPoly.Diagnostic.ShadowMap"
-            )
+            shadowMap = try makeTexture(.shadows(setup.frame), label: "MacPoly.Diagnostic.ShadowMap")
         } else {
             shadowMap = nil
         }
@@ -725,8 +730,12 @@ public final class OffscreenRenderer: @unchecked Sendable {
         )
         desc.usage = usage
         desc.storageMode = storage
+        return try makeTexture(desc, label: label)
+    }
+
+    private func makeTexture(_ desc: MTLTextureDescriptor, label: String) throws -> any MTLTexture {
         guard let tex = device.makeTexture(descriptor: desc) else {
-            throw PolyMetalError.textureAllocationFailed(width: width, height: height)
+            throw PolyMetalError.textureAllocationFailed(width: desc.width, height: desc.height)
         }
         tex.label = label
         return tex

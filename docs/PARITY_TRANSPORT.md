@@ -27,10 +27,12 @@ Position is in world meters. Single-hit ObjectID and MaterialID retain the first
 A sun in a sky picture covers a few points and gives a large part of the light. A ray that leaves a surface at random seldom meets it, and each meeting leaves a bright speck. So the Metal path tracer looks through the sky picture once and notes where it is brighter than its average (`SkyAim.swift`). Matte and shiny bounces then aim a part of their rays there. Each ray is weighed by the chance of both ways of choosing it, so the expected brightness is the same. No extra shadow rays are sent.
 
 * It works for drawn skies and for loaded HDR pictures, wherever at least 5 percent of the light comes from parts more than four times as bright as the average. Other skies use the kernel without this code and give the same pixels as before.
-* The grain of a picture under a bright sky is a different one than before, in older projects too.
-* Clear coats, glass, skin below its surface, and smoke still meet the sun by chance. So does the processor tracer.
+* This belongs to "Full sunlight from the sky", which is on in new projects. Projects saved earlier have it off and give the same pixels as before (`fullSkyLight` in `scene.json`, feature `full-sky-light.v1`).
+* A ray toward a small, strong sun counts for little by itself, because the sun is so bright. The limit that ends useless paths and the random end of long ones leave that part of the weight out. Otherwise dark surfaces such as grass lost about a fifth of their sunlight.
+* Light below skin and other soft materials is aimed as well, also through the far side of thin parts.
+* Clear coats, glass and smoke still meet the sun by chance. So does the processor tracer.
 * A pixel stops early once its samples look alike, after 16 of them or 256 with real-world light units. Where chance had not met the sun by then, the pixel stayed too dark. With aimed rays this happens less, so a picture can come out slightly brighter than before. In the test scene it was up to 2 percent. `SkyAimTests` compares both ways without this rule, and there they agree within 0.5 percent.
-* Light that comes in by a bounce is still limited per ray, as before. Where that limit cut off a hit on the sun, a picture can become slightly brighter, closer to the true value.
+* Light that comes in by a bounce is still limited per ray, as before. Where that limit cut off a hit on the sun, a picture can become slightly brighter, closer to the true value. It still costs very bright surfaces a few percent: snow in full sun kept 93 percent of the light of a scene lit by an equal lamp, a garden 99. Without "Full sunlight from the sky" it was 39 and 70.
 
 ## Tiled rendering
 

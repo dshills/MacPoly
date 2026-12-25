@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -585,7 +585,9 @@ internal struct MCPToolRegistry: Sendable {
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
                 "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI dome azimuth rotation in degrees."),
                 "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI skybox blur factor in [0, 1]."),
-                "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background.")
+                "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background."),
+                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much."),
+                "fullSkyLight": MCPSchemaBuilder.boolean("Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures.")
             ])
         ),
 
@@ -652,8 +654,10 @@ internal struct MCPToolRegistry: Sendable {
             name: "render_frame",
             description: "Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512)."),
-                "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512)."),
+                "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath."),
+                "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath."),
+                "size": MCPSchemaBuilder.string("Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.", enumValues: PictureSize.allCases.map(\.rawValue)),
+                "estimateOnly": MCPSchemaBuilder.boolean("Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false)."),
                 "samples": MCPSchemaBuilder.integer("Raster samples: 1 or 4 (default 1)."),
                 "frame": MCPSchemaBuilder.integer("Animation frame to render (default 0)."),
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
@@ -668,6 +672,7 @@ internal struct MCPToolRegistry: Sendable {
                 "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's, then the project's."),
                 "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent background (default false)."),
+                "viewLight": MCPSchemaBuilder.string("Light a scene that has no lights or sky of its own with one of the app's looks.", enumValues: ViewLight.names),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
             ])
@@ -1022,7 +1027,8 @@ internal struct MCPToolRegistry: Sendable {
                     "targetObject": MCPSchemaBuilder.string("Optional scene object name or UUID to follow as IK target."),
                     "polePosition": MCPSchemaBuilder.vec3("Optional pole vector target position [x,y,z] controlling elbow/knee bend plane."),
                     "weight": MCPSchemaBuilder.number("IK blend weight in [0, 1] (default 1.0)."),
-                    "maxIterations": MCPSchemaBuilder.integer("Maximum FABRIK iterations for chains >= 3 (default 12).")
+                    "maxIterations": MCPSchemaBuilder.integer("Maximum FABRIK iterations for chains >= 3 (default 12)."),
+                    "tiltsWithTarget": MCPSchemaBuilder.boolean("With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.")
                 ],
                 required: ["skeleton", "endEffectorJoint"]
             )
@@ -1173,15 +1179,17 @@ internal struct MCPToolRegistry: Sendable {
                     "ssaoEnabled": MCPSchemaBuilder.boolean("Enable real-time depth-based Screen-Space Ambient Occlusion."),
                     "ssaoIntensity": MCPSchemaBuilder.number("SSAO strength [0..2]."),
                     "ssaoRadius": MCPSchemaBuilder.number("SSAO world-space hemisphere radius in meters [0.05..4]."),
+                    "ssaoSurroundingsOnly": MCPSchemaBuilder.boolean("Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do."),
                     "bloomEnabled": MCPSchemaBuilder.boolean("Enable linear HDR physically-based bloom."),
                     "bloomThreshold": MCPSchemaBuilder.number("Linear HDR luminance threshold for bloom [0.1..10]."),
                     "bloomIntensity": MCPSchemaBuilder.number("Bloom blend strength [0..2]."),
+                    "bloomSpread": MCPSchemaBuilder.number("How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern."),
                     "fxaaEnabled": MCPSchemaBuilder.boolean("Enable FXAA 3.11 post-tonemap edge anti-aliasing."),
                     "vignetteIntensity": MCPSchemaBuilder.number("Subtle radial studio vignette [0..1]."),
                     "toneMapper": MCPSchemaBuilder.string("View transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
                     "anamorphicGlare": MCPSchemaBuilder.number("Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
                     "chromaticAberration": MCPSchemaBuilder.number("Radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
-                    "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
+                    "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour", "storybook"]),
                     "filmGrain": MCPSchemaBuilder.number("Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6]."),
                     "realisticSurfaces": MCPSchemaBuilder.boolean("Physically right reflections in final pictures. New scenes have it on.")
@@ -4227,7 +4235,7 @@ internal struct MCPToolRegistry: Sendable {
         // V9.2 Blender Parity Animation Constraints & F-Curve Tools (268 Native MCP Tools!)
         MCPToolSchema(
             name: "constraint_add",
-            description: "Add an object constraint, or edit an existing Child Of by constraintID.",
+            description: "Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "useX": MCPSchemaBuilder.boolean("Follow the target on X (default true)."),
@@ -4236,7 +4244,7 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Constrained object name or UUID."),
                     "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
                     "targetObject": MCPSchemaBuilder.string("Target name or UUID, required for a new Child Of."),
-                    "targetBone": MCPSchemaBuilder.string("Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone."),
+                    "targetBone": MCPSchemaBuilder.string("Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone."),
                     "constraintID": MCPSchemaBuilder.string("Edit the specified Child Of instead of adding one."),
                     "inverse": MCPSchemaBuilder.string("Child Of inverse operation. Defaults to set on creation and keep on edit.", enumValues: ["set", "keep", "clear"]),
                     "frame": MCPSchemaBuilder.integer("Set Inverse at this frame of the active clip (default 0)."),
@@ -4256,7 +4264,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "constraint_list",
-            description: "List all active Object Constraints on an object.",
+            description: "List the constraints and rules of an object, with their settings.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID.")
@@ -4591,6 +4599,7 @@ internal struct MCPToolRegistry: Sendable {
             case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
             case "material_relief": return try await handleRelief(arguments)
+            case "material_anime": return try await handleAnimeLook(arguments)
             case "material_real_size": return try await handleRealSize(arguments)
             case "animation_curves": return try await handleAnimationCurves(arguments)
             case "animation_edit": return try await handleAnimationEdit(arguments)
@@ -4606,6 +4615,8 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_groom": return try await handleGroom(arguments)
             case "asset_library": return try await handleAssetLibrary(arguments)
             case "object_attach_to_bone": return try await handleBoneAttachment(arguments)
+            case "motion_to_keys": return try await handleMotionKeys(arguments)
+            case "object_rule_set": return try await handleObjectRule(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
@@ -4664,7 +4675,11 @@ internal struct MCPToolRegistry: Sendable {
                 return try await handleRigging(name, arguments)
             case "rig_get_weights", "rig_set_weights": return try await handleExactWeights(name, arguments)
             case "character_hair": return try await handleHair(arguments)
+            case "character_hands": return try await handleHands(arguments)
             case "character_dress": return try await handleDress(arguments)
+            case "character_strap": return try await handleStrap(arguments)
+            case "character_ruffle": return try await handleRuffle(arguments)
+            case "character_face": return try await handleFace(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
@@ -4713,6 +4728,7 @@ internal struct MCPToolRegistry: Sendable {
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
             case "game_asset_textures": return try await handleGameAssetTextures(arguments)
+            case "game_asset_far_picture": return try await handleFarPicture(arguments)
             case "game_asset_hollow": return try await handleHollowCollision(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
@@ -4725,6 +4741,8 @@ internal struct MCPToolRegistry: Sendable {
             case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
+            case "cad_link_load", "cad_link_refresh", "cad_link_status", "cad_link_finish", "cad_link_sculpt", "cad_link_studio", "cad_link_return":
+                return try await handleCADLink(name, arguments)
             case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
             case "import_scene": return try await handleImportScene(arguments)
             case "motion_cache": return try await handleMotionCache(arguments)
@@ -5115,7 +5133,8 @@ internal struct MCPToolRegistry: Sendable {
             return .error(
                 code: "STORAGE_ERROR",
                 message: err.localizedDescription,
-                suggestedAction: "Verify the file path permissions and ensure no missing/corrupt resources block saving."
+                suggestedAction: err.unknownFeatures.isEmpty ? "Verify the file path permissions and ensure no missing/corrupt resources block saving."
+                    : "Ask the person to update MacPoly. This version does not know: \(err.unknownFeatures.joined(separator: ", "))."
             )
         } catch let err as PolyMetalError {
             return .error(
@@ -5164,7 +5183,7 @@ internal struct MCPToolRegistry: Sendable {
         let path = try requireString("path", in: args)
         let url = resolvePathURL(path)
         let loaded = try PackageReader().read(at: url)
-        try await host.replaceDocument(snapshot: loaded.snapshot, selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
+        try await host.replaceDocument(snapshot: loaded.snapshot.carryingFigures(), selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
         // A project that was already open may hold edits that are not in the file.
         let current = await host.readSnapshot()
         return .json(.object([
@@ -5427,7 +5446,9 @@ internal struct MCPToolRegistry: Sendable {
                 "ambientIntensity": .double(snapshot.environment.ambientIntensity),
                 "hdriRotationDegrees": .double(snapshot.environment.hdriRotationDegrees),
                 "hdriBackgroundBlur": .double(snapshot.environment.hdriBackgroundBlur),
-                "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground)
+                "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground),
+                "softAurora": .bool(snapshot.environment.softAurora),
+                "fullSkyLight": .bool(snapshot.environment.fullSkyLight)
             ]),
             "renderSettings": .object([
                 "width": .int(Int64(snapshot.renderSettings.width)),
@@ -6670,6 +6691,12 @@ internal struct MCPToolRegistry: Sendable {
         if let vis = args["hdriVisibleInBackground"]?.boolValue {
             env.hdriVisibleInBackground = vis
         }
+        if let soft = args["softAurora"]?.boolValue {
+            env.softAurora = soft
+        }
+        if let full = args["fullSkyLight"]?.boolValue {
+            env.fullSkyLight = full
+        }
 
         _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
@@ -6679,7 +6706,9 @@ internal struct MCPToolRegistry: Sendable {
             "ambientIntensity": .double(env.ambientIntensity),
             "hdriRotationDegrees": .double(env.hdriRotationDegrees),
             "hdriBackgroundBlur": .double(env.hdriBackgroundBlur),
-            "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground)
+            "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground),
+            "softAurora": .bool(env.softAurora),
+            "fullSkyLight": .bool(env.fullSkyLight)
         ]))
     }
 
@@ -6884,9 +6913,25 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - 39-43: Visual Feedback, Rendering & Exchange Handlers
 
     private func handleRenderFrame(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let width = args["width"]?.intValue ?? 512
-        let height = args["height"]?.intValue ?? 512
+        var snapshot = await host.readSnapshot()
+        if let light = args["viewLight"]?.stringValue {
+            guard let lit = ViewLight.lit(snapshot, named: light) else {
+                throw MCPToolError(code: "INVALID_VIEW_LIGHT", message: "Unknown light '\(light)'.",
+                                   suggestedAction: "Use one of: \(ViewLight.names.joined(separator: ", ")).")
+            }
+            snapshot = lit
+        }
+        var width = args["width"]?.intValue ?? 512, height = args["height"]?.intValue ?? 512
+        if let raw = args["size"] {
+            guard let size = PictureSize(name: raw.stringValue ?? "") else {
+                throw MCPToolError(code: "INVALID_SIZE", message: "Unknown size.", suggestedAction: "Use HD, 4K, 8K or 16K.")
+            }
+            guard args["width"] == nil, args["height"] == nil else {
+                throw MCPToolError(code: "INVALID_SIZE", message: "Give a size by name, or its width and height.")
+            }
+            (width, height) = (size.width, size.height)
+        }
+        let estimateOnly = args["estimateOnly"]?.boolValue ?? false
         let samples = args["samples"]?.intValue ?? 1
         let frame = args["frame"]?.intValue ?? 0
         let transparent = args["transparent"]?.boolValue ?? false
@@ -6961,6 +7006,14 @@ internal struct MCPToolRegistry: Sendable {
                 focusDistance: args["focusDistance"] == nil ? nil : max(0.05, focusDistance))
             ptSettings.enableAOVExport = aovDirPath != nil
 
+            if max(width, height) > RenderSettings.maxDimension {
+                return try largePicture(snapshot: snapshot, clipID: clipID, cameraID: cameraID, frame: frame, width: width, height: height,
+                                        tracing: ptSettings, transparent: transparent, outputPath: args["outputPath"]?.stringValue, estimateOnly: estimateOnly)
+            }
+            guard !estimateOnly else {
+                throw MCPToolError(code: "INVALID_ESTIMATE", message: "An estimate is only for pictures of more than \(RenderSettings.maxDimension) pixels a side.")
+            }
+
             let output = try renderEngine.renderPathTracedFrame(
                 snapshot: snapshot,
                 clipID: clipID,
@@ -7021,6 +7074,9 @@ internal struct MCPToolRegistry: Sendable {
             return .json(.object(meta), extraContent: extra)
         }
 
+        guard !estimateOnly else {
+            throw MCPToolError(code: "INVALID_ESTIMATE", message: "An estimate is only for the pathtracer engine.")
+        }
         let rasterShading: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
         let output = try renderEngine.renderFrame(
             snapshot: snapshot,
@@ -8174,7 +8230,7 @@ internal struct MCPToolRegistry: Sendable {
         let constraintID = existing?.id ?? UUID()
         let constraintName = args["name"]?.stringValue ?? existing?.name ?? "IK_\(eeJoint.name)"
 
-        let constraint = IKConstraint(
+        var constraint = IKConstraint(
             id: constraintID,
             name: constraintName,
             endEffectorJointID: eeJoint.id,
@@ -8184,8 +8240,21 @@ internal struct MCPToolRegistry: Sendable {
             poleTargetPosition: polePos ?? existing?.poleTargetPosition,
             weight: max(0.0, min(1.0, weight)),
             maxIterations: maxIterations,
-            poleObjectID: polePos == nil ? existing?.poleObjectID : nil
+            poleObjectID: polePos == nil ? existing?.poleObjectID : nil,
+            flatTurn: targetObjectID == existing?.targetObjectID ? existing?.flatTurn : nil
         )
+        let tilts = args["tiltsWithTarget"].flatMap { $0.isNull ? nil : $0 }
+        if let tilts, tilts.boolValue == nil { throw MCPToolError(code: "INVALID_TILT", message: "tiltsWithTarget must be true or false.") }
+        if tilts?.boolValue == false { constraint.flatTurn = nil }
+        // A foot that tilted with another object goes on with the new one.
+        if tilts?.boolValue ?? (existing?.flatTurn != nil && targetObjectID != nil), constraint.flatTurn == nil {
+            do {
+                let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }
+                constraint = try FootTilt.tilting(constraint, of: skeleton.id, in: snapshot, at: .init(clipID: clip?.id, frame: clip?.startFrame ?? 0))
+            } catch let error as PolyCoreError {
+                throw MCPToolError(code: "INVALID_TILT", message: error.localizedDescription, suggestedAction: "Give 'targetObject', or leave tiltsWithTarget out.")
+            }
+        }
 
         _ = try await host.applyCommand(
             .setIKConstraint(skeletonID: skeleton.id, constraint: constraint),
@@ -8203,6 +8272,7 @@ internal struct MCPToolRegistry: Sendable {
             "targetObjectID": constraint.targetObjectID.map { .string($0.uuidString) } ?? .null,
             "poleTargetPosition": constraint.poleTargetPosition.map { .from($0) } ?? .null,
             "poleObjectID": constraint.poleObjectID.map { .string($0.uuidString) } ?? .null,
+            "tiltsWithTarget": .bool(constraint.flatTurn != nil),
             "weight": .double(constraint.weight),
             "updatedExisting": .bool(existing != nil)
         ]))
@@ -9487,9 +9557,11 @@ internal struct MCPToolRegistry: Sendable {
         }
         if let v = args["ssaoEnabled"]?.boolValue { env.postProcess.ssaoEnabled = v }
         if let v = args["ssaoIntensity"]?.doubleValue { env.postProcess.ssaoIntensity = max(0.0, min(2.0, v)) }
+        if let v = args["ssaoSurroundingsOnly"]?.boolValue { env.postProcess.ssaoSurroundingsOnly = v }
         if let v = args["ssaoRadius"]?.doubleValue { env.postProcess.ssaoRadius = max(0.05, min(4.0, v)) }
         if let v = args["bloomEnabled"]?.boolValue { env.postProcess.bloomEnabled = v }
         if let v = args["bloomThreshold"]?.doubleValue { env.postProcess.bloomThreshold = max(0.1, min(10.0, v)) }
+        if let v = args["bloomSpread"]?.doubleValue { env.postProcess.bloomSpread = max(0.0, min(0.5, v)) }
         if let v = args["bloomIntensity"]?.doubleValue { env.postProcess.bloomIntensity = max(0.0, min(2.0, v)) }
         if let v = args["fxaaEnabled"]?.boolValue { env.postProcess.fxaaEnabled = v }
         if let v = args["vignetteIntensity"]?.doubleValue { env.postProcess.vignetteIntensity = max(0.0, min(1.0, v)) }
@@ -9503,7 +9575,7 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["chromaticAberration"]?.doubleValue { env.postProcess.chromaticAberration = max(0.0, min(1.0, v)) }
         if let lookStr = args["colorLook"]?.stringValue {
             guard let parsedLook = ColorGradeLook(rawValue: lookStr) else {
-                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', 'vintageSepia', 'fujiVelvia', 'moonlightTeal', or 'goldenHour'.")
+                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', 'vintageSepia', 'fujiVelvia', 'moonlightTeal', 'goldenHour', or 'storybook'.")
             }
             env.postProcess.colorLook = parsedLook
         }
@@ -9521,9 +9593,11 @@ internal struct MCPToolRegistry: Sendable {
             "ssaoEnabled": .bool(pp.ssaoEnabled),
             "ssaoIntensity": .double(pp.ssaoIntensity),
             "ssaoRadius": .double(pp.ssaoRadius),
+            "ssaoSurroundingsOnly": .bool(pp.ssaoSurroundingsOnly),
             "bloomEnabled": .bool(pp.bloomEnabled),
             "bloomThreshold": .double(pp.bloomThreshold),
             "bloomIntensity": .double(pp.bloomIntensity),
+            "bloomSpread": .double(pp.bloomSpread),
             "fxaaEnabled": .bool(pp.fxaaEnabled),
             "vignetteIntensity": .double(pp.vignetteIntensity),
             "toneMapper": .string(pp.toneMapper.rawValue),
@@ -14911,8 +14985,8 @@ internal struct MCPToolRegistry: Sendable {
         let shaderBadges = shadersUsed.isEmpty
             ? ""
             : shadersUsed.map { "<span class=\"pill\">\($0)</span>" }.joined(separator: " ")
-        let sky = snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
-            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
+        let sky = snapshot.environment.ownSkyTitle ?? (snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
+            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized)
         let arButton = usdzFilename.map { fname in
             "<a class=\"btn\" rel=\"ar\" href=\"\(fname)\">View in Apple Quick Look AR (.usdz)</a>"
         } ?? ""
@@ -15392,7 +15466,7 @@ internal struct MCPToolRegistry: Sendable {
         var constraint = ObjectConstraint(influence: influence, kind: kind)
         if let bone = args["targetBone"], !bone.isNull {
             guard let name = bone.stringValue, kind.canTargetBone else {
-                throw MCPToolError(code: "INVALID_CONSTRAINT", message: "Only trackTo, copyLocation, copyRotation and copyScale can follow a bone.")
+                throw MCPToolError(code: "INVALID_CONSTRAINT", message: "Only trackTo, orbitAround, copyLocation, copyRotation and copyScale can follow a bone.")
             }
             guard let targetID, let rig = snapshot.objects[targetID]?.kind.meshData?.skinBinding.flatMap({ snapshot.skeletons[$0.skeletonID] }) else {
                 throw MCPToolError(code: "INVALID_TARGET", message: "targetBone needs the character it belongs to. Give a mesh with an armature as targetObject.")
@@ -15474,6 +15548,7 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let list: [JSONValue] = obj.constraints.map { c in
+            if c.kind.rule != nil { return .object(Self.ruleFields(c, in: snapshot)) }
             var fields: [String: JSONValue] = [
                 "constraintID": .string(c.id.uuidString),
                 "name": .string(c.name),
@@ -15719,7 +15794,7 @@ internal struct MCPToolRegistry: Sendable {
             kind = .followPath(controlPoints: pts, cyclic: cyclic, speed: speed, phase: phase, alignToTangent: align)
         }
         let constraint = ObjectConstraint(kind: kind)
-        _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add Follow Path")
+        _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add Follow a Path")
         return .json(.object([
             "constraintID": .string(constraint.id.uuidString),
             "objectID": .string(obj.id.uuidString),

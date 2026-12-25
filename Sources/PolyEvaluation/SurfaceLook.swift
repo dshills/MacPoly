@@ -8,6 +8,11 @@ struct SurfacePoint {
     let corner: (Int, Int, Int)
     let weight: SIMD3<Double>
 
+    init(corner: (Int, Int, Int), weight: SIMD3<Double>) {
+        self.corner = corner
+        self.weight = weight
+    }
+
     init(_ texel: PGWearTexel) {
         corner = (Int(texel.corner.0), Int(texel.corner.1), Int(texel.corner.2))
         weight = SIMD3(Double(texel.weight.0), Double(texel.weight.1), Double(texel.weight.2))
@@ -78,6 +83,8 @@ final class SurfaceShape: @unchecked Sendable {
     let usedSlots: [Int]
     let tint: [SIMD4<Float>]?
     private let triangles: [UInt32]
+    /// Three corners for each triangle.
+    var triangleCorners: [UInt32] { triangles }
     private var tangents = [UInt32: [SIMD4<Float>]]()
     private var coordinates = [UInt32: [SIMD2<Float>]]()
 

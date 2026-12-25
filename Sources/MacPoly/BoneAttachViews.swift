@@ -15,7 +15,7 @@ struct BoneAttachHUD: View {
                 Image(systemName: "link").foregroundStyle(colors.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(tool.title(editor)).font(.caption.weight(.bold))
-                    Text(tool.hoveredName(editor).map { "Click to use “\($0)”" } ?? "Click a bone for \(tool.names(editor))")
+                    Text(tool.hoveredName(editor).map { "Click to use “\($0)”" } ?? (tool.choosesTarget ? "Click what \(tool.names(editor)) should follow" : "Click a bone for \(tool.names(editor))"))
                         .font(.caption2).foregroundStyle(.secondary).truncationMode(.middle)
                         .accessibilityIdentifier("macpoly.boneAttach.summary")
                 }
@@ -23,8 +23,16 @@ struct BoneAttachHUD: View {
             }
             HStack(spacing: 8) {
                 Menu {
-                    ForEach(tool.choices(editor), id: \.bones.first?.id) { rig in
-                        Menu(rig.name) {
+                    if tool.choosesTarget {
+                        ForEach(tool.others(editor)) { object in Button(object.name) { tool.choose(object.id, editor: editor) } }
+                        if tool.canStandOnNothing {
+                            Divider()
+                            Button("Level Floor, Without an Object") { tool.standOnNothing(editor: editor) }
+                        }
+                        Divider()
+                    }
+                    ForEach(tool.takesBones(editor) ? tool.choices(editor) : [], id: \.bones.first?.id) { rig in
+                        Menu(tool.choosesTarget ? "Bones of \(rig.name)" : rig.name) {
                             ForEach(rig.bones) { bone in
                                 let shown = tool.name(of: bone.jointID, in: bone.skeletonID, editor)
                                 Button(shown == bone.name ? shown : "\(shown) (\(bone.name))") { tool.choose(bone, editor: editor) }
@@ -40,17 +48,23 @@ struct BoneAttachHUD: View {
                 }
                 .menuStyle(.button).buttonStyle(.studioQuiet)
                 .fixedSize()
-                .help("Pick the bone from a list instead of the canvas")
+                .help("Pick from a list instead of the canvas")
                 .accessibilityIdentifier("macpoly.boneAttach.list")
                 Button("Cancel") { tool.cancel(editor: editor) }
                     .buttonStyle(.studioQuiet)
                     .help("Leave everything as it is (Escape)")
                     .accessibilityIdentifier("macpoly.boneAttach.cancel")
             }
-            Toggle("Move it onto the bone", isOn: Binding(get: { tool.place == .bone }, set: { tool.place = $0 ? .bone : .keep }))
-                .toggleStyle(.switch).controlSize(.mini)
-                .help("Off keeps the object exactly where it is")
-                .accessibilityIdentifier("macpoly.boneAttach.place")
+            if !tool.choosesTarget {
+                Picker("Place", selection: Binding(get: { tool.place }, set: { tool.place = $0 })) {
+                    Text("Where It Is").tag(BoneAttachmentMotion.Place.keep)
+                    Text("In the Hand").tag(BoneAttachmentMotion.Place.hand)
+                    Text("On the Bone").tag(BoneAttachmentMotion.Place.bone)
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                    .help("In the Hand lays the handle into the closed hand, with the blade up. The origin of the object should be the middle of its handle.")
+                    .accessibilityIdentifier("macpoly.boneAttach.place")
+            }
         }
         .controlSize(.small)
         .font(.caption)
@@ -194,26 +208,28 @@ struct BoneAttachmentControls: View {
     }
 }
 
-/// Chooses what Track To, Copy Location, Copy Rotation and Copy Scale follow: an object, or one bone of a character.
+/// Chooses what a rule follows: an object, or one bone of a character. By a click in the canvas, or from a list.
 struct ConstraintTargetMenu: View {
     let editor: DocumentEditorState
     let owner: ObjectID
     let constraint: ObjectConstraint
     let choices: [SceneObject]
+    var title = "Target"
+    var nothing = "None"
 
     private var current: String {
         if let bone = constraint.targetBone {
             let character = bone.characterID.flatMap { editor.snapshot.objects[$0]?.name } ?? editor.snapshot.skeletons[bone.skeletonID]?.name
-            return editor.snapshot.boneName(bone) + (character.map { " of \($0)" } ?? "")
+            return editor.boneAttach.name(of: bone, editor) + (character.map { " of \($0)" } ?? "")
         }
-        return constraint.kind.dependency.map { editor.snapshot.objects[$0]?.name ?? "Deleted Object" } ?? "None"
+        return constraint.kind.dependency.map { editor.snapshot.objects[$0]?.name ?? "Deleted Object" } ?? nothing
     }
 
     private func set(_ id: ObjectID?) {
-        var updated = constraint
-        updated.targetBone = nil
-        updated.kind = constraint.kind.targeting(id)
-        _ = editor.commit(.updateConstraint(objectID: owner, constraint: updated))
+        do {
+            let next = try FootTilt.keepingHeight(constraint.following(id), after: constraint, owner, in: editor.snapshot, at: BoneAttachTool.moment(editor))
+            _ = editor.commit(.updateConstraint(objectID: owner, constraint: next))
+        } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
     private func set(_ bone: BoneAttachTool.Choice) {
@@ -222,16 +238,18 @@ struct ConstraintTargetMenu: View {
     }
 
     var body: some View {
-        LabeledContent("Target") {
+        HStack(spacing: 6) {
+            Text(title)
+            Spacer(minLength: 4)
             Menu {
-                Button("None") { set(nil) }
+                Button(nothing) { set(nil) }
                 ForEach(choices, id: \.id) { object in Button(object.name) { set(object.id) } }
                 let rigs = editor.boneAttach.choices(editor)
-                if !rigs.isEmpty {
+                if !rigs.isEmpty, constraint.kind.canTargetBone {
                     Divider()
                     ForEach(rigs, id: \.bones.first?.id) { rig in
                         Menu("Bones of \(rig.name)") {
-                            ForEach(rig.bones) { bone in Button(bone.name) { set(bone) } }
+                            ForEach(rig.bones) { bone in Button(editor.boneAttach.name(of: bone.jointID, in: bone.skeletonID, editor)) { set(bone) }.help(bone.name) }
                         }
                     }
                 }
@@ -239,9 +257,14 @@ struct ConstraintTargetMenu: View {
             .accessibilityLabel("Target of \(constraint.name)")
             .accessibilityValue(current)
             .accessibilityIdentifier("macpoly.inspector.constraintTarget")
+            .fixedSize(horizontal: false, vertical: true)
+            .help(constraint.kind.canTargetBone ? "An object, or one bone of a character" : "An object")
+            Button { editor.boneAttach.chooseTarget(of: constraint.id, on: owner, editor: editor) } label: { Image(systemName: "scope") }
+                .help(constraint.kind.canTargetBone ? "Click in Canvas: choose the object or bone right there" : "Click in Canvas: choose the object right there")
+                .accessibilityLabel("Click in canvas to choose the target of \(constraint.name)")
+                .accessibilityIdentifier("macpoly.inspector.constraintTargetClick")
         }
         .font(.caption)
         .controlSize(.mini)
-        .help("An object, or one bone of a character")
     }
 }

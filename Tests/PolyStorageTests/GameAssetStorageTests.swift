@@ -85,6 +85,22 @@ final class FittedHullStorageTests: XCTestCase {
         XCTAssertEqual(Set(try PackageWriter().write(snapshot: sized, to: third).manifest.requiredFeatures), ["game-assets.v1", "screen-size.v1"])
         XCTAssertEqual(try PackageReader().read(at: third).snapshot.objects[owner]?.gameAsset?.screenPixels, 256)
 
+        // So does how a far-away picture was drawn.
+        var far = scene
+        var cards = SceneObject(name: "Far", collectionID: far.rootCollectionID, kind: try XCTUnwrap(far.objects[owner]).kind)
+        cards.renderVisible = false
+        far.objects[cards.id] = cards
+        far.objectOrder.append(cards.id)
+        far.collections[cards.collectionID]?.objectIDs.append(cards.id)
+        let picture = FarPicture(cards: 3, fromAbove: true, pixels: 108, madeFrom: "abc 1+ 2-")
+        far.objects[owner]?.gameAsset = GameAssetSpec(levels: [.init(source: .authored(cards.id), screenCoverage: 0.1, picture: picture)])
+        let fourth = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: fourth) }
+        XCTAssertEqual(Set(try PackageWriter().write(snapshot: far, to: fourth).manifest.requiredFeatures), ["game-assets.v1", "far-pictures.v1"])
+        XCTAssertEqual(try PackageReader().read(at: fourth).snapshot.objects[owner]?.gameAsset?.levels.first?.picture, picture)
+        far.objects[owner]?.gameAsset?.levels[0].source = .reduced(ratio: 0.5)
+        XCTAssertThrowsError(try PackageFeature.requirements(for: far, limits: .default), "a generated level is no picture")
+
         let flat: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
         let line: [SIMD3<Double>] = (0..<4).map { SIMD3(Double($0), 0, 0) }
         let many: [SIMD3<Double>] = (0..<65).map { (n: Int) -> SIMD3<Double> in

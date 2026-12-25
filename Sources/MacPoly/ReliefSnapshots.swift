@@ -3,10 +3,13 @@ import Foundation
 import PolyCore
 import simd
 
-/// Interface pictures of the hint for bumps that are inside out. "bumps-turned" presses its button first.
+/// Interface pictures of the hint for bumps that are inside out. "bumps-turned" presses its button first, and
+/// "bumps-sign" keeps the Images section closed, so that only the sign on its title shows.
 @MainActor
 extension InterfacePicture {
-    private static func dented(_ controller: StudioWindowController, turned: Bool = false) async throws {
+    private static func dented(_ controller: StudioWindowController, turned: Bool = false, open: Bool = true) async throws {
+        UserPreferences.shared.defaults.set(open, forKey: "macpoly.section.open.Images")
+        for closed in ["Color and Finish", "Ready-Made Looks"] { UserPreferences.shared.defaults.set(false, forKey: "macpoly.section.open.\(closed)") }
         let (state, ids) = try await pine(controller)
         // A grid of studs with green pointing up, as in most downloads.
         let side = 256
@@ -22,16 +25,20 @@ extension InterfacePicture {
         _ = state.commit(.batch(commands: [.addImage(image: image), .createMaterial(material: material), .assignMaterial(objectID: stone, slotIndex: 0, materialID: material.id)], label: "Studs"))
         _ = state.commit(.selectObjects(ids: [stone]))
         if turned { _ = state.commit(try state.snapshot.turningRelief(of: material.id)) }
+        // The pine comes with the color brush in hand, which shows the paint panel.
+        state.setTexturePaintMode(false)
+        controller.chrome.surfaceTask = .materials
         try await Task.sleep(for: .seconds(1))
     }
 
     static var reliefHints: [InterfacePicture] {
-        func shot(_ name: String, light: Bool = false, turned: Bool = false) -> InterfacePicture {
+        func shot(_ name: String, light: Bool = false, turned: Bool = false, open: Bool = true) -> InterfacePicture {
             InterfacePicture(name, size: NSSize(width: 1500, height: 1100), appearance: light ? .light : .dark, settle: 1500, stage: .uvMaterials, surface: .materials) {
-                try await dented($0, turned: turned)
+                try await dented($0, turned: turned, open: open)
             }
         }
-        return [shot("bumps-inside-out"), shot("bumps-inside-out-light", light: true), shot("bumps-turned", turned: true)]
+        return [shot("bumps-inside-out"), shot("bumps-inside-out-light", light: true), shot("bumps-turned", turned: true),
+                shot("bumps-sign", open: false), shot("bumps-sign-light", light: true, open: false)]
     }
 }
 #endif

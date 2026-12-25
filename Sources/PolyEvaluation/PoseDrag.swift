@@ -114,7 +114,7 @@ public struct PoseDrag: Sendable {
             held += rig.chain(endingAt: item.endEffectorJointID, length: item.chainLength + 1).dropLast().map { ($0.id, item.name) }
         }
         for item in rig.relations where item.isActive && item.influence >= 1 {
-            if case .splineIK(_, let length, _, _) = item.kind { held += rig.chain(endingAt: item.jointID, length: length).map { ($0.id, item.name) } }
+            if case .splineIK(_, let length, _, _) = item.kind { held += rig.chain(endingAt: item.jointID, length: length).map { ($0.id, item.shownName) } }
         }
         for item in rig.rigAuthoring?.constraints ?? [] where item.influence >= 1 && (item.channel == .rotation || item.channel == .transform) {
             held.append((item.jointID, "a bone constraint"))
@@ -130,7 +130,7 @@ public struct PoseDrag: Sendable {
                 let bones = skeleton.chain(endingAt: item.jointID, length: length)
                 owned = headsOnly && !stretch ? Array(bones.prefix(1)) : bones
             }
-            if let bone = owned.first(where: { ids.contains($0.id) }), ids.isSubset(of: Set(owned.map(\.id))) { return (bone.name, item.name) }
+            if let bone = owned.first(where: { ids.contains($0.id) }), ids.isSubset(of: Set(owned.map(\.id))) { return (bone.name, item.shownName) }
         }
         return nil
     }

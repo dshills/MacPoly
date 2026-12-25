@@ -49,6 +49,10 @@ struct LightingPanel: View {
                 Toggle("Show the sky behind the scene", isOn: Binding(
                     get: { env.hdriVisibleInBackground }, set: { on in update { $0.hdriVisibleInBackground = on } }))
                     .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("Full sunlight from the sky", isOn: Binding(
+                    get: { env.fullSkyLight }, set: { on in update { $0.fullSkyLight = on } }))
+                    .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                    .help("Realistic pictures get all the light of a sun in the sky, with less grain. Off keeps the darker look of older projects.")
             }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
@@ -197,10 +201,13 @@ struct EffectsPanel: View {
                         if post.ssaoEnabled {
                             slider("Strength", post.ssaoIntensity, 0...1.8) { value in edit { $0.ssaoIntensity = value } }
                             slider("Reach (m)", post.ssaoRadius, 0.1...2) { value in edit { $0.ssaoRadius = value } }
+                            toggle("Keep sunlit places bright", post.ssaoSurroundingsOnly) { value in edit { $0.ssaoSurroundingsOnly = value } }
+                                .help("Darkens only the soft light of the surroundings. Off darkens sun and lamps too, as in projects saved earlier.")
                         }
                         toggle("Glow around bright areas", post.bloomEnabled) { value in edit { $0.bloomEnabled = value } }
                         if post.bloomEnabled {
                             slider("Strength", post.bloomIntensity, 0...1.5) { value in edit { $0.bloomIntensity = value } }
+                            slider("Reach", post.bloomSpread, 0...0.3) { value in edit { $0.bloomSpread = value } }
                             slider("Starts at", post.bloomThreshold, 0.2...4) { value in edit { $0.bloomThreshold = value } }
                         }
                         slider("Lens streaks", post.anamorphicGlare, 0...1) { value in edit { $0.anamorphicGlare = value } }
@@ -509,23 +516,35 @@ struct ProblemsPanel: View {
     let close: () -> Void
 
     private var items: [DiagnosticItem] {
-        let all = editor.diagnostics
+        let all = editor.diagnostics.filter { !Self.isNote($0) } + editor.diagnostics.filter(Self.isNote)
         guard let chosen = editor.selectedDiagnostic, let first = all.first(where: {
             $0.id == chosen.id || ($0.code == chosen.code && $0.targetEntity == chosen.targetEntity && $0.severity == chosen.severity)
         }) else { return all }
         return [first] + all.filter { $0.id != first.id }
     }
 
+    private static func isNote(_ item: DiagnosticItem) -> Bool { item.severity == .info || item.code == SurfacePreflight.limitCode }
+
+    private func symbol(_ item: DiagnosticItem) -> (image: String, color: Color, name: String) {
+        if item.severity == .error { return ("xmark.octagon.fill", .red, "Problem") }
+        return Self.isNote(item) ? ("info.circle.fill", .secondary, "Note") : ("exclamationmark.triangle.fill", .orange, "Warning")
+    }
+
+    private var subtitle: String {
+        if editor.diagnostics.isEmpty { return "No problems found." }
+        return editor.diagnostics.allSatisfy(Self.isNote) ? "No problems found. Good to know:" : "Things to look at before you deliver."
+    }
+
     var body: some View {
-        StudioPanelFrame("Scene Check", subtitle: editor.diagnostics.isEmpty ? "No problems found." : "Things to look at before you deliver.", width: 420) {
+        StudioPanelFrame("Scene Check", subtitle: subtitle, width: 420) {
             if !items.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(items, id: \.id) { item in
                             HStack(alignment: .top, spacing: 9) {
-                                Image(systemName: item.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundStyle(item.severity == .error ? .red : .orange)
-                                    .accessibilityLabel(item.severity == .error ? "Problem" : "Warning")
+                                Image(systemName: symbol(item).image)
+                                    .foregroundStyle(symbol(item).color)
+                                    .accessibilityLabel(symbol(item).name)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.message).font(.system(size: 12, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                                     if let action = item.suggestedAction {

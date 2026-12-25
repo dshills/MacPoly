@@ -811,6 +811,8 @@ final class PolyStorageTests: XCTestCase {
 
         XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
             XCTAssertEqual(error as? StorageError, .unsupportedRequiredFeatures(["character.rigging", "procedural.graphs"]))
+            XCTAssertEqual(error.localizedDescription, "This project uses something this version of MacPoly doesn't know yet. Open it with a newer MacPoly.")
+            XCTAssertEqual((error as? StorageError)?.unknownFeatures, ["character.rigging", "procedural.graphs"], "Agents still learn the names.")
         }
         XCTAssertEqual(try Data(contentsOf: manifestURL), featBytes)
     }

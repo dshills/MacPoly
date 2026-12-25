@@ -17,6 +17,7 @@ public struct ViewStage: Sendable, Equatable {
         public var preset: EnvironmentPreset
         /// Degrees.
         public var rotation: Double
+        public var softAurora = false
     }
 
     public init(look: StageLook, isDark: Bool, grid: Float = 0.35) {
@@ -42,7 +43,7 @@ public struct ViewStage: Sendable, Equatable {
     static func sky(of environment: EnvironmentSettings) -> Sky? {
         guard environment.sunSky == nil, environment.hdriImageID == nil, environment.hdriVisibleInBackground, environment.preset.light != nil,
               environment.atmosphere.fogDensity <= 0 else { return nil }
-        return Sky(preset: environment.preset, rotation: environment.hdriRotationDegrees)
+        return Sky(preset: environment.preset, rotation: environment.hdriRotationDegrees, softAurora: environment.softAurora)
     }
 
     private static func isPlain(_ environment: EnvironmentSettings) -> Bool {
@@ -72,6 +73,7 @@ public struct StageFrame {
         guard !own.ssaoEnabled, !own.bloomEnabled, own.vignetteIntensity <= 1e-4 else { return own }
         var effects = own
         effects.ssaoEnabled = true
+        effects.ssaoSurroundingsOnly = false
         effects.ssaoIntensity = 0.8
         effects.ssaoRadius = max(0.05, min(4, Double(uniforms.center.w) * 0.2))
         effects.bloomEnabled = true
@@ -80,7 +82,7 @@ public struct StageFrame {
         return effects
     }
 
-    func drawBackground(_ encoder: any MTLRenderCommandEncoder, pipelines: PipelineCatalog, shadow: any MTLTexture) {
+    func drawBackground(_ encoder: any MTLRenderCommandEncoder, pipelines: PipelineCatalog, shadow: any MTLTexture, clear: ClearShadows) {
         var uniforms = uniforms
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
@@ -88,6 +90,7 @@ public struct StageFrame {
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<StageUniforms>.stride, index: 0)
         encoder.setFragmentTexture(shadow, index: 0)
         encoder.setFragmentTexture(panorama, index: 1)
+        clear.bind(uniforms.shadowUse.z > 0.5, to: encoder, light: 2, depth: 3)
         encoder.setFragmentSamplerState(pipelines.shadowCompareSampler, index: 0)
         encoder.setFragmentSamplerState(depthSampler, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -108,6 +111,7 @@ final class StageRenderer {
 
     /// Replaces the frame's lights with the stage's, and returns what the scene pass needs. Nil leaves the frame alone.
     func prepare(_ stage: ViewStage, packet: RenderPacket, turn: Float = 0, fewerSamples: Bool = false,
+                 keptShadows: [SIMD4<Float>] = [],
                  setup: inout (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool)) -> StageFrame? {
         guard prepareShaders(), let pipeline, let depthSampler, let panorama = texture(for: stage) else { return nil }
         let light = light(for: stage)
@@ -118,8 +122,8 @@ final class StageRenderer {
 
         let travel = -light.toKey
         // The shadow of a tall object leaves the scene's own bounds, but its caster never does.
-        setup.frame.lightViewProjMatrix = SceneRenderEncoder.computeDirectionalShadowMatrix(
-            lightDirection: SIMD3<Double>(travel), sceneBounds: bounds, cameraPositionWorld: eye)
+        let space = ShadowSpace(direction: SIMD3<Double>(travel), bounds: bounds)
+        setup.frame.placeShadows(space, packet: packet, forRender: false, kept: keptShadows)
         // 2 asks for edges that soften with distance, 3 for the same with fewer samples. The rest turns their pattern.
         setup.frame.shadowParams.x = (fewerSamples ? 3 : 2) + turn
         setup.hasShadowLight = true
@@ -127,9 +131,7 @@ final class StageRenderer {
         setup.frame.lightCount = 1
         while setup.lights.count < ShaderConstants.maxLights { setup.lights.append(LightUniform()) }
         
-        // Same size as in `computeDirectionalShadowMatrix`.
-        let radius = bounds.isValid ? max(bounds.diagonal * 0.55, 2.5) : 5
-        let softness = light.shadowSoftness / Float(radius * 2.4), depthRange = Float(radius * 5 + 1.9)
+        let softness = light.shadowSoftness / Float(space.width), depthRange = Float(space.depth)
         setup.frame.hdriParams = SIMD4(0, softness * depthRange, 0, light.ambient)
         func wrapped(_ value: Double) -> Float { Float(value - (value / 10).rounded(.down) * 10) }
         let grid = light.ground * (stage.hasDarkGround(light) ? 2.4 : 0.45)
@@ -146,10 +148,14 @@ final class StageRenderer {
                 center: SIMD4(SIMD3<Float>(center - eye), Float(max(bounds.isValid ? bounds.diagonal * 0.5 : 2, 1))),
                 cameraWorld: SIMD4(wrapped(eye.x), turn, wrapped(eye.z), depthRange),
                 gridColor: SIMD4(grid, 1 / Float(ShaderConstants.shadowMapSize)),
-                dome: SIMD4(light.dome == nil ? 0 : 1, 0, 0, 0)))
+                dome: light.dome.map {
+                    SIMD4(1, Float(NightStars.number(of: $0.preset)), Float($0.rotation * .pi / 180),
+                          NightStars.pixel(setup.frame.viewProjMatrix, height: setup.frame.viewportParams.y))
+                } ?? .zero,
+                shadowWindow0: setup.frame.shadowWindow0, shadowWindow1: setup.frame.shadowWindow1, shadowUse: setup.frame.shadowUse))
     }
 
-    private func light(for stage: ViewStage) -> StageLight {
+    func light(for stage: ViewStage) -> StageLight {
         var key = stage
         key.grid = 0
         if let known, known.key == key { return known.light }

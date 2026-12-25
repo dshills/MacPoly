@@ -38,6 +38,7 @@ final class SkyAimTests: XCTestCase {
         scene.environment.hdriVisibleInBackground = true
         scene.environment.hdriRotationDegrees = turn
         scene.environment.ambientIntensity = 1
+        scene.environment.fullSkyLight = true
         let chalk = MaterialResource(name: "Chalk", baseColorFactor: [0.7, 0.7, 0.7, 1], roughnessFactor: 1)
         let metal = MaterialResource(name: "Metal", baseColorFactor: [0.8, 0.6, 0.4, 1], metallicFactor: 1, roughnessFactor: 0.35)
         let paint = MaterialResource(name: "Paint", baseColorFactor: [0.6, 0.1, 0.1, 1], roughnessFactor: 0.5, clearcoatFactor: 1)
@@ -110,6 +111,46 @@ final class SkyAimTests: XCTestCase {
             print("grain, realistic \(realistic): aimed \(aimed), by chance \(chance)")
             XCTAssertLessThan(aimed * 3, chance)
         }
+    }
+
+    /// Without lamps and other things a floor gets brighter in step with its color. Rays toward a small sun count for little, and dark
+    /// floors make that even less. They were once taken for useless and dropped, so that grass lost a fifth of its light.
+    func testDarkSurfacesKeepTheirSunlight() throws {
+        let image = try sky(sun: 4000, degrees: 1.5, width: 512)
+        let floors = try [0.01, 0.3, 0.6].map { shade in
+            mean(try renderInBlocks(floor(shade, image), aims: true, samples: 1024)[(34 * 48)...])
+        }
+        let straight = floors[1] - (floors[2] - floors[1]) * (0.29 / 0.3)
+        print("dark floor: \(floors[0]), expected \(straight)")
+        XCTAssertEqual(floors[0] / straight, 1, accuracy: 0.03)
+    }
+
+    private func floor(_ shade: Double, _ image: PolyCore.ImageResource, full: Bool = true) throws -> RenderPacket {
+        var scene = DocumentSnapshot.makeDefault()
+        for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false }
+        for id in scene.objectOrder where scene.objects[id]?.kind.cameraData != nil {
+            scene.objects[id]?.transform = CameraMath.cameraWorldTransform(eye: [0, 1.6, 3.2], target: [0, 0.3, 0])
+        }
+        scene.realisticSurfaces = true
+        scene.images[image.id] = image
+        scene.environment.hdriImageID = image.id
+        scene.environment.ambientIntensity = 1
+        scene.environment.fullSkyLight = full
+        let paint = MaterialResource(name: "Floor", baseColorFactor: [shade, shade, shade, 1], roughnessFactor: 1), mesh = MeshHandle.plane(width: 8, depth: 8)
+        scene = try DocumentReducer.apply(command: .batch(commands: [
+            .createMaterial(material: paint),
+            .addObject(object: SceneObject(name: "Floor", collectionID: scene.rootCollectionID, transform: .identity,
+                                           kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [paint.id]))), mesh: mesh)
+        ], label: "Floor"), to: scene, selection: SelectionState()).get().snapshot
+        return SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+    }
+
+    /// Projects from before the repair are rendered the way they were.
+    func testSavedProjectsAreNotAimed() throws {
+        let image = try sky(sun: 4000, degrees: 1.5, width: 512)
+        let old = try floor(0.5, image, full: false), new = try floor(0.5, image)
+        XCTAssertEqual(try render(old, aims: true, samples: 16), try render(old, aims: false, samples: 16))
+        XCTAssertNotEqual(try render(new, aims: true, samples: 16), try render(new, aims: false, samples: 16))
     }
 
     func testOnlySkiesWithBrightPartsAreAimedAt() throws {

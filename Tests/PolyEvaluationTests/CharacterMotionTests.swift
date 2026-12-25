@@ -53,11 +53,29 @@ final class CharacterMotionTests: XCTestCase {
         }
     }
 
+    /// The slimmer body of a drawn figure uses every part and moves as well as the others.
+    func testADrawnFigureIsClosedAndMovesWell() throws {
+        for preset in FaceShape.Preset.allCases {
+            let look = CharacterBody(.hero, detail: .medium, face: preset.face), body = try look.make(name: "Rig"), mesh = body.mesh
+            struct Edge: Hashable { let a, b: UInt64 }
+            var uses = [Edge: Int]()
+            for face in mesh.faces { let ring = (0..<Int(face.cornerCount)).map { mesh.corners[Int(face.cornerStart) + $0].vertexID }
+                for k in ring.indices { uses[Edge(a: ring[k], b: ring[(k + 1) % ring.count]), default: 0] += 1 } }
+            XCTAssertTrue(uses.allSatisfy { $0.value == 1 && uses[Edge(a: $0.key.b, b: $0.key.a)] == 1 }, "\(preset) has a hole or a face turned inside out")
+            XCTAssertEqual(Set(mesh.faces.map { body.slots[Int($0.materialSlot)] }), Set(CharacterBody.Part.allCases))
+            guard preset == .fighter else { continue }
+            let (scene, rig, moves) = try made(look, moves: .init(moves: [.walk, .run, .twoHandChop]), at: [1, 0, 2], turn: 30)
+            for move in moves { XCTAssertEqual(try check(move.clipID, rig, scene).findings.map(\.message), [], move.name) }
+        }
+    }
+
     /// A face, clothes and separate fingers, on the same bones and with the same moves.
     func testDetailedBodiesAreClosedAndMoveWell() throws {
         for build in CharacterBody.Build.allCases {
             let plain = try CharacterBody(build).make(name: "Rig"), body = try CharacterBody(build, detail: .medium).make(name: "Rig"), mesh = body.mesh, height = CharacterBody(build).height
-            XCTAssertEqual(body.skeleton.joints.map(\.name), plain.skeleton.joints.map(\.name) + ["Thumb.L", "Thumb Tip.L", "Thumb.R", "Thumb Tip.R"])
+            // The bones of the simple figure come first, and the fingers hang below them.
+            XCTAssertEqual(Array(body.skeleton.joints.map(\.name).prefix(plain.skeleton.joints.count)), plain.skeleton.joints.map(\.name))
+            XCTAssertEqual(body.skeleton.joints.count, plain.skeleton.joints.count + 32)
             struct Edge: Hashable { let a, b: UInt64 }
             var uses = [Edge: Int]()
             for face in mesh.faces { let ring = (0..<Int(face.cornerCount)).map { mesh.corners[Int(face.cornerStart) + $0].vertexID }
@@ -69,7 +87,8 @@ final class CharacterMotionTests: XCTestCase {
             // Hair stands off the crown a little.
             XCTAssertEqual(mesh.vertices.map(\.position.y).max()!, height, accuracy: height * 0.04)
             let used = Set(mesh.faces.map { body.slots[Int($0.materialSlot)] })
-            XCTAssertEqual(used, Set(CharacterBody.Part.allCases))
+            // Lashes, lines, iris rims and lights belong to drawn faces.
+            XCTAssertEqual(used, Set(CharacterBody.Part.allCases).subtracting([.lashes, .lines, .irisRims, .glints]))
 
             let (scene, rig, moves) = try made(CharacterBody(build, detail: .medium), moves: .init(moves: build == .hero ? [.walk, .run, .frontFlip, .swordSlash] : [.walk, .twoHandChop]), at: [1, 0, 2], turn: 30)
             for move in moves { XCTAssertEqual(try check(move.clipID, rig, scene).findings.map(\.message), [], "\(build) \(move.name)") }
