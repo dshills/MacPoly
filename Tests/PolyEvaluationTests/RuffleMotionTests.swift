@@ -264,7 +264,11 @@ final class RuffleMotionTests: XCTestCase {
                         // Hips and the upper part of both thighs, inside too, are never seen: not from the front, the sides or low in front. What the body hides itself does not count.
                         let right = rig.joints.firstIndex { $0.id == body.right.thigh }!, pelvis = rig.joints.firstIndex { $0.id == body.hips }!, legs = [(number, hip, knee), (right, rest[body.right.thigh]!.transformPoint(.zero), rest[body.right.shin]!.transformPoint(.zero))]
                         let belt = cloth.still.map { simd_dot($0, up) }.max()! - simd_distance(hip, knee) * 0.1
-                        let skins = man.faces.flatMap { f in (1..<(f.count - 1)).map { (man.points[f[0]], man.points[f[$0]], man.points[f[$0 + 1]]) } }
+                        // The body as it is drawn, without what the bloomers replace.
+                        let data = scene.objects[id]!.kind.meshData!, ids = scene.meshes[data.meshID]!.vertices.map(\.id), covered = data.hiddenBelowClothes
+                        func isDrawn(_ f: [Int]) -> Bool { 2 * f.count { covered.contains(ids[$0]) } < f.count }
+                        XCTAssertFalse(covered.isEmpty)
+                        let skins = man.faces.filter(isDrawn).flatMap { f in (1..<(f.count - 1)).map { (man.points[f[0]], man.points[f[$0]], man.points[f[$0 + 1]]) } }
                         func isHidden(_ start: SIMD3<Double>, _ look: SIMD3<Double>, _ q: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)) -> Bool {
                             let e1 = q.1 - q.0, e2 = q.2 - q.0, h = simd_cross(look, e2), a = simd_dot(e1, h)
                             guard abs(a) > 1e-14 else { return false }
@@ -280,18 +284,26 @@ final class RuffleMotionTests: XCTestCase {
                             }
                         }
                         // Places inside of every triangle there, near each corner and in the middle.
-                        let inZone = Set(zone), spots = man.faces.filter { $0.allSatisfy(inZone.contains) }.flatMap { f in
+                        let inZone = Set(zone), inside = man.faces.filter { $0.allSatisfy(inZone.contains) }, spots = inside.filter(isDrawn).flatMap { f in
                             (1..<(f.count - 1)).flatMap { k -> [(SIMD3<Double>, SIMD3<Double>)] in
                                 let p = [f[0], f[k], f[k + 1]].map { man.points[$0] }, n = simd_cross(p[1] - p[0], p[2] - p[0]), center = (p[0] + p[1] + p[2]) / 3
                                 return simd_length(n) > 1e-12 ? ([center] + p.map { $0 + (center - $0) * 0.25 }).map { ($0, simd_normalize(n)) } : []
                             }
                         }
-                        XCTAssertGreaterThan(spots.count, detail == .lowPoly ? 40 : 400)
+                        XCTAssertGreaterThan(inside.count, detail == .lowPoly ? 6 : 60)
                         for (view, look) in [("front", front), ("left", side), ("right", -side), ("low", simd_normalize(front - up * 0.4))] {
                             let bare = spots.filter { spot, way in
                                 let start = spot + way * 0.0015
                                 return simd_dot(way, look) > 0.1 && !every.contains { isHidden(start, look, $0) } && !skins.contains { isHidden(start, look, $0) }
                             }
+                            // Even without the skirt nothing shows: what could be bare below the bloomers is not there.
+                            let short = cloth.faces.filter { $0.min()! >= cloth.points.count - lined }.flatMap { f in (1..<(f.count - 1)).map { (cloth.points[f[0]], cloth.points[f[$0]], cloth.points[f[$0 + 1]]) } }
+                            let alone = spots.filter { spot, way in
+                                let start = spot + way * 0.0015
+                                return simd_dot(way, look) > 0.1 && !short.contains { isHidden(start, look, $0) } && !skins.contains { isHidden(start, look, $0) }
+                            }.count
+                            print("ALONE", build, detail, name, Int(ahead), view, alone, "of", spots.count)
+                            XCTAssertEqual(alone, 0, "\(build) \(detail) \(name) \(ahead) \(view), without the skirt")
                             print("MODEST", build, detail, name, Int(ahead), view, bare.count, "of", spots.count)
                             XCTAssertEqual(bare.count, 0, "\(build) \(detail) \(name) \(ahead) \(view), hips and upper thighs")
                         }

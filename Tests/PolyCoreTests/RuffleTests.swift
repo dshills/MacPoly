@@ -30,6 +30,115 @@ final class RuffleTests: XCTestCase {
         }
     }
 
+    /// The body is left out below the bloomers, and is whole again when they go: with the skirt, or alone.
+    func testSkinBelowTheBloomersGoesAndComesBack() throws {
+        for (build, detail) in CharacterBody.Build.allCases.map({ ($0, CharacterBody.Detail.lowPoly) }) + [(.hero, .medium)] {
+            var (scene, id) = try figure(CharacterBody(build, detail: detail), [Garment(.shirt), Garment(.boots)])
+            let bare = scene.objects[id]!, title = MeshObjectData.bloomersTitle
+            func below(_ scene: DocumentSnapshot) -> Set<UInt64> { scene.objects[id]!.kind.meshData!.coveredPoints(under: title) }
+            let first = try scene.ruffleCommand(Ruffle(.waist), on: id)
+            scene = try run(first.command, scene)
+            let alone = scene, points = below(scene)
+            XCTAssertFalse(points.isEmpty)
+            XCTAssertEqual(scene.objects[id]!.kind.meshData!.coveredPoints, bare.kind.meshData!.coveredPoints, "clothes keep theirs")
+            print("BELOW", build, detail, points.count, "of", try mesh(id, scene).vertexCount)
+            // Deleted by hand.
+            XCTAssertEqual(try run(.deleteObjects(objectIDs: [first.id], keepChildren: true), scene).objects[id], bare)
+            // Only the bloomers come off.
+            var skirt = Ruffle(.waist)
+            skirt.hasBloomers = false
+            XCTAssertEqual(try run(scene.ruffleCommand(skirt, on: id, replacing: first.id).command, scene).objects[id], bare)
+            // Clothes that go leave the skirt's own part alone.
+            let undressed = try run(.deleteObjects(objectIDs: scene.garments(on: id), keepChildren: true), scene)
+            XCTAssertEqual(below(undressed), points)
+            XCTAssertNil(undressed.objects[id]!.kind.meshData!.coveredBy)
+            // Of two skirts either can go.
+            var high = Ruffle(.waist, start: 0.4)
+            high.over = 1
+            let second = try scene.ruffleCommand(high, on: id)
+            scene = try run(second.command, scene)
+            for (gone, left) in [(first.id, second.id), (second.id, first.id)] {
+                let one = try run(.deleteObjects(objectIDs: [gone], keepChildren: true), scene)
+                XCTAssertTrue(one.objects[left]!.kind.meshData!.hasBloomers)
+                XCTAssertTrue(below(one).isSubset(of: points))
+                XCTAssertFalse(below(one).isEmpty)
+            }
+            XCTAssertEqual(try run(.deleteObjects(objectIDs: [first.id, second.id], keepChildren: true), scene).objects[id], bare)
+            XCTAssertEqual(below(try run(alone.ruffleCommand(Ruffle(.waist, length: 1.2), on: id, replacing: first.id).command, alone)), points)
+        }
+    }
+
+    /// Wherever the upper edge runs through the faces of a body, the bloomers are cut in one go, without moving the edge.
+    func testBloomersAreCutAnywhere() throws {
+        var bodies = [CharacterBody](), look = FaceShape()
+        look.style = .anime
+        for (k, height) in [1.70, 1.725, 1.75, 1.775, 1.80].enumerated() {
+            for (i, legs) in [0.55, 0.575, 0.60].enumerated() { bodies.append(CharacterBody(.hero, height: height, head: 0.13 + 0.01 * Double((k + i) % 3), legs: legs, width: 0.60 + 0.025 * Double((k * 2 + i) % 5), detail: k % 2 == 0 ? .high : .medium, face: look)) }
+        }
+        bodies += CharacterBody.Build.allCases.flatMap { [CharacterBody($0, detail: .medium), CharacterBody($0, detail: .lowPoly)] }
+        let failed = Refusals()
+        DispatchQueue.concurrentPerform(iterations: bodies.count) { n in
+            do {
+                let (scene, id) = try figure(bodies[n]), data = try XCTUnwrap(scene.objects[id]?.kind.meshData), rig = try XCTUnwrap(scene.skeletons.values.first)
+                let body = try FittingBody(try mesh(id, scene), binding: data.skinBinding!, rig: rig, world: scene.matrix(of: id, asSeenBy: rig)), u = body.height
+                let joint = (body.legs[0][0] + body.legs[1][0]) / 2, isLeft = simd_dot(body.legs[0][0] - body.legs[1][0], body.across) > 0
+                for begin in stride(from: 0.05, through: 0.23, by: bodies[n].detail == .lowPoly ? 0.002 : 0.006) {
+                    let made = Ruffle.shorts(on: body, from: u * 0.0015, begin: u * begin, below: joint + body.up * (u * 0.25), isLeft: isLeft, isFine: bodies[n].detail != .lowPoly)
+                    failed.count(made.moved, isRefused: (try? made.fit.mesh(id: MeshID(), smooth: false)) == nil)
+                }
+            } catch { XCTFail("\(error)") }
+        }
+        print("CUTS", failed.all, "moved", failed.moved, "refused", failed.refused)
+        XCTAssertGreaterThan(failed.all, 800)
+        XCTAssertEqual(failed.refused, 0)
+        XCTAssertLessThan(failed.moved, failed.all / 50, "moving an edge is for emergencies")
+    }
+    private final class Refusals: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var all = 0, moved = 0, refused = 0
+        func count(_ isMoved: Bool, isRefused: Bool) { lock.lock(); all += 1; moved += isMoved ? 1 : 0; refused += isRefused ? 1 : 0; lock.unlock() }
+    }
+
+    /// Figures that somebody has shaped further: slimmer or fuller in places, with more or less than their build came with.
+    func testAFigureThatWasShapedGetsEveryPiece() throws {
+        // Waist, hips, thighs, chest. 1 is as it was made.
+        let shapes: [(name: String, waist: Double, hips: Double, thighs: Double, chest: Double)] = [("slim waist", 0.72, 1, 1, 1), ("fuller", 0.78, 1.14, 1.16, 1.2), ("thin", 0.8, 0.85, 0.75, 0.85), ("heavy", 1.35, 1.25, 1.3, 1.2)]
+        var refused = [String]()
+        let figures: [(CharacterBody.Build, CharacterBody.Detail, Bool)] = [(.hero, .medium, true), (.tall, .medium, true), (.tall, .medium, false), (.stocky, .medium, false), (.small, .medium, false), (.hero, .lowPoly, false), (.stocky, .lowPoly, false), (.small, .lowPoly, false)]
+        for (build, detail, isAnime) in figures {
+            do {
+                var look = FaceShape()
+                if isAnime { look.style = .anime }
+                let (plain, id) = try figure(CharacterBody(build, detail: detail, face: look))
+                let data = try XCTUnwrap(plain.objects[id]?.kind.meshData), old = try mesh(id, plain), rig = try XCTUnwrap(plain.skeletons.values.first)
+                let body = try FittingBody(old, binding: data.skinBinding!, rig: rig, world: matrix_identity_double4x4)
+                for shape in shapes {
+                    let points = body.points.indices.map { i -> SIMD3<Double> in
+                        let p = body.points[i], high = (simd_dot(p, body.up) - body.crotch) / body.trunk
+                        func near(_ place: Double, _ size: Double) -> Double { exp(-pow((high - place) / size, 2)) }
+                        guard body.arm[i] < 0.5 else { return p }
+                        let wide = (1 + (shape.waist - 1) * near(0.45, 0.16)) * (1 + (shape.hips - 1) * near(0.08, 0.2)) * (1 + (shape.chest - 1) * near(0.75, 0.15)) * (1 + (shape.thighs - 1) * near(-0.35, 0.3) * 0.6)
+                        return simd_dot(p, body.up) * body.up + (p - simd_dot(p, body.up) * body.up) * wide
+                    }
+                    let shaped = try MeshHandle.buildFromRaw(id: data.meshID, positions: points, faceCornerCounts: old.faces.map(\.cornerCount), faceVertexIndices: body.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: nil, faceMaterialSlots: old.faces.map(\.materialSlot)).get().mesh
+                    var scene = plain
+                    scene.meshes[data.meshID] = shaped
+                    for place in Ruffle.Place.allCases {
+                        do { let made = try scene.ruffleCommand(Ruffle(place), on: id); if place == .waist { print("SHAPED \(build) \(detail) \(shape.name)", made.triangles) } }
+                        catch { refused.append("\(build) \(detail) \(shape.name) \(place): \(error)") }
+                    }
+                    // The bloomers are cut from the body, so they are tried at many heights.
+                    for start in stride(from: -0.45, through: 1.2, by: 0.15) {
+                        var skirt = Ruffle(.waist)
+                        (skirt.layers, skirt.start) = (1, start)
+                        do { _ = try scene.ruffleCommand(skirt, on: id) } catch { refused.append("\(build) \(detail) \(isAnime) \(shape.name) start \(start): \(error)") }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(refused, [])
+    }
+
     func testTheFarEndsOfEverySettingCanBeMade() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             let (scene, id) = try figure(CharacterBody(detail == .medium ? .hero : .small, detail: detail))

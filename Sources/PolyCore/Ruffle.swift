@@ -225,6 +225,8 @@ extension Ruffle {
     struct Cloth { var garment = FittedGarment(), marks = [[SIMD2<Float>]](), shades = [[Float]]()
         /// Where the points of the bloomers begin.
         var lining = Int.max
+        /// The points of the body that lie below the bloomers, with every face around them.
+        var covered = Set<UInt64>()
     }
 
     /// How finely the cloth is made: corners in one fold, rows in the ruffled part, and whether hems and stitches are shaped.
@@ -441,6 +443,32 @@ extension Ruffle {
     /// How far down the thighs the bloomers reach.
     static let bloomers = 0.42
 
+    /// The bloomers, cut from the skin from `begin` below a point down to the thighs, and how far outside of them each point of the body is.
+    static func shorts(on body: FittingBody, from skin: Double, begin: Double, below center: V, isLeft: Bool, isFine: Bool) -> (fit: FittedGarment, outside: [Double], moved: Bool) {
+        let u = body.height, up = body.up
+        // A low-poly body has few rings of points. A hem a little lower takes in the one in the middle of the thighs.
+        let outside = body.points.indices.map { i -> Double in
+            let p = body.points[i], limb = simd_dot(p - center, body.across) > 0 ? (isLeft ? body.legs[0] : body.legs[1]) : (isLeft ? body.legs[1] : body.legs[0])
+            guard body.arm[i] < 0.3, simd_dot(p - center, body.across) < u * 0.26 else { return u }
+            return max(begin - simd_dot(center - p, up), (FittingBody.along(limb, p) - (isFine ? bloomers : 0.6)) * simd_distance(limb[0], limb[1]))
+        }
+        var last = FittedGarment()
+        // Should a cut ever leave a face that no mesh can have, it moves by a millimeter or two.
+        for shift in [0, 0.0006, -0.0006, 0.0012, -0.0012] {
+            var fit = FittedGarment()
+            fit.points = body.points.indices.map { body.points[$0] + body.normals[$0] * skin }
+            (fit.pulls, fit.faces, fit.slots) = (body.pulls, body.faces, body.faces.map { _ in 0 })
+            fit.keep(outside.map { $0 + shift * u })
+            fit.useWholeFaces(u)
+            let most = isFine ? 800 : 200
+            if fit.triangleCount > most, let fewer = fit.reduced(to: most, bones: 0, poses: []).fit { fit = fewer }
+            fit.useWholeFaces(u)
+            last = fit
+            if fit.faces.isEmpty || (try? fit.mesh(id: MeshID(), smooth: false)) != nil { return (fit, outside, shift != 0) }
+        }
+        return (last, outside, true)
+    }
+
     /// The points of the bloomers, which come last: one piece that is joined to no other.
     static func liningPoints(of mesh: MeshHandle) -> Int {
         let numbers = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) }), corners = mesh.corners, count = numbers.count
@@ -455,7 +483,7 @@ extension Ruffle {
     }
 
     /// A face that is bent too far to be one becomes two triangles.
-    private static func whole(_ face: [Int], _ points: [V]) -> [[Int]] {
+    static func whole(_ face: [Int], _ points: [V]) -> [[Int]] {
         let p = face.map { points[$0] }, normal = simd_cross(p[2] - p[0], p[3] - p[1]), size = simd_abs(normal), limit = 0.5 * size.max()
         let isFolded = !(limit > 0) || (0..<4).contains { i in
             let turn = simd_cross(p[(i + 1) % 4] - p[i], p[(i + 2) % 4] - p[(i + 1) % 4])
@@ -546,22 +574,13 @@ extension Ruffle {
             guard !(opening > 0.001) || layers > 1 && !isOver else { return made }
             guard hasBloomers else { return made }
             // Short bloomers are cut from the body and go exactly with its skin. They alone keep hips and upper thighs out of sight in every pose, from every side.
-            var under = FittedGarment()
-            under.points = body.points.indices.map { body.points[$0] + body.normals[$0] * (u * 0.0015) }
-            (under.pulls, under.faces, under.slots) = (body.pulls, body.faces, body.faces.map { _ in 0 })
-            let begin = max(u * 0.004, max(0, start) + u * 0.004, joint - u * 0.13)
-            under.keep(body.points.indices.map { i in
-                let p = body.points[i], limb = simd_dot(p - center, body.across) > 0 ? (isLeft ? body.legs[0] : body.legs[1]) : (isLeft ? body.legs[1] : body.legs[0])
-                guard body.arm[i] < 0.3, simd_dot(p - center, body.across) < u * 0.26 else { return u }
-                return max(begin - simd_dot(center - p, up), (FittingBody.along(limb, p) - Self.bloomers) * simd_distance(limb[0], limb[1]))
-            })
-            under.dropLoosePoints()
-            let most = detail.isFine ? 800 : 200
-            if under.triangleCount > most, let fewer = under.reduced(to: most, bones: 0, poses: []).fit { under = fewer }
-            under.splitBentFaces()
+            let (under, inside, _) = Self.shorts(on: body, from: u * 0.0015, begin: max(u * 0.004, joint - u * 0.13), below: center, isLeft: isLeft, isFine: detail.isFine)
             let first = made.garment.points.count, blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: true))]
             guard !under.faces.isEmpty else { return made }
             made.lining = first
+            // Skin only goes where all of the faces around a point lie below the bloomers, so that no gap opens at their edges.
+            let tuck = detail.isFine ? u * 0.008 : u * -0.002
+            made.covered = Set(body.points.indices.filter { inside[$0] < -tuck }).subtracting(body.faces.filter { $0.contains { inside[$0] >= -tuck } }.joined()).reduce(into: []) { $0.insert(body.ids[$1]) }
             made.garment.points += under.points
             made.garment.pulls += under.pulls
             for face in under.faces {
@@ -793,6 +812,21 @@ public extension DocumentSnapshot {
         let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.garment.pulls))
         commands.append(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)))
         commands.append(.setRuffle(objectID: id, ruffle))
+        // Below the bloomers the body is left out, as under clothes, so nothing can show however the figure moves.
+        let ids = cloth.vertices.map(\.id), present = Set(ids), groupTitle = MeshObjectData.bloomersGroup, first = min(made.lining, ids.count)
+        var groups = (before?.kind.meshData?.vertexGroups ?? []).filter { $0.name != groupTitle }.map { group in
+            var group = group
+            group.weights = VertexWeights(group.weights.dictionary.filter { present.contains($0.key) })
+            return group
+        }
+        if first < ids.count { groups.append(VertexGroup(name: groupTitle, weights: VertexWeights(Dictionary(uniqueKeysWithValues: ids[first...].map { ($0, Float(1)) })))) }
+        if groups != before?.kind.meshData?.vertexGroups ?? [] { commands.append(.setVertexGroups(objectID: id, groups: groups)) }
+        if first < ids.count {
+            // With two skirts only what both of them cover goes, so that either can be taken off.
+            let shared = others.contains { $0 != old && objects[$0]?.kind.meshData?.hasBloomers == true }
+            let covered = shared ? made.covered.intersection(data.coveredPoints(under: MeshObjectData.bloomersTitle)) : made.covered
+            commands += hiding(covered, on: wearer, data, title: MeshObjectData.bloomersTitle)
+        }
         let label = before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"
         guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount) }
         // One change from here to the finished cloth, as for hair with bones.

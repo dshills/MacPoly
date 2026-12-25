@@ -42,7 +42,7 @@ public struct OutfitProbe: Sendable {
         var skin = [[Int]]()
         for object in [wearer] + worn {
             guard let data = scene.objects[object]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding else { continue }
-            let world = scene.matrix(of: object, asSeenBy: rig), hidden = data.coveredPoints
+            let world = scene.matrix(of: object, asSeenBy: rig), hidden = data.hiddenBelowClothes
             var layer = Layer(id: object), place = [UInt64: Int]()
             for vertex in mesh.vertices {
                 guard let pull = binding.vertexWeights[vertex.id] else { continue }
@@ -126,10 +126,20 @@ public struct OutfitProbe: Sendable {
 
 extension MeshObjectData {
     static let coveredTitle = "Under Clothes"
+    /// Skin below the bloomers of a skirt has a part of its own, so that clothes and skirts come and go without each other.
+    static let bloomersTitle = "Under Bloomers"
+    /// The points of a skirt that are its bloomers.
+    static let bloomersGroup = "Bloomers"
+    var hasBloomers: Bool { vertexGroups.contains { $0.name == Self.bloomersGroup && !$0.weights.ids.isEmpty } }
+
+    /// Everything that is left out below clothes and bloomers.
+    var hiddenBelowClothes: Set<UInt64> { coveredPoints.union(coveredPoints(under: Self.bloomersTitle)) }
 
     /// The points that clothes leave out.
-    var coveredPoints: Set<UInt64> {
-        guard let group = coveredBy.flatMap({ modifier -> VertexGroup? in
+    var coveredPoints: Set<UInt64> { coveredPoints(under: Self.coveredTitle) }
+
+    func coveredPoints(under title: String) -> Set<UInt64> {
+        guard let group = coveredBy(title).flatMap({ modifier -> VertexGroup? in
             guard case .group(let id)? = modifier.reach?.source else { return nil }
             return vertexGroups.first { $0.id == id }
         }) else { return [] }
@@ -137,10 +147,12 @@ extension MeshObjectData {
     }
 
     /// The modifier that leaves them out.
-    var coveredBy: ModifierSpec? {
+    var coveredBy: ModifierSpec? { coveredBy(Self.coveredTitle) }
+
+    func coveredBy(_ title: String) -> ModifierSpec? {
         modifiers.first { modifier in
             guard case .hide? = modifier.kind.shaping, case .group(let group)? = modifier.reach?.source else { return false }
-            return vertexGroups.contains { $0.id == group && $0.name == Self.coveredTitle }
+            return vertexGroups.contains { $0.id == group && $0.name == title }
         }
     }
 }

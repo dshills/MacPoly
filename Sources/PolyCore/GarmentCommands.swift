@@ -179,8 +179,8 @@ public extension DocumentSnapshot {
     }
 
     /// Leaves out the points that clothes cover, with a group and a Hide Part modifier of their own.
-    private func hiding(_ points: Set<UInt64>, on id: ObjectID, _ data: MeshObjectData) -> [DocumentCommand] {
-        let known = data.coveredBy, title = MeshObjectData.coveredTitle
+    internal func hiding(_ points: Set<UInt64>, on id: ObjectID, _ data: MeshObjectData, title: String = "Under Clothes") -> [DocumentCommand] {
+        let known = data.coveredBy(title)
         var groups = data.vertexGroups, group = VertexGroup(name: title)
         if let known, case .group(let at)? = known.reach?.source, let old = groups.first(where: { $0.id == at }) { group = old }
         group.weights = VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(1)) }))

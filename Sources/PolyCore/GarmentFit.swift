@@ -592,6 +592,28 @@ extension FittedGarment {
         slots = parts
     }
 
+    /// Cut faces that fold over themselves, or that have more than four corners, become triangles, and those without area go. Such cloth is never refused.
+    mutating func useWholeFaces(_ height: Double) {
+        var all = [[Int]](), parts = [UInt32]()
+        let least = height * height * 1e-10
+        for (face, slot) in zip(faces, slots) {
+            func area(_ t: [Int]) -> V { simd_cross(points[t[1]] - points[t[0]], points[t[2]] - points[t[0]]) / 2 }
+            let whole = (0..<face.count).reduce(V.zero) { $0 + simd_cross(points[face[$1]], points[face[($1 + 1) % face.count]]) }.normalized() ?? .zero
+            // A corner that turns the other way, or hardly at all, makes a face that no triangle fan fills.
+            let isPlain = face.count == 3 || face.count == 4 && Ruffle.whole(face, points).count == 1 && (0..<4).allSatisfy { k in simd_dot(area([face[k], face[(k + 1) % 4], face[(k + 2) % 4]]), whole) > max(least, 0.02 * simd_length(area([face[k], face[(k + 1) % 4], face[(k + 2) % 4]]))) }
+            var pieces = [face]
+            if !isPlain {
+                // The fan whose smallest triangle faces most clearly the way of the whole face.
+                let fans = face.indices.map { k in (1..<(face.count - 1)).map { [face[k], face[(k + $0) % face.count], face[(k + $0 + 1) % face.count]] } }
+                pieces = fans.max { a, b in a.map { simd_dot(area($0), whole) }.min()! < b.map { simd_dot(area($0), whole) }.min()! }!
+            }
+            for piece in pieces where piece.count > 3 || simd_length(area(piece)) > least { all.append(piece); parts.append(slot) }
+        }
+        faces = all
+        slots = parts
+        dropLoosePoints()
+    }
+
     mutating func dropLoosePoints() {
         var place = [Int: Int](), kept = [Int]()
         for i in Set(faces.joined()).sorted() { place[i] = kept.count; kept.append(i) }
