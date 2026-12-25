@@ -123,7 +123,7 @@ def loft(m, path, sections, slot=STEEL, z=0.0, smooth=False, kind=None, fold=Tru
         chart.signs.append(((t, (bands[k][0] + bands[k][1]) / 2), (1, 0) if size > 0 else (0, -1), number, abs(size), (bands[k][1] - bands[k][0]) / w))
     if start: piece.face(ids[0][::-1], slot)
     piece.face(ids[-1], slot)
-    piece.loose(kind, res * .5)
+    piece.loose(kind, res * .4)
     return closed(m, piece)
 
 
@@ -137,7 +137,7 @@ def edge(left, right, thick, bl, br=None, groove=0.0, deep=0.0):
     br = bl if br is None else br
     a, b = -left + min(bl, left * .98), right - min(br, right * .98)
     if not groove: return [(-left, 0), (a, thick), (b, thick), (right, 0), (b, -thick), (a, -thick)]
-    c = (a + b) / 2; g = min(groove, (b - a) * .49); t = thick - deep
+    c = (a + b) / 2; g = min(groove, (b - a) * .49); t = thick - min(deep, thick * .5)
     return [(-left, 0), (a, thick), (c - g, thick), (c - g * .72, t), (c + g * .72, t), (c + g, thick), (b, thick),
             (right, 0), (b, -thick), (c + g, -thick), (c + g * .72, -t), (c - g * .72, -t), (c - g, -thick), (a, -thick)]
 
@@ -196,6 +196,7 @@ def mark(m, x, y, size, z, thick, both=True, glow=True):
 
 def stick(m, rows, n=8, slot=WOOD, flat=1.0, smooth=True, turn=.5, **more):
     """A haft or grip from rows of (y, radius) or (y, radius, x)."""
+    more.setdefault("res", .75)
     return loft(m, [(r[2] if len(r) > 2 else 0, r[0]) for r in rows], [oval(r[1], r[1] * flat, n, turn) for r in rows], slot, smooth=smooth, **{"fold": not smooth, **more})
 
 
@@ -238,7 +239,7 @@ def greatsword():
     rows = [(.21, .058), (.325, .058), (.350, .098), (.405, .132), (.412, .100), (.50, .086), (.68, .079), (.88, .083), (1.05, .095), (1.15, .099), (1.27, .076), (1.36, .042), (1.43, .001)]
     path = [(0, y) for y, _ in rows]
     sections = [edge(w, w, .024 * (1 if y < 1.14 else lerp(1, .12, (y - 1.14) / .29)), .036 if w > .06 else w * .58, groove=.030 * clamp((1.24 - y) / .14, .10, 1), deep=.009 if y < 1.2 else .001) for y, w in rows]
-    loft(m, path, sections, kind="blade", signs=[(3, .30 + .098 * i, i, .0205) for i in range(8)])
+    loft(m, path, sections, kind="blade", signs=[(3, .30 + .098 * i, i, .0245) for i in range(7)])
     mark(m, 0, .215, .118, .044, .016)
     return m
 
@@ -336,7 +337,7 @@ def war_hammer():
     y0 = .535
     rows = [(.0, .078, .066, .020), (.070, .076, .064, .020), (.110, .104, .086, .026), (.135, .136, .108, .036), (.220, .144, .114, .040), (.248, .116, .090, .032)]
     path = [(-x, y0) for x, *_ in rows[:0:-1]] + [(x, y0) for x, *_ in rows]
-    loft(m, path, [block(*q[1:]) for q in rows[:0:-1]] + [block(*q[1:]) for q in rows], signs=[(1, .068, 1, -.066), (1, .428, 5, -.066)])
+    loft(m, path, [block(*q[1:]) for q in rows[:0:-1]] + [block(*q[1:]) for q in rows], signs=[(1, .068, 1, -.066), (1, .428, 5, -.066)], res=.8)
     for way in (1, -1): loft(m, [(way * .240, y0), (way * .272, y0), (way * .284, y0)], [block(.094, .072, .026), block(.094, .072, .026), block(.080, .058, .022)], TRIM)
     # Horns rise from the waist and hold the top stone; two more grip the haft.
     mirrored(m, lambda q: horn(q, [(.015, .600), (.120, .625), (.125, .735), (.050, .840)], .056, .032, TRIM, n=9))
@@ -456,7 +457,7 @@ def shield():
         if row == 5: p = [(around[half + ((q in (1, 2)) != (k != half))], .022 * (q > 1)) for q in range(4)]
         if (row, half) not in shared: shared[row, half] = chart.cell(p, "board" if row in (0, 1, 7, 8) else "brass")
         cell = shared[row, half]; piece.spots[i] = (cell, [min(range(4), key=lambda j: hypot(cell.pts[j][0] - q[0], cell.pts[j][1] - q[1])) for q in p] if k != half else [0, 1, 2, 3])
-    for number, (x, y, a) in enumerate(((.285, .055, 62), (.318, -.040, 90), (.288, -.130, 118), (.218, -.205, 140))): front.signs.append(((x, y), (sin(a * pi / 180), cos(a * pi / 180)), number * 2 + 1, .027, 1))
+    for number, (x, y, a) in enumerate(((0.215, 0.102, 49), (0.295, 0.028, 69), (0.290, -0.075, 88), (0.257, -0.144, 103))): front.signs.append(((x, y), (sin(a * pi / 180), cos(a * pi / 180)), number * 2 + 1, .0225, 1))
     closed(m, piece)
     gem(m, 0, .195, .052, .110, .030, .034, STEEL, True)
     # The mark again, large, around a high boss.
@@ -624,8 +625,15 @@ def settle(part):
         g = [find(i) for i in f]
         keep = [k for k in range(len(g)) if g[k] != g[k - 1]]
         if len(keep) < 3 or len({g[k] for k in keep}) < len(keep): continue
-        faces.append(tuple(order.setdefault(g[k], len(order)) for k in keep)); slots.append(slot); smooth.append(group)
-        spots.append((spot[0], [spot[1][k] for k in keep]))
+        pieces = [keep]
+        if len(keep) == 4:  # a strongly bent quad becomes two triangles
+            p = [part.points[g[k]] for k in keep]
+            side = lambda a, b, c: unit(cross(sub(p[b], p[a]), sub(p[c], p[a])))
+            one, two = dot(side(0, 1, 2), side(0, 2, 3)), dot(side(1, 2, 3), side(1, 3, 0))
+            if min(one, two) < .5: pieces = [keep[:3], [keep[0], *keep[2:]]] if one > two else [keep[1:], [keep[3], *keep[:2]]]
+        for keep in pieces:
+            faces.append(tuple(order.setdefault(g[k], len(order)) for k in keep)); slots.append(slot); smooth.append(group)
+            spots.append((spot[0], [spot[1][k] for k in keep]))
     part.points = [part.points[i] for i in order]
     part.faces, part.slots, part.smooth, part.spots = faces, slots, smooth, spots
     return part
@@ -661,9 +669,9 @@ def survey(part, reach):
                 if (q - p) % k in (1, k - 1): cell.edges[p if (q - p) % k == 1 else q] = angle if dot(sub(middle, part.points[a]), n) < 0 else -angle
         if k == 4:
             long = max(length(sub(cell.at[0], cell.at[3])), length(sub(cell.at[1], cell.at[2])))
-            m = max(1, min(24, int(long / (.2 * reach)) + 1)); cell.open = []
+            m = max(2, min(25, int(long / (.2 * reach)) + 2)); cell.open = []
             for t in (.25, .75):
-                cell.open.append([shade.open(tuple(lerp(lerp(cell.at[0][c], cell.at[3][c], (s + .5) / m), lerp(cell.at[1][c], cell.at[2][c], (s + .5) / m), t) for c in range(3)), n) for s in range(m)])
+                cell.open.append([shade.open(tuple(lerp(lerp(cell.at[0][c], cell.at[3][c], clamp(s / (m - 1), .02, .98)), lerp(cell.at[1][c], cell.at[2][c], clamp(s / (m - 1), .02, .98)), t) for c in range(3)), n) for s in range(m)])
         else: cell.open = [[shade.open(tuple(sum(p[c] for p in cell.at) / k for c in range(3)), n)]] * 2
         new.append(cell)
     return new
@@ -675,17 +683,28 @@ def pack(charts):
         xs, ys = [p[0] for q in c.cells for p in q.pts], [p[1] for q in c.cells for p in q.pts]
         c.box = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
     def lay(scale):
-        x = y = tall = 0
+        """Each chart goes to the highest free place below the ones already there."""
+        line = [(0, 0, SIZE)]  # x, depth, width
         for c in sorted(charts, key=lambda c: (-round(c.box[3] * c.res * scale), -c.box[2] * c.res)):
             w, h = int(c.box[2] * c.res * scale) + 7, int(c.box[3] * c.res * scale) + 7
             if w > SIZE: return False
-            if x + w > SIZE: x, y, tall = 0, y + tall, 0
-            if y + h > SIZE: return False
+            spot = None
+            for k, (x, _, _) in enumerate(line):
+                if x + w > SIZE: break
+                deep, waste, j, left = 0, 0, k, w
+                while left > 0: deep = max(deep, line[j][1]); left -= line[j][2]; j += 1
+                if deep + h <= SIZE and (spot is None or deep < spot[1]): spot = (x, deep)
+            if spot is None: return False
+            x, y = spot; new = []
+            for a, d, l in line:
+                if a + l <= x or a >= x + w: new.append((a, d, l)); continue
+                if a < x: new.append((a, d, x - a))
+                if a + l > x + w: new.append((x + w, d, a + l - x - w))
+            line = sorted(new + [(x, y + h, w)])
             c.x, c.y, c.scale = x + 3 - c.box[0] * c.res * scale, y + 3 - c.box[1] * c.res * scale, c.res * scale
-            x += w; tall = max(tall, h)
         return True
     lo, hi = 50.0, 4000.0
-    for _ in range(24):
+    for _ in range(16):
         mid = (lo + hi) / 2
         if lay(mid): lo = mid
         else: hi = mid
@@ -720,9 +739,9 @@ def paint(charts, look=print):
     tone, tall, best = array("f", bytes(12 * N)), array("f", bytes(4 * N)), array("f", [-9.0]) * N
     gloss, glow = bytearray(b"\xff\x99\x00" * N), bytearray(3 * N)
     # Base in shadow, base in light, worn edge, roughness, roughness of the edge, metal.
-    looks = {"steel": ((.030, .042, .066), (.150, .200, .285), (.66, .71, .76), .40, .24, .72), "blade": ((.034, .048, .075), (.165, .220, .310), (.74, .79, .84), .34, .20, .75),
-             "brass": ((.085, .042, .012), (.430, .240, .066), (.95, .69, .31), .42, .28, .78), "wood": ((.022, .0095, .0045), (.120, .054, .023), (.270, .140, .066), .46, .40, 0), "oak": ((.024, .0115, .0055), (.128, .062, .028), (.300, .165, .080), .52, .42, 0),
-             "leather": ((.050, .010, .007), (.215, .054, .031), (.420, .155, .090), .56, .44, 0), "board": ((.020, .009, .0045), (.105, .047, .021), (.240, .125, .060), .46, .40, 0), "gem": ((.002, .060, .062), (.012, .260, .240), (.30, .85, .80), .16, .12, 0),
+    looks = {"steel": ((.016, .024, .042), (.070, .106, .172), (.55, .62, .70), .40, .24, .72), "blade": ((.018, .028, .048), (.080, .120, .192), (.66, .73, .80), .34, .20, .75),
+             "brass": ((.070, .032, .010), (.360, .178, .050), (.92, .60, .25), .42, .28, .78), "wood": ((.015, .0068, .0034), (.078, .035, .016), (.200, .102, .048), .48, .42, 0), "oak": ((.016, .0076, .0038), (.066, .031, .0145), (.175, .092, .044), .68, .64, 0),
+             "leather": ((.034, .010, .006), (.150, .045, .024), (.330, .130, .070), .56, .44, 0), "board": ((.020, .009, .0045), (.105, .047, .021), (.240, .125, .060), .46, .40, 0), "gem": ((.002, .060, .062), (.012, .260, .240), (.30, .85, .80), .16, .12, 0),
              "crystal": ((.004, .100, .105), (.030, .360, .340), (.55, 1, .96), .10, .08, 0), "string": ((.16, .11, .06), (.42, .32, .19), (.42, .32, .19), .7, .7, 0), "feather": ((.075, .040, .026), (.40, .30, .21), (.55, .44, .33), .75, .7, 0)}
     for number, chart in enumerate(charts):
         S, seed = chart.scale, (number * 7919) % (512 * 512)
@@ -753,7 +772,7 @@ def paint(charts, look=print):
                         s, t = d[3], d[0]
                         s = clamp(s / (s + d[1] + 1e-9)) if s > 0 else 0.0; t = clamp(t / (t + d[2] + 1e-9)) if t > 0 else 0.0
                         s, t = t, s  # t goes across from edge 3 to edge 1, s along from edge 0 to edge 2
-                        u = s * m - .5; a = int(u) if u > 0 else 0; b = min(a + 1, m - 1); a = min(a, m - 1); u = clamp(u - a)
+                        u = s * (m - 1); a = int(u); b = min(a + 1, m - 1); u -= a
                         l0, l1 = low[a] + (low[b] - low[a]) * u, high[a] + (high[b] - high[a]) * u
                         wide = l0 + (l1 - l0) * clamp(t * 2 - .5)
                         up = (y0 + (y1 - y0) * t) * (1 - s) + (y3 + (y2 - y3) * t) * s
@@ -790,7 +809,7 @@ def paint(charts, look=print):
                     elif kind in ("wood", "oak", "board"):
                         z = n2 * 7 + y * (34 if kind == "oak" else 70); z -= int(z)
                         z = (1 - abs(2 * z - 1)) ** 3
-                        g += .42 * (n2 - .5) - .42 * z; h -= (.0011 if kind == "oak" else .0005) * z; ro += .10 * z
+                        g += .42 * (n2 - .5) - .42 * z; h -= (.0006 if kind == "oak" else .0005) * z; ro += .10 * z
                         if kind == "board":
                             z = abs((y * 9.5 + 40) % 1 - .5)
                             if z > .485: g -= .5; h -= .0012
@@ -851,7 +870,7 @@ def paint(charts, look=print):
                 x, y = (tall[b] - tall[a]) * S * .5, (tall[d] - tall[c]) * S * .5
                 if x == y == 0: continue
                 l = 1 / sqrt(x * x + y * y + 1)
-                c = 3 * o; bumps[c], bumps[c + 1], bumps[c + 2] = int(127.5 + 127.5 * x * l + .5), int(127.5 + 127.5 * y * l + .5), int(127.5 + 127.5 * l + .5)
+                c = 3 * o; bumps[c], bumps[c + 1], bumps[c + 2] = int(63.75 + 63.75 * x * l + .5) * 2, int(63.75 + 63.75 * y * l + .5) * 2, int(127.5 + 127.5 * l + .5)
     used = sum(1 for v in best if v > -5) / N
     look(f"picture: {S and charts[0].scale / charts[0].res:.0f} pixels per meter on the weapons, {used:.0%} of it used")
     return color, bytes(bumps), bytes(gloss), bytes(glow)
