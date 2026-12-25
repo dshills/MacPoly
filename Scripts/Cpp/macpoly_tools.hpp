@@ -253,7 +253,7 @@ public:
     mp_tool_reply object_add_empty(mp_tool_object_add_empty_settings settings = {}) const { auto reply = mp_tool_object_add_empty(raw, settings); check(raw); return reply; }
     /// Set or offset an object's translation, rotationDegrees, and/or scale.
     mp_tool_reply object_transform(mp_tool_object_transform_settings settings) const { auto reply = mp_tool_object_transform(raw, settings); check(raw); return reply; }
-    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
     mp_tool_reply object_duplicate(mp_tool_object_duplicate_settings settings) const { auto reply = mp_tool_object_duplicate(raw, settings); check(raw); return reply; }
     /// Reparent an object under another object (or null for scene root) while optionally preserving world transform.
     mp_tool_reply object_reparent(mp_tool_object_reparent_settings settings) const { auto reply = mp_tool_object_reparent(raw, settings); check(raw); return reply; }

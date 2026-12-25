@@ -1835,10 +1835,10 @@ class Tools:
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
 
         object: Object name or UUID to duplicate.
-        alongside: List what belongs to it, such as a held sword or a horse, so the copies stay together.
+        alongside: More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
         offset: How far to move the copy [dx,dy,dz] in meters (default: not at all).

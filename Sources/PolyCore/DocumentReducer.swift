@@ -606,10 +606,10 @@ public enum DocumentReducer {
                 for oid in chosen {
                     guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
                 }
-                // A figure that carries its armature is copied whole: with bones, moves and goals of its own.
-                let figures = snapshot.figures(among: Set(chosen))
-                let uniqueOrdered = orderedUnique(chosen + figures.goals)
-                let newRigs = figures.rigs.mapValues { _ in SkeletonID() }
+                // A figure that carries its armature is copied whole: with bones, moves and goals of its own, and all it wears and holds.
+                let companions = snapshot.companions(of: chosen), uniqueOrdered = chosen + snapshot.objectOrder.filter { companions[$0] != nil }
+                let figures = snapshot.figures(among: Set(uniqueOrdered))
+                let newRigs = figures.mapValues { _ in SkeletonID() }
 
                 var oldToNewObject: [ObjectID: ObjectID] = [:]
                 for oid in uniqueOrdered {
@@ -665,7 +665,14 @@ public enum DocumentReducer {
 
                     var newTransform = src.transform
                     if mappedParent == src.parentID || mappedParent == nil {
-                        newTransform.translation += offset
+                        var way = offset
+                        // What goes along steps as far as its figure, whatever it hangs from itself.
+                        if offset != .zero, let figure = companions[oid].flatMap({ snapshot.objects[$0] }), figure.parentID != src.parentID {
+                            if let parent = figure.parentID { way = snapshot.worldMatrix(objectID: parent).transformDirection(way) }
+                            if let parent = src.parentID { way = snapshot.worldMatrix(objectID: parent).inverse.transformDirection(way) }
+                            if !way.isFinite { way = offset }
+                        }
+                        newTransform.translation += way
                     }
 
                     let constraints = src.constraints.map { original -> ObjectConstraint in
@@ -717,11 +724,11 @@ public enum DocumentReducer {
                 for (old, new) in oldToNewObject { ns.chosen[old.rawValue] = new.rawValue }
                 for (old, new) in newRigs { ns.chosen[old.rawValue] = new.rawValue }
                 // Shapes that are driven by bones: those of the figure count if another copy has the same.
-                let skins = Set(figures.rigs.values)
+                let skins = Set(figures.values)
                 for oid in uniqueOrdered.filter({ !skins.contains($0) }) + uniqueOrdered.filter(skins.contains) {
                     for (old, new) in newShapes[oid] ?? [:] { ns.chosen[old.rawValue] = new.rawValue }
                 }
-                for (rig, figure) in figures.rigs.sorted(by: { $0.key < $1.key }) {
+                for (rig, figure) in figures.sorted(by: { $0.key < $1.key }) {
                     figureCopies.rigs[rig] = try next.copyRig(rig, of: figure, through: ns, from: snapshot)
                 }
                 next.copyMoves(of: &figureCopies, objects: oldToNewObject, from: snapshot)
