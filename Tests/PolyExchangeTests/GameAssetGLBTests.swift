@@ -58,6 +58,10 @@ final class GameAssetGLBTests: XCTestCase {
             let body = try XCTUnwrap((node["extensions"] as? [String: Any])?["OMI_physics_body"] as? [String: [String: Int]])
             XCTAssertEqual(body["collider"]?["shape"], index)
         }
+        // Boxes and spheres need no mesh, and no mesh lies around without a user.
+        let meshes = try XCTUnwrap(root["meshes"] as? [[String: Any]])
+        let named = all.compactMap { $0["mesh"] as? Int } + shapes.compactMap { (($0["convex"] ?? $0["trimesh"]) as? [String: Int])?["mesh"] }
+        XCTAssertEqual(Set(named), Set(meshes.indices))
         // The authored scene is untouched and repeat exports match.
         XCTAssertEqual(doc.objects.count, 1)
         XCTAssertEqual(try GLBExporter.exportGLB(snapshot: doc).0.count, data.count)

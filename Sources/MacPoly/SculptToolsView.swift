@@ -107,10 +107,9 @@ struct SculptFaceSetsSection: View {
                 Button("Shrink") { editor.sculptTool.edit(.shrink(set.id), in: editor) }
                 Divider()
                 Button("Remove Set") { editor.sculptTool.edit(.remove(set.id), in: editor) }
-            } label: { Image(systemName: "ellipsis") }
+            } label: { Image(systemName: "ellipsis").accessibilityLabel("More for \(set.name)") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22)
             .help("Grow, shrink, show only or remove \(set.name)")
-            .accessibilityLabel("More for \(set.name)")
             .accessibilityIdentifier("macpoly.sculpt.faceSets.more.\(set.id)")
         }
     }

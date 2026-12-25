@@ -1442,8 +1442,19 @@ public struct AdvancedPBRMaterialSectionView: View {
                 pbrSlider("Glass", value: material.transmissionFactor, range: 0...1, id: "transmission", path: "transmissionFactor") { v in
                     var copy = material; copy.transmissionFactor = v; onUpdate(copy)
                 }
+                if material.transmissionFactor > 1e-3 {
+                    StudioHint("Glass and water look best as closed shapes. For a view from under water, give the water sides and a bottom.")
+                }
                 pbrSlider("Bends light", value: material.ior, range: 1.0...2.5, id: "ior", path: "ior") { v in
                     var copy = material; copy.ior = v; onUpdate(copy)
+                }
+                if material.transmissionFactor > 1e-3 {
+                    pbrSlider("Color depth", value: material.tintDepth, range: 0...max(2, material.tintDepth), id: "tintDepth", path: "tintDepth") { v in
+                        var copy = material; copy.tintDepth = v; onUpdate(copy)
+                    }
+                    if material.tintDepth > 0 {
+                        StudioHint("Light has the material's color after this distance. Thin places are paler, deep ones darker.")
+                    }
                 }
                 pbrSlider("Rainbow", value: material.dispersion, range: 0.0...1.0, id: "dispersion", path: "dispersion") { v in
                     var copy = material; copy.dispersion = v; onUpdate(copy)

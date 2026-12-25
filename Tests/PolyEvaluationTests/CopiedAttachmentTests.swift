@@ -3,7 +3,7 @@ import simd
 @testable import PolyCore
 @testable import PolyEvaluation
 
-/// What a duplicated character holds: copied together it goes to the copy's hand, and copied alone it stays where it was.
+/// What a duplicated character holds goes to the copy's hand, and copied alone it stays on the hand it had.
 final class CopiedAttachmentTests: XCTestCase {
     private struct Figure {
         var id: ObjectID, rig: SkeletonID, hand: JointID, clip: ClipID
@@ -189,13 +189,15 @@ final class CopiedAttachmentTests: XCTestCase {
         for frame in frames { assertSamePlace(try world(blade, hero.clip, frame, blades.scene), try hand(hero, frame, blades.scene) * grip, 1e-8) }
 
         let heroes = try copy([hero.id], in: scene), second = try twin(of: hero, heroes, from: scene)
-        XCTAssertFalse(heroes.scene.objects.values.contains { $0.constraints.contains { $0.bone?.skeletonID == second.rig } }, "Empty hands.")
+        let own = try XCTUnwrap(heroes.scene.objects.values.first { $0.constraints.contains { $0.bone?.skeletonID == second.rig } }, "It brings its sword.")
+        XCTAssertEqual(heroes.scene.objects.count, scene.objects.count * 2)
         XCTAssertEqual(heroes.scene.objects[sword], scene.objects[sword])
         for frame in frames {
             assertSamePlace(try world(sword, hero.clip, frame, heroes.scene), try world(sword, hero.clip, frame, scene), 1e-12)
             assertSamePlace(try world(sword, second.clip, frame, heroes.scene), try world(sword, hero.clip, frame, scene), 1e-9, "The first hero goes on with it.")
             let bare = heroes.scene.withoutCompanions()
-            assertSamePlace(try world(sword, second.clip, frame, bare), try world(sword, second.clip, 0, bare), 1e-12, "The second hero moves no sword.")
+            assertSamePlace(try world(sword, second.clip, frame, bare), try world(sword, second.clip, 0, bare), 1e-12, "The second hero does not move the first sword.")
+            assertSamePlace(try world(own.id, second.clip, frame, heroes.scene), beside(try world(sword, hero.clip, frame, scene)), 1e-8, "its own, frame \(frame)")
         }
     }
 

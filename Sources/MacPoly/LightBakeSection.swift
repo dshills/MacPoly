@@ -93,6 +93,7 @@ struct LightBakeSection: View {
         StudioSection("Baked Light", systemImage: "sun.max", identifier: "macpoly.materials.lightBake") {
             let ids = chosen, lit = ids.filter { light($0) != nil }, misfits = LightBaker.misfits(ids, in: editor.snapshot)
             if editor.snapshot.materials.values.contains(where: { $0.bakedLight != nil }) { comparison }
+            OldBakeCard(editor: editor, light: true, ids: ids)
             if ids.isEmpty {
                 StudioHint("Select the objects that should keep their light. It is drawn into a second UV map, so a game shows soft light and shadow at almost no cost.")
             } else {

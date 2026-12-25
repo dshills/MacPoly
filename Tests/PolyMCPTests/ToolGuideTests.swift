@@ -28,6 +28,16 @@ final class ToolGuideTests: XCTestCase {
         XCTAssertEqual(all["tools"]?.arrayValue?.count, MCPToolRegistry.allSchemas.count)
     }
 
+    /// Nobody should be asked for permission when an agent only wants to look.
+    func testToolsThatOnlyReadSaySo() {
+        for tool in ["geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails"] {
+            XCTAssertEqual(MCPToolGuide.annotations(for: tool)["readOnlyHint"], .bool(true), tool)
+        }
+        for tool in ["geo_nodes_edit_graph", "geo_group_edit", "rig_set_weights"] {
+            XCTAssertEqual(MCPToolGuide.annotations(for: tool)["readOnlyHint"], .bool(false), tool)
+        }
+    }
+
     func testPlainWordsFindTheTool() {
         for (words, tool) in [("spiral staircase", "object_add_spiral_staircase"), ("round the edges", "mesh_bevel"), ("make a hole", "mesh_boolean"),
                               ("fog", "configure_atmosphere"), ("cloth", "physics_simulate_cloth"), ("sunset sky", "environment_set"),

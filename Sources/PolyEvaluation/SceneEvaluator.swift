@@ -537,7 +537,7 @@ public final class SceneEvaluator: Sendable {
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
                 evaluatedTick: tick, clipID: clipID, quality: quality, cameraPositionWorld: camera.position,
-                activeCamera: camera, lights: [], environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces, meshes: [:],
+                activeCamera: camera, lights: [], environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces, meshes: [:],
                 instances: [], pickIDToObjectID: [:], materials: snapshot.materials, images: snapshot.images,
                 sceneBounds: .empty, hasBlockingErrors: true, diagnostics: diagnostics,
                 stats: EvaluationStats(lastEvaluationMilliseconds: (CFAbsoluteTimeGetCurrent() - startTime) * 1000),
@@ -1137,7 +1137,7 @@ public final class SceneEvaluator: Sendable {
             cameraPositionWorld: cameraPosWorld,
             activeCamera: activeCamera,
             lights: lights,
-            environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces,
+            environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, realisticSurfaces: snapshot.realisticSurfaces,
             meshes: packetMeshes,
             instances: instances,
             pickIDToObjectID: pickIDToObjectID,
@@ -1977,10 +1977,18 @@ public final class SceneEvaluator: Sendable {
                 Float(worldPos.z - cameraPositionWorld.z)
             )
             // Lights shine along local -Z (matching cameras and glTF KHR_lights_punctual).
-            let worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
+            var worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
             let worldRight = worldMat.transformDirection(SIMD3<Double>(1, 0, 0)).normalized() ?? SIMD3<Double>(1, 0, 0)
             let worldUp = worldMat.transformDirection(SIMD3<Double>(0, 1, 0)).normalized() ?? SIMD3<Double>(0, 1, 0)
-            let intensity = pose.lightIntensities[oid] ?? lightData.intensity
+            let authored = pose.lightIntensities[oid] ?? lightData.intensity
+            var intensity = lightData.shaping.exposureStops == 0 ? authored : authored * lightData.shaping.gain
+            var color = lightData.effectiveColor
+            if let sky = snapshot.environment.sunSky, sky.sunLightID == oid, case .directional = lightData.kind {
+                let toSun = sky.directionToSun, sunlight = ScatteredSky.sunlight(toSun: toSun, haze: sky.haze)
+                worldDir = -toSun
+                color *= sunlight
+                if sunlight == .zero { intensity = 0 }
+            }
 
             let innerCos: Double
             let outerCos: Double
@@ -2011,7 +2019,7 @@ public final class SceneEvaluator: Sendable {
                 worldDirection: worldDir,
                 worldRight: worldRight,
                 worldUp: worldUp,
-                linearColor: lightData.color,
+                linearColor: color,
                 intensity: intensity,
                 range: lightData.range,
                 innerCosine: innerCos,
@@ -2021,7 +2029,8 @@ public final class SceneEvaluator: Sendable {
                 castsShadows: lightData.castsShadows,
                 // The lights of the scene keep shining on isolated objects.
                 viewportVisible: snapshot.viewportVisibleIgnoringIsolation(objectID: oid),
-                renderVisible: snapshot.effectiveRenderVisible(objectID: oid)
+                renderVisible: snapshot.effectiveRenderVisible(objectID: oid),
+                shaping: lightData.shaping
             ))
         }
         return result

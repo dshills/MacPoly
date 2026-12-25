@@ -190,6 +190,7 @@ enum ExchangeCommand {
                 }
                 for choice in versions { lines.append("--choose \"\(choice.id)=…\": " + choice.options.joined(separator: ", ") + (choice.selected.map { " (used: \($0))" } ?? "")) }
                 if options.operation == .gameAsset || options.operation == .motionOpen { lines += report?.informationalNotes ?? [] }
+                if let step = report?.engineStep { lines.append(step) }
                 lines.append(contentsOf: outputs.map(\.path))
                 return lines.joined(separator: "\n")
             }

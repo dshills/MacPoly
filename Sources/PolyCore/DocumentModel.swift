@@ -775,6 +775,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let hdriID = environment.hdriImageID {
             set.insert(hdriID)
         }
+        set.formUnion(objects.values.compactMap { $0.kind.lightData?.shaping.pattern?.pictureID })
         for object in objects.values { for modifier in object.kind.meshData?.modifiers ?? [] { set.formUnion(modifier.imageIDs) } }
         return set
     }
@@ -823,6 +824,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
             var bits = normalized.bitPattern.littleEndian
             withUnsafeBytes(of: &bits) { hasher.update(bufferPointer: $0) }
         }
+
+        // A file keeps no sign on a zero, so the sign makes no difference here either.
+        func feedJSON(_ data: Data) { hasher.update(data: data.withoutSignedZeros()) }
 
         func feedVec3(_ v: SIMD3<Double>) {
             feedDouble(v.x); feedDouble(v.y); feedDouble(v.z)
@@ -891,11 +895,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
         }
         for palette in palettes {
             feedTag("palettes.v1")
-            if let data = try? LibraryCoding.data(palette) { hasher.update(data: data) }
+            if let data = try? LibraryCoding.data(palette) { feedJSON(data) }
         }
         for group in nodeGroups {
             feedTag("node-groups.v1")
-            if let data = try? LibraryCoding.data(group) { hasher.update(data: data) }
+            if let data = try? LibraryCoding.data(group) { feedJSON(data) }
         }
         for mark in assets {
             feedTag("asset-marks.v1")
@@ -949,7 +953,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         }
         if let physics {
             feedTag("physics.v1")
-            if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
+            if let data = try? LibraryCoding.data(physics) { feedJSON(data) }
         }
         for id in meshMotions.keys.sorted() {
             feedTag("mesh-motion.v1")
@@ -958,7 +962,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         }
         for group in shatterGroups {
             feedTag("shatter-group.v1")
-            if let data = try? LibraryCoding.data(group) { hasher.update(data: data) }
+            if let data = try? LibraryCoding.data(group) { feedJSON(data) }
         }
         for id in volumeBakes.keys.sorted() {
             feedTag("volume-bake.v1")
@@ -1045,10 +1049,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             encoder.outputFormatting = [.sortedKeys]
             for key in rig.poseOverrides.keys.sorted() {
                 feedString(key.uuidString)
-                if let data = try? encoder.encode(rig.poseOverrides[key]) { hasher.update(data: data) }
+                if let data = try? encoder.encode(rig.poseOverrides[key]) { feedJSON(data) }
             }
             rig.poseOverrides = [:]
-            if let data = try? encoder.encode(rig) { hasher.update(data: data) }
+            if let data = try? encoder.encode(rig) { feedJSON(data) }
         }
 
         // Object order (authored order)
@@ -1112,40 +1116,40 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("gameAsset")
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys]
-                if let data = try? encoder.encode(spec) { hasher.update(data: data) }
+                if let data = try? encoder.encode(spec) { feedJSON(data) }
             }
 
             if let wear = o.surfaceWear {
                 feedTag("surfaceWear")
-                if let data = try? LibraryCoding.data(wear) { hasher.update(data: data) }
+                if let data = try? LibraryCoding.data(wear) { feedJSON(data) }
             }
 
             if let physics = o.physics {
                 feedTag("objectPhysics")
-                if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
+                if let data = try? LibraryCoding.data(physics) { feedJSON(data) }
             }
             if let particles = o.particles {
                 feedTag("objectParticles")
-                if let data = try? LibraryCoding.data(particles) { hasher.update(data: data) }
+                if let data = try? LibraryCoding.data(particles) { feedJSON(data) }
             }
             if let force = o.forceField {
                 feedTag("objectForceField")
-                if let data = try? LibraryCoding.data(force) { hasher.update(data: data) }
+                if let data = try? LibraryCoding.data(force) { feedJSON(data) }
             }
 
             if let volume = o.volume {
                 feedTag("sceneVolume")
-                if let data = try? LibraryCoding.data(volume) { hasher.update(data: data) }
+                if let data = try? LibraryCoding.data(volume) { feedJSON(data) }
             }
 
             if let hair = o.hair {
                 feedTag("hairStyle")
-                if let data = try? LibraryCoding.data(hair) { hasher.update(data: data) }
+                if let data = try? LibraryCoding.data(hair) { feedJSON(data) }
             }
 
             if let garment = o.garment {
                 feedTag("garment")
-                if let data = try? LibraryCoding.data(garment) { hasher.update(data: data) }
+                if let data = try? LibraryCoding.data(garment) { feedJSON(data) }
             }
 
             switch o.kind {
@@ -1310,6 +1314,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedBool(l.range != nil)
                 if let r = l.range { feedDouble(r) }
                 feedBool(l.castsShadows)
+                if l.shaping != .standard { feedTag("light-shaping.v1"); feedString(l.shaping.fingerprint) }
             }
         }
 
@@ -1320,7 +1325,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             for id in sculpts.keys.sorted() {
                 feedString(id.uuidString)
-                if let bytes = try? encoder.encode(sculpts[id]?.record) { hasher.update(data: bytes) }
+                if let bytes = try? encoder.encode(sculpts[id]?.record) { feedJSON(bytes) }
             }
         }
         if !geometrySources.isEmpty {
@@ -1369,11 +1374,21 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTexture(light.texture)
                 feedDouble(light.strength)
             }
+            for case let record? in [mat.bakedLight?.record, mat.detailBake] {
+                feedTag("bakeRecord")
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                if let data = try? encoder.encode(record) { feedJSON(data) }
+            }
             if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
                 feedTag("closure")
                 feedDouble(mat.anisotropy)
                 feedDouble(mat.volumeDensity)
                 feedDouble(mat.hairRoughness)
+            }
+            if mat.tintDepth != 0 {
+                feedTag("tint depth")
+                feedDouble(mat.tintDepth)
             }
             if let link = mat.colorLink {
                 feedTag("color link \(link.material.uuidString)")
@@ -1389,7 +1404,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("shader")
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-                if let data = try? encoder.encode(graph) { hasher.update(data: data) }
+                if let data = try? encoder.encode(graph) { feedJSON(data) }
             }
         }
 
@@ -1475,12 +1490,19 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedDouble(environment.exposureStops)
         feedDouble(environment.ambientIntensity)
         feedBool(environment.studioPreviewOverride)
+        if let sky = environment.sunSky { feedTag("sun-sky.v1"); feedString(sky.fingerprint) }
         if environment.postProcess != PostProcessSettings() {
             let pp = environment.postProcess
             feedTag("postProcess")
             feedBool(pp.ssaoEnabled); feedDouble(pp.ssaoIntensity); feedDouble(pp.ssaoRadius)
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
+        }
+        if environment.atmosphere != AtmosphereSettings() {
+            let haze = environment.atmosphere
+            feedTag("haze.v1")
+            feedDouble(haze.fogDensity); feedVec3(haze.fogColor); feedDouble(haze.fogHeightFalloff)
+            feedDouble(haze.fogBaseHeight); feedDouble(haze.fogStartDistance); feedDouble(haze.fogMaxOpacity)
         }
 
         if let sequenceTimeline {

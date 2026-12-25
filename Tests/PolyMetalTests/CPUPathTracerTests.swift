@@ -79,4 +79,164 @@ final class CPUPathTracerTests: XCTestCase {
             }
         }
     }
+
+    /// Clear glass under an even sky all but vanishes, however few bounces are chosen. Light that is cut short inside it would leave it black.
+    func testGlassStaysClearWithFewBounces() throws {
+        var scene = DocumentSnapshot.makeEmpty(name: "Glass")
+        scene.realisticSurfaces = true
+        scene.environment.backgroundColor = [0.5, 0.5, 0.5]
+        scene.environment.ambientIntensity = 1
+        let glass = MaterialResource(name: "Glass", baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0, transmissionFactor: 1, ior: 1.5)
+        let mesh = MeshID()
+        scene.materials[glass.id] = glass
+        scene.meshes[mesh] = .uvSphere(id: mesh, radius: 1, segments: 48, rings: 24)
+        let ball = SceneObject(name: "Ball", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh, materialSlots: [glass.id])))
+        scene.objects[ball.id] = ball
+        scene.objectOrder.append(ball.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(ball.id)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, quality: .full, cameraOverride: .lookAt(eye: SIMD3(0, 0, 6), target: .zero, aspectRatio: 1))
+        for bounces in [1, 2, 16] {
+            var seen: [Float] = []
+            try CPUPathTracer().renderTiles(packet: packet, settings: .init(samplesPerPixel: 64, maxBounces: bounces, enableDenoiser: false),
+                                            plan: .init(width: 32, height: 32, tileSize: 64)) { tile in
+                for y in 14..<18 { for x in 14..<18 { seen.append(tile.beauty[y * tile.width + x].y) } }
+                XCTAssertEqual(tile.beauty[0].y, 0.5, accuracy: 0.01, "the sky")
+            }
+            XCTAssertEqual(seen.reduce(0, +) / Float(seen.count), 0.5, accuracy: 0.03, "\(bounces) bounces")
+        }
+    }
+
+    /// Realistic surfaces change how a surface reflects, never how strong a lamp is. Only real-world light units do that.
+    func testRealisticSurfacesKeepTheStrengthOfLampsOnTheProcessor() throws {
+        let kinds: [(String, LightKind)] = [("panel", .area(width: 1, height: 0.75)), ("point", .point), ("spot", .spot(innerConeDegrees: 20, outerConeDegrees: 40))]
+        for (name, kind) in kinds {
+            func brightness(realistic: Bool) throws -> Float {
+                var scene = DocumentSnapshot.makeEmpty(name: "Lamp")
+                scene.realisticSurfaces = realistic
+                scene.environment.ambientIntensity = 0
+                scene.environment.backgroundColor = [0, 0, 0]
+                let chalk = MaterialResource(name: "Chalk", baseColorFactor: [0.7, 0.7, 0.7, 1], metallicFactor: 0, roughnessFactor: 1)
+                let floor = MeshHandle.plane(width: 8, depth: 8)
+                scene.materials[chalk.id] = chalk
+                scene.meshes[floor.meshID] = floor
+                for object in [SceneObject(name: "Floor", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: floor.meshID, materialSlots: [chalk.id]))),
+                               SceneObject(name: "Lamp", collectionID: scene.rootCollectionID,
+                                           transform: Transform(translation: [0, 2, 0], rotation: Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2)),
+                                           kind: .light(LightData(kind: kind, intensity: 6)))] {
+                    scene.objects[object.id] = object
+                    scene.objectOrder.append(object.id)
+                    scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+                }
+                let packet = SceneEvaluator().evaluate(snapshot: scene, quality: .full, cameraOverride: .lookAt(eye: SIMD3(0, 3, 4), target: .zero, aspectRatio: 1))
+                var sum: Float = 0
+                try CPUPathTracer().renderTiles(packet: packet, settings: .init(samplesPerPixel: 32, maxBounces: 1, enableDenoiser: false),
+                                                plan: .init(width: 32, height: 32, tileSize: 64)) { tile in sum += tile.beauty.reduce(0) { $0 + $1.y } }
+                return sum
+            }
+            let plain = try brightness(realistic: false)
+            XCTAssertGreaterThan(plain, 0.1, name)
+            XCTAssertEqual(try brightness(realistic: true) / plain, 1, accuracy: 0.1, name)
+        }
+    }
+
+    // MARK: Metal and roughness images
+
+    /// The same finish everywhere, saved as linear values like the app saves it.
+    private func finishImage(roughness: UInt8, metal: UInt8) throws -> PolyCore.ImageResource {
+        let bytes = Data((0..<64).flatMap { _ in [255, roughness, metal, 255] as [UInt8] })
+        return PolyCore.ImageResource(name: "Finish", format: .png, width: 8, height: 8,
+                             encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: bytes, width: 8, height: 8, isSRGB: false).get())
+    }
+
+    /// The mean color of a floor under a lamp.
+    private func mean(_ material: MaterialResource, _ image: PolyCore.ImageResource, on device: MTLDevice?, samples: Int, calibrated: Bool) throws -> SIMD3<Double> {
+        var scene = DocumentSnapshot.makeDefault()
+        for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false }
+        scene.environment.ambientIntensity = 0
+        scene.images[image.id] = image
+        let floor = MeshHandle.plane(width: 8, depth: 8)
+        let ground = SceneObject(name: "Floor", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: floor.meshID, materialSlots: [material.id])))
+        let lamp = SceneObject(name: "Lamp", collectionID: scene.rootCollectionID, transform: Transform(translation: [1, 3, -1]), kind: .light(LightData(kind: .point, intensity: 20)))
+        scene = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: ground, mesh: floor),
+            .addObject(object: lamp, mesh: nil)], label: "Finish"), to: scene, selection: SelectionState()).get().snapshot
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+        let settings = PathTracerSettings(samplesPerPixel: samples, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: 48, height: 48, transparentBackground: true, calibrated: calibrated)
+        var sum = SIMD3<Double>.zero, count = 0.0
+        let add: (PathTraceTile) -> Void = { tile in
+            for pixel in tile.beauty { sum += SIMD3(Double(pixel.x), Double(pixel.y), Double(pixel.z)); count += 1 }
+        }
+        if let device { _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: plan, consume: add) }
+        else { _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan, consume: add) }
+        return sum / count
+    }
+
+    private func painted(_ image: PolyCore.ImageResource) -> MaterialResource {
+        MaterialResource(name: "From an image", baseColorFactor: [0.8, 0.5, 0.3, 1], metallicFactor: 1, roughnessFactor: 1,
+                         metallicRoughnessTexture: TextureBinding(imageID: image.id))
+    }
+
+    func testMetalAndRoughnessImagesCountLikeTheNumbers() throws {
+        for calibrated in [false, true] {
+            for (roughness, metal) in [(UInt8(128), UInt8(0)), (90, 255), (150, 128)] {
+                let image = try finishImage(roughness: roughness, metal: metal)
+                let number = MaterialResource(name: "By number", baseColorFactor: [0.8, 0.5, 0.3, 1], metallicFactor: Double(metal) / 255, roughnessFactor: Double(roughness) / 255)
+                let plain = try mean(number, image, on: nil, samples: 4, calibrated: calibrated), read = try mean(painted(image), image, on: nil, samples: 4, calibrated: calibrated)
+                XCTAssertGreaterThan(plain.x, 0.001)
+                XCTAssertLessThan(simd_reduce_max(abs(read - plain) / plain), 0.001, "\(roughness), \(metal): \(read) by image, \(plain) by number")
+            }
+        }
+    }
+
+    func testMetalAndRoughnessImagesLookLikeOnTheGraphicsChip() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let image = try finishImage(roughness: 150, metal: 128)
+        for calibrated in [false, true] {
+            let chip = try mean(painted(image), image, on: device, samples: 32, calibrated: calibrated)
+            let processor = try mean(painted(image), image, on: nil, samples: 32, calibrated: calibrated)
+            XCTAssertLessThan(simd_reduce_max(abs(processor - chip) / chip), 0.03, "\(processor) on the processor, \(chip) on the chip, physical units \(calibrated)")
+        }
+    }
+
+    func testFinishValuesStayAsTheyWereSaved() throws {
+        let even = try SurfaceDataMap(finishImage(roughness: 128, metal: 64))
+        XCTAssertEqual(even.value(at: [0.3, 0.7]).y, 128 / 255, accuracy: 1e-5, "a linear value must not turn into sRGB")
+        XCTAssertEqual(even.value(at: [0.3, 0.7]).z, 64 / 255, accuracy: 1e-5)
+        // Two points side by side: soft between them, and around the border unless it is a tile.
+        let pair = try SurfaceDataMap(PolyCore.ImageResource(name: "Pair", format: .png, width: 2, height: 1, encodedBytes: MeshHandle.encodeRGBA8ToPNG(
+            rgba8: Data([255, 0, 0, 255, 255, 255, 0, 255]), width: 2, height: 1, isSRGB: false).get()))
+        XCTAssertEqual(pair.value(at: [0.25, 0.5]).y, 0, accuracy: 1e-5)
+        XCTAssertEqual(pair.value(at: [0.5, 0.5]).y, 0.5, accuracy: 1e-5)
+        XCTAssertEqual(pair.value(at: [1, 0.5]).y, 0.5, accuracy: 1e-5)
+        XCTAssertEqual(pair.value(at: [1, 0.5], tile: true).y, 0, accuracy: 1e-5)
+        XCTAssertEqual(pair.value(at: [0.999, 0.5], tile: true).y, 1, accuracy: 1e-5)
+    }
+
+    /// A material can ask for a UV map by name. The picture then follows that map, on tiles too.
+    func testImagesFollowTheUVMapTheyAskFor() throws {
+        let quad = try MeshHandle.buildFromRaw(positions: [SIMD3(-1, -1, 0), SIMD3(1, -1, 0), SIMD3(1, 1, 0), SIMD3(-1, 1, 0)], faceCornerCounts: [4],
+            faceVertexIndices: [0, 1, 2, 3], cornerUVs: [SIMD2(0.1, 0.1), SIMD2(0.2, 0.1), SIMD2(0.2, 0.2), SIMD2(0.1, 0.2)]).get().mesh
+        let mesh = try quad.addingUVLayer(name: "Other", coordinates: [SIMD2(1.1, 0.1), SIMD2(1.9, 0.1), SIMD2(1.9, 0.9), SIMD2(1.1, 0.9)])
+        let layer = try XCTUnwrap(mesh.uvLayers.first { $0.name == "Other" }).id
+        let red = try finishImage(roughness: 0, metal: 0), white = try finishImage(roughness: 255, metal: 255)
+        func albedo(_ binding: TextureBinding) throws -> SIMD3<Float> {
+            var scene = DocumentSnapshot.makeDefault()
+            for id in scene.objectOrder { scene.objects[id]?.renderVisible = false }
+            let material = MaterialResource(name: "Sheet", baseColorFactor: .one, baseColorTexture: binding)
+            scene.images = [red.id: red, white.id: white]
+            let camera = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: CameraMath.cameraWorldTransform(eye: SIMD3(0, 0, 3), target: .zero),
+                                     kind: .camera(CameraData(projection: .orthographic(width: 1))))
+            let object = SceneObject(name: "Sheet", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+            scene = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: object, mesh: mesh),
+                .addObject(object: camera, mesh: nil), .setActiveCamera(camera.id)], label: "Sheet"), to: scene, selection: SelectionState()).get().snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+            var found = SIMD3<Float>.zero
+            _ = try CPUPathTracer().renderTiles(packet: packet, settings: PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true),
+                                                plan: PathTraceTilePlan(width: 9, height: 9)) { found = SIMD3($0.albedo[40].x, $0.albedo[40].y, $0.albedo[40].z) }
+            return found
+        }
+        let table = [1002: white.id]
+        XCTAssertLessThan(try albedo(TextureBinding(imageID: red.id, udimTiles: table)).y, 0.01, "the ordinary map lies on the first tile")
+        XCTAssertGreaterThan(try albedo(TextureBinding(imageID: red.id, uvLayerID: layer, udimTiles: table)).y, 0.99, "the other map lies on the second tile")
+    }
 }
