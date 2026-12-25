@@ -734,7 +734,7 @@ public final class CommandRegistry: @unchecked Sendable {
             id: "model.bevel",
             title: "Bevel Edges",
             category: "Modeling",
-            tooltip: "Bevel selected manifold edges with configurable width and segments.",
+            tooltip: "Round or cut off the selected edges.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "b", modifiers: [.command])
         )) { ctx in
@@ -899,7 +899,7 @@ public final class CommandRegistry: @unchecked Sendable {
         ]
         for (id, title, domain) in edits {
             reg.register(CommandDescriptor(id: id, title: title, category: "Modeling",
-                tooltip: title + " on each selected edit cage.", scope: .editMode)) { ctx in
+                tooltip: title + " on each selected object.", scope: .editMode)) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
                 guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode first.") }
                 if id == "model.bridge", ctx.domain != .edge {

@@ -12,6 +12,10 @@ struct CPURayHit: Sendable {
     let materialID: MaterialID?
     let pickID: UInt32
     let tint: SIMD4<Float>
+    /// Where the ray met its mesh, to look up another UV map there.
+    let mesh: Int
+    let corners: SIMD3<UInt32>
+    let weights: SIMD3<Float>
 }
 
 private typealias Point = SIMD3<Float>
@@ -147,9 +151,19 @@ private struct RayPrototype: Sendable {
     let slots: [UInt32]
     /// Colors on the corners, when the mesh has some.
     let colors: [SIMD4<Float>]?
+    /// UV maps that a material asks for by name, besides the ordinary one.
+    let layers: [UInt32: [SIMD2<Float>]]
+    let ordinaryLayer: UInt32?
 
-    init(_ mesh: EvaluatedRenderMesh, isCancelled: @Sendable () -> Bool) throws {
+    init(_ mesh: EvaluatedRenderMesh, layers wanted: Set<UInt32>, isCancelled: @Sendable () -> Bool) throws {
         let display = mesh.displayMesh
+        let ordinary = mesh.meshHandle.renderUVLayerID
+        var layers = [UInt32: [SIMD2<Float>]]()
+        for layer in wanted where layer != ordinary {
+            if let values = mesh.meshHandle.uvCoordinates(layerID: layer), values.count == display.vertexCount { layers[layer] = values }
+        }
+        self.layers = layers
+        ordinaryLayer = ordinary
         self.display = display
         colors = PointColors.values(mesh)
         let vertices = display.vertices, indices = display.indices
@@ -204,7 +218,8 @@ struct CPURayScene: Sendable {
     var prototypeCount: Int { prototypes.count }
     var instanceCount: Int { instances.count }
 
-    init(packet: RenderPacket, isCancelled: @Sendable () -> Bool = { false }) throws {
+    /// - Parameter layers: UV maps to keep for `uv(of:layer:)`.
+    init(packet: RenderPacket, layers: Set<UInt32> = [], isCancelled: @Sendable () -> Bool = { false }) throws {
         guard !isCancelled() else { throw CancellationError() }
         let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
             + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
@@ -228,7 +243,7 @@ struct CPURayScene: Sendable {
             if let index = lookup[key] { meshIndex = index }
             else {
                 meshIndex = meshes.count
-                meshes.append(try RayPrototype(mesh, isCancelled: isCancelled))
+                meshes.append(try RayPrototype(mesh, layers: layers, isCancelled: isCancelled))
                 lookup[key] = meshIndex
             }
             guard let bounds = meshes[meshIndex].hierarchy.bounds else { continue }
@@ -253,6 +268,14 @@ struct CPURayScene: Sendable {
         self.instances = instances
         prototypes = meshes
         hierarchy = try RayHierarchy(boxes: boxes, isCancelled: isCancelled)
+    }
+
+    /// The place of a hit on the UV map a material asks for. Nil when the mesh does not have that map.
+    func uv(of hit: CPURayHit, layer: UInt32?) -> SIMD2<Float>? {
+        let mesh = prototypes[hit.mesh]
+        guard let layer, layer != mesh.ordinaryLayer else { return hit.uv }
+        guard let values = mesh.layers[layer] else { return nil }
+        return values[Int(hit.corners.x)] * hit.weights.x + values[Int(hit.corners.y)] * hit.weights.y + values[Int(hit.corners.z)] * hit.weights.z
     }
 
     func intersect(origin: SIMD3<Float>, direction: SIMD3<Float>, near: Float, far: Float) -> CPURayHit? {
@@ -299,7 +322,8 @@ struct CPURayScene: Sendable {
                 let geometric = simd_normalize(instance.inverse.transpose * simd_cross(ab, ac))
                 result = CPURayHit(distance: d, normal: normal, geometric: geometric, uv: uv,
                     materialID: slot < instance.slots.count ? instance.slots[slot] : nil,
-                    pickID: instance.pickID, tint: tint)
+                    pickID: instance.pickID, tint: tint, mesh: instance.mesh,
+                    corners: SIMD3(indices[offset], indices[offset + 1], indices[offset + 2]), weights: Point(w, u, v))
             }
         }
         return result

@@ -61,7 +61,7 @@ Every part of the surface needs its own place in the UV map. If it has none, the
 
 ## Files
 
-GLB, USD and Blender files receive the finished color, metal and roughness images. FBX and OBJ receive the color image, and FBX never carries metal and roughness images. USD holds one UV map for each mesh, so it refuses an object whose wear uses a second map while other images, such as bumps, use the first. The settings stay in MacPoly, and the Blender export says so. A project with wear needs MacPoly 1.13.0 or later to open, or 1.17.0 or later when it uses dust, drips, fingerprints or wetness, or wear on a material with a real size. Projects without it are unchanged.
+GLB, USD and Blender files receive the finished color, metal and roughness images. OBJ receives the color image. FBX receives it too, and the metal and roughness images go beside the file, packed for the engine. USD holds one UV map for each mesh, so it refuses an object whose wear uses a second map while other images, such as bumps, use the first. The settings stay in MacPoly, and the Blender export says so. A project with wear needs MacPoly 1.13.0 or later to open, or 1.17.0 or later when it uses dust, drips, fingerprints or wetness, or wear on a material with a real size. Projects without it are unchanged.
 
 ## MCP
 

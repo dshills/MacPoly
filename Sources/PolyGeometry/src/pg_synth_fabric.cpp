@@ -1,6 +1,6 @@
 #include "pg_synth_kinds.hpp"
 
-// Cloth, leather, skin, glass, water and ice.
+// Cloth, leather, skin, glass, water, ice and honey.
 namespace pg::synth {
 
 namespace {
@@ -167,6 +167,34 @@ Result ice(int n, float size, uint32_t seed) {
     });
 }
 
+struct Syrup {
+    Color color;
+    float rough, sag, bubbles, cream;   // cream: fine sugar crystals and folds from the spoon
+};
+
+/// Honey and its relatives: a slow, sagging surface with a few small bubbles just under it.
+Result syrup(int n, float size, Syrup s, uint32_t seed) {
+    return paint(n, [=](float u, float v, int, int) {
+        const float wu = u + 0.05f * hills(u, v, 2, 2, seed), wv = v + 0.05f * hills(u, v, 2, 2, seed + 1);
+        const float slow = clouds(wu, wv, 2, 3, 2, seed + 2, 0.35f), haze = clouds01(u, v, 5, 5, 5, seed + 3, 0.55f);
+        float dome = 0, rim = 0;
+        for (int k = 0; k < 2; k++) {
+            const int p = int(size / (k ? 0.0021f : 0.0052f));
+            const Cell c = cells(u, v, p, p, seed + 4 + uint32_t(k));
+            const float r = 0.08f + 0.2f * rnd(c.id, 3, seed), much = s.bubbles * (0.35f + 0.9f * haze);
+            if (unit(c.id) < much && c.near < r) {
+                const float d = c.near / r;
+                dome = std::max(dome, std::sqrt(1 - d * d) * r * size / p);
+                rim = std::max(rim, step(0.6f, 0.95f, d));
+            }
+        }
+        const float fold = s.cream > 0 ? clouds(wu + 0.08f * slow, wv, 2, 5, 3, seed + 7, 0.4f) : 0, sugar = s.cream > 0 ? clouds(u, v, int(700 * size), int(700 * size), 2, seed + 8, 0.7f) : 0;
+        Color c = s.color * (1 + 0.05f * (haze - 0.5f) + s.cream * (0.07f * fold + 0.03f * sugar) - 0.12f * rim);
+        return Point{c, clamp01(s.rough + 0.015f * haze + s.cream * (0.05f * fold + 0.05f * sugar)), 0,
+                     s.sag * slow + 0.12f * dome + s.cream * (0.00028f * fold + 0.00001f * sugar)};
+    });
+}
+
 Result wax(int n, float size, Color c, uint32_t seed) {
     return paint(n, [=](float u, float v, int, int) {
         float a = clouds(u, v, 4, 3, 5, seed, 0.5f), b = clouds(u, v, 30, 30, 4, seed + 1, 0.6f);
@@ -202,6 +230,10 @@ void addFabric(std::vector<Kind>& all) {
     add("glass-frosted", 0.4f, [](int n) { return glass(n, 0.4f, rgb(0xf3f7f6), 0.38f, 0.0001f, 0.00004f, 0, 434); });
     add("glass-reeded", 0.4f, [](int n) { return glass(n, 0.4f, rgb(0xf6faf8), 0.015f, 0.0001f, 0, 0.01f, 435); }, {Placement::tile, 0, 0});
     add("glass-bottle", 0.5f, [](int n) { return glass(n, 0.5f, rgb(0x5d8f5a), 0.02f, 0.0006f, 0, 0, 436); });
+    add("honey", 0.12f, [](int n) { return syrup(n, 0.12f, {rgb(0xe89a28), 0.03f, 0.0011f, 0.07f, 0}, 440); });
+    add("honey-creamy", 0.12f, [](int n) { return syrup(n, 0.12f, {rgb(0xf3dcb0), 0.22f, 0.0009f, 0.02f, 1}, 441); });
+    add("syrup", 0.12f, [](int n) { return syrup(n, 0.12f, {rgb(0xa8481a), 0.02f, 0.0006f, 0.02f, 0}, 442); });
+    add("caramel", 0.12f, [](int n) { return syrup(n, 0.12f, {rgb(0xb8691f), 0.12f, 0.0012f, 0.035f, 0.12f}, 443); });
     add("wax", 0.3f, [](int n) { return wax(n, 0.3f, rgb(0xeddcb4), 437); });
 }
 

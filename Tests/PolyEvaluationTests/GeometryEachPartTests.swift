@@ -166,6 +166,22 @@ final class GeometryBuildingTests: XCTestCase {
         XCTAssertEqual(bounds(try build(["floors": .int(9)])).max.y, 28.8, accuracy: 0.4)
     }
 
+    func testRoofDoorGlassAndLightTakeTheirColors() throws {
+        let wanted: [String: SIMD4<Float>] = ["roofColor": [1, 0, 0, 1], "doorColor": [0, 1, 0, 1], "glassColor": [0, 0, 1, 1], "litColor": [1, 0, 1, 1]]
+        func shown(_ values: [String: NodeValue]) throws -> Set<SIMD4<Float>> {
+            let result = try build(values)
+            return try ([result.mesh] + result.instanceSets.map(\.prototype)).reduce(into: []) { all, mesh in
+                try all.formUnion(XCTUnwrap(mesh.cornerColors(layerID: mesh.renderColorLayerID)))
+            }
+        }
+        let values = wanted.mapValues { NodeValue.color(SIMD4<Double>($0)) }
+        XCTAssertTrue(try shown([:]).isDisjoint(with: wanted.values))
+        for simple in [false, true] {
+            let colors = try shown(values.merging(["simple": .bool(simple)]) { $1 })
+            for (name, color) in wanted { XCTAssertTrue(colors.contains(color), "\(name), low detail \(simple)") }
+        }
+    }
+
     func testItStaysLightEnoughForGames() throws {
         let result = try build()
         func triangles(_ mesh: MeshHandle) -> Int { ModifierStackEvaluator.derivedTriangleCount(of: mesh) }

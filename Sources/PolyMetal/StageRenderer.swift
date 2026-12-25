@@ -37,9 +37,10 @@ public struct ViewStage: Sendable, Equatable {
         isPlain(packet.environment) && packet.environment.preset == .studio && hasOnlyKeyLight(packet)
     }
 
-    /// Nil unless one of the built-in skies can be seen. Fog is light the artist made.
+    /// Nil unless one of the built-in skies can be seen. Fog and a calculated sky are light the artist made. The preset of a
+    /// calculated sky only lends its fill colors, see `EnvironmentSettings.forRendering`.
     static func sky(of environment: EnvironmentSettings) -> Sky? {
-        guard environment.hdriImageID == nil, environment.hdriVisibleInBackground, environment.preset.light != nil,
+        guard environment.sunSky == nil, environment.hdriImageID == nil, environment.hdriVisibleInBackground, environment.preset.light != nil,
               environment.atmosphere.fogDensity <= 0 else { return nil }
         return Sky(preset: environment.preset, rotation: environment.hdriRotationDegrees)
     }

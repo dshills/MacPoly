@@ -920,7 +920,7 @@ final class PolyStorageTests: XCTestCase {
             guard case StorageError.corruptMesh(_, _, let detail) = error else {
                 return XCTFail("Expected a corrupt mesh diagnostic, got \(error)")
             }
-            XCTAssertTrue(detail.contains("multiple fans"), detail)
+            XCTAssertTrue(detail.contains("touch at a single vertex"), detail)
         }
     }
 

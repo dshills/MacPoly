@@ -222,7 +222,10 @@ struct ConstraintTargetMenu: View {
     }
 
     private func set(_ id: ObjectID?) {
-        _ = editor.commit(.updateConstraint(objectID: owner, constraint: constraint.following(id)))
+        do {
+            let next = try FootTilt.keepingHeight(constraint.following(id), after: constraint, owner, in: editor.snapshot, at: BoneAttachTool.moment(editor))
+            _ = editor.commit(.updateConstraint(objectID: owner, constraint: next))
+        } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
     private func set(_ bone: BoneAttachTool.Choice) {

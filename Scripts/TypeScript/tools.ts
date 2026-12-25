@@ -178,16 +178,22 @@ export interface BuildingAddTool {
   readonly balconies?: number;
   /** Depth in meters. By default 8. */
   readonly depth?: number;
+  /** Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1]. */
+  readonly doorColor?: readonly [number, number, number, number];
   /** Number of floors. By default 5. */
   readonly floors?: number;
   /** Windows in a row on the front and back. By default 5. */
   readonly front?: number;
+  /** Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1]. */
+  readonly glassColor?: readonly [number, number, number, number];
   /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
   readonly groundColor?: readonly [number, number, number, number];
   /** Height of one floor in meters. By default 3.2. */
   readonly height?: number;
   /** Share of the windows that are lit, 0 to 1. By default 0.35. */
   readonly lights?: number;
+  /** Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1]. */
+  readonly litColor?: readonly [number, number, number, number];
   /** Name of the new object. By default Building. */
   readonly name?: string;
   /** Panes of glass side by side in a window. By default 2. */
@@ -196,6 +202,8 @@ export interface BuildingAddTool {
   readonly panesDown?: number;
   /** Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
   readonly position?: Vector;
+  /** Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1]. */
+  readonly roofColor?: readonly [number, number, number, number];
   /** Another number puts balconies and lights elsewhere. By default 4. */
   readonly seed?: number;
   /** Windows in a row on each side. By default 3. */
@@ -450,6 +458,13 @@ export interface MaterialRealSizeTool {
   readonly turn?: number;
   /** Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on. */
   readonly uvMeters?: number;
+}
+
+export interface MaterialReliefTool {
+  /** Leave out to check every material with bumps. Required with turn. */
+  readonly materials?: readonly string[];
+  /** Turn the bumps of these materials around, whatever their pictures show. */
+  readonly turn?: boolean;
 }
 
 export interface MaterialNodesCatalogTool {
@@ -741,7 +756,7 @@ export interface ObjectsEditTool {
   /** Lock them against changes. */
   readonly locked?: boolean;
   /** Material of one slot. A material changes on every object that uses it. */
-  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly tintDepth?: number; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
   /** One modifier that they already have. */
   readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
   /** Objects to change. Default: the selection. */
@@ -861,6 +876,8 @@ export interface TextureSetTool {
 }
 
 export interface DetailBakeTool {
+  /** Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings. */
+  readonly again?: string;
   /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
   readonly cut?: boolean;
   /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
@@ -873,7 +890,7 @@ export interface DetailBakeTool {
   readonly name?: string;
   /** Rays for each occlusion pixel, 4 to 256 (default 32). */
   readonly occlusionSamples?: number;
-  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names. */
   readonly pack?: boolean;
   /** Pixels kept free around each piece, 1 to 64 (default 8). */
   readonly padding?: number;
@@ -888,6 +905,8 @@ export interface DetailBakeTool {
 export interface LightBakeTool {
   /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
   readonly objects: readonly string[];
+  /** Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false). */
+  readonly again?: boolean;
   /** How often light passes on from surface to surface, 0 to 16 (default 3). */
   readonly bounces?: number;
   /** Name of the image and the UV map (default Light). */
@@ -977,7 +996,7 @@ export interface RigWeightToolTool {
   readonly strength?: number;
   /** clean: remove weights below this, default 0.01. */
   readonly threshold?: number;
-  /** Only these vertices. Default all. */
+  /** Only these vertices. IDs start at 1. Default all. */
   readonly vertexIDs?: readonly number[];
 }
 
@@ -1093,6 +1112,28 @@ export interface MotionTrailsTool {
   readonly skeleton?: string;
   /** Default the clip start. */
   readonly startFrame?: number;
+}
+
+export interface RigGetWeightsTool {
+  /** Bound mesh name or UUID. */
+  readonly object: string;
+  /** Go on behind this vertex ID, for long lists. */
+  readonly after?: number;
+  /** Only points that this bone moves. Name or UUID. */
+  readonly bone?: string;
+  /** 1 to 5000 points, default 500. */
+  readonly limit?: number;
+  /** Only these. Default all. */
+  readonly vertexIDs?: readonly number[];
+}
+
+export interface RigSetWeightsTool {
+  /** Mesh name or UUID. */
+  readonly object: string;
+  /** Groups of points. A later group wins. */
+  readonly weights: readonly ({ readonly bones: Json; readonly vertexIDs?: readonly number[]; })[];
+  /** Armature name or UUID. Default: the one the mesh follows. */
+  readonly skeleton?: string;
 }
 
 export interface CharacterAddTool {
@@ -1720,6 +1761,95 @@ export interface ObjectShatterTool {
   readonly strength?: number;
 }
 
+export interface LightEditTool {
+  /** set changes the light. inspect only reports it. */
+  readonly action: "set" | "inspect";
+  /** Light name or UUID. */
+  readonly light: string;
+  /** Whether objects block this light. */
+  readonly castsShadows?: boolean;
+  /** Linear RGB color. The temperature multiplies it. */
+  readonly color?: Vector;
+  /** The light falls on everything but these. An empty list means everything. */
+  readonly exceptObjects?: readonly string[];
+  /** Stops, -20 to 20. Each step up doubles the light. */
+  readonly exposure?: number;
+  /** Name shared by lights that are mixed together after rendering. null leaves the group. */
+  readonly group?: string | null;
+  /** Height of an area light in meters. */
+  readonly height?: number;
+  /** Half angle in degrees where a spot light starts to fade. */
+  readonly innerCone?: number;
+  /** Strength before exposure. 0 or more. */
+  readonly intensity?: number;
+  /** The light falls on these objects only. An empty list means none. */
+  readonly onlyObjects?: readonly string[];
+  /** Half angle in degrees where a spot light ends, up to 90. */
+  readonly outerCone?: number;
+  /** Outline of an area light. */
+  readonly outline?: "rectangle" | "ellipse";
+  /** Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. */
+  readonly picturePath?: string;
+  /** How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. */
+  readonly profile?: string | null;
+  /** Path to an .ies file from a lamp maker, instead of profile. */
+  readonly profilePath?: string;
+  /** Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard. */
+  readonly size?: number;
+  /** Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard. */
+  readonly sunAngle?: number;
+  /** Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. */
+  readonly temperature?: number | null;
+  /** Width of an area light in meters. */
+  readonly width?: number;
+}
+
+export interface SkyEditTool {
+  /** set uses this sky. remove goes back to the preset sky. inspect only reports it. */
+  readonly action: "set" | "remove" | "inspect";
+  /** Direction of the sun in degrees clockwise from north. 90 is east, 270 is west. */
+  readonly azimuth?: number;
+  /** Date there, as YYYY-MM-DD. */
+  readonly date?: string;
+  /** Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth. */
+  readonly elevation?: number;
+  /** 0 is mountain air, 1 a milky summer day. The default is 0.25. */
+  readonly haze?: number;
+  /** Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
+  readonly latitude?: number;
+  /** Place in degrees, positive to the east. */
+  readonly longitude?: number;
+  /** Turns north clockwise from -Z, in degrees. East is +X at 0. */
+  readonly north?: number;
+  /** Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. */
+  readonly sunLight?: string | null;
+  /** Time on clocks there, as HH:MM from 00:00 to 23:59. */
+  readonly time?: string;
+  /** Hours that clocks there are ahead of UTC, with daylight saving time. */
+  readonly utcOffset?: number;
+}
+
+export interface LightMixTool {
+  /** inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. */
+  readonly action: "inspect" | "picture" | "apply";
+  /** Camera name or UUID. The shot camera by default. */
+  readonly camera?: string;
+  /** Frame. The first by default. */
+  readonly frame?: number;
+  /** Height in pixels. */
+  readonly height?: number;
+  /** Return the picture in the reply too. */
+  readonly includeImage?: boolean;
+  /** Changes, one for each group. Groups that are left out stay as they are. */
+  readonly mixes?: readonly ({ readonly group: string; readonly on?: boolean; readonly stops?: number; readonly tint?: Vector; })[];
+  /** Path of a .png or .exr file for the picture. An .exr also holds each light group. */
+  readonly outputPath?: string;
+  /** Samples for each pixel, 1 to 4096. More gives less grain. */
+  readonly samples?: number;
+  /** Width in pixels. */
+  readonly width?: number;
+}
+
 export interface SceneVolumeTool {
   /** Operation */
   readonly action: "add" | "update" | "remove" | "inspect";
@@ -2058,7 +2188,7 @@ export interface ObjectRuleSetTool {
   readonly enabled?: boolean;
   /** The pose to go by for the distance, for followMix and for the result. Default 0. */
   readonly frame?: number;
-  /** stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. */
+  /** stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch. */
   readonly gap?: number;
   /** moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
   readonly goesOn?: boolean;
@@ -2068,11 +2198,11 @@ export interface ObjectRuleSetTool {
   readonly influence?: number;
   /** limitScale: largest scale [x, y, z]. */
   readonly largest?: Vector;
-  /** stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false. */
+  /** stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it. */
   readonly leans?: boolean;
   /** keepDistance: meters between the two origins. Default the distance at 'frame'. */
   readonly length?: number;
-  /** stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0. */
+  /** stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was. */
   readonly level?: number;
   /** followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
   readonly members?: readonly ({ readonly target: string; readonly bone?: string; readonly share?: number; })[];
@@ -2090,19 +2220,26 @@ export interface ObjectRuleSetTool {
   readonly target?: string;
   /** keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. */
   readonly way?: "rod" | "rope" | "bumper" | "rest" | "neverThrough" | "ride";
-  /** stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1. */
+  /** stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot. */
   readonly width?: number;
 }
 
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
-  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
+  /** Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
   readonly collision?: readonly ({ readonly shape: "box" | "sphere" | "capsule" | "convex" | "mesh"; readonly center?: Vector; readonly height?: number; readonly object?: string; readonly radius?: number; readonly rotationDegrees?: Vector; readonly size?: Vector; })[];
   /** Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
   readonly hideBelow?: number;
   /** LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
   readonly levels?: readonly ({ readonly below?: number; readonly keepBorders?: boolean; readonly object?: string; readonly triangles?: number; })[];
+  /** How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080. */
+  readonly screenPixels?: number;
+}
+
+export interface GameAssetTexturesTool {
+  /** Mesh objects whose images to bring down, each with everything below it. */
+  readonly objects: readonly string[];
 }
 
 export interface GameAssetCheckTool {
@@ -2112,7 +2249,7 @@ export interface GameAssetCheckTool {
   readonly engine?: "gltf" | "unreal" | "unity" | "godot";
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
   readonly format?: "fbx" | "glb" | "gltf";
-  /** Objects to check, each with everything below it. By default all objects with detail levels or collision. */
+  /** Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked. */
   readonly objects?: readonly string[];
 }
 
@@ -2630,7 +2767,7 @@ export interface ObjectTransformTool {
 export interface ObjectDuplicateTool {
   /** Object name or UUID to duplicate. */
   readonly object: string;
-  /** List what belongs to it, such as a held sword or a horse, so the copies stay together. */
+  /** More objects to copy in the same step, such as a horse beside its rider, so the copies stay together. */
   readonly alongside?: readonly string[];
   /** Share base mesh data with source object (default false). */
   readonly linked?: boolean;
@@ -2946,7 +3083,7 @@ export interface UVProjectTool {
 export interface UVUnwrapAndPackTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Automatically mark UV seams if none exist (default true). */
+  /** Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap. */
   readonly autoMarkSeams?: boolean;
   /** Island gutter padding in pixels (default 4). */
   readonly paddingPixels?: number;
@@ -2989,6 +3126,8 @@ export interface MaterialCreateTool {
   readonly subsurfaceColor?: Vector;
   /** Built-in surface pattern that needs no texture (default 'none'). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
+  /** How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
+  readonly tintDepth?: number;
   /** Light through glass, 0 to 1. */
   readonly transmission?: number;
 }
@@ -3448,6 +3587,8 @@ export interface RigAddIkTool {
   readonly targetObject?: string;
   /** World-space IK target position [x,y,z]. */
   readonly targetPosition?: Vector;
+  /** With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false. */
+  readonly tiltsWithTarget?: boolean;
   /** IK blend weight in [0, 1] (default 1.0). */
   readonly weight?: number;
 }
@@ -7481,6 +7622,11 @@ export class Tools {
     return this.session.tool("material_real_size", settings);
   }
 
+  /** Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit. */
+  materialRelief(settings: MaterialReliefTool = {}): Promise<ToolReply> {
+    return this.session.tool("material_relief", settings);
+  }
+
   /** List every material node with its purpose, sockets, settings, ranges and choices. */
   materialNodesCatalog(settings: MaterialNodesCatalogTool = {}): Promise<ToolReply> {
     return this.session.tool("material_nodes_catalog", settings);
@@ -7586,12 +7732,12 @@ export class Tools {
     return this.session.tool("uv_layout_image", settings);
   }
 
-  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step. */
   textureSet(settings: TextureSetTool): Promise<ToolReply> {
     return this.session.tool("texture_set", settings);
   }
 
-  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step. */
   detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
     return this.session.tool("detail_bake", settings);
   }
@@ -7606,7 +7752,7 @@ export class Tools {
     return this.session.tool("scene_reference_picture", settings);
   }
 
-  /** Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method. */
+  /** Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named. */
   rigShapeWeights(settings: RigShapeWeightsTool): Promise<ToolReply> {
     return this.session.tool("rig_shape_weights", settings);
   }
@@ -7639,6 +7785,16 @@ export class Tools {
   /** Report the path of objects and bones through a clip with key positions. Nothing is added to the document. */
   motionTrails(settings: MotionTrailsTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_trails", settings);
+  }
+
+  /** Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools. */
+  rigGetWeights(settings: RigGetWeightsTool): Promise<ToolReply> {
+    return this.session.tool("rig_get_weights", settings);
+  }
+
+  /** Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points. */
+  rigSetWeights(settings: RigSetWeightsTool): Promise<ToolReply> {
+    return this.session.tool("rig_set_weights", settings);
   }
 
   /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
@@ -7751,6 +7907,21 @@ export class Tools {
     return this.session.tool("object_shatter", settings);
   }
 
+  /** Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
+  lightEdit(settings: LightEditTool): Promise<ToolReply> {
+    return this.session.tool("light_edit", settings);
+  }
+
+  /** Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together. */
+  skyEdit(settings: SkyEditTool): Promise<ToolReply> {
+    return this.session.tool("sky_edit", settings);
+  }
+
+  /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+  lightMix(settings: LightMixTool): Promise<ToolReply> {
+    return this.session.tool("light_mix", settings);
+  }
+
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
   sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
     return this.session.tool("scene_volume", settings);
@@ -7806,7 +7977,7 @@ export class Tools {
     return this.session.tool("object_attach_to_bone", settings);
   }
 
-  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
   objectRuleSet(settings: ObjectRuleSetTool): Promise<ToolReply> {
     return this.session.tool("object_rule_set", settings);
   }
@@ -7816,7 +7987,12 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
+  /** Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step. */
+  gameAssetTextures(settings: GameAssetTexturesTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_textures", settings);
+  }
+
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }
@@ -7826,7 +8002,7 @@ export class Tools {
     return this.session.tool("game_asset_export", settings);
   }
 
-  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step. */
+  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step. */
   gameAssetHollow(settings: GameAssetHollowTool): Promise<ToolReply> {
     return this.session.tool("game_asset_hollow", settings);
   }
@@ -7946,7 +8122,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
@@ -8026,7 +8202,7 @@ export class Tools {
     return this.session.tool("uv_project", settings);
   }
 
-  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts. */
   uvUnwrapAndPack(settings: UVUnwrapAndPackTool): Promise<ToolReply> {
     return this.session.tool("uv_unwrap_and_pack", settings);
   }
@@ -8286,7 +8462,7 @@ export class Tools {
     return this.session.tool("animation_create_turntable", settings);
   }
 
-  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding. */
   uvSmartUnwrap(settings: UVSmartUnwrapTool): Promise<ToolReply> {
     return this.session.tool("uv_smart_unwrap", settings);
   }

@@ -75,8 +75,10 @@ In **Move in Step With**, a bone counts from its rest and around its own axes, s
 2. Choose **Follow and Limit**, **Add**, **Stay on a Surface** and click the ground.
 3. For a walk that already has keys, choose **Ride over it**, so that the foot still lifts.
 
-An IK goal is usually an empty, so **Gap** starts at its pivot. Set it to the height of the ankle above the sole.
-A character’s foot follows the height of the ground, but does not tilt with the slope.
+**Gap** starts at the height of the ankle above the sole, so the sole touches the ground at once.
+You can switch between **Rest on it** and **Ride over it** at any time: a foot that stands stays where it is. A foot that the walk holds in the air at that moment lifts, because riding brings its steps back.
+The foot tilts with the slope, and heel and toes both stay down. A heel that rolls up in the walk still does.
+**Tilt with the goal** on the card of the leg turns the tilt on or off. Characters you posed earlier stay as they are until you turn it on.
 
 ## Motion trails and ghosts
 

@@ -133,7 +133,14 @@ struct ObjectRuleControls: View {
     @ViewBuilder private func surface(_ value: SurfaceRule, _ id: ObjectID?) -> some View {
         let change: ((inout SurfaceRule) -> Void) -> Void = { edit in var next = value; edit(&next); set(.surface(next, on: id)) }
         target("Ground", nothing: "Level Floor")
-        Picker("Way", selection: Binding(get: { value.way }, set: { way in change { $0.way = way } })) {
+        Picker("Way", selection: Binding(get: { value.way }, set: { way in
+            attempt {
+                var next = value, changed = constraint
+                next.way = way
+                changed.kind = .rule(.surface(next, on: id))
+                return try FootTilt.keepingHeight(changed, after: constraint, owner.id, in: editor.snapshot, at: BoneAttachTool.moment(editor))
+            }
+        })) {
             Text("Rest on it").tag(SurfaceRule.Way.rest)
             Text("Never go through it").tag(SurfaceRule.Way.neverThrough)
             Text("Ride over it").tag(SurfaceRule.Way.ride)
