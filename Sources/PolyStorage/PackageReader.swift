@@ -667,7 +667,7 @@ extension PackageCodec.DecodedScenePayload {
             referencePictures: self.referencePictures,
             assets: self.assets,
             drawing: self.drawing,
-            shaderAOVs: self.shaderAOVs, filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
+            shaderAOVs: self.shaderAOVs, filmColor: self.filmColor, calibratedLighting: self.calibratedLighting, realisticSurfaces: self.realisticSurfaces,
             compositeGraph: self.compositeGraph,
             propertyAnimation: self.propertyAnimation,
             tracking: self.tracking,
@@ -675,6 +675,7 @@ extension PackageCodec.DecodedScenePayload {
             paintStacks: paintStacks,
             physics: self.physics,
             meshMotions: Dictionary(uniqueKeysWithValues: motionDigests.keys.compactMap { id in motions[MotionMember.path(for: id)].map { (id, $0) } }),
+            shatterGroups: self.shatterGroups,
             volumeBakes: bakes,
             meshCaches: Dictionary(uniqueKeysWithValues: meshCacheRecords.compactMap { id, record in
                 motions[MotionMember.path(for: id, isCache: true)].map { (id, record.cache($0)) }
@@ -698,6 +699,7 @@ extension PackageCodec.DecodedScenePayload {
         )
         snapshot.palettes = palettes
         snapshot.keySets = keySets
+        snapshot.nodeGroups = nodeGroups
 
         do {
             try snapshot.compositeGraph?.validate()

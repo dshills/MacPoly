@@ -18,6 +18,7 @@ struct ExchangeStudioView: View {
     @State private var direction = ExchangeDirection.write
     @State private var sidecars = false
     @State private var draco = false
+    @State private var joins = false
     @State private var engine: GameAssetConvention?
     @State private var precision = 14
     @State private var svgCurves = false
@@ -62,9 +63,11 @@ struct ExchangeStudioView: View {
     private var showsEngine: Bool {
         direction == .write && !GameAssetConvention.supported(by: format).isEmpty && snapshot.objects.values.contains { $0.gameAsset != nil }
     }
+    private var joinsColors: Bool { joins && canJoin }
+    private var canJoin: Bool { direction == .write && !GameAssetConvention.supported(by: format).isEmpty }
+    private var reviewKey: String { "\(joinsColors)/\(includesBlinking)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
     private var showsBlinking: Bool { !pose && [.glb, .gltf, .fbx].contains(format) && snapshot.hasBlinking && !snapshot.clips.isEmpty }
     private var scene: DocumentSnapshot { showsBlinking && !includesBlinking ? snapshot.withoutBlinking() : snapshot }
-    private var reviewKey: String { "\(includesBlinking)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -107,6 +110,7 @@ struct ExchangeStudioView: View {
                         }
                     }
                 }
+                if canJoin { JoinColorsOption(isOn: $joins, report: check?.materialJoin) }
                 if showsBlinking {
                     Toggle("Include automatic blinking", isOn: $includesBlinking)
                         .help("Turn this off when your game blinks the eyes itself")
@@ -183,9 +187,9 @@ struct ExchangeStudioView: View {
                 }
                 return
             }
-            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets
+            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors
             let report = await Task.detached { [snapshot = scene] in
-                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets)
+                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets, joinsColors: joined)
             }.value
             if !Task.isCancelled { check = report }
         }
@@ -247,7 +251,7 @@ struct ExchangeStudioView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true
         failure = nil
-        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets
+        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors
         let approved = approvals, copy = imported?.snapshot
         Task {
             defer { busy = false }
@@ -257,7 +261,7 @@ struct ExchangeStudioView: View {
                         try PackageWriter().publishImport(copy, to: url)
                     } else {
                         try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
-                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets)
+                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets, joinsColors: joined)
                     }
                 }.value
                 close()

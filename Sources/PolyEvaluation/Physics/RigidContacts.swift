@@ -55,7 +55,8 @@ struct RigidPair: Sendable {
 
 extension RigidWorld {
     func mayCollide(_ a: Int, _ b: Int) -> Bool {
-        (properties[a].inverseMass > 0 || properties[b].inverseMass > 0) && bodies[a].groups & bodies[b].groups != 0
+        if !lumpOf.isEmpty, lumpOf[a] == lumpOf[b] { return false }
+        return (properties[a].inverseMass > 0 || properties[b].inverseMass > 0) && bodies[a].groups & bodies[b].groups != 0
             && !(bodies[a].collider.isSurface && bodies[b].collider.isSurface) && !apart.contains(RigidPair.key(a, b))
     }
 
@@ -157,18 +158,19 @@ extension RigidWorld {
         }
         for (slot, index) in busy.enumerated() { if let pair = updated[slot] { pairs[index] = pair } }
         guard !overlapping.isEmpty else { return }
-        for index in pairs.indices where overlapping.contains(pairs[index].key) {
+        for index in pairs.indices {
+            guard let allowed = overlapping[pairs[index].key] else { continue }
             let pair = pairs[index], a = starts[Int(pair.a)], b = starts[Int(pair.b)]
             let isDeep = pair.manifolds.contains { manifold in
                 let normal = pair.worldNormal(manifold, starts)
                 return pair.points[manifold.first..<manifold.first + manifold.count].contains {
-                    simd_dot(a.point($0.localA) - b.point($0.localB), normal) > 0.005
+                    simd_dot(a.point($0.localA) - b.point($0.localB), normal) > allowed
                 }
             }
             if isDeep {
                 pairs[index].clear()
             } else {
-                overlapping.remove(pairs[index].key)
+                overlapping[pairs[index].key] = nil
             }
         }
     }
@@ -274,11 +276,25 @@ extension RigidWorld {
                     advance = min(advance, (gap - 0.5 * target) / approach)
                     continue
                 }
-                let speed = manifold.points.lazy.map { point in
+                func speed(_ point: PhysicsContactPoint) -> Double {
                     simd_dot(motion + simd_cross(sweepA.turn, point.position - poseA.position)
                         - simd_cross(sweepB.turn, point.position - poseB.position), manifold.normal)
-                }.max() ?? 0
-                if speed * left > deep { hits.append(manifold) } else { advance = min(advance, 1.0 / 32) }
+                }
+                if hasPieces {
+                    // Pieces spin fast. A corner that is still on its way must not count as if it touched, or a piece that
+                    // rolls over the ground would be held where it is for ever.
+                    var isHit = false
+                    for point in manifold.points {
+                        if -point.depth > target {
+                            advance = min(advance, max(-point.depth / approach, 1.0 / 32))
+                        } else if speed(point) * left > deep {
+                            isHit = true
+                        }
+                    }
+                    if isHit { hits.append(manifold) } else { advance = min(advance, 1.0 / 32) }
+                    continue
+                }
+                if (manifold.points.lazy.map(speed).max() ?? 0) * left > deep { hits.append(manifold) } else { advance = min(advance, 1.0 / 32) }
             }
             if !hits.isEmpty { return Impact(fraction: t, poseA: poseA, poseB: poseB, manifolds: hits) }
             // Too many small steps: stopping early is safe, going on is not.
@@ -328,7 +344,7 @@ extension RigidWorld {
         }
         for pair in pairs where pair.isFast || isQuick[Int(pair.a)] || isQuick[Int(pair.b)] { candidates.append(pair.key) }
         guard !candidates.isEmpty else { return }
-        candidates = Array(Set(candidates.filter { !overlapping.contains($0) })).sorted()
+        candidates = Array(Set(candidates.filter { overlapping[$0] == nil })).sorted()
         let assembly = joints.isEmpty ? [] : assemblies()
         for _ in 0..<4 {
             var isChanged = false

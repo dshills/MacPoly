@@ -389,6 +389,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         didSet { requestRedraw() }
     }
 
+    /// Shows surfaces with baked light the way a game does.
+    public var showsBakedLight = false {
+        didSet {
+            if showsBakedLight != oldValue { invalidateRenderMode(); requestRedraw() }
+        }
+    }
     public var diagnosticMode: DiagnosticRenderMode = .none {
         didSet {
             if diagnosticMode != oldValue { invalidateRenderMode(); requestRedraw() }
@@ -823,6 +829,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             height: sceneH,
             shadingMode: effectiveRasterMode,
             diagnosticMode: diagnosticMode,
+            bakedLight: showsBakedLight && effectiveRasterMode != .materialPreview,
             transparentBackground: false,
             xRay: xRay,
             jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,

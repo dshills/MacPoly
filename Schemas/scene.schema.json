@@ -44,6 +44,11 @@
         }
       }
     },
+    "nodeGroups": {
+      "description": "Groups of geometry nodes that the library offers, with the groups inside them. Requires the geometry-group-assets.v1 package feature.",
+      "type": "array", "minItems": 1,
+      "items": { "$ref": "#/$defs/geometryNodeGroup" }
+    },
     "assets": {
       "description": "What this project offers to other projects. Requires the asset-marks.v1 package feature.",
       "type": "array", "minItems": 1, "maxItems": 4096,
@@ -52,7 +57,7 @@
         "required": ["id", "kind", "target", "name", "catalog", "tags", "author", "summary"],
         "properties": {
           "id": { "$ref": "#/$defs/uuid" },
-          "kind": { "enum": ["object", "collection", "material", "world", "pose", "nodes"] },
+          "kind": { "enum": ["object", "collection", "material", "world", "pose", "nodes", "group"] },
           "target": { "description": "ID of the item. It holds the name that counts.", "$ref": "#/$defs/uuid" },
           "name": { "description": "Name of the item, for lists that do not open the project.", "type": "string" },
           "catalog": { "description": "Catalog names from the outermost inwards, joined by slashes. Empty outside any catalog.", "type": "string" },
@@ -64,6 +69,7 @@
       }
     },
     "physics": { "$ref": "#/$defs/scenePhysics" },
+    "shatterGroups": { "description": "Requires the particles.v1 package feature.", "type": "array", "minItems": 1, "maxItems": 10000, "items": { "$ref": "#/$defs/shatterGroup" } },
     "meshMotions": {
       "description": "Objects with solved mesh motion. Each one has a member motions/<objectID>.mpmotion, described in mpmotion.layout.md. Requires physics.result.",
       "type": "array", "minItems": 1, "maxItems": 100000,
@@ -186,6 +192,7 @@
       }
     },
     "calibratedLighting": { "type": "boolean", "default": false },
+    "realisticSurfaces": { "type": "boolean", "default": false },
     "filmColor": {
       "type": "object",
       "required": ["version", "workingSpace", "display", "view", "look", "roles", "configDigest", "dependencyDigests", "exposure", "dimension", "cube", "cubeDigest"],
@@ -1404,6 +1411,16 @@
       ],
       "additionalProperties": false
     },
+    "geometryNodeGroup": {
+        "type": "object", "required": ["id", "name", "nodes", "links", "inputs"],
+        "properties": {
+          "id": { "$ref": "#/$defs/uuid" },
+          "name": { "type": "string", "minLength": 1 },
+          "nodes": { "type": "array", "items": { "type": "object" } },
+          "links": { "type": "array", "items": { "$ref": "#/$defs/geometryLink" } },
+          "inputs": { "$ref": "#/$defs/geometryGraph/properties/inputs" }
+        }
+      },
     "geometryNode": {
       "type": "object",
       "properties": {
@@ -1627,19 +1644,14 @@
           "description": "What this object chose, by input ID. A missing entry uses the default.",
           "type": "object", "additionalProperties": { "type": "object", "required": ["type", "value"] }
         },
+        "inputColors": {
+          "description": "Color inputs that follow a color of the project's palette: input ID to the slot of the color. Requires the project-palette.v1 package feature. Omitted when there are none.",
+          "type": "object", "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 31 }
+        },
         "groups": {
           "description": "Every group that the graph uses, also inside other groups. Requires the geometry-groups.v1 package feature. Omitted when there are none.",
           "type": "array", "maxItems": 256,
-          "items": {
-            "type": "object", "required": ["id", "name", "nodes", "links", "inputs"],
-            "properties": {
-              "id": { "$ref": "#/$defs/uuid" },
-              "name": { "type": "string", "minLength": 1 },
-              "nodes": { "type": "array", "items": { "type": "object" } },
-              "links": { "type": "array", "items": { "$ref": "#/$defs/geometryLink" } },
-              "inputs": { "$ref": "#/$defs/geometryGraph/properties/inputs" }
-            }
-          }
+          "items": { "$ref": "#/$defs/geometryNodeGroup" }
         }
       },
       "required": [
@@ -1721,7 +1733,8 @@
                 { "type": "object", "required": ["type", "size"], "properties": { "type": { "const": "box" }, "size": { "$ref": "#/$defs/vec3" } } },
                 { "type": "object", "required": ["type", "radius"], "properties": { "type": { "const": "sphere" }, "radius": { "type": "number", "exclusiveMinimum": 0 } } },
                 { "type": "object", "required": ["type", "radius", "height"], "properties": { "type": { "const": "capsule" }, "radius": { "type": "number", "exclusiveMinimum": 0 }, "height": { "description": "Total height along local Y, both caps included.", "type": "number", "exclusiveMinimum": 0 } } },
-                { "description": "Without objectID the owner's own mesh is the source.", "type": "object", "required": ["type"], "properties": { "type": { "enum": ["convex", "mesh"] }, "objectID": { "$ref": "#/$defs/uuid" } } }
+                { "description": "Without objectID the owner's own mesh is the source.", "type": "object", "required": ["type"], "properties": { "type": { "enum": ["convex", "mesh"] }, "objectID": { "$ref": "#/$defs/uuid" } } },
+                { "description": "The convex solid around these corners. Requires the hollow-collision.v1 package feature.", "type": "object", "required": ["type", "points"], "properties": { "type": { "const": "hull" }, "points": { "type": "array", "minItems": 4, "maxItems": 64, "items": { "$ref": "#/$defs/vec3" } } } }
               ] }
             }
           }
@@ -1772,6 +1785,101 @@
         "width": { "description": "Meters in the object's own space.", "type": "number", "minimum": 0.00001, "maximum": 1000 },
         "breakup": { "type": "number", "minimum": 0, "maximum": 1 },
         "color": { "description": "Linear RGB.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+      }
+    },
+    "variedNumber": {
+      "description": "Each particle gets its own value from value * (1 - variation) to value * (1 + variation).",
+      "type": "object",
+      "required": ["value", "variation"],
+      "properties": { "value": { "type": "number" }, "variation": { "type": "number", "minimum": 0, "maximum": 1 } }
+    },
+    "particleEmitter": {
+      "description": "Particles that a mesh object gives off. Solved particles are never stored. Requires the particles.v1 package feature. Omitted on ordinary objects.",
+      "type": "object",
+      "required": ["isEnabled", "showsEmitter", "origin", "look", "startFrame", "endFrame", "rate", "burst", "speed", "life", "size", "turn", "spread", "inherit", "gravity", "drag", "bounce", "friction", "sizeOverLife", "colorOverLife", "hit", "seed", "substeps"],
+      "properties": {
+        "isEnabled": { "type": "boolean" },
+        "showsEmitter": { "type": "boolean" },
+        "origin": { "enum": ["faces", "points", "volume"] },
+        "look": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": { "enum": ["ball", "objects", "collection"] },
+            "objects": { "description": "Required for kind objects.", "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/uuid" } },
+            "collection": { "description": "Required for kind collection.", "$ref": "#/$defs/uuid" }
+          }
+        },
+        "startFrame": { "type": "integer", "minimum": -1000000, "maximum": 1000000 },
+        "endFrame": { "type": "integer", "minimum": -1000000, "maximum": 1009999 },
+        "rate": { "description": "Particles per second.", "type": "number", "minimum": 0, "maximum": 10000000 },
+        "burst": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "speed": { "description": "Meters per second.", "allOf": [{ "$ref": "#/$defs/variedNumber" }], "properties": { "value": { "minimum": 0, "maximum": 10000 } } },
+        "life": { "description": "Seconds.", "allOf": [{ "$ref": "#/$defs/variedNumber" }], "properties": { "value": { "minimum": 0.001, "maximum": 100000 } } },
+        "size": { "description": "Meters across the longest side.", "allOf": [{ "$ref": "#/$defs/variedNumber" }], "properties": { "value": { "minimum": 0.00001, "maximum": 10000 } } },
+        "turn": { "description": "Radians per second.", "allOf": [{ "$ref": "#/$defs/variedNumber" }], "properties": { "value": { "minimum": 0, "maximum": 1000 } } },
+        "spread": { "description": "Radians.", "type": "number", "minimum": 0, "maximum": 3.141592653589793 },
+        "inherit": { "type": "number", "minimum": -10, "maximum": 10 },
+        "gravity": { "type": "number", "minimum": -100, "maximum": 100 },
+        "drag": { "description": "Per second.", "type": "number", "minimum": 0, "maximum": 1000 },
+        "bounce": { "type": "number", "minimum": 0, "maximum": 1 },
+        "friction": { "type": "number", "minimum": 0, "maximum": 10 },
+        "sizeOverLife": { "description": "Life from 0 to 1 and a factor, ascending.", "type": "array", "maxItems": 32, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 100 } } },
+        "colorOverLife": {
+          "type": "array", "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": ["position", "color"],
+            "properties": {
+              "position": { "type": "number", "minimum": 0, "maximum": 1 },
+              "color": { "description": "Linear RGBA. Alpha is the opacity.", "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+            }
+          }
+        },
+        "hit": { "enum": ["ignore", "bounce", "stick", "die"] },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "substeps": { "type": "integer", "minimum": 1, "maximum": 64 }
+      }
+    },
+    "forceField": {
+      "description": "A force around an empty object. Requires the particles.v1 package feature. Omitted on ordinary objects.",
+      "type": "object",
+      "required": ["kind", "strength", "falloff", "scale", "seed", "affects"],
+      "properties": {
+        "kind": { "enum": ["wind", "vortex", "attraction", "turbulence"] },
+        "strength": { "type": "number", "minimum": -10000, "maximum": 10000 },
+        "radius": { "description": "Meters. Omitted when it has no end.", "type": "number", "minimum": 0.001, "maximum": 1000000 },
+        "falloff": { "type": "number", "minimum": 0, "maximum": 10 },
+        "scale": { "description": "Meters across one swirl of turbulence.", "type": "number", "minimum": 0.001, "maximum": 10000 },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "affects": { "type": "array", "uniqueItems": true, "items": { "enum": ["particles", "rigid", "cloth", "soft"] } }
+      }
+    },
+    "shatterGroup": {
+      "description": "Bonds between the pieces of one shattered object.",
+      "type": "object",
+      "required": ["id", "bonds", "strength"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "original": { "description": "The object that was shattered. Omitted once it is deleted.", "$ref": "#/$defs/uuid" },
+        "strength": { "description": "Newtons per square meter.", "type": "number", "minimum": 0, "maximum": 1000000000000 },
+        "sizeFactor": { "description": "How much more the bonds withstand because of the size and weight of the object. A bond breaks at strength × sizeFactor × area. Omitted means 1.", "type": "number", "minimum": 1e-12, "maximum": 1000000000000 },
+        "before": {
+          "description": "What shattering changed, to put the original back together.",
+          "type": "object",
+          "properties": {
+            "physics": { "description": "The physics settings of the original. Omitted when it had none.", "$ref": "#/$defs/objectPhysics" },
+            "insideMaterial": { "description": "The material that shattering made for the broken faces. Omitted when the user chose one. It may have been deleted since.", "$ref": "#/$defs/uuid" }
+          }
+        },
+        "bonds": {
+          "type": "array", "minItems": 1, "maxItems": 100000,
+          "items": {
+            "type": "object",
+            "required": ["a", "b", "area"],
+            "properties": { "a": { "$ref": "#/$defs/uuid" }, "b": { "$ref": "#/$defs/uuid" }, "area": { "description": "Square meters.", "type": "number", "exclusiveMinimum": 0, "maximum": 1000000000000 } }
+          }
+        }
       }
     },
     "objectPhysics": {
@@ -1998,7 +2106,7 @@
                 "if": { "required": ["targetBone"] },
                 "then": {
                   "properties": {
-                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale"] },
+                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale", "orbitAround", "keepDistance", "matchObject", "moveInStepWith"] },
                     "targetBone": {
                       "description": "The bone that this follows in place of targetObjectID.",
                       "type": "object",
@@ -2009,6 +2117,92 @@
                         "characterID": { "description": "The skinned object that shows the bone. Omitted for a bare skeleton.", "$ref": "#/$defs/uuid" }
                       }
                     }
+                  }
+                }
+              },
+              {
+                "description": "Keep a Distance: a rod keeps it exactly, a rope at most, a bumper at least.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "keepDistance" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "way", "length"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" },
+                    "way": { "enum": ["rod", "rope", "bumper"] }, "length": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                    "slide": { "description": "The only axis of its parent that the object slides along.", "enum": ["x", "y", "z"] }
+                  }
+                }
+              },
+              {
+                "description": "Stay on a Surface. Without a target it is a level floor.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "stayOnSurface" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "way", "gap", "level", "leans", "width"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" },
+                    "way": { "enum": ["rest", "neverThrough", "ride"] }, "gap": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "level": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "leans": { "type": "boolean" },
+                    "width": { "description": "The slope is taken over this width.", "type": "number", "minimum": 0, "maximum": 1000000 },
+                    "headroom": { "description": "Surfaces higher than this above the object are passed by.", "type": "number", "minimum": 0, "maximum": 1000000 }
+                  }
+                }
+              },
+              {
+                "description": "Match Another Object: place, turn and size together.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "matchObject" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" }
+                  }
+                }
+              },
+              {
+                "description": "Limit Scale.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "limitScale" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "smallest": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 } },
+                    "largest": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 } }
+                  }
+                }
+              },
+              {
+                "description": "Follow a Mix of up to eight objects or bones.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "followMix" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "members"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "members": {
+                      "type": "array", "maxItems": 8,
+                      "items": {
+                        "type": "object", "required": ["share", "offset"], "oneOf": [{ "required": ["objectID"] }, { "required": ["bone"] }],
+                        "properties": {
+                          "objectID": { "$ref": "#/$defs/uuid" },
+                          "bone": { "type": "object", "required": ["skeletonID", "jointID"], "properties": { "skeletonID": { "$ref": "#/$defs/uuid" }, "jointID": { "$ref": "#/$defs/uuid" }, "characterID": { "$ref": "#/$defs/uuid" } } },
+                          "share": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                          "offset": { "description": "Affine matrix, in column-major order. While followed, these take the place of the parent.", "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "description": "Move in Step With: one movement drives another.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "moveInStepWith" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "source", "result", "goesOn"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" },
+                    "source": { "type": "object", "required": ["kind", "axis", "start", "end"], "properties": { "kind": { "enum": ["move", "turn", "size"] }, "axis": { "enum": ["x", "y", "z"] }, "start": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "end": { "type": "number", "minimum": -1000000, "maximum": 1000000 } } },
+                    "result": { "type": "object", "required": ["kind", "axis", "start", "end"], "properties": { "kind": { "enum": ["move", "turn", "size"] }, "axis": { "enum": ["x", "y", "z"] }, "start": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "end": { "type": "number", "minimum": -1000000, "maximum": 1000000 } } },
+                    "goesOn": { "description": "Goes on in proportion before the start and after the end.", "type": "boolean" }
                   }
                 }
               }
@@ -2072,6 +2266,8 @@
         "gameAsset": { "$ref": "#/$defs/gameAsset" },
         "surfaceWear": { "$ref": "#/$defs/surfaceWear" },
         "physics": { "$ref": "#/$defs/objectPhysics" },
+        "particles": { "$ref": "#/$defs/particleEmitter" },
+        "forceField": { "$ref": "#/$defs/forceField" },
         "volume": { "$ref": "#/$defs/sceneVolume" },
         "meshID": {
           "description": "UUID referencing meshes/<meshID>.mpmesh (required when kind == 'mesh'). Multiple mesh objects may share the same meshID for linked instancing.",

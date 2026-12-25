@@ -83,7 +83,7 @@ final class USDFilesTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(failures, [])
+        XCTAssertEqual(failures, [], "\(FileFault.recent)")
     }
 
     /// Centimetres with Z up, pivots, matrices, copies of a second binary layer, and images, all inside one archive.

@@ -100,8 +100,14 @@ struct BlendProjection {
         // A constraint without its target cannot be evaluated in either app.
         // Leave it out, so that the rest of the scene still evaluates.
         var source = original.deliveringShapeKeys()
+        for object in original.objects.values where object.kind.meshData?.shapeKeys.contains(where: { $0.area != nil }) == true {
+            losses.insert("Object \(object.name): shape keys that are limited to an area are written as they show. The areas stay in MacPoly.")
+        }
         for (id,object) in original.objects {
             for item in object.constraints {
+                // What follows bones, or several things, is there as long as one of them is.
+                if item.targetBone != nil || item.kind.rule != nil, !item.awaitsTarget,
+                   item.dependencies.isEmpty || item.dependencies.contains(where: { original.objects[$0] != nil }) { continue }
                 let link = item.kind.targetObjectID
                 let needed = switch item.kind {
                 case .limitLocation, .limitRotation, .followPath: false

@@ -102,11 +102,13 @@ A group is a set of nodes that works as one node, so one fence or roof can serve
 - **Edit once.** A change inside a group reaches every object that uses it, in one undo step. Each object keeps its own values.
 - **Ungroup** puts the nodes back in place of the group.
 
-A group lives in the objects that use it. When the last object stops using a group you made, it is gone after saving. The ready ones are always there.
+- **Keep it.** Open the group and choose **Add to Library**. It then stays in the project when no object uses it, and you can add it to objects in all your projects. A change reaches the library too, in the same undo step.
+
+A group that is not in the library lives in the objects that use it, and is gone after saving when the last one stops using it. The ready ones are always there.
 
 ## Files
 
-- A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before. A project with groups or stored values needs MacPoly 1.17 or later.
+- A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before. A project with groups or stored values needs MacPoly 1.17 or later. A project that keeps a group in its library is refused by versions that do not know this.
 - GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Do the same when nodes move, add or choose points by place on a mesh that bones or shape keys pose, because GLB and FBX apply the pose after the nodes. In MCP, set `poseFrame` on `export_glb`. Keyed node settings keep one shape in the file, and the export check says so.
 - Stored values stay in MacPoly. A color shown as point colors goes along with the mesh.
 - Saving as .blend stops while an object has geometry nodes, with a message. Export GLB, USD or FBX instead, or clear the graph.

@@ -169,7 +169,8 @@ A palette holds a few named colors that materials, painted shapes and characters
 - Click a color to paint with it, or on **Materials** to put it on the selected shapes. Double-click a color to change it everywhere.
 - **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
 - Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
-- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette.
+- Color settings of buildings and other geometry nodes can follow the palette too. Select the object and choose a color with the small palette button beside its color, such as **Walls**. Choose a color by hand or **Stop Following** to let go. **Collect from Project** ties the buildings you already have, and new buildings take colors named Walls, Ground Floor, and Frames and Trim.
+- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette. Hairstyles follow the color Hair, and choosing another hair color lets go of it. Brows follow the hair, unless the palette has a color named Brows.
 - A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
 ### Sculpt with stamps and face sets
@@ -184,6 +185,8 @@ Place a human rig by dragging dots into the joints, turn bones on the canvas and
 
 Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
 
+Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. See [Outfits](OUTFITS.md).
+
 ### Make and animate faces
 
 Add a shape under **Shape Keys**, move its points, mirror it to the other side and animate it with sliders beside the face. See [Shape keys and faces](SHAPE_KEYS.md).
@@ -195,6 +198,8 @@ Combine patterns, pictures and colors in the node editor, and the material chang
 ### Share textures between objects
 
 Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
+
+Bake light and shadow into a second UV map, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
 
 ### Scripts
 
@@ -209,6 +214,39 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **How things behave:** [Rigid bodies and joints](RIGID_BODIES.md), [Cloth and soft bodies](CLOTH.md) and [Collision shapes](COLLISION_SHAPES.md).
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
+
+### Let objects follow each other
+
+A piston, a foot on a hill, a latch that opens with its lid: a rule moves such parts for you, without keys.
+
+1. Select the object that should follow.
+2. In the inspector, open **Follow and Limit** and choose **Add**. You can also find each rule by its name with **Find a Command**.
+3. The canvas asks what to follow. Click an object or a bone, or use **Choose by Name**. Escape cancels.
+
+The rule appears as a card with its settings. To follow something else later, press the target button beside **Target** (**Click in Canvas**), then click it. Quiet lines and rings in the canvas show what a selected object holds on to. The order of the cards counts: each rule starts from what the one above it made.
+
+| Rule | What it does |
+| --- | --- |
+| **Match Another Object** | Takes the place, turn and size of something else |
+| **Follow a Mix** | Follows up to eight things together, such as a ball between two hands. A bigger share pulls harder. |
+| **Move in Step With** | One movement drives another, such as a lid that opens a latch |
+| **Keep a Distance** | Stays as far away as a **Rod**, a **Rope** or a **Bumper** would keep it |
+| **Stay on a Surface** | Stands on the ground, also when it is uneven |
+| **Limit Scale** | Grows and shrinks only so far |
+
+- **A piston:** give it **Keep a Distance** to the pin on the wheel, and set **Slides** to the direction of its cylinder.
+- **A lid and its latch:** close both. Give the latch **Move in Step With** and click the lid. Then open both by hand and choose **Set End**.
+- **On the ground:** **Gap** is the space between the underside of the object and the ground. At 0 they touch. An empty has no shape, so its gap starts at its pivot.
+- **A walk over hills:** choose **Ride over it**. The steps keep their own ups and downs, and the ground is added.
+- **On a slope:** **Lean with the slope** turns the object along with the ground. Inside a house, **Pass by roofs** ignores the ceiling.
+
+A character’s foot follows the height of the ground, but does not tilt with the slope.
+
+Bones can lead almost every rule, so a sword can aim along a finger and a lamp can keep its distance from a head. Only **Carried By**, **Follow a Curve** and the ground need an object. To let a bone carry something, use **Attach to Bone**.
+
+**Influence** fades a rule in and out, and can have keys for the six rules above. If two rules cannot both be right, the object stands in the middle and the card says so. A turn can only be read within one full circle, so choose a start and an end that are less than 360° apart.
+
+Renders show the result. GLB and FBX files carry it as finished motion.
 
 ### Smoke, fire and fog
 
@@ -431,7 +469,7 @@ MacPoly never silently drops scene features on export. Every export runs a prefl
 | `hierarchy` | Parent-child transform hierarchy is flattened into baked world geometry. | `.obj` |
 
 - **Informational Conversions** (modifier evaluation, stripping UV pins/edit cages) do not require loss approval.
-- **Game engines:** add detail levels and collision under **Game Asset** in the Object inspector, then export GLB or FBX from File → Exchange Profiles. See [Game assets](PARITY_GAME_ASSETS.md).
+- **Game engines:** add detail levels and collision under **Game Asset** in the Object inspector (**Keep Openings Free** suits arches, huts and chairs), then export GLB or FBX from File → Exchange Profiles. **Join plain colors into one material** in the export window gives the game less to draw. See [Game assets](PARITY_GAME_ASSETS.md).
 - **Draco mesh compression** is optional in File → Exchange Profiles for glTF and GLB. Review [precision and supported streams](PARITY_EXCHANGE.md#draco-mesh-compression) before delivery.
 - **Unsupported imports** such as Draco Edgebreaker streams, unauthorized external references, cubic quaternion tracks and malformed OBJ indices produce diagnostics and leave your active document unchanged.
 - See [COMPATIBILITY.md](COMPATIBILITY.md) for the complete `.glb` and `.obj` feature tables.

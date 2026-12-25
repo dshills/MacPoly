@@ -50,11 +50,33 @@ Click a bone while posing and choose **Constraints**.
 
 | Constraint | What it does |
 | --- | --- |
-| Damped Track | Points an axis of the bone at an object, bone or point |
+| Aim At | Points an axis of the bone at an object, bone or point |
 | Limit Rotation | Keeps the turn from rest within limits on each axis |
-| Copy Rotation | Turns the bone like another bone |
+| Match Rotation | Turns the bone like another bone |
 | Stretch To | Points at a target and changes length to reach it |
-| Spline IK | Lays a chain of bones along a curve object, with twist and optional stretch |
+| Follow a Curve | Lays a chain of bones along a curve object, with twist and optional stretch |
+
+These constraints had other names before: Damped Track, Copy Rotation and Spline IK. Projects made with them keep working.
+
+## Objects that follow a bone
+
+An object can follow a bone in almost every rule under **Follow and Limit**: aim at it, match it, keep a distance from it, orbit around it, follow a mix of bones or move in step with it.
+
+1. Select the object and choose the rule from **Add**.
+2. Click the bone in the canvas, or use **Choose by Name**.
+
+To change the bone later, press the target button on the card (**Click in Canvas**) and click another one.
+In **Move in Step With**, a bone counts from its rest and around its own axes, so an elbow can swell a muscle or push a piston.
+**Attach to Bone** is still the way to put something into a hand, because it also lets go and picks up on cue.
+
+## Feet on uneven ground
+
+1. Select the object that the foot’s IK goal follows.
+2. Choose **Follow and Limit**, **Add**, **Stay on a Surface** and click the ground.
+3. For a walk that already has keys, choose **Ride over it**, so that the foot still lifts.
+
+An IK goal is usually an empty, so **Gap** starts at its pivot. Set it to the height of the ankle above the sole.
+A character’s foot follows the height of the ground, but does not tilt with the slope.
 
 ## Motion trails and ghosts
 

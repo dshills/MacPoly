@@ -11,6 +11,7 @@ struct GameAssetRequest: Sendable, Equatable {
     var coverages = [Double]()
     var cull = 0.0
     var fits = [CollisionShape.Fit]()
+    var keepsOpenings = false
     var collisionObjects = [String]()
 
     var isValid: Bool {
@@ -38,8 +39,10 @@ struct GameAssetRequest: Sendable, Equatable {
             guard let value = Double(value) else { return false }
             cull = value
         case "--collision":
-            fits = parts.compactMap(CollisionShape.Fit.init(rawValue:))
-            return fits.count == parts.count
+            let plain = parts.filter { $0 != "hollow" }
+            keepsOpenings = plain.count < parts.count
+            fits = plain.compactMap(CollisionShape.Fit.init(rawValue:))
+            return fits.count == plain.count
         case "--collision-objects": collisionObjects = parts
         default: return false
         }
@@ -66,6 +69,7 @@ struct GameAssetRequest: Sendable, Equatable {
             let points = try GameAssetRealization.restPoints(of: id, in: snapshot)
             spec.collisions = try fits.map { try .fitting($0, to: points) }
         }
+        if keepsOpenings { spec.collisions += try GameAssetRealization.hollowCollision(of: id, in: snapshot).shapes }
         spec.collisions += try collisionObjects.map { .init(geometry: .convexHull(source: try Self.find($0, in: snapshot))) }
         let command = DocumentCommand.setGameAsset(objectID: id, spec: spec.isEmpty && cull == 0 ? nil : spec)
         let outcome = try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get()
@@ -77,7 +81,9 @@ struct GameAssetRequest: Sendable, Equatable {
             guard let mesh = realized.snapshot.objects[level.objectID]?.kind.meshData.flatMap({ realized.snapshot.meshes[$0.meshID] }) else { continue }
             notes.append("LOD\(index + 1) has \(mesh.cornerCount - 2 * mesh.faceCount) triangles below \(level.screenCoverage) of the screen height.")
         }
-        for shape in spec.collisions { notes.append("\(shape.geometry.displayName) collision.") }
+        let hulls = spec.collisions.filter(\.geometry.isFittedHull).count
+        if hulls > 0 { notes.append("\(hulls) fitted hull\(hulls == 1 ? "" : "s").") }
+        for shape in spec.collisions where !shape.geometry.isFittedHull { notes.append("\(shape.geometry.displayName) collision.") }
         return (outcome.snapshot, notes)
     }
 }

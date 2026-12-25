@@ -5,6 +5,15 @@ public enum RestingPlace {
     private static let gap = 0.25
     private static let rings = 6
 
+    /// How much smaller a new shape has to be to suit what is already there: the middle one of its neighbors sets the size. It never grows.
+    public static func scale(for shape: BoundingBox3d, among taken: [BoundingBox3d]) -> Double {
+        func length(_ box: BoundingBox3d) -> Double { (box.max - box.min).max() }
+        let sizes = taken.filter { $0.isValid && $0.max.y > 0.05 }.map(length).filter { $0 > 0 }.sorted()
+        guard shape.isValid, length(shape) > 0, !sizes.isEmpty else { return 1 }
+        let count = sizes.count, middle = (sizes[(count - 1) / 2] + sizes[count / 2]) / 2
+        return [1, 0.5, 0.25, 0.1, 0.05, 0.025].first { length(shape) * $0 <= middle * 1.25 } ?? 0.01
+    }
+
     /// - Parameters:
     ///   - shape: The new shape's own bounds.
     ///   - taken: The bounds of everything in the scene.

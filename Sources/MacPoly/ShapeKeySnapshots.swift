@@ -189,12 +189,13 @@ extension InterfacePicture {
     }
 
     /// A new hero as somebody adds it, whole or close to the face.
-    private static func hero(_ controller: StudioWindowController, _ detail: CharacterBody.Detail, look: [String: SIMD2<Double>] = [:], close: Bool, hair: SIMD3<Double>? = nil) async throws {
+    private static func hero(_ controller: StudioWindowController, _ detail: CharacterBody.Detail, look: [String: SIMD2<Double>] = [:], close: Bool, hair: SIMD3<Double>? = nil,
+                             moves: [HumanMove] = []) async throws {
         let state = controller.macPolyDocument.editorState
         let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
         if !old.isEmpty { try expect(state.commit(.deleteObjects(objectIDs: old, keepChildren: false)), "the scene is empty") }
         let body = CharacterBody(.hero, detail: detail, colors: hair.map { [.hair: $0] } ?? [:]), id = ObjectID()
-        let made = try state.committedSnapshot.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: []))
+        let made = try state.committedSnapshot.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: moves))
         try expect(state.commit(.batch(commands: [made.command, .selectObjects(ids: [id])], label: "Add Hero")), "the hero is added")
         state.shadingMode = .materialPreview
         state.reevaluateScene()
@@ -211,7 +212,7 @@ extension InterfacePicture {
 
     /// The switch for automatic blinking, and the hero with closed eyes in the middle of a blink.
     private static func blinking(_ controller: StudioWindowController) async throws {
-        try await hero(controller, .high, close: true)
+        try await hero(controller, .high, close: true, moves: [.idle])
         let state = controller.macPolyDocument.editorState
         state.setWorkspace(.animate)
         guard let id = state.activeObject?.id, let clip = state.activeClip else { throw CheckFailure(description: "No hero or clip") }
@@ -225,6 +226,32 @@ extension InterfacePicture {
         try expect(state.committedSnapshot.hasBlinking, "blinking starts again")
         state.currentFrame = frame
         state.reevaluateScene()
+    }
+
+    /// Every slider can be reached: none lies under a panel, over another one or beyond the edge.
+    private static func reachable(_ state: DocumentEditorState, _ what: String) async throws {
+        var found = ["not measured"]
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(150))
+            found = FaceControlOverlay.problems(state)
+            if found.isEmpty { break }
+        }
+        try expect(found.isEmpty, "\(what): \(found.joined(separator: " "))")
+    }
+
+    private static func sliderCheck(_ controller: StudioWindowController) async throws {
+        let state = try animated(controller)
+        try await reachable(state, "the head in Animate")
+        state.setWorkspace(.model)
+        try await reachable(state, "the head in Model")
+        for close in [true, false] {
+            for workspace in [WorkspaceKind.model, .animate] {
+                state.setWorkspace(workspace)
+                try await hero(controller, .lowPoly, close: close)
+                try await reachable(state, "the \(close ? "face" : "whole hero") in \(workspace)")
+            }
+        }
+        print("SLIDER CHECK passed at \(Int(state.shapes.sliderCanvas.width)) x \(Int(state.shapes.sliderCanvas.height))")
     }
 
     private static var heroes: [InterfacePicture] {
@@ -247,7 +274,9 @@ extension InterfacePicture {
     }
 
     static var shapes: [InterfacePicture] {
-        heroes + [InterfacePicture("shapes-check", size: NSSize(width: 1280, height: 800), prepare: smileCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
+        heroes + [InterfacePicture("shapes-check", size: NSSize(width: 1280, height: 800), prepare: smileCheck),
+                  InterfacePicture("shapes-sliders-small", size: NSSize(width: 1024, height: 700), prepare: sliderCheck),
+                  InterfacePicture("shapes-sliders-large", size: NSSize(width: 1728, height: 1080), prepare: sliderCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
             let look: StudioAppearance = light ? .light : .dark, end = light ? "-light" : ""
             return [NSSize(width: 1728, height: 1080), NSSize(width: 1024, height: 700)].flatMap { size -> [InterfacePicture] in
                 let name = end + (size.width < 1100 ? "-small" : "")
@@ -257,6 +286,20 @@ extension InterfacePicture {
                         let (state, id) = try expressions(controller), key = try key("Smile Left", state, id)
                         state.shapes.shape(key.id, of: id, editor: state)
                         state.updateSelection { $0.domain = .vertex; $0.selectedVertexIDs = Set(key.vertexDeltas.keys) }
+                    },
+                    InterfacePicture("shapes-area" + name, size: size, appearance: look, settle: 5000) { controller in
+                        let (state, id) = try expressions(controller), key = try key("Smile Left", state, id)
+                        guard let mesh = state.committedSnapshot.objects[id]?.kind.meshData.flatMap({ state.committedSnapshot.meshes[$0.meshID] }) else { throw CheckFailure(description: "No head") }
+                        let points = key.vertexDeltas.keys.sorted().filter { (mesh.findVertex(id: $0)?.position.y ?? 0) > 0 || key.vertexDeltas[$0]!.y > 0 }
+                        state.shapes.chosen = key.id
+                        state.shapes.perform(.limit(key.id, to: .points(Dictionary(uniqueKeysWithValues: points.map { ($0, 1) }))), on: id, editor: state)
+                        try expect(try Self.key("Smile Left", state, id).area != nil, "the shape is limited")
+                        state.shapes.paintArea(of: key.id, on: id, editor: state)
+                    },
+                    InterfacePicture("shapes-limited" + name, size: size, appearance: look, settle: 5000) { controller in
+                        let (state, id) = try expressions(controller), key = try key("Smile Left", state, id)
+                        state.shapes.chosen = key.id
+                        state.shapes.perform(.limit(key.id, to: .points(Dictionary(uniqueKeysWithValues: key.vertexDeltas.keys.map { ($0, 1) }))), on: id, editor: state)
                     },
                     InterfacePicture("shapes-animate" + name, size: size, appearance: look, settle: 5000) { _ = try animated($0) }
                 ]

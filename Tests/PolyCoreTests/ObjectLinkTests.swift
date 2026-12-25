@@ -45,7 +45,9 @@ final class ObjectLinkTests: XCTestCase {
             .trackTo(targetObjectID: id, trackAxis: .negZ, upAxis: .y), .copyLocation(targetObjectID: id, useX: true, useY: true, useZ: true, offset: .zero),
             .copyRotation(targetObjectID: id, useX: true, useY: true, useZ: true), .copyScale(targetObjectID: id, useX: true, useY: true, useZ: true),
             .orbitAround(targetObjectID: id, radius: 1, speedDegreesPerSecond: 1, axis: .y, phaseDegrees: 0),
-            .attachToBone(.init(bone: .init(skeletonID: SkeletonID(), jointID: JointID(), characterID: id))), .childOf(targetObjectID: id), .followCurve(targetObjectID: id, speed: 1, phase: 0, alignToTangent: true)]
+            .attachToBone(.init(bone: .init(skeletonID: SkeletonID(), jointID: JointID(), characterID: id))), .childOf(targetObjectID: id), .followCurve(targetObjectID: id, speed: 1, phase: 0, alignToTangent: true),
+            .rule(.distance(.init(length: 1), to: id)), .rule(.surface(.init(), on: id)), .rule(.match(id)), .rule(.mix([MixMember(id)])),
+            .rule(.move(.init(source: .init(.turn, .x, from: 0, to: 1), result: .init(.move, .x, from: 0, to: 1)), with: id))]
         let seen = Set(all.map { kind in
             switch kind {
             case .trackTo: 0
@@ -56,10 +58,19 @@ final class ObjectLinkTests: XCTestCase {
             case .childOf: 5
             case .followCurve: 6
             case .attachToBone: 7
+            case .rule(let rule):
+                switch rule {
+                case .distance: 8
+                case .surface: 9
+                case .match: 10
+                case .mix: 11
+                case .move: 12
+                case .limitScale: -1
+                }
             case .limitLocation, .limitRotation, .followPath: -1 // use no object
             }
         })
-        XCTAssertEqual(seen, Set(0...7))
+        XCTAssertEqual(seen, Set(0...12))
         return all
     }
 
@@ -117,7 +128,7 @@ final class ObjectLinkTests: XCTestCase {
                 } else {
                     XCTAssertThrowsError(try delete([crate])) { error in
                         let text = error.localizedDescription
-                        let way = kind.attachment == nil ? "remove ‘\(constraint.name)’" : "Detach ‘Rug’ first"
+                        let way = kind.attachment == nil ? "remove ‘\(constraint.shownName)’" : "Detach ‘Rug’ first"
                         XCTAssertTrue(text.contains("‘Rug’") && text.contains("‘Crate’") && text.contains(way), text)
                     }
                 }
@@ -176,6 +187,9 @@ final class ObjectLinkTests: XCTestCase {
         let input = GeometryGraphInput(id: "source", name: "Source", kind: .object, value: .string(crate.uuidString), targets: [.init(fed.id, key: "object")])
         try change(vine) { $0.geometryGraph = GeometryNodeGraph(nodes: nodes, inputs: [input], inputValues: ["source": .string(self.crate.uuidString)], groups: [deep, outer]) }
 
+        scene.objects[pond]?.particles = ParticleEmitter(look: .objects([rug, crate]))
+        scene.shatterGroups = [ShatterGroup(original: crate, bonds: [.init(a: pond, b: vine, area: 1)])]
+
         var rig = SkeletonResource.makeTwoBoneRig()
         let tip = rig.joints[2].id
         rig.name = "Arm"
@@ -212,7 +226,7 @@ final class ObjectLinkTests: XCTestCase {
         let after = history.committedSnapshot
         for (what, isNamed) in try [("objects", names(crate, Array(after.objects.values))), ("rigs", names(crate, Array(after.skeletons.values))),
                                     ("collections", names(crate, Array(after.collections.values))), ("clips", names(crate, Array(after.clips.values))),
-                                    ("settings", names(crate, after.renderSettings)), ("keys", names(crate, after.propertyAnimation ?? .init()))] {
+                                    ("settings", names(crate, after.renderSettings)), ("pieces", names(crate, after.shatterGroups)), ("keys", names(crate, after.propertyAnimation ?? .init()))] {
             XCTAssertFalse(isNamed, "\(what) still point to the deleted object")
         }
         XCTAssertNotEqual(after.semanticHash(), hash)
@@ -226,18 +240,31 @@ final class ObjectLinkTests: XCTestCase {
         XCTAssertEqual(back.semanticHash(), hash)
         XCTAssertEqual(back.objects, before.objects)
         XCTAssertEqual(back.skeletons, before.skeletons)
+        XCTAssertEqual(back.shatterGroups, before.shatterGroups)
         XCTAssertEqual(back.propertyAnimation, before.propertyAnimation)
         XCTAssertNotNil(try history.redo().get())
         XCTAssertEqual(history.committedSnapshot.semanticHash(), after.semanticHash())
     }
 
+    func testAMixLosesOnePartAndGoesWithTheLast() throws {
+        let post = try add("Post")
+        scene.objects[rug]?.constraints = [ObjectConstraint(kind: .rule(.mix([MixMember(crate), MixMember(post)])))]
+        XCTAssertEqual(scene.linksLost(deleting: [crate]).map(\.kind), [.mixMember])
+        let made = try delete([crate])
+        XCTAssertEqual(made.snapshot.objects[rug]?.constraints.first?.kind.rule?.members.map(\.objectID), [post])
+        XCTAssertEqual(made.diagnostics.map(\.message), ["‘Rug’ no longer follows ‘Crate’."])
+        XCTAssertEqual(try delete([post], from: made.snapshot).snapshot.objects[rug]?.constraints, [])
+        XCTAssertEqual(try delete([crate, post]).snapshot.objects[rug]?.constraints, [])
+    }
+
     func testTheSentencesAreShortAndCountObjects() throws {
         _ = try fillScene()
         let links = scene.linksLost(deleting: [crate])
-        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor, .hold]))
+        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor, .hold, .mixMember])) // A mix has a test of its own.
         let text = DocumentSnapshot.sentences(about: links)
         XCTAssertEqual(text, ["2 objects no longer follow ‘Crate’.", "10 modifiers go too, because they used ‘Crate’.", "‘Arm’ no longer reaches for ‘Crate’.",
-                              "2 modifiers no longer start at ‘Crate’.", "‘Arm’ no longer bends toward ‘Crate’.", "The nodes on ‘Vine’ no longer read ‘Crate’."])
+                              "2 modifiers no longer start at ‘Crate’.", "‘Arm’ no longer bends toward ‘Crate’.", "The nodes on ‘Vine’ no longer read ‘Crate’.",
+                              "The particles of ‘Pond’ no longer look like ‘Crate’."])
         XCTAssertEqual(try delete([crate]).diagnostics.map(\.message), [text.joined(separator: " ")])
         // A bone of the crate that holds something refuses the deletion, so only somebody who asks beforehand hears about it.
         for name in ["Sword", "Shield"] {

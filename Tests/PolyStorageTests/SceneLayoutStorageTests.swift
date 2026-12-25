@@ -36,6 +36,32 @@ final class SceneLayoutStorageTests: XCTestCase {
 }
 
 extension SceneLayoutStorageTests {
+    /// Projects from before say nothing about their surfaces, so they keep the older look.
+    func testRealisticSurfacesAreForNewScenesAndCanBeUndone() throws {
+        let old = DocumentSnapshot.makeDefault(), doc = old.asNewScene()
+        XCTAssertFalse(old.realisticSurfaces)
+        XCTAssertTrue(doc.realisticSurfaces)
+        XCTAssertNotEqual(old.semanticHash(), doc.semanticHash())
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(try PackageWriter().write(snapshot: old, to: file).manifest.requiredFeatures, [])
+        XCTAssertFalse(try String(contentsOf: file.appendingPathComponent("scene.json"), encoding: .utf8).contains("realisticSurfaces"))
+        XCTAssertFalse(try PackageReader().read(at: file).snapshot.realisticSurfaces)
+        try FileManager.default.removeItem(at: file)
+        let saved = try PackageWriter().write(snapshot: doc, to: file)
+        XCTAssertEqual(saved.manifest.requiredFeatures, ["realistic-surfaces.v1"])
+        XCTAssertEqual(saved.manifest.minimumReaderVersion, "1.17.0")
+        let read = try PackageReader().read(at: file).snapshot
+        XCTAssertTrue(read.realisticSurfaces)
+        XCTAssertEqual(read.semanticHash(), doc.semanticHash())
+        let history = TransactionHistory(initialSnapshot: read)
+        XCTAssertTrue(history.commit(command: .setRealisticSurfaces(false)).isCommitted)
+        XCTAssertTrue(history.lastChanges?.domains.contains(.shading) == true)
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), old.semanticHash())
+        _ = try history.undo().get()
+        XCTAssertTrue(history.currentSnapshot.realisticSurfaces)
+    }
+
     func testPhysicalLightingOptInAndUndo() throws {
         let doc = DocumentSnapshot.makeDefault()
         XCTAssertFalse(doc.calibratedLighting)

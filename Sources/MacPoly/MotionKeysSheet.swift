@@ -14,6 +14,7 @@ struct MotionKeysRequest: Identifiable {
 extension DocumentEditorState {
     /// `objects` nil takes the selection.
     func beginMotionKeys(_ objects: [ObjectID]? = nil) {
+        guard personMayEdit() else { return }
         let ids = objects ?? selection.selectedObjectIDs
         guard !snapshot.isReadOnly, !hasActivePreview, !ids.isEmpty else {
             reportTransientError("Finish the current edit and select an object.")

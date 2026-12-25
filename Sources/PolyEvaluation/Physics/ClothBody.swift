@@ -69,8 +69,12 @@ struct ClothBody: Sendable {
         topology.pieces.reduce(0) { $0 + abs(ClothMath.volume($1.triangles, topology.triangles, positions, around: $1.restCenter)) / 6 }
     }
 
+    /// What force fields do at a place: how fast the air moves, and an acceleration.
+    typealias Forces = (SIMD3<Double>) -> (air: SIMD3<Double>, push: SIMD3<Double>)
+
     /// `pinTargets` are the world positions of the pinned points at the end of the step.
-    mutating func step(_ dt: Double, obstacles: [ClothObstacle], pinTargets: [SIMD3<Double>], gravity: SIMD3<Double>, wind: SIMD3<Double>) throws {
+    mutating func step(_ dt: Double, obstacles: [ClothObstacle], pinTargets: [SIMD3<Double>], gravity: SIMD3<Double>, wind: SIMD3<Double>,
+                       forces: Forces? = nil) throws {
         func fail(_ message: String) -> SimulationCacheError { .init("‘\(topology.name)’: " + message) }
         guard dt.isFinite, dt >= 0, gravity.isUsable, wind.isUsable else { throw fail("Check the gravity, wind and time scale.") }
         guard pinTargets.count == topology.pinned.count, pinTargets.allSatisfy(\.isUsable) else {
@@ -97,7 +101,10 @@ struct ClothBody: Sendable {
             let count = min(perInterval, steps - done)
             let time = h * Double(count)
             x.withUnsafeMutableBufferPointer { x in v.withUnsafeMutableBufferPointer { v in
-                resist(x.baseAddress!, v.baseAddress!, time, wind)
+                resist(x.baseAddress!, v.baseAddress!, time, wind, forces)
+                if let forces {
+                    for i in 0..<topology.rest.count where topology.weight[i] > 0 { v[i] += forces(x[i]).push * time }
+                }
             } }
             if settings.fabric.selfCollision, topology.triangles.count > 1 {
                 if pairTime < time * 0.999 {
@@ -144,13 +151,15 @@ struct ClothBody: Sendable {
     }
 
     /// Air pushes on each triangle along its normal and drags a little along it.
-    private func resist(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>, _ time: Double, _ wind: SIMD3<Double>) {
+    private func resist(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>, _ time: Double, _ wind: SIMD3<Double>,
+                        _ forces: Forces?) {
         // A closed body has a front and a back that both catch the air.
         let strength = 1.2 * settings.fabric.airDrag * time / topology.density * (isSoft ? 0.5 : 1)
         guard strength > 0 else { return }
         for (t, tri) in topology.triangles.enumerated() {
             let i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
-            let air = wind - (v[i] + v[j] + v[k]) / 3
+            var air = wind - (v[i] + v[j] + v[k]) / 3
+            if let forces { air += forces((x[i] + x[j] + x[k]) / 3).air }
             let speed = simd_length(air)
             let cross = simd_cross(x[j] - x[i], x[k] - x[i]), size = simd_length(cross)
             guard speed > 1e-9, size > 1e-30 else { continue }

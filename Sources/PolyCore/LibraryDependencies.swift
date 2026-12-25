@@ -10,7 +10,7 @@ public extension DocumentSnapshot {
         try validateSculpts()
         try validateActions()
         try propertyAnimation?.validate(in:self)
-        do { try validatePhysics(); try validateMeshCaches(); try validateVolumes() } catch { throw LibraryError(error.localizedDescription) }
+        do { try validatePhysics(); try validateMeshCaches(); try validateVolumes(); try validateEffects() } catch { throw LibraryError(error.localizedDescription) }
         guard Set(objectOrder) == Set(objects.keys), objectOrder.count == objects.count,
               collections[rootCollectionID]?.parentID == nil, collections[rootCollectionID] != nil else {
             throw LibraryError("Incomplete library hierarchy or duplicate object order.")
@@ -64,8 +64,7 @@ public extension DocumentSnapshot {
                 current = node.parentID
             }
             for constraint in object.constraints {
-                let target = constraint.dependency
-                if let target, objects[target] == nil { throw LibraryError("Missing constraint target for \(object.name).") }
+                if constraint.dependencies.contains(where: { objects[$0] == nil }) { throw LibraryError("Missing constraint target for \(object.name).") }
             }
             do { try object.gameAsset?.validate(owner: id, in: self) } catch { throw LibraryError(error.localizedDescription) }
             do { try object.validateSurfaceWear(in: self) } catch { throw LibraryError(error.localizedDescription) }

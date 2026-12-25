@@ -10,6 +10,13 @@ final class StudioInterfaceTests: XCTestCase {
         return StudioGuide(now).steps.map(\.text)
     }
 
+    func testForcesAndBreakingPointsSayWhatToDo() {
+        XCTAssertEqual(guide { $0.subject = .force(turns: true) }.first, "Drag the arrows to move the force")
+        XCTAssertEqual(guide { $0.subject = .force(turns: true); $0.tool = "Rotate" }.first, "Drag the rings to aim the force")
+        XCTAssertEqual(guide { $0.subject = .force(turns: false); $0.tool = "Rotate" }.first, "Choose Move on the left to place the force")
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.breaking = "Vase" }, ["Click Vase where it should break the most", "Cancel"])
+    }
+
     func testEverySituationHasSomethingToDoNext() {
         for workspace in WorkspaceKind.allCases {
             for mode in InteractionMode.allCases {
@@ -28,6 +35,7 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.workspace = .animate; $0.subject = .mesh; $0.canAttach = true }.contains("Attach to Bone"))
         XCTAssertFalse(guide { $0.subject = .mesh }.contains("Attach to Bone"), "Without a character there is nothing to attach to.")
         XCTAssertEqual(guide { $0.subject = .mesh; $0.boneFor = "“Sword”" }, ["Click the bone that should hold “Sword”", "Cancel"])
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.followerNames = "“Piston”" }, ["Click what “Piston” should follow", "Cancel"])
         XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = true; $0.frame = 24 }.last, "Let Go at Frame 24")
         XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = false; $0.frame = 6 }.last, "Pick Up at Frame 6")
     }
