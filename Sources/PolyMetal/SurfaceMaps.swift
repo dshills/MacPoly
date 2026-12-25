@@ -21,8 +21,10 @@ struct SurfaceMapUniforms: Sendable {
     var light = empty
     /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
-    /// x: where the corner colors start.
+    /// x: where the corner colors start. y: the bits of the tint depth of a clear material, or zero.
     var pointColor = empty
+
+    static func depth(_ material: MaterialResource) -> UInt32 { Float(max(material.tintDepth, 0)).bitPattern }
 
     /// The path tracer reads all images through one repeating sampler and follows these settings by itself.
     /// Two bits for each direction (0 repeats, 1 holds the edge, 2 mirrors), then one for sharp pixels.
@@ -159,6 +161,7 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.light = try map(.light)
             layout.light.y = Float(mat.bakedLight?.strength ?? 0).bitPattern
             layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), 0)
+            layout.pointColor.y = SurfaceMapUniforms.depth(mat)
             records[id] = layout
         }
 
@@ -302,7 +305,9 @@ final class SurfaceMaps: @unchecked Sendable {
     func surface(_ finish: MaterialResource, hash: String, cache: GPUResourceCache) -> SurfaceBinding {
         let key = SurfaceKey(hash: hash, material: finish.id)
         if let known = surfaces.withLock({ $0[key] }) { return known }
-        let made = SurfaceBinding(material: finish, layout: plainLayout(hash: hash), cache: cache)
+        var layout = plainLayout(hash: hash)
+        layout.pointColor.y = SurfaceMapUniforms.depth(finish)
+        let made = SurfaceBinding(material: finish, layout: layout, cache: cache)
         surfaces.withLock { $0[key] = made }
         return made
     }

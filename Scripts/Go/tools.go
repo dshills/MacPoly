@@ -609,6 +609,19 @@ func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, erro
 	return t.scene.Tool("material_real_size", settings)
 }
 
+// MaterialReliefTool holds the settings of Tools.MaterialRelief.
+type MaterialReliefTool struct {
+	// Leave out to check every material with bumps. Required with turn.
+	Materials []string `json:"materials,omitempty"`
+	// Turn the bumps of these materials around, whatever their pictures show.
+	Turn *bool `json:"turn,omitempty"`
+}
+
+// MaterialRelief: Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+func (t Tools) MaterialRelief(settings MaterialReliefTool) (*ToolReply, error) {
+	return t.scene.Tool("material_relief", settings)
+}
+
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.
 type MaterialNodesCatalogTool struct {
 	// Words that the node's name, purpose or group must contain.
@@ -1056,6 +1069,7 @@ type ObjectsEditMaterialSettings struct {
 	SubsurfaceColor        []float64 `json:"subsurfaceColor,omitempty"`
 	// One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield, patinaCopper, japaneseSeigaiha, sandstoneCarving, crystalWaterCaustics, neonRainStreaks, brushedTitaniumHex, muranoSwirlGlass, renaissanceFresco, gildedArtNouveau, auroraPlasmaCore, incaPolygonalStone, wovenAndeanTextile, egyptianHieroglyphs, desertSandRipples, cherryBlossomPetals, shojiPaperLattice, frostedSnowSparkle, stainedTudorTimber, damaskRoyalSilk, galaxyNebulaCrystal, basaltHexColumns, solarGoldLeaf, bioluminescentMycelium, persianCarpetWeave, glacierBlueIce, tibetanMandalaGold, bioluminescentJellyfish, wroughtIronScrollwork.
 	SurfacePattern *string  `json:"surfacePattern,omitempty"`
+	TintDepth      *float64 `json:"tintDepth,omitempty"`
 	Transmission   *float64 `json:"transmission,omitempty"`
 }
 
@@ -1247,7 +1261,7 @@ type TextureSetTool struct {
 	Trim *bool `json:"trim,omitempty"`
 }
 
-// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
+// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step.
 func (t Tools) TextureSet(settings TextureSetTool) (*ToolReply, error) {
 	return t.scene.Tool("texture_set", settings)
 }
@@ -1262,6 +1276,8 @@ type DetailBakePairs struct {
 
 // DetailBakeTool holds the settings of Tools.DetailBake.
 type DetailBakeTool struct {
+	// Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.
+	Again *string `json:"again,omitempty"`
 	// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
 	Cut *bool `json:"cut,omitempty"`
 	// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
@@ -1274,7 +1290,7 @@ type DetailBakeTool struct {
 	Name *string `json:"name,omitempty"`
 	// Rays for each occlusion pixel, 4 to 256 (default 32).
 	OcclusionSamples *int `json:"occlusionSamples,omitempty"`
-	// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+	// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names.
 	Pack *bool `json:"pack,omitempty"`
 	// Pixels kept free around each piece, 1 to 64 (default 8).
 	Padding *int `json:"padding,omitempty"`
@@ -1286,7 +1302,7 @@ type DetailBakeTool struct {
 	Trim *bool `json:"trim,omitempty"`
 }
 
-// DetailBake: Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+// DetailBake: Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.
 func (t Tools) DetailBake(settings DetailBakeTool) (*ToolReply, error) {
 	return t.scene.Tool("detail_bake", settings)
 }
@@ -1295,6 +1311,8 @@ func (t Tools) DetailBake(settings DetailBakeTool) (*ToolReply, error) {
 type LightBakeTool struct {
 	// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
 	Objects []string `json:"objects"`
+	// Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).
+	Again *bool `json:"again,omitempty"`
 	// How often light passes on from surface to surface, 0 to 16 (default 3).
 	Bounces *int `json:"bounces,omitempty"`
 	// Name of the image and the UV map (default Light).
@@ -2431,6 +2449,125 @@ func (t Tools) ObjectShatter(settings ObjectShatterTool) (*ToolReply, error) {
 	return t.scene.Tool("object_shatter", settings)
 }
 
+// LightEditTool holds the settings of Tools.LightEdit.
+type LightEditTool struct {
+	// set changes the light. inspect only reports it. One of: set, inspect.
+	Action string `json:"action"`
+	// Light name or UUID.
+	Light string `json:"light"`
+	// Whether objects block this light.
+	CastsShadows *bool `json:"castsShadows,omitempty"`
+	// Linear RGB color. The temperature multiplies it.
+	Color *Vector `json:"color,omitempty"`
+	// The light falls on everything but these. An empty list means everything.
+	ExceptObjects []string `json:"exceptObjects,omitempty"`
+	// Stops, -20 to 20. Each step up doubles the light.
+	Exposure *float64 `json:"exposure,omitempty"`
+	// Name shared by lights that are mixed together after rendering. null leaves the group. Null clears it.
+	Group any `json:"group,omitempty"`
+	// Height of an area light in meters.
+	Height *float64 `json:"height,omitempty"`
+	// Half angle in degrees where a spot light starts to fade.
+	InnerCone *float64 `json:"innerCone,omitempty"`
+	// Strength before exposure. 0 or more.
+	Intensity *float64 `json:"intensity,omitempty"`
+	// The light falls on these objects only. An empty list means none.
+	OnlyObjects []string `json:"onlyObjects,omitempty"`
+	// Half angle in degrees where a spot light ends, up to 90.
+	OuterCone *float64 `json:"outerCone,omitempty"`
+	// Outline of an area light. One of: rectangle, ellipse.
+	Outline *string `json:"outline,omitempty"`
+	// Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+	PicturePath *string `json:"picturePath,omitempty"`
+	// How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. Null clears it.
+	Profile any `json:"profile,omitempty"`
+	// Path to an .ies file from a lamp maker, instead of profile.
+	ProfilePath *string `json:"profilePath,omitempty"`
+	// Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+	Size *float64 `json:"size,omitempty"`
+	// Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+	SunAngle *float64 `json:"sunAngle,omitempty"`
+	// Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. Null clears it.
+	Temperature any `json:"temperature,omitempty"`
+	// Width of an area light in meters.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// LightEdit: Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+func (t Tools) LightEdit(settings LightEditTool) (*ToolReply, error) {
+	return t.scene.Tool("light_edit", settings)
+}
+
+// SkyEditTool holds the settings of Tools.SkyEdit.
+type SkyEditTool struct {
+	// set uses this sky. remove goes back to the preset sky. inspect only reports it. One of: set, remove, inspect.
+	Action string `json:"action"`
+	// Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+	Azimuth *float64 `json:"azimuth,omitempty"`
+	// Date there, as YYYY-MM-DD.
+	Date *string `json:"date,omitempty"`
+	// Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+	Elevation *float64 `json:"elevation,omitempty"`
+	// 0 is mountain air, 1 a milky summer day. The default is 0.25.
+	Haze *float64 `json:"haze,omitempty"`
+	// Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+	Latitude *float64 `json:"latitude,omitempty"`
+	// Place in degrees, positive to the east.
+	Longitude *float64 `json:"longitude,omitempty"`
+	// Turns north clockwise from -Z, in degrees. East is +X at 0.
+	North *float64 `json:"north,omitempty"`
+	// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. Null clears it.
+	SunLight any `json:"sunLight,omitempty"`
+	// Time on clocks there, as HH:MM from 00:00 to 23:59.
+	Time *string `json:"time,omitempty"`
+	// Hours that clocks there are ahead of UTC, with daylight saving time.
+	UtcOffset *float64 `json:"utcOffset,omitempty"`
+}
+
+// SkyEdit: Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+func (t Tools) SkyEdit(settings SkyEditTool) (*ToolReply, error) {
+	return t.scene.Tool("sky_edit", settings)
+}
+
+// LightMixMixes is one part of LightMixMixes.
+type LightMixMixes struct {
+	// Group name. 'Other Light' is the sky, glowing surfaces and lights without a group.
+	Group string `json:"group"`
+	// false turns the group off.
+	On *bool `json:"on,omitempty"`
+	// Change in stops, -8 to 8. Each step up doubles the light.
+	Stops *float64 `json:"stops,omitempty"`
+	// Linear RGB that multiplies the color of the light.
+	Tint *Vector `json:"tint,omitempty"`
+}
+
+// LightMixTool holds the settings of Tools.LightMix.
+type LightMixTool struct {
+	// inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply.
+	Action string `json:"action"`
+	// Camera name or UUID. The shot camera by default.
+	Camera *string `json:"camera,omitempty"`
+	// Frame. The first by default.
+	Frame *int `json:"frame,omitempty"`
+	// Height in pixels.
+	Height *int `json:"height,omitempty"`
+	// Return the picture in the reply too.
+	IncludeImage *bool `json:"includeImage,omitempty"`
+	// Changes, one for each group. Groups that are left out stay as they are.
+	Mixes []LightMixMixes `json:"mixes,omitempty"`
+	// Path of a .png or .exr file for the picture. An .exr also holds each light group.
+	OutputPath *string `json:"outputPath,omitempty"`
+	// Samples for each pixel, 1 to 4096. More gives less grain.
+	Samples *int `json:"samples,omitempty"`
+	// Width in pixels.
+	Width *int `json:"width,omitempty"`
+}
+
+// LightMix: Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+func (t Tools) LightMix(settings LightMixTool) (*ToolReply, error) {
+	return t.scene.Tool("light_mix", settings)
+}
+
 // SceneVolumeTool holds the settings of Tools.SceneVolume.
 type SceneVolumeTool struct {
 	// Operation One of: add, update, remove, inspect.
@@ -2856,17 +2993,30 @@ type GameAssetSetLevels struct {
 type GameAssetSetTool struct {
 	// Mesh objects to set up alike.
 	Objects []string `json:"objects"`
-	// Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
+	// Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
 	Collision []GameAssetSetCollision `json:"collision,omitempty"`
 	// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
 	HideBelow *float64 `json:"hideBelow,omitempty"`
 	// LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
 	Levels []GameAssetSetLevels `json:"levels,omitempty"`
+	// How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.
+	ScreenPixels *int `json:"screenPixels,omitempty"`
 }
 
 // GameAssetSet: Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
 func (t Tools) GameAssetSet(settings GameAssetSetTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_set", settings)
+}
+
+// GameAssetTexturesTool holds the settings of Tools.GameAssetTextures.
+type GameAssetTexturesTool struct {
+	// Mesh objects whose images to bring down, each with everything below it.
+	Objects []string `json:"objects"`
+}
+
+// GameAssetTextures: Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.
+func (t Tools) GameAssetTextures(settings GameAssetTexturesTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_textures", settings)
 }
 
 // GameAssetCheckTool holds the settings of Tools.GameAssetCheck.
@@ -2877,11 +3027,11 @@ type GameAssetCheckTool struct {
 	Engine *string `json:"engine,omitempty"`
 	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
 	Format *string `json:"format,omitempty"`
-	// Objects to check, each with everything below it. By default all objects with detail levels or collision.
+	// Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.
 	Objects []string `json:"objects,omitempty"`
 }
 
-// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 func (t Tools) GameAssetCheck(settings GameAssetCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_check", settings)
 }
@@ -2931,7 +3081,7 @@ type GameAssetHollowTool struct {
 	Limit *int `json:"limit,omitempty"`
 }
 
-// GameAssetHollow: Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+// GameAssetHollow: Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
 func (t Tools) GameAssetHollow(settings GameAssetHollowTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_hollow", settings)
 }
@@ -3648,7 +3798,7 @@ func (t Tools) ObjectTransform(settings ObjectTransformTool) (*ToolReply, error)
 type ObjectDuplicateTool struct {
 	// Object name or UUID to duplicate.
 	Object string `json:"object"`
-	// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+	// More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
 	Alongside []string `json:"alongside,omitempty"`
 	// Share base mesh data with source object (default false).
 	Linked *bool `json:"linked,omitempty"`
@@ -3658,7 +3808,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+// ObjectDuplicate: Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }
@@ -4060,7 +4210,7 @@ func (t Tools) UVProject(settings UVProjectTool) (*ToolReply, error) {
 type UVUnwrapAndPackTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Automatically mark UV seams if none exist (default true).
+	// Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap.
 	AutoMarkSeams *bool `json:"autoMarkSeams,omitempty"`
 	// Island gutter padding in pixels (default 4).
 	PaddingPixels *int `json:"paddingPixels,omitempty"`
@@ -4068,7 +4218,7 @@ type UVUnwrapAndPackTool struct {
 	TextureSize *int `json:"textureSize,omitempty"`
 }
 
-// UVUnwrapAndPack: Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+// UVUnwrapAndPack: Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.
 func (t Tools) UVUnwrapAndPack(settings UVUnwrapAndPackTool) (*ToolReply, error) {
 	return t.scene.Tool("uv_unwrap_and_pack", settings)
 }
@@ -4109,6 +4259,8 @@ type MaterialCreateTool struct {
 	SubsurfaceColor *Vector `json:"subsurfaceColor,omitempty"`
 	// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
 	SurfacePattern *string `json:"surfacePattern,omitempty"`
+	// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+	TintDepth *float64 `json:"tintDepth,omitempty"`
 	// Light through glass, 0 to 1.
 	Transmission *float64 `json:"transmission,omitempty"`
 }
@@ -5494,7 +5646,7 @@ type UVSmartUnwrapTool struct {
 	TextureSize *int `json:"textureSize,omitempty"`
 }
 
-// UVSmartUnwrap: One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+// UVSmartUnwrap: One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.
 func (t Tools) UVSmartUnwrap(settings UVSmartUnwrapTool) (*ToolReply, error) {
 	return t.scene.Tool("uv_smart_unwrap", settings)
 }

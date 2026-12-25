@@ -86,6 +86,7 @@ enum AutomationTextures {
         outcome.output = ["materialID": result.materialID.uuidString, "images": result.images.mapValues(\.uuidString), "notes": result.notes,
                           "sets": result.sets.map { ["materialID": $0.materialID.uuidString, "name": $0.name, "images": $0.images.mapValues(\.uuidString),
                                                      "ids": $0.objectIDs.map(\.uuidString), "width": $0.width, "height": $0.height] as [String: Any] }]
+        if !result.overlapping.isEmpty { outcome.output["overlapping"] = result.overlapping.map(\.uuidString) }
         return outcome
     }
 }

@@ -71,7 +71,7 @@ public enum ExchangeRegistry {
 
     static func authoringResources(_ snapshot: DocumentSnapshot, carriesGameAssets: Bool = false) -> [String] {
         var extras = [String]()
-        if !carriesGameAssets, snapshot.objects.values.contains(where: { $0.gameAsset != nil }) {
+        if !carriesGameAssets, snapshot.objects.values.contains(where: { $0.gameAsset?.hasParts == true }) {
             extras.append("Detail levels and collision shapes")
         }
         // The formats for games carry it.

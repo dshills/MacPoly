@@ -1,0 +1,103 @@
+import PolyCore
+@testable import PolyStorage
+import XCTest
+
+/// Light, sky, haze and look of a project come back as they were saved.
+final class EnvironmentStorageTests: XCTestCase {
+    private func write(_ scene: DocumentSnapshot) throws -> (manifest: PackageManifest, scene: DocumentSnapshot, json: String) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+        let json = try String(contentsOf: url.appendingPathComponent("scene.json"), encoding: .utf8)
+        return (manifest, try PackageReader().read(at: url).snapshot, json)
+    }
+
+    private let mist = AtmosphereSettings(fogDensity: 0.07, fogColor: SIMD3(0.9, 0.4, 0.2), fogHeightFalloff: 0.6,
+                                          fogBaseHeight: -1.5, fogStartDistance: 3, fogMaxOpacity: 0.5)
+
+    func testHazeIsThereAfterReopening() throws {
+        for haze in [mist, .goldenMist, .blueHourHaze, .alpineFog] {
+            var scene = DocumentSnapshot.makeDefault()
+            scene.environment.atmosphere = haze
+            let (manifest, reopened, _) = try write(scene)
+            XCTAssertEqual(reopened.environment.atmosphere, haze)
+            XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
+            XCTAssertFalse(reopened.isReadOnly)
+            XCTAssertTrue(manifest.requiredFeatures.contains("haze.v1"))
+            XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        }
+    }
+
+    /// Haze turned down to nothing keeps its color for later. It is not seen, so earlier versions may still open the project.
+    func testHazeThatIsTurnedOffKeepsItsSettings() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.atmosphere = mist
+        scene.environment.atmosphere.fogDensity = 0
+        let (manifest, reopened, _) = try write(scene)
+        XCTAssertEqual(reopened.environment.atmosphere, scene.environment.atmosphere)
+        XCTAssertFalse(manifest.requiredFeatures.contains("haze.v1"))
+    }
+
+    func testProjectsWithoutHazeAreWrittenAsBefore() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let (manifest, reopened, json) = try write(scene)
+        XCTAssertFalse(json.contains("atmosphere"))
+        XCTAssertFalse(manifest.requiredFeatures.contains("haze.v1"))
+        XCTAssertEqual(reopened.environment, scene.environment)
+    }
+
+    /// A writer checks its copy by this hash, so haze that gets lost must show in it.
+    func testHazeIsPartOfTheHash() {
+        let clear = DocumentSnapshot.makeDefault()
+        var hazy = clear
+        hazy.environment.atmosphere = mist
+        XCTAssertNotEqual(clear.semanticHash(), hazy.semanticHash())
+    }
+
+    func testDamagedHazeIsRefused() throws {
+        for damage in [["fogDensity": CanonicalJSONValue.string("thick")], ["fogDensity": .double(-1)], ["fogMaxOpacity": .double(2)], ["fogColor": .array([.double(1)])]] {
+            var haze = try XCTUnwrap(PackageCodec.encodeHaze(mist).objectValue)
+            haze.merge(damage) { $1 }
+            XCTAssertThrowsError(try PackageCodec.decodeHaze(.object(haze), member: "scene.json"))
+        }
+        XCTAssertEqual(try PackageCodec.decodeHaze(PackageCodec.encodeHaze(mist), member: "scene.json"), mist)
+    }
+
+    /// Every setting is changed by itself. A new one fails here until it is listed, and then until it is stored.
+    func testEverySettingOfTheEnvironmentIsStored() throws {
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
+        let sky = ImageResource(name: "Sky", format: .png, width: 1, height: 1, encodedBytes: png)
+        let environment: [String: (inout EnvironmentSettings) -> Void] = [
+            "preset": { $0.preset = .daylight }, "backgroundColor": { $0.backgroundColor = SIMD3(0.3, 0.2, 0.1) },
+            "exposureStops": { $0.exposureStops = 1.5 }, "ambientIntensity": { $0.ambientIntensity = 0.8 },
+            "studioPreviewOverride": { $0.studioPreviewOverride = true }, "hdriImageID": { $0.hdriImageID = sky.id },
+            "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
+            "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
+            "atmosphere": { $0.atmosphere = .alpineFog }
+        ]
+        let look: [String: (inout EnvironmentSettings) -> Void] = [
+            "ssaoEnabled": { $0.postProcess.ssaoEnabled = true }, "ssaoIntensity": { $0.postProcess.ssaoIntensity = 1.2 },
+            "ssaoRadius": { $0.postProcess.ssaoRadius = 1.1 }, "bloomEnabled": { $0.postProcess.bloomEnabled = true },
+            "bloomThreshold": { $0.postProcess.bloomThreshold = 2 }, "bloomIntensity": { $0.postProcess.bloomIntensity = 0.9 },
+            "fxaaEnabled": { $0.postProcess.fxaaEnabled = true }, "vignetteIntensity": { $0.postProcess.vignetteIntensity = 0.3 },
+            "toneMapper": { $0.postProcess.toneMapper = ToneMapperMode.allCases.first { $0 != .aces }! },
+            "anamorphicGlare": { $0.postProcess.anamorphicGlare = 0.4 }, "chromaticAberration": { $0.postProcess.chromaticAberration = 0.2 },
+            "colorLook": { $0.postProcess.colorLook = .goldenHour }, "filmGrain": { $0.postProcess.filmGrain = 0.25 }
+        ]
+        let haze: [String: (inout EnvironmentSettings) -> Void] = [
+            "fogDensity": { $0.atmosphere.fogDensity = 0.2 }, "fogColor": { $0.atmosphere.fogColor = SIMD3(1, 0, 0.5) },
+            "fogHeightFalloff": { $0.atmosphere.fogHeightFalloff = 1 }, "fogBaseHeight": { $0.atmosphere.fogBaseHeight = -4 },
+            "fogStartDistance": { $0.atmosphere.fogStartDistance = 7 }, "fogMaxOpacity": { $0.atmosphere.fogMaxOpacity = 0.3 }
+        ]
+        for (value, changes) in [(EnvironmentSettings() as Any, environment), (PostProcessSettings(), look), (AtmosphereSettings(), haze)] {
+            XCTAssertEqual(Set(Mirror(reflecting: value).children.compactMap(\.label)), Set(changes.keys))
+            for (name, change) in changes.sorted(by: { $0.key < $1.key }) {
+                var scene = DocumentSnapshot.makeDefault()
+                scene.images[sky.id] = sky
+                change(&scene.environment)
+                XCTAssertNotEqual(scene.environment, DocumentSnapshot.makeDefault().environment, name)
+                XCTAssertEqual(try write(scene).scene.environment, scene.environment, "\(name) is lost on saving")
+            }
+        }
+    }
+}

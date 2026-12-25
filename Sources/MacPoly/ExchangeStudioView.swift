@@ -63,7 +63,7 @@ struct ExchangeStudioView: View {
     }
     private var showsEngine: Bool {
         direction == .write && !GameAssetConvention.supported(by: format).isEmpty
-            && (snapshot.objects.values.contains { $0.gameAsset != nil } || format == .fbx && hasSurfacePictures)
+            && (snapshot.objects.values.contains { $0.gameAsset?.hasParts == true } || format == .fbx && hasSurfacePictures)
     }
     /// FBX puts these beside the file, in another order for each engine.
     private var hasSurfacePictures: Bool {

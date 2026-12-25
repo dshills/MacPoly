@@ -101,6 +101,8 @@ struct FBXScene {
         var metallic: Double
         var roughness: Double
         var textures: [Texture] = []
+        /// Green in the relief picture points up. Only our own import reads the note.
+        var reliefPointsUp = false
     }
 
     enum Channel { case translation, rotation, scale }
@@ -438,6 +440,8 @@ struct FBXScene {
         return result
     }
 
+    static let reliefNote = "MacPolyReliefGreen"
+
     private func record(_ material: Material, id: Int64) -> FBXNode {
         typealias P = Self
         func color(_ name: String, _ v: SIMD3<Double>) -> FBXNode { P.property(name, "Color", "", "A", P.vector(v)) }
@@ -445,6 +449,7 @@ struct FBXScene {
         // Slots that Phong does not have are declared the way 3ds Max declares its own.
         let extra = material.textures.map(\.property).filter { $0.contains("|") }
         let own = extra.isEmpty ? [] : [P.property("MacPoly", "Compound", "", "", [])] + extra.map { P.property($0, "Reference", "", "A+U", []) }
+        let relief = material.reliefPointsUp ? [P.property(Self.reliefNote, "KString", "", "U", [.text("up")])] : []
         return .init("Material", [.id(id), P.title(material.name, "Material"), .text("")], [
             .init("Version", [.int(102)]), .init("ShadingModel", [.text("Phong")]), .init("MultiLayer", [.int(0)]),
             .init("Properties70", [], [
@@ -454,7 +459,7 @@ struct FBXScene {
                 number("Opacity", material.opacity),
                 // Blender's convention for the two values Phong has no name for.
                 number("Shininess", pow((1 - material.roughness) * 10, 2)), number("ShininessExponent", pow((1 - material.roughness) * 10, 2)),
-                number("ReflectionFactor", material.metallic)] + own)])
+                number("ReflectionFactor", material.metallic)] + own + relief)])
     }
 
     private func world(_ index: Int) -> simd_double4x4 {

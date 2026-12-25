@@ -1,6 +1,12 @@
 # Real Materials
 
-MacPoly comes with 99 materials: woods, stones, bricks, walls, metals, fabrics, leather, ceramic, soil, bark, leaves, paint, plastic, glass, skin and water. They are in the [asset library](ASSET_LIBRARY.md). MacPoly draws every one of them itself, so there are no outside pictures or licenses to think about.
+MacPoly comes with 103 materials: woods, stones, bricks, walls, metals, fabrics, leather, ceramic, soil, bark, leaves, paint, plastic, glass, skin, water, honey, syrup and caramel. They are in the [asset library](ASSET_LIBRARY.md). MacPoly draws every one of them itself, so there are no outside pictures or licenses to think about.
+
+## Color that depends on depth
+
+Honey is almost clear in a thin thread and amber in a full jar. Any see-through material can do that. In **UV & Materials**, raise **Color depth**: it's the distance after which light has the material's color. Thin places are paler, and deep ones are darker. At 0 the surface is tinted once, however thick the object is.
+
+Scripts and agents set it as `tintDepth`.
 
 ## Real size
 

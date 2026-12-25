@@ -116,7 +116,9 @@ public struct PhysicsOutline: Sendable, Equatable {
         case .cylinder: return .init(segments: try cylinder(points(mesh).map { scale * $0 }), followsObjectScale: false)
         case .gameAsset:
             var all = [SIMD3<Double>]()
-            for shape in gameAsset {
+            let around = gameAsset.contains(where: \.followsMesh) ? points(mesh) : []
+            for stored in gameAsset {
+                let shape = stored.refitted(to: around)
                 switch shape.geometry {
                 case .convexHull(let id), .mesh(let id):
                     guard let solid = id.map(source) ?? mesh else { continue }
