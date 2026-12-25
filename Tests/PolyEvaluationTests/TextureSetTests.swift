@@ -517,6 +517,32 @@ final class TextureSetTests: XCTestCase {
         for id in ids { XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id), within: 0.05), 0.05) }
     }
 
+    /// A bake says when faces of one object share their place, and packing takes them apart.
+    func testABakeNamesFacesThatLieOnEachOther() throws {
+        let box = try cube(), quarter = try XCTUnwrap(box.uvCoordinates(layerID: box.renderUVLayerID))
+        // Every side of the box shows the whole square, as a crate with one repeated plank picture does.
+        var stacked = quarter
+        for face in box.faces {
+            for (i, c) in (Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)).enumerated() {
+                stacked[c] = [SIMD2(0.1, 0.1), SIMD2(0.9, 0.1), SIMD2(0.9, 0.9), SIMD2(0.1, 0.9)][i % 4]
+            }
+        }
+        var scene = Scene()
+        let red = MaterialResource(name: "Red", baseColorFactor: [0.8, 0.1, 0.1, 1])
+        let high = scene.add("Box_high", try fresh(cube()), [red]), low = scene.add("Box_low", try fresh(box).replacingActiveUVs(stacked), [nil])
+        var bake = DetailBakeSettings()
+        bake.size = 256
+        bake.maps = [.color]
+        bake.packs = false
+        let folded = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc)
+        XCTAssertEqual(folded.overlapping, [low])
+        XCTAssertTrue(folded.notes.contains { $0.contains("6 of 6 faces of ‘Box_low’") }, "\(folded.notes)")
+        bake.packs = true
+        let apart = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc)
+        XCTAssertEqual(apart.overlapping, [])
+        XCTAssertFalse(apart.notes.contains { $0.contains("lie on each other") }, "\(apart.notes)")
+    }
+
     func testPatternsAreBakedFromDetail() throws {
         var scene = Scene()
         let place = Transform(scale: [1.5, 0.8, 1])

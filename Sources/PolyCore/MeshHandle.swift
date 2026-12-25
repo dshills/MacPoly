@@ -2513,54 +2513,17 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
                 seamEdgeIDs.append(eid)
             }
         }
-        // Smooth organic mesh fallback: cut a clean back-meridian seam along -Z
-        if seamEdgeIDs.isEmpty {
-            let b = working.bounds
-            let center = (b.min + b.max) * 0.5
-            let band = max(0.05, (b.max.x - b.min.x) * 0.14)
-            for e in working.edges {
-                guard let i0 = vIdxByID[e.v0], let i1 = vIdxByID[e.v1] else { continue }
-                let midX = (verts[i0].position.x + verts[i1].position.x) * 0.5 - center.x
-                let midZ = (verts[i0].position.z + verts[i1].position.z) * 0.5 - center.z
-                if midZ <= 0.0 && abs(midX) <= band {
-                    seamEdgeIDs.append(e.id)
-                }
-            }
-        }
-        seamEdgeIDs.sort()
-
-        if !seamEdgeIDs.isEmpty {
-            switch working.setEdgeFlags(edgeIDs: seamEdgeIDs, setFlags: seamFlag, clearFlags: 0) {
-            case .success(let marked): working = marked.mesh
-            case .failure(let err): return .failure(err)
-            }
-        }
-
-        switch working.uvUnwrapLSCM(faceIDs: nil) {
-        case .success(let unwrapped): working = unwrapped.mesh
-        case .failure:
-            // Graceful box-projection fallback if LSCM cannot flatten a degenerate island
-            switch working.uvProjectBox(faceIDs: nil, scale: 1.0) {
-            case .success(let boxed): working = boxed.mesh
-            case .failure(let err): return .failure(err)
-            }
-        }
-
-        let safeTexels = max(16.0, min(8192.0, targetTexelsPerMeter))
-        if equalizeTexelDensity {
-            if case .success(let eq) = working.uvEqualizeTexelDensity(targetTexelsPerMeter: safeTexels, textureSize: textureSize) {
-                working = eq.mesh
-            }
-        }
-
-        if case .success(let packed) = working.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels) {
-            working = packed.mesh
-        }
+        // A smooth shape has none of these. It is cut where it would fold.
+        let safeTexels = max(16.0, min(8192.0, targetTexelsPerMeter)), added: Set<UInt64>
+        do {
+            (working, added) = try working.uvUnfolded(cutting: seamEdgeIDs, textureSize: textureSize, paddingPixels: paddingPixels,
+                                                      texelsPerMeter: equalizeTexelDensity ? safeTexels : nil)
+        } catch let error as PolyCoreError { return .failure(error) } catch { return .failure(.invalidOperation("The unwrap was cancelled.")) }
 
         let islands = (try? working.uvGetIslands().get()) ?? []
         let analysis = try? working.uvAnalyze().get()
         let report = SmartUVUnwrapReport(
-            autoSeamEdgeCount: seamEdgeIDs.count,
+            autoSeamEdgeCount: added.count,
             islandCount: max(1, analysis?.islandCount ?? islands.count),
             uvCoverageFraction: analysis?.coverage ?? 0.0,
             overlappingFaceCount: analysis?.overlappingFaces.count ?? 0,
@@ -2568,6 +2531,27 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
             targetTexelsPerMeter: safeTexels
         )
         return .success((working, report))
+    }
+
+    /// Flattens the whole mesh so that no face lies on another, scales the pieces and packs them.
+    /// Pieces that would fold get more cuts, all others keep the ones they have.
+    /// - Parameters:
+    ///   - edges: Cuts to start with, besides those the mesh has.
+    ///   - texelsPerMeter: The same detail for every piece, or nil to leave their sizes to the unwrap.
+    /// - Returns: The mesh, and the edges that were cut.
+    public func uvUnfolded(cutting edges: [UInt64] = [], textureSize: UInt32 = 2048, paddingPixels: UInt32 = 4,
+                           texelsPerMeter: Double? = 512) throws -> (mesh: MeshHandle, cuts: Set<UInt64>) {
+        func lay(_ flat: MeshHandle) -> MeshHandle {
+            var flat = flat
+            if let texelsPerMeter, case .success(let even) = flat.uvEqualizeTexelDensity(targetTexelsPerMeter: texelsPerMeter, textureSize: textureSize) { flat = even.mesh }
+            if case .success(let packed) = flat.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels) { flat = packed.mesh }
+            return flat
+        }
+        let seam = UInt32(PG_EDGE_SEAM.rawValue)
+        let cut = edges.isEmpty ? self : try setEdgeFlags(edgeIDs: edges.sorted(), setFlags: seam, clearFlags: 0).get().mesh
+        var unfolding = UVUnfolding(cut, lay: lay)
+        try unfolding.run()
+        return (unfolding.mesh, unfolding.cuts.union(edges))
     }
 
     // MARK: - V9.1 Blender Parity Edit-Mode Modeling Operations

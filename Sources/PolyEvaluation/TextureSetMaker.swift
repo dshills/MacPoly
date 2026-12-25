@@ -121,7 +121,7 @@ public enum TextureSetMaker {
         if own { try check(parts, moves: settings.packs, splits: false, in: snapshot) }
         var working = snapshot, layout = TextureSetLayout.Arranged(parts: parts, height: 1, cuts: 0, density: 0, size: settings.size)
         if settings.packs {
-            let pieces = try TextureSetLayout.pieces(parts, settings: set, in: snapshot, notes: &notes)
+            let pieces = try TextureSetLayout.pieces(parts, settings: set, strict: true, in: snapshot, notes: &notes)
             layout = try TextureSetLayout.arrange(parts, pieces, settings: set, shares: false)
             parts = layout.parts
             if layout.cuts > 0 { notes.append(seams(layout.cuts)) }
@@ -177,7 +177,17 @@ public enum TextureSetMaker {
             notes.append("\(Int((missed * 100).rounded(.up)))% of the surface had no detailed model near it and was filled in from its surroundings. Check the pairs, or raise the distance.")
         }
         let drawn = try finish(&canvas, layout: layout, targets: targets, settings: set, maps: settings.maps, moves: settings.packs, label: "Bake Detail", in: snapshot)
-        let result = try put([drawn], keepsMaps: set.keepsMaps, label: "Bake Detail", notes: notes, in: snapshot)
+        var overlapping = [ObjectID]()
+        for part in parts {
+            try Task.checkCancellation()
+            // Mirrored halves share their place on purpose, so this is a note and not a refusal.
+            guard let count = try? part.drawn.activatingUVLayer(part.newLayer).uvAnalyze().get().overlappingFaces.count, count > 0 else { continue }
+            overlapping += part.ids
+            notes.append("\(count) of \(part.drawn.faceCount) faces of ‘\(part.name)’ lie on each other in its UV map, so they show the same part of the images. "
+                + (settings.packs ? "Mark cuts and unfold it if that is not wanted." : "If that is not wanted, bake again with a new shared UV map (pack)."))
+        }
+        var result = try put([drawn], keepsMaps: set.keepsMaps, label: "Bake Detail", notes: notes, in: snapshot)
+        result.overlapping = overlapping
         progress(1)
         return result
     }

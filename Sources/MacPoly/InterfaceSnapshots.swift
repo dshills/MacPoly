@@ -699,6 +699,21 @@ struct InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = Array($0.selectedObjectIDs.prefix(2)); $0.activeObjectID = $0.selectedObjectIDs.last }
     }
 
+    /// A light model whose front and back share one place in the UV map, right after a bake.
+    private static func bakeFolded(_ state: DocumentEditorState) async throws {
+        try await moveDetailAside(state)
+        let ids = state.selection.selectedObjectIDs
+        guard ids.count == 2, let data = state.snapshot.objects[ids[1]]?.kind.meshData, let mesh = state.snapshot.meshes[data.meshID] else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: try mesh.uvProjectPlanar(faceIDs: nil, axis: .z, scale: 0.4).get().mesh, label: "Set Up Picture"))
+        if let place = state.snapshot.objects[ids[0]]?.transform { _ = state.commit(.setTransform(objectID: ids[1], transform: place)) }
+        _ = state.commit(.renameObject(objectID: ids[1], newName: "Barrel_low"))
+        var settings = DetailBakeSettings()
+        settings.size = 256
+        state.textureSets.run(.bake([DetailPair(low: ids[1], high: [ids[0]])], settings), in: state)
+        while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        try expect(state.textureSets.result?.overlapping == [ids[1]], "The bake does not name the folded model.")
+    }
+
     /// A red cube that is not metal, baked onto a copy of itself. It has to look the same afterwards, though its Metal slider is at 100%.
     private static func redCube(_ state: DocumentEditorState, baked: Bool) async throws {
         var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
@@ -975,6 +990,7 @@ struct InterfacePicture {
         textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
         textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
         textureSet("sets", .combine) { try await mixCoats($0, combined: true) }, textureSet("sets-light", .combine, light: true) { try await mixCoats($0, combined: true) },
+        textureSet("folded", .detail, bakeFolded), textureSet("folded-light", .detail, light: true, bakeFolded),
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
         InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },

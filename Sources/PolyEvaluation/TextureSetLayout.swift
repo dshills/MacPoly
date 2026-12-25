@@ -91,11 +91,13 @@ enum TextureSetLayout {
     }
 
     /// The pieces of every part as they are now, or unwrapped when that is not usable.
-    static func pieces(_ parts: [TextureSetPart], settings: TextureSetSettings, in snapshot: DocumentSnapshot, notes: inout [String]) throws -> [[SIMD2<Float>]] {
+    /// - Parameter strict: Also unwraps again where a piece lies on itself only a little.
+    static func pieces(_ parts: [TextureSetPart], settings: TextureSetSettings, strict: Bool = false, in snapshot: DocumentSnapshot,
+                       notes: inout [String]) throws -> [[SIMD2<Float>]] {
         var coordinates = [[SIMD2<Float>]](), unwrapped = [String]()
         for part in parts {
             try Task.checkCancellation()
-            coordinates.append(try pieces(part, settings: settings, in: snapshot, unwrapped: &unwrapped))
+            coordinates.append(try pieces(part, settings: settings, in: snapshot, strict: strict, unwrapped: &unwrapped))
         }
         if let first = unwrapped.first {
             let names = unwrapped.prefix(3).map { "‘\($0)’" }.joined(separator: ", ") + (unwrapped.count > 3 ? " and \(unwrapped.count - 3) more" : "")
@@ -158,14 +160,16 @@ enum TextureSetLayout {
 
     /// The present map of a part when each of its pieces is usable, or a fresh one. Shaped like the images it reads.
     private static func pieces(_ part: TextureSetPart, settings: TextureSetSettings, in snapshot: DocumentSnapshot,
-                               unwrapped: inout [String]) throws -> [SIMD2<Float>] {
+                               strict: Bool, unwrapped: inout [String]) throws -> [SIMD2<Float>] {
         var uv = part.base.uvCoordinates(layerID: part.layer) ?? [], fresh = false
-        if try !usable(part.base, layer: part.layer, uv: uv) {
+        let isUsable = try usable(part.base, layer: part.layer, uv: uv)
+        if try !isUsable || (strict && folds(part.base, uv)) {
             guard let id = part.ids.first else { return uv }
             let command: DocumentCommand
             do { command = try SurfaceWearBaker.unwrap(id, in: snapshot, resolution: settings.size, purpose: "Set") } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                if isUsable { return uv }
                 throw PolyCoreError.invalidOperation("‘\(part.name)’ has no usable UV map and could not be unwrapped without overlaps. Mark cuts and unfold it first.")
             }
             guard case .replaceMesh(_, let mesh, _, _) = command else { return uv }
@@ -219,6 +223,19 @@ enum TextureSetLayout {
             overlapping += part.overlapping
         }
         return covered > 0 && Double(overlapping) <= Double(covered) * 0.02
+    }
+
+    /// Whether a piece lies on itself even a little, once all pieces have places of their own.
+    private static func folds(_ mesh: MeshHandle, _ uv: [SIMD2<Float>]) throws -> Bool {
+        var pack = UVPackSettings()
+        pack.textureSize = 2048
+        pack.paddingPixels = 1
+        pack.rotation = .none
+        guard let alone = try? Flat([(mesh, matrix_identity_double4x4, uv)]).mesh.packingUVs(pack, keepGoing: { !Task.isCancelled }) else {
+            try Task.checkCancellation()
+            return false
+        }
+        return try !alone.uvAnalyze().get().overlappingFaces.isEmpty
     }
 
     // MARK: - Packing

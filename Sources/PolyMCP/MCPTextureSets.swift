@@ -36,7 +36,7 @@ extension MCPToolRegistry {
                     "size": size, "padding": padding,
                     "distance": S.number("How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size."),
                     "occlusionSamples": S.integer("Rays for each occlusion pixel, \(DetailBakeSettings.sampleCounts.lowerBound) to \(DetailBakeSettings.sampleCounts.upperBound) (default 32)."),
-                    "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one."),
+                    "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names."),
                     "trim": trim, "cut": cut
                 ], required: [])),
             MCPToolSchema(name: "light_bake", description: "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.",
@@ -172,7 +172,10 @@ extension MCPToolRegistry {
                      "objects": .array(set.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }), "coverage": .double(set.coverage),
                      "width": .int(Int64(set.width)), "height": .int(Int64(set.height)), "pixelsPerMeter": .double(set.pointsPerMeter)])
         })
-        if baked { report["missedShare"] = .double(result.missed) }
+        if baked {
+            report["missedShare"] = .double(result.missed)
+            report["overlappingObjects"] = .array(result.overlapping.map { .string(output.objects[$0]?.name ?? $0.uuidString) })
+        }
         return .json(.object(report))
     }
 }

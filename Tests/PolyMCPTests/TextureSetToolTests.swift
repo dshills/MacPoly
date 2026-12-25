@@ -53,6 +53,37 @@ final class TextureSetToolTests: XCTestCase {
         }
     }
 
+    /// Both unwrap tools leave no face on another, a bake names an object whose faces do, and `pack` takes them apart.
+    func testBarrelsUnwrapWithoutOverlapsAndABakeNamesThem() async throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        for name in ["Barrel_low", "Barrel_high"] {
+            let mesh = MeshHandle.cylinder(radius: 0.3, height: 0.9, segments: 12)
+            let object = SceneObject(name: name, collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [nil])))
+            scene.meshes[mesh.meshID] = mesh
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        let registry = MCPToolRegistry(host: InMemoryMCPDocumentHost(initialSnapshot: scene), renderEngine: MCPRenderEngine())
+        func bake(pack: Bool) async -> [String: JSONValue]? {
+            report(await registry.callTool(name: "detail_bake", arguments: ["matchNames": names(["Barrel_low"]), "size": .int(256), "padding": .int(4), "maps": names(["color"]), "pack": .bool(pack)]))
+        }
+        for tool in ["uv_smart_unwrap", "uv_unwrap_and_pack"] {
+            let made = await registry.callTool(name: tool, arguments: ["object": .string("Barrel_low")])
+            XCTAssertEqual(report(made)?["overlappingFaceCount"]?.intValue, 0, "\(tool): \(made)")
+            XCTAssertEqual(report(made)?["islandCount"]?.intValue, 3, tool)
+        }
+        let clean = await bake(pack: false)
+        XCTAssertEqual(clean?["overlappingObjects"]?.arrayValue, [])
+        // Seen from the front, the back of the barrel lies behind the front.
+        _ = await registry.callTool(name: "uv_project", arguments: ["object": .string("Barrel_low"), "method": .string("planar"), "axis": .string("z"), "scale": .double(0.5)])
+        let folded = await bake(pack: false)
+        XCTAssertEqual(folded?["overlappingObjects"]?.arrayValue, [.string("Barrel_low")], "\(String(describing: folded))")
+        XCTAssertEqual(folded?["notes"]?.arrayValue?.contains { $0.stringValue?.contains("pack") == true }, true)
+        let apart = await bake(pack: true)
+        XCTAssertEqual(apart?["overlappingObjects"]?.arrayValue, [], "\(String(describing: apart))")
+    }
+
     func testLightBakeAndItsRemoval() async throws {
         let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
         let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())

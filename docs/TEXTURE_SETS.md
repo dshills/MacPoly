@@ -32,6 +32,8 @@ Choose what to take from the detailed models: color, roughness, metal, glow, nor
 
 **New shared UV map** gives every light model its own place. Turn it off when their maps already fit together. **Find distance by itself** looks for detail within a twentieth of each object's size, and up to twice that where nothing lies straight above the surface. Places without any detail nearby are filled in from their surroundings, and a message says how much of the surface that is.
 
+Faces that lie on each other in the UV map of a light model show the same part of the images. That is fine for mirrored halves that share a texture on purpose, and wrong for most other shapes, so a message counts such faces. **Separate and Draw Again** gives every face a place of its own in a new UV map and repeats the bake. Agents call `detail_bake` again with `pack` set to true. Its answer names the objects under `overlappingObjects`, and scripts find them under `overlapping`.
+
 ## What cannot be combined
 
 The panel lists every object that cannot join a set, with the reason, and **Leave Out** takes them out of the selection. Tools and scripts get the same list as an error before anything is drawn. These do not fit:

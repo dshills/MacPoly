@@ -16,6 +16,8 @@ final class TextureSetSession {
     private(set) var progress: Double?
     /// What the last run made, until the document changes its material.
     private(set) var result: TextureSetResult?
+    /// The bake behind `result`.
+    private(set) var baked: (pairs: [DetailPair], settings: DetailBakeSettings)?
     @ObservationIgnored private var job: Task<TextureSetResult, any Error>?
     @ObservationIgnored private var serial = 0
 
@@ -63,6 +65,7 @@ final class TextureSetSession {
                 let made = try outcome.get()
                 guard editor.commit(made.command) else { return }
                 self.result = made
+                self.baked = if case .bake(let pairs, let settings) = work { (pairs, settings) } else { nil }
                 if editor.shadingMode == .solid || editor.shadingMode == .wireframe {
                     editor.shadingMode = .materialPreview
                     editor.reevaluateScene()
@@ -409,6 +412,17 @@ struct TextureSetSection: View {
                 if let material = editor.snapshot.materials[set.materialID] { row(set, name: material.name) }
             }
             ForEach(result.notes, id: \.self) { StudioHint($0) }
+            if !result.overlapping.isEmpty, let baked = session.baked, !baked.settings.packs, !session.isRunning {
+                Button("Separate and Draw Again", systemImage: "square.on.square.dashed") {
+                    var settings = baked.settings
+                    settings.packs = true
+                    packs = true
+                    session.run(.bake(baked.pairs, settings), in: editor)
+                }
+                .controlSize(.small)
+                .help("Gives every face its own place in a new UV map, then draws the detail again. Leave it when mirrored halves share a texture on purpose.")
+                .accessibilityIdentifier("macpoly.materials.textureSet.separate")
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

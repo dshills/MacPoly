@@ -263,6 +263,8 @@ public struct TextureSetResult: Sendable {
     /// Share of the surface where no detailed model was found. Zero for a plain texture set.
     public let missed: Double
     public let notes: [String]
+    /// Objects with faces that lie on others in their UV map, and so show the same part of the images. Only a detail bake looks for them.
+    public var overlapping = [ObjectID]()
 
     public init(command: DocumentCommand, sets: [Made], materialsBefore: Int, missed: Double, notes: [String]) {
         precondition(!sets.isEmpty)
