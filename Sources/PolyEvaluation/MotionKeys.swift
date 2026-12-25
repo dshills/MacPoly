@@ -413,8 +413,8 @@ private struct MotionKeyMaker {
         if let frames = options.frames { notes.append("Outside frames \(frames.lowerBound) to \(frames.upperBound), only the objects' own keys play.") }
         for command in closing { try commit(command) }
         if !drivers.isEmpty {
-            notes.append(drivers.count == 1 ? "The driver was removed, because keys take its place. Undo brings it back."
-                                            : "\(drivers.count) drivers were removed, because keys take their place. Undo brings them back.")
+            notes.append(drivers.count == 1 ? "The driver goes, because keys take its place. Undo brings it back."
+                                            : "\(drivers.count) drivers go, because keys take their place. Undo brings them back.")
         }
         return .init(command: .batch(commands: commands, label: "Turn Motion into Keys"), clips: reports, driversRemoved: drivers.count, notes: notes)
     }

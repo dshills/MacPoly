@@ -68,6 +68,17 @@ final class MotionKeysModel {
     var result: MotionKeys.Result? { if case .ready(let result) = state { result } else { nil } }
     var hasDrivers: Bool { chosen.contains { if case .driver = $0 { true } else { false } } }
 
+    /// What becomes of the things that move the objects now, in the words of the choice.
+    var fate: String? {
+        guard !chosen.isEmpty else { return nil }
+        var parts = [String]()
+        if chosen.contains(where: { if case .driver = $0 { false } else { true } }) {
+            parts.append(afterwards == .switchOff ? "What moves the objects now is switched off and stays in the project." : "What moves the objects now is removed.")
+        }
+        if hasDrivers { parts.append(parts.isEmpty ? "Drivers are always removed." : "Drivers are always removed, whatever you choose.") }
+        return (parts + ["One Undo brings everything back."]).joined(separator: " ")
+    }
+
     /// Brings along what would otherwise change.
     func include(_ id: ObjectID) {
         guard !objects.contains(id) else { return }
@@ -173,12 +184,17 @@ struct MotionKeysSheet: View {
                         Text("Switch off").tag(MotionKeys.Afterwards.switchOff)
                         Text("Remove").tag(MotionKeys.Afterwards.remove)
                     }
-                    if model.hasDrivers { Text("Drivers are always removed. Undo brings them back.").foregroundStyle(.secondary) }
                 }
             }
             .formStyle(.grouped)
             .frame(height: 380)
             outcome.frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
+            // Beside the button and not in the form, where it could be scrolled out of sight.
+            if let fate = model.fate {
+                Label(fate, systemImage: model.hasDrivers || model.afterwards == .remove ? "exclamationmark.triangle" : "info.circle")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("macpoly.motionKeys.fate")
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
