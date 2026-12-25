@@ -27,9 +27,7 @@ struct AnimeLookSection: View {
             Toggle("Draw with clean tones and ink lines", isOn: Binding(get: { material.anime != nil }, set: { set($0 ? AnimeLook(.cloth) : nil) }))
                 .accessibilityIdentifier("macpoly.materials.anime")
             if let drawFigure {
-                Button("Draw Whole Character", systemImage: "figure.stand", action: drawFigure)
-                    .help("Gives skin, eyes, hair, clothes and gear of the chosen character the look that fits each of them. Your colors stay, and parts that are drawn already keep their settings.")
-                    .accessibilityIdentifier("macpoly.materials.anime.figure")
+                DrawFigureButton(action: drawFigure)
             }
             if let look = material.anime { controls(look) }
         }
@@ -140,12 +138,28 @@ private struct AnimeSettingRow: View {
     }
 }
 
+/// Draws a whole character as in a hand-drawn film.
+struct DrawFigureButton: View {
+    var identifier = "macpoly.materials.anime.figure"
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        Button(action: action) { Label("Draw Whole Character", systemImage: "paintbrush.pointed").frame(maxWidth: .infinity) }
+            .help("Gives skin, eyes, hair, clothes and gear of the chosen character the look that fits each of them. Your colors stay, and parts that are drawn already keep their settings.")
+            .accessibilityIdentifier(identifier)
+    }
+}
+
 extension DocumentEditorState {
+    /// Whether the active object is a character with bones.
+    var hasActiveFigure: Bool { activeObject?.kind.meshData?.skinBinding.map { snapshot.skeletons[$0.skeletonID] != nil } ?? false }
+
     /// Draws everything that belongs to the chosen objects.
     func drawChosenFigure() {
         do {
-            if let command = try snapshot.animeFigureCommand(AnimeFigure(of: selection.selectedObjectIDs, in: snapshot)) { _ = commit(command) }
-            else { statusBannerMessage = "Everything here is drawn already." }
+            let figure = AnimeFigure(of: selection.selectedObjectIDs, in: snapshot)
+            if let command = try snapshot.animeFigureCommand(figure), !commit(command) { return }
+            statusBannerMessage = figure.summary
         } catch { reportTransientError(error.localizedDescription) }
     }
 }

@@ -41,6 +41,8 @@ final class AnimeFigureTests: XCTestCase {
         XCTAssertNil(fits["Visor"], "Clear glass stays clear.")
         XCTAssertNil(fits["Wood"])
         XCTAssertEqual(figure.shared, [skin.id])
+        XCTAssertTrue(figure.summary.hasPrefix("Drew cloth, skin, "), figure.summary)
+        XCTAssertTrue(figure.summary.hasSuffix("metal, and painted details. Other objects that share a material with it changed too. Command-Z takes it back."), figure.summary)
 
         var tuned = AnimeLook(.hair)
         tuned.line = 3
@@ -52,6 +54,7 @@ final class AnimeFigureTests: XCTestCase {
         XCTAssertEqual(drawn.materials[skin.id]?.baseColorFactor, skin.baseColorFactor)
         XCTAssertNil(drawn.materials[wood.id]?.anime)
         XCTAssertNil(try drawn.animeFigureCommand(AnimeFigure(of: [mia], in: drawn)), "Nothing is left to change, so no undo step.")
+        XCTAssertEqual(AnimeFigure(of: [mia], in: drawn).summary, "Everything here is drawn already.")
         let again = try apply(XCTUnwrap(drawn.animeFigureCommand(AnimeFigure(of: [mia], in: drawn), again: true)), drawn)
         XCTAssertEqual(again.materials[hair]?.anime, AnimeLook(.hair))
         let back = try apply(XCTUnwrap(again.animeFigureCommand(AnimeFigure(of: [mia], in: again), remove: true)), again)
