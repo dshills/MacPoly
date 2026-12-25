@@ -21,12 +21,13 @@ extension MCPToolRegistry {
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
+                    "faceStyle": S.string("natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.", enumValues: FaceShape.Style.allCases.map(\.rawValue)),
                     "height": S.number("Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero."),
                     "head": S.number("Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build."),
                     "legs": S.number("Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build."),
                     "width": S.number("0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build."),
                     "colors": S.object(properties: Dictionary(uniqueKeysWithValues: colors)),
-                    "expressions": S.boolean("Gives the face shape keys with the names of ARKit: \(FaceExpression.allCases.map(\.rawValue).joined(separator: ", ")). Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true."),
+                    "expressions": S.boolean("Gives the face shape keys with the names of ARKit: \(FaceExpression.basic.map(\.rawValue).joined(separator: ", ")). Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true."),
                     "blinks": S.boolean("Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true."),
                     "translation": S.vec3("Where the soles stand, in meters. Default [0, 0, 0]."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
                     "moves": moves, "style": style, "speed": speed, "fps": fps
@@ -151,8 +152,9 @@ extension MCPToolRegistry {
             guard let part = CharacterBody.Part(rawValue: key) else { throw Self.refused("There is no color for '\(key)'. Use \(CharacterBody.Part.allCases.map(\.rawValue).joined(separator: ", ")).") }
             if let text = value.stringValue { colors[part] = try Self.color(text, key) }
         }
+        let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? .natural)
         let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
-                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? .lowPoly, colors: colors)
+                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (face.style == .anime ? .high : .lowPoly), face: face, colors: colors)
         let objectID = ObjectID()
         let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
                                                  expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,

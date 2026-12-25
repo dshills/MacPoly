@@ -247,6 +247,16 @@ public extension LightBaker {
             try tracer.light(on: points, samples: settings.samples, bounces: settings.bounces, progress: report)
         }
     }
+
+    /// The same light, kept in the points of the meshes.
+    static func bakePoints(_ ids: [ObjectID], settings: LightBakeSettings, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(),
+                           progress: @escaping (Double) -> Void = { _ in }) throws -> PointLightResult {
+        try settings.validate()
+        let tracer = try LightTracer(evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full))
+        return try bakePoints(ids, settings: settings, in: snapshot, evaluator: evaluator, progress: progress) { points, report in
+            try tracer.light(on: points, samples: settings.samples, bounces: settings.bounces, progress: report)
+        }
+    }
 }
 
 public extension AutomationServices {
@@ -254,6 +264,7 @@ public extension AutomationServices {
     static func traced(images: [ImageID: ImageResource] = [:]) -> Self {
         var services = evaluated(images: images)
         services.bakeLight = { ids, settings, scene in try LightBaker.bake(ids, settings: settings, in: scene) }
+        services.bakePointLight = { ids, settings, scene in try LightBaker.bakePoints(ids, settings: settings, in: scene) }
         return services
     }
 }

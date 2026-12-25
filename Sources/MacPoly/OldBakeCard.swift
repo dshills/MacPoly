@@ -25,7 +25,7 @@ struct OldBakeCard: View {
     /// Waits for a pause, because looking evaluates the models.
     private func look() async {
         let snapshot = editor.snapshot, light = light, ids = ids.isEmpty ? nil : ids
-        guard snapshot.materials.values.contains(where: { light ? $0.bakedLight?.record != nil : $0.detailBake != nil }) else { found = []; return }
+        guard snapshot.materials.values.contains(where: { light ? $0.bakedLight?.record != nil : $0.detailBake != nil }) || light && snapshot.hasPointLight else { found = []; return }
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
         let now = await Task.detached(priority: .utility) { OldBake.find(ids, light: light, in: snapshot) }.value
@@ -49,7 +49,7 @@ struct OldBakeCard: View {
                         .accessibilityIdentifier("macpoly.materials.\(light ? "lightBake" : "textureSet").update")
                 }
                 Button("Keep") { _ = editor.commit(OldBake.keeping(old, in: editor.snapshot)) }
-                    .help("Leaves the images as they are and stops comparing them with the model")
+                    .help(old.isInPoints ? "Leaves the light as it is and stops comparing it with the model" : "Leaves the images as they are and stops comparing them with the model")
                     .accessibilityIdentifier("macpoly.materials.\(light ? "lightBake" : "textureSet").keep")
             }
             .controlSize(.small)
@@ -65,6 +65,7 @@ struct OldBakeCard: View {
     private func update(_ work: OldBake.Work) {
         switch work {
         case .light(let ids, let settings): editor.lightBakes.bake(ids, settings: settings, in: editor)
+        case .points(let ids, let settings): editor.lightBakes.bake(ids, settings: settings, intoPoints: true, in: editor)
         case .detail(let pairs, let settings): editor.textureSets.run(.bake(pairs, settings), in: editor)
         }
     }

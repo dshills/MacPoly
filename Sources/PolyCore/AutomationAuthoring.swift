@@ -19,6 +19,9 @@ public struct AutomationServices: Sendable {
     /// Draws the light that falls on objects into one image with a UV map of its own.
     public var bakeLight: LightBake?
     public var removeLight: LightRemoval?
+    public typealias PointLightBake = @Sendable ([ObjectID], LightBakeSettings, DocumentSnapshot) throws -> PointLightResult
+    /// Keeps the light that falls on objects in the points of their meshes.
+    public var bakePointLight: PointLightBake?
     /// Sets how much an IK chain counts and keeps the bones where they are.
     public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
     public var matchIK: IKMatch?

@@ -89,6 +89,13 @@ public struct BakeRecord: Codable, Hashable, Sendable {
         } }
     }
 
+    /// The same for the same place in the world.
+    public static func placeMark(_ m: simd_double4x4) -> String {
+        var hash = Stir()
+        for value in rows(m) { hash.add(value, step: 1e4) }
+        return String(hash.value, radix: 16)
+    }
+
     /// The same for the same shape with the same UV map. Pass nil for a detailed model, whose map does not matter.
     public static func shape(of mesh: MeshHandle, uvLayer: UInt32?) -> String {
         var mark = GameAssetSpec.fingerprint(of: mesh)

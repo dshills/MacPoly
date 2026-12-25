@@ -1,0 +1,203 @@
+import Foundation
+import PolyCore
+import simd
+import XCTest
+@testable import PolyExchange
+
+/// A file that changed takes the place of its earlier import, and nothing that was done in the scene is lost.
+final class ImportReplacementTests: XCTestCase {
+    private var folder = URL(fileURLWithPath: "/")
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot
+    }
+
+    private func box(_ size: SIMD3<Double>) throws -> MeshHandle {
+        let cube = MeshHandle.cube()
+        return try cube.rebuildingWithPositions(cube.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) * size }).get()
+    }
+
+    /// Writes a cart: a body, two wheels that share a mesh and, when asked, a lamp on the body and a sign beside it.
+    private func cart(_ name: String = "Cart.glb", length: Double = 1, wheels: Double = 0.8, extras: Bool = false, hasSecondWheel: Bool = true, wood: String = "Wood") throws -> URL {
+        var doc = DocumentSnapshot.makeEmpty(name: "Cart")
+        var materials = [String: MaterialID]()
+        for name in [wood, "Iron"] + (extras ? ["Glass"] : []) {
+            let material = MaterialResource(name: name)
+            doc.materials[material.id] = material
+            materials[name] = material.id
+        }
+        @discardableResult
+        func add(_ name: String, _ mesh: MeshHandle, _ material: String, _ place: SIMD3<Double>, on parent: ObjectID? = nil) -> ObjectID {
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, parentID: parent, transform: Transform(translation: place),
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [materials[material]])))
+            doc.meshes[mesh.meshID] = mesh
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            return object.id
+        }
+        let body = add("Body", try box([length, 1, 1]), wood, [0, 1, 0]), wheel = try box([0.3, 0.3, 0.1])
+        add("Wheel A", wheel, "Iron", [wheels, -1, 0], on: body)
+        if hasSecondWheel { add("Wheel B", wheel, "Iron", [-wheels, -1, 0], on: body) }
+        if extras {
+            add("Lamp", try box([0.1, 0.1, 0.1]), "Glass", [0, 1, 0], on: body)
+            add("Sign", try box([0.2, 0.1, 0.1]), wood, [3, 1, 0])
+        }
+        let losses = GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes, file = folder.appendingPathComponent(name)
+        try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: losses)).data.write(to: file)
+        return file
+    }
+
+    private func read(_ file: URL) throws -> ExchangeImportResult { try SceneImportSettings().read(file) }
+    private func object(_ name: String, _ scene: DocumentSnapshot) throws -> SceneObject { try XCTUnwrap(scene.objects.values.first { $0.name == name }, name) }
+    private func points(_ name: String, _ scene: DocumentSnapshot) throws -> [SIMD3<Double>] {
+        try XCTUnwrap(object(name, scene).kind.meshData.flatMap { scene.meshes[$0.meshID] }).vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
+    }
+    private func width(_ name: String, _ scene: DocumentSnapshot) throws -> Double {
+        let x = try points(name, scene).map(\.x)
+        return try XCTUnwrap(x.max()) - XCTUnwrap(x.min())
+    }
+
+    func testTheSameFileChangesNothing() throws {
+        let scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
+        let source = try XCTUnwrap(object("Wheel A", scene).importSource)
+        XCTAssertEqual(source.file, "Cart.glb")
+        XCTAssertTrue(source.part.hasSuffix("Body/Wheel A"), source.part)
+        XCTAssertEqual(source.materials, ["Iron"])
+        XCTAssertFalse(try String(decoding: JSONEncoder().encode(source), as: UTF8.self).contains(folder.lastPathComponent), "Folders are nobody's business.")
+        let again = try XCTUnwrap(read(cart()).replacement(in: scene))
+        XCTAssertTrue(again.isSameFile)
+        XCTAssertFalse(again.changesAnything)
+        XCTAssertEqual(again.lines.map(\.text), ["Nothing has changed in this file since you imported it."])
+        XCTAssertNil(try read(cart()).replacement(in: .makeEmpty(name: "Other")))
+    }
+
+    func testAChangedFileKeepsEverythingThatWasDoneInTheScene() throws {
+        var scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
+        let body = try object("Body", scene).id, wheel = try object("Wheel A", scene).id, red = MaterialResource(name: "Red")
+        scene = try run(.setTransform(objectID: body, transform: Transform(translation: [5, 1, 0])), scene)
+        scene = try run(.renameObject(objectID: body, newName: "My Cart"), scene)
+        scene = try run(.createMaterial(material: red), scene)
+        scene = try run(.assignMaterial(objectID: body, slotIndex: 0, materialID: red.id), scene)
+        scene = try run(.setGameAsset(objectID: body, spec: GameAssetSpec(collisions: [.init(geometry: .box(size: [1, 1, 1]))])), scene)
+        scene = try run(.addModifier(objectID: body, modifier: ModifierSpec(name: "Bevel", kind: .bevel(width: 0.05, segments: 1, filter: .all, angleDegrees: 30))), scene)
+
+        let plan = try SceneImportPlan.add([read(cart(length: 2, wheels: 1.8, extras: true))], to: scene, replacing: [.init()])
+        let after = try run(plan.command, scene), made = try XCTUnwrap(plan.replacements.first), cart = try XCTUnwrap(after.objects[body])
+        XCTAssertEqual(after.semanticHash(), plan.snapshot.semanticHash(), "One command does all of it.")
+        XCTAssertEqual(try width("My Cart", after), try 2 * width("My Cart", scene), accuracy: 1e-5)
+        XCTAssertEqual(cart.transform.translation, [5, 1, 0])
+        XCTAssertEqual(cart.kind.meshData?.materialSlots, [red.id])
+        XCTAssertEqual(cart.kind.meshData?.modifiers.count, 1)
+        XCTAssertEqual(cart.gameAsset?.collisions.count, 1)
+        // Wheels that nobody touched go where the file has them, and still share one mesh.
+        XCTAssertEqual(made.moved.count, 2)
+        XCTAssertEqual(try XCTUnwrap(after.objects[wheel]).transform.translation.x, 1.8, accuracy: 1e-6)
+        XCTAssertEqual(try object("Wheel A", after).kind.meshData?.meshID, try object("Wheel B", after).kind.meshData?.meshID)
+        // New parts join the others, with the material that stands for theirs.
+        XCTAssertEqual(made.added.count, 2)
+        XCTAssertEqual(try object("Lamp", after).parentID, body)
+        XCTAssertEqual(try object("Sign", after).kind.meshData?.materialSlots, [red.id])
+        XCTAssertEqual(after.collections.count, scene.collections.count)
+        XCTAssertEqual(after.materials.count, scene.materials.count + 1)
+        XCTAssertNoThrow(try read(self.cart(length: 2, wheels: 1.8, extras: true)).replacement(in: after)?.command())
+
+        let without = try XCTUnwrap(read(self.cart(length: 2, wheels: 1.8, extras: true)).replacement(in: scene, .init(addsNew: false)))
+        XCTAssertEqual(without.added, [])
+        // Parts that went away stay, and the plan names them.
+        let fewer = try XCTUnwrap(read(self.cart(hasSecondWheel: false)).replacement(in: after))
+        XCTAssertTrue(fewer.lines.contains { $0.text.hasPrefix("No longer in the file") && $0.text.contains("Wheel B") }, "\(fewer.lines)")
+        XCTAssertNotNil(fewer.snapshot.objects.values.first { $0.name == "Wheel B" })
+    }
+
+    func testWorkOnTheShapeIsNeverLostWithoutAQuestion() throws {
+        var scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
+        let mesh = try XCTUnwrap(object("Body", scene).kind.meshData?.meshID), old = try XCTUnwrap(scene.meshes[mesh])
+        let taller = try old.rebuildingWithPositions(old.vertices.map { SIMD3($0.position.x, $0.position.y * 3, $0.position.z) }).get().clone(withNewID: mesh)
+        scene = try run(.replaceMesh(meshID: mesh, newMesh: taller, label: "Taller"), scene)
+        XCTAssertEqual(try read(cart()).replacement(in: scene)?.edited, [], "The file did not change, so there is nothing to ask.")
+        let file = try read(cart(length: 2)), asked = try XCTUnwrap(file.replacement(in: scene))
+        XCTAssertEqual(asked.edited, [try object("Body", scene).id])
+        XCTAssertNotNil(asked.question)
+        XCTAssertThrowsError(try SceneImportPlan.add([file], to: scene, replacing: [.init()]))
+        let mine = try SceneImportPlan.add([file], to: scene, replacing: [.init(edited: .keep)]).snapshot
+        XCTAssertEqual(try points("Body", mine), try points("Body", scene))
+        XCTAssertEqual(try file.replacement(in: mine)?.edited.count, 1, "It asks again next time.")
+        let theirs = try SceneImportPlan.add([file], to: scene, replacing: [.init(edited: .replace)]).snapshot
+        XCTAssertEqual(try points("Body", theirs), try points("Body", file.snapshot))
+        XCTAssertEqual(try file.replacement(in: theirs)?.changesAnything, false)
+    }
+
+    func testCopiesAndLockedObjects() throws {
+        var scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
+        let body = try object("Body", scene).id
+        scene = try run(.duplicateObjects(objectIDs: [body], linked: false, offset: [0, 0, 4]), scene)
+        let file = try read(cart(length: 2)), both = try XCTUnwrap(file.replacement(in: scene))
+        XCTAssertEqual(both.replaced.count, 2, "Copies remember the file too.")
+        scene = try run(.setLocked(objectIDs: [body], locked: true), scene)
+        let one = try XCTUnwrap(file.replacement(in: scene))
+        XCTAssertEqual(one.left.map(\.id), [body])
+        XCTAssertEqual(one.replaced.count, 1)
+        XCTAssertNoThrow(try run(one.command(), scene))
+    }
+
+    func testOlderImportsAndOtherFilesOfTheSameName() throws {
+        var old = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
+        // A second file of this name somewhere else is offered, but never taken for the same one.
+        let other = folder.appendingPathComponent("Elsewhere")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let far = other.appendingPathComponent("Cart.glb")
+        try FileManager.default.copyItem(at: cart(length: 2), to: far)
+        XCTAssertEqual(try read(far).replacement(in: old)?.isSameFile, false)
+        for id in old.objects.keys { old.objects[id]?.importSource = nil }
+        let found = try XCTUnwrap(read(cart(length: 2)).replacement(in: old))
+        XCTAssertFalse(found.isSameFile)
+        XCTAssertEqual(found.edited, [try object("Body", old).id], "Nobody knows whether it was changed, so it asks.")
+        var apart = old
+        for id in apart.materials.keys { apart.materials[id]?.name += " of mine" }
+        XCTAssertNil(try read(cart(length: 2)).replacement(in: apart), "Names alone are not clear enough.")
+        XCTAssertThrowsError(try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Empty"), replacing: [.init()]))
+    }
+
+    /// A file with a character among other things. FigureReplacementTests looks at what happens to its bones, moves and faces.
+    func testCharactersAreOfferedToo() throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/Parity/usd/motion.usda")
+        let text = try String(contentsOf: fixture, encoding: .utf8), file = folder.appendingPathComponent("Motion.usda")
+        func read(_ changes: [(String, String)]) throws -> ExchangeImportResult {
+            var new = text
+            for (old, now) in changes {
+                XCTAssertTrue(new.contains(old), old)
+                new = new.replacingOccurrences(of: old, with: now)
+            }
+            try new.write(to: file, atomically: true, encoding: .utf8)
+            return try self.read(file)
+        }
+        let scene = try SceneImportPlan.add([read([])], to: .makeEmpty(name: "Stage")).snapshot, skin = try object("Skin", scene)
+        let same = try XCTUnwrap(read([]).replacement(in: scene))
+        XCTAssertTrue(same.isSameFile)
+        XCTAssertFalse(same.changesAnything)
+
+        let wider = try XCTUnwrap(read([("points = [(4, 0, 0), (2.828427, 2.828427, 0)", "points = [(6, 0, 0), (2.828427, 2.828427, 0)")]).replacement(in: scene))
+        XCTAssertTrue(wider.replaced.contains(skin.id))
+        let hero = try XCTUnwrap(wider.figures.first { $0.hasNewBody })
+        XCTAssertEqual(hero.bones, 4)
+        XCTAssertEqual(hero.matched, 4)
+        let next = try run(wider.command(), scene)
+        XCTAssertEqual(try object("Skin", next).id, skin.id)
+        XCTAssertEqual(Set(next.skeletons.keys), Set(scene.skeletons.keys))
+        XCTAssertNotEqual(next.meshes[try XCTUnwrap(next.objects[skin.id]?.kind.meshData).meshID]?.contentHashHex, scene.meshes[try XCTUnwrap(skin.kind.meshData).meshID]?.contentHashHex)
+
+        // Bones with other names in the same places are the same character. FigureReplacementTests has one whose bones do not match, which is refused.
+        let renamed = try XCTUnwrap(read([("\"Hip", "\"Pelvis"), ("/Spine", "/Back"), ("/Head", "/Skull"), ("/Arm", "/Wing")]).replacement(in: scene))
+        XCTAssertTrue(renamed.left.isEmpty)
+        XCTAssertFalse(renamed.figures.isEmpty)
+        XCTAssertTrue(renamed.figures.allSatisfy { $0.matched == $0.bones && !$0.hasNewBody })
+    }
+}

@@ -481,6 +481,26 @@ struct InterfacePicture {
         }
     }
 
+    /// The Anime Look section, first as it opens and then with every group showing.
+    private static func animeLook(_ name: String, _ preset: AnimeLook.Preset, open: Set<String> = ["Shadow"], light: Bool = false, height: CGFloat = 420) -> InterfacePicture {
+        InterfacePicture("anime-look-\(name)", size: NSSize(width: 1024, height: 1300), appearance: light ? .light : .dark, settle: 3000) { controller in
+            let state = editor(controller)
+            var material = MaterialResource(name: preset.title, baseColorFactor: [0.4, 0.2, 0.1, 1])
+            material.anime = AnimeLook(preset)
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.Anime Look")
+            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: ScrollView { AnimeLookSection(material: material, drawFigure: {}, change: { _ in }, open: open).font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: height)
+                .background(colors.sidebar).environment(\.studioColors, colors).tint(colors.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: height), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
     /// The Real Size section for a material that came with MacPoly, first over the whole shape and then with every setting showing.
     private static func realSize(_ name: String, light: Bool = false, bends: Bool = false) -> InterfacePicture {
         InterfacePicture("real-size-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 3000) { controller in
@@ -551,7 +571,7 @@ struct InterfacePicture {
     }
 
     /// The Baked Light section beside the props, before and after baking.
-    private static func lightBake(_ name: String, baked: Bool, light: Bool = false) -> InterfacePicture {
+    private static func lightBake(_ name: String, baked: Bool, points: Bool = false, light: Bool = false) -> InterfacePicture {
         InterfacePicture("light-bake-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 9000) { controller in
             let state = editor(controller)
             try props(state)
@@ -564,9 +584,9 @@ struct InterfacePicture {
             _ = state.commit(.addObject(object: ground, mesh: .cube(id: meshID, size: [9, 0.1, 7])))
             state.updateSelection { $0.selectedObjectIDs = ids + [ground.id]; $0.activeObjectID = ground.id }
             if baked {
-                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 256, samples: 16), in: state)
+                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 256, samples: 16), intoPoints: points, in: state)
                 for _ in 0..<1200 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
-                try expect(state.lightBakes.result != nil && state.showsBakedLight, "The light was not baked.")
+                try expect((points ? state.lightBakes.pointResult != nil : state.lightBakes.result != nil) && state.showsBakedLight, "The light was not baked.")
             } else { state.shadingMode = .sceneLit }
             let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
             let host = NSHostingController(rootView: ScrollView { LightBakeSection(editor: state).font(.system(size: 12)).padding(10) }
@@ -578,6 +598,27 @@ struct InterfacePicture {
             window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 420), display: true)
             window.isReleasedWhenClosed = false
             window.orderFront(nil)
+        }
+    }
+
+    /// The props on a ground with many points, under the lamps or as a game shows them. Nothing covers the view.
+    private static func lightCompared(_ name: String, points: Bool? = nil) -> InterfacePicture {
+        InterfacePicture("light-bake-compare-\(name)", size: NSSize(width: 1440, height: 960), settle: 6000) { controller in
+            let state = editor(controller)
+            try props(state)
+            let ids = state.selection.selectedObjectIDs, mesh = try MeshHandle.cube(size: [9, 0.1, 7]).subdivideFaces(faceIDs: nil, cuts: 40).get()
+            let white = MaterialResource(name: "Paper", baseColorFactor: [0.7, 0.7, 0.68, 1], roughnessFactor: 1)
+            let ground = SceneObject(name: "Ground", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: [0, -0.05, 0]),
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [white.id])))
+            _ = state.commit(.batch(commands: [.createMaterial(material: white), .addObject(object: ground, mesh: mesh)], label: "Ground"))
+            state.shadingMode = .sceneLit
+            if let points {
+                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 1024, samples: 64), intoPoints: points, in: state)
+                for _ in 0..<6000 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+                try expect((points ? state.lightBakes.pointResult != nil : state.lightBakes.result != nil) && state.showsBakedLight, "The light was not baked.")
+            }
+            state.overlayOptions = .none
+            state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
         }
     }
 
@@ -962,7 +1003,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, objectRules, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, hairPictures, outfitPictures, deletions, motionKeys].flatMap { $0 }
+    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, objectRules, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, returningFiles, hairPictures, outfitPictures, deletions, motionKeys].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -987,12 +1028,16 @@ struct InterfacePicture {
             state.addGuideCurve(for: host, modifier: bend)
             state.frameVisibleScene()
         },
+        animeLook("cloth", .cloth), animeLook("leather", .leather, open: Set(AnimeLook.groups.map(\.title)), height: 1240),
+        animeLook("leather-light", .leather, open: Set(AnimeLook.groups.map(\.title)), light: true, height: 1240),
         realSize("whole"), realSize("bends", bends: true), realSize("bends-light", light: true, bends: true),
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
         vase("before", game: false), vase("after", game: true),
         lightBake("offer", baked: false), lightBake("offer-light", baked: false, light: true),
         lightBake("made", baked: true), lightBake("made-light", baked: true, light: true),
+        lightCompared("lamps"), lightCompared("image", points: false), lightCompared("points", points: true),
+        lightBake("points", baked: true, points: true), lightBake("points-light", baked: true, points: true, light: true),
         textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
         textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
@@ -1060,6 +1105,8 @@ struct InterfacePicture {
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export-colors", example: "AlpineLandscape", settle: 9000) { $0.exportGLBAction(nil) },
         InterfacePicture("export-colors-on", example: "HighlandCastleKeep", settle: 9000, prepare: joinColors),
+        InterfacePicture("export-unlit", settle: 5000, prepare: unlit(true)),
+        InterfacePicture("export-unlit-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000, prepare: unlit(false)),
         InterfacePicture("export-fbx-step", settle: 5000, prepare: fbxPictures),
         InterfacePicture("export-fbx-step-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000, prepare: fbxPictures),
         InterfacePicture("export-colors-light", example: "AlpineLandscape", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.exchangeProfilesAction(nil) },

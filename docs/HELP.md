@@ -45,6 +45,22 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 > **While a tool is at work**, such as Extrude, Inset or Bevel, press **Return** to keep the change or **Escape** to drop it. Saving and rendering leave an unfinished change out.
 
+### Bring a MacCad assembly into MacPoly
+
+1. Choose **File > MacCad Live Link…** and select the `.cadlink` snapshot from MacCad. Choose **Play Motion** to see moving parts, then pause to edit. If the file isn’t a MacCad snapshot, or it is damaged, MacPoly says so and opens nothing.
+2. Choose a part in the panel. The viewfinder button frames it. Adjust color, metallic, roughness or opacity. Watch the preview in the viewport, then choose **Apply Finish** to keep it or **Reset** to cancel. **Restore CAD Finish** removes your local finish changes.
+3. For parts with a sculpt region, set the offset in millimeters and click **Apply Sculpt**. For a shaped grip, choose **Four corners** when available and set each corner separately. **Uniform** starts at their average. Only the weighted area moves. **Zero** followed by **Apply Sculpt** restores the original shape.
+4. Choose **Save Return for Review…** to write a `.cadreturn` for MacCad. The source assembly stays untouched.
+5. Use **Refresh** for the next revision, or enable **Watch for new revisions** while the panel is open. Apply or reset unfinished edits first. A confirmed review becomes the new base. If there is a conflict, save your MacPoly project before reconciling the changes.
+
+**Studio Preview** sets up a photograph of the linked assembly. Choose **Landscape**, **Square** or **Side View**. MacPoly adds a camera, soft lights, a dark tabletop and fine surface detail, then opens Render Preview. Try the finish sliders with that window open. To remove the setup or switch to another composition immediately, choose **Edit > Undo**. A project saved with the studio already set up shows **Render Preview** instead.
+
+If you already added lights, choose **Preview Existing Lighting** to keep them as they are. Studio Preview adds its lights alongside yours, which can overexpose the image. Start with a fresh link to use the preset alone.
+
+The studio changes the local presentation, including lighting and render settings. Your return still includes only finish and sculpt edits. New links have smooth reflections on curved parts. Older projects get the same shading when you set up the studio.
+
+Saving the MacPoly project keeps the assembly and local edits. After reopening, use **Choose Snapshot…** to reconnect to the local file. See [MacCad Live Link over MCP](MCP.md#maccad-live-link) for automation.
+
 ---
 
 ## 2. Trackpad, Mouse & Keyboard-Only Controls
@@ -201,7 +217,7 @@ Combine patterns, pictures and colors in the node editor, and the material chang
 
 Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
 
-Bake light and shadow into a second UV map, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
+Bake light and shadow into a second UV map or into the points, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
 
 ### Scripts
 
@@ -459,6 +475,22 @@ Press `⌘S` and choose a place. You can still change everything later: change t
 GLB opens as an unsaved document by default. Choose **Add to current scene** to import into the current project. Unsupported features can be inspected in a separate read-only preview when you enable partial previews. OBJ displays converted bounds as you adjust the source units or up axis and imports into the current project.
 
 Choose **Cancel Import** or press Escape to dismiss a running import. Parsing checks for cancellation as it works. The scene changes only when a complete import is ready. One Undo removes the imported group, including its new meshes, images, rigs and actions. A change to the destination during loading invalidates the pending import.
+
+### Bring in a new version of a file
+
+Objects remember the file they came from. When you change that file in another program and import it again, the import window says **Already in Your Scene** and offers **Replace It**:
+
+- The new shapes come from the file. Names, places, materials, modifiers, collision and motion stay as they are in your scene.
+- Objects that you have not moved go where the file has them now. Objects that you moved stay where you put them.
+- New objects are added. Objects that the file no longer has stay in your scene, and the window names them.
+- If you changed a shape here too, the window asks which version stays.
+- One Undo brings everything back.
+
+**Add Another Copy** imports the file beside the first one. MacPoly remembers the name of the file, not its folder.
+
+**Characters** with bones can be replaced too. The window says how many bones match and which moves change. The body, the skin weights and the bones come from the file. Moves that you made or changed in MacPoly stay and are fitted to the new body: with longer arms, the hands reach further and nothing snaps back. Moves you never touched follow the file, and new ones are added. A sword in a hand stays there. If you changed the body here as well, MacPoly asks which version stays. Clothes and hair from MacPoly are made again for the new body, with the settings and colors you chose. A piece that you shaped by hand keeps its shape and only moves along with the bones, and the window names it, so look how it sits.
+
+**Shape keys** take their new form from the file. Their sliders, keyframes, face controls and blinking keep working, and shapes you made in MacPoly are fitted to the new mesh.
 
 MacPoly never silently drops scene features on export. Every export runs a preflight check and classifies unavoidable format omissions using five stable **Loss Codes**:
 

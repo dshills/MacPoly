@@ -33,7 +33,7 @@ final class FaceExpressionExchangeTests: XCTestCase {
     func testGLBAndFBXKeepNamesAndMovement() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             let made = try hero(detail), before = try moves(made.scene)
-            XCTAssertEqual(Set(before.keys), Set(FaceExpression.allCases.map(\.rawValue)))
+            XCTAssertEqual(Set(before.keys), Set(FaceExpression.basic.map(\.rawValue)))
             for format in [ExchangeFormat.glb, .fbx] {
                 let after = try moves(try ExchangeRegistry.read(format, from: try write(format, made)).snapshot)
                 XCTAssertEqual(Set(after.keys), Set(before.keys), "\(format)")

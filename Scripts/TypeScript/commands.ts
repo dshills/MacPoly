@@ -752,6 +752,7 @@ export interface CharacterAddFields {
   legs?: number;
   width?: number;
   detail?: "lowPoly" | "medium" | "high" | "highest";
+  faceStyle?: "natural" | "anime";
   skin?: Color;
   hair?: Color;
   top?: Color;
@@ -805,6 +806,23 @@ export interface CharacterHairFields {
 export interface CharacterHairResult {
   id: string;
   triangles: number;
+}
+
+/** The fields of character.face. */
+export interface CharacterFaceFields {
+  id: string;
+  preset?: "classic" | "fighter" | "gentle";
+  settings?: object;
+  look?: "calm" | "smirk" | "fierce";
+  amount?: number;
+  reset?: boolean;
+}
+
+/** What character.face returns. */
+export interface CharacterFaceResult {
+  id: string;
+  look: string;
+  settings: Json;
 }
 
 /** The fields of character.blink. */
@@ -1201,6 +1219,19 @@ export interface TexturesBakeLightResult {
   materialIDs: string[];
   width: number;
   height: number;
+  notes: string[];
+}
+
+/** The fields of textures.bakePointLight. */
+export interface TexturesBakePointLightFields {
+  ids: readonly string[];
+  settings?: object;
+}
+
+/** What textures.bakePointLight returns. */
+export interface TexturesBakePointLightResult {
+  ids: string[];
+  points: number;
   notes: string[];
 }
 
@@ -2134,7 +2165,7 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
@@ -2142,6 +2173,11 @@ export class Commands extends Session {
   /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
   async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
+  }
+
+  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
+  async characterFace(fields: CharacterFaceFields): Promise<CharacterFaceResult> {
+    return (await this.command("character.face", fields)) as unknown as CharacterFaceResult;
   }
 
   /** Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
@@ -2294,7 +2330,12 @@ export class Commands extends Session {
     return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
   }
 
-  /** Takes baked light and its UV map away again. */
+  /** Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+  async texturesBakePointLight(fields: TexturesBakePointLightFields): Promise<TexturesBakePointLightResult> {
+    return (await this.command("textures.bakePointLight", fields)) as unknown as TexturesBakePointLightResult;
+  }
+
+  /** Takes baked light away again, from images with their UV map and from points. */
   async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
     await this.command("textures.removeLight", fields);
   }

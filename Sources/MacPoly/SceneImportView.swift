@@ -36,7 +36,7 @@ struct SceneImportView: View {
         self.editor = editor
         self.family = family
         self.dismiss = dismiss
-        _session = State(initialValue: SceneImportSession(files, projectRate: editor.activeClip?.fps))
+        _session = State(initialValue: SceneImportSession(files, projectRate: editor.activeClip?.fps, scene: editor.committedSnapshot))
     }
 
     var body: some View {
@@ -153,7 +153,8 @@ struct SceneImportView: View {
             case .ready(let result, let summary):
                 ScrollView {
                     VStack(alignment: .leading, spacing: 7) {
-                        StudioCaption("Comes In")
+                        if session.settings.addsToScene, let earlier = item.earlier { earlierImport(earlier, of: item) }
+                        StudioCaption(item.replaces && session.settings.addsToScene ? "In the File" : "Comes In")
                         VStack(alignment: .leading, spacing: 7) {
                             ForEach(summary.contents, id: \.text) { line($0.symbol, $0.text, colors.accent) }
                             if let size = summary.size { line("ruler", size, .secondary) }
@@ -173,6 +174,47 @@ struct SceneImportView: View {
                 }
             }
         }
+    }
+
+    // MARK: - An earlier import of the same file
+
+    private func earlierImport(_ earlier: ImportReplacement, of item: SceneImportSession.Item) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            StudioCaption(earlier.isSameFile ? "Already in Your Scene" : "Looks Like Something in Your Scene")
+            Picker("Earlier import", selection: Binding(get: { item.replaces }, set: { session.setReplaces($0, in: item.url) })) {
+                Text("Replace It").tag(true)
+                Text("Add Another Copy").tag(false)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .help("Replacing takes the new shapes. Names, places, materials, modifiers, collision and your own motion stay as they are in your scene.")
+            .accessibilityIdentifier("macpoly.exchange.earlierImport")
+            if item.replaces {
+                VStack(alignment: .leading, spacing: 7) { ForEach(earlier.lines.filter { item.choice.addsNew || $0.symbol != "plus.circle" }, id: \.text) { line($0.symbol, $0.text, colors.accent) } }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("macpoly.exchange.earlierChanges")
+                if let question = earlier.question {
+                    line("hand.raised", question + " Which version stays?", .orange)
+                    Picker("Which version stays", selection: Binding(get: { item.choice.edited }, set: { value in change(item) { $0.edited = value } })) {
+                        if item.choice.edited == .ask { Text("Choose…").tag(ImportReplacement.Edited.ask) }
+                        Text("Mine").tag(ImportReplacement.Edited.keep)
+                        Text("The one from the file").tag(ImportReplacement.Edited.replace)
+                    }
+                    .labelsHidden().fixedSize().padding(.leading, 26)
+                    .accessibilityIdentifier("macpoly.exchange.editedHere")
+                }
+                if !earlier.added.isEmpty || earlier.figures.contains(where: { !$0.newMoves.isEmpty }) {
+                    Toggle("Add what is new in the file", isOn: Binding(get: { item.choice.addsNew }, set: { value in change(item) { $0.addsNew = value } }))
+                        .padding(.leading, 26).accessibilityIdentifier("macpoly.exchange.addNew")
+                }
+            }
+        }
+        .padding(.bottom, 5)
+    }
+
+    private func change(_ item: SceneImportSession.Item, _ edit: (inout SceneImportReplace) -> Void) {
+        var choice = item.choice
+        edit(&choice)
+        session.setChoice(choice, in: item.url)
     }
 
     private func line(_ symbol: String, _ text: String, _ color: Color) -> some View {
@@ -283,7 +325,7 @@ struct SceneImportView: View {
             .keyboardShortcut(.cancelAction)
             Button(action, action: finish)
                 .buttonStyle(.studioPrimary).keyboardShortcut(.defaultAction)
-                .disabled(session.results.isEmpty || session.isReading || finishing != nil)
+                .disabled(blocked != nil || finishing != nil)
                 .help(blocked ?? (adds ? "Adds everything in one step that you can undo." : "Your open scene does not change."))
                 .accessibilityIdentifier("macpoly.exchange.confirmImport" + family.rawValue)
         }
@@ -292,6 +334,7 @@ struct SceneImportView: View {
     private var action: String {
         let ready = session.results.count, all = session.items.count
         let what = !session.isReading && ready > 0 && ready < all ? " \(ready) of \(all)" : ""
+        if adds, ready > 0, session.items.allSatisfy({ $0.result == nil || $0.replaces }) { return "Replace\(what) in Scene" }
         return adds ? "Add\(what) to Scene" : "Open\(what) in New Window"
     }
 
@@ -299,6 +342,7 @@ struct SceneImportView: View {
     private var blocked: String? {
         if session.items.isEmpty { return "Choose a file first." }
         if session.isReading { return "Files are still being read." }
+        if adds, let open = session.items.first(where: \.isUndecided) { return "Choose which version stays in “\(open.url.lastPathComponent)”." }
         return session.results.isEmpty ? "None of these files can be opened." : nil
     }
 
@@ -334,11 +378,12 @@ struct SceneImportView: View {
         let results = session.results, files = session.items.filter { $0.result != nil }.map(\.url)
         guard !results.isEmpty, finishing == nil else { return }
         failure = nil
+        let replacing = session.items.filter { $0.result != nil }.map { $0.replaces ? $0.choice : nil }
         let requested = editor.history.request, destination = editor.committedSnapshot, adds = adds
         finishing = Task {
             defer { finishing = nil }
             let worker = Task.detached(priority: .userInitiated) {
-                (plan: try adds ? SceneImportPlan.add(results, to: destination) : nil, scene: try adds ? nil : SceneImportPlan.scene(results))
+                (plan: try adds ? SceneImportPlan.add(results, to: destination, replacing: replacing) : nil, scene: try adds ? nil : SceneImportPlan.scene(results))
             }
             do {
                 let (plan, scene) = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })

@@ -37,6 +37,36 @@ extension InterfacePicture {
         }
     }
 
+    private static var drawnPicture: InterfacePicture {
+        var result = InterfacePicture("outfit-drawn", size: NSSize(width: 2560, height: 1440), appearance: .dark, settle: 6000) { controller in
+            let state = controller.macPolyDocument.editorState
+            state.stopPlayback()
+            state.shadingMode = .materialPreview
+            _ = state.commit(.selectObjects(ids: []))
+            state.editorCamera.target = [0, 0.95, 0]
+            state.editorCamera.distance = 5.2
+            state.editorCamera.yaw = 0
+            state.editorCamera.pitch = 0.08
+            state.reevaluateScene()
+        }
+        result.scene = drawnOutfits
+        return result
+    }
+
+    /// Clothes on figures with a drawn face, in every ready outfit.
+    private static func drawnOutfits() -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeEmpty(name: "Drawn Outfits")
+        func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        for (i, outfit) in Outfit.allCases.enumerated() {
+            do {
+                let id = ObjectID()
+                try run(scene.characterCommand(CharacterBody(detail: .high, face: FaceShape.Preset.fighter.face), name: outfit.title, objectID: id, at: [(Double(i) - 1.5) * 1.35, 0, i % 2 == 0 ? 0 : -0.9], turn: i == 3 ? 150 : -20, moves: .init(moves: [])).command)
+                try run(scene.dressCommand(outfit.pieces, on: id).command)
+            } catch { print("OUTFIT drawn \(outfit): \(error)") }
+        }
+        return scene
+    }
+
     private static func must(_ condition: Bool, _ what: String) throws {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
         print("CHECKED \(what)")
@@ -134,7 +164,7 @@ extension InterfacePicture {
             result.scene = scene
             return result
         }
-        return [CharacterBody.Detail.lowPoly, .medium].flatMap { detail in
+        return [drawnPicture] + [CharacterBody.Detail.lowPoly, .medium].flatMap { detail in
             [picture("outfit-\(detail.rawValue)", dressed(detail, turn: -25)), picture("outfit-\(detail.rawValue)-back", dressed(detail, turn: 155)),
              picture("outfit-\(detail.rawValue)-run", dressed(detail, turn: -50, move: .run, share: 0.3), wide: 5.0),
              picture("outfit-\(detail.rawValue)-all", dressed(detail, turn: -25, pieces: Garment.Kind.allCases)), picture("outfit-\(detail.rawValue)-all-back", dressed(detail, turn: 155, pieces: Garment.Kind.allCases)),

@@ -858,6 +858,15 @@ extension InterfacePicture {
                     _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
                     state.frameSelection()
                 },
+                InterfacePicture("character-drawn" + end, size: size, appearance: look, settle: 2500) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    state.addCharacter(.hero)
+                    state.stopPlayback()
+                    state.frameSelection()
+                    state.drawChosenFigure()
+                    try expect(state.snapshot.materials.values.contains { $0.anime?.shine == .band }, "the hair is drawn")
+                    try expect(state.statusBannerMessage?.hasPrefix("Drew ") == true, "a line says what was drawn")
+                },
                 InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
                     try firstCharacter(controller, light: light)
                     try deletedCharacter(controller.macPolyDocument.editorState)

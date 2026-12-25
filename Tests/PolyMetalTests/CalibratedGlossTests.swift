@@ -1,3 +1,4 @@
+import Metal
 import XCTest
 import simd
 import PolyCore
@@ -76,9 +77,9 @@ final class CalibratedGlossTests: XCTestCase {
         }
     }
 
-    private func panel(metal: Double, rough: Double, offset: Double, width: Double = 0.7, height: Double = 0.45) throws -> RenderPacket {
+    private func panel(metal: Double, rough: Double, offset: Double, width: Double = 0.7, height: Double = 0.45, radius: Double = 1) throws -> RenderPacket {
         let mesh = try MeshHandle.buildFromRaw(
-            positions: [[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],
+            positions: [[-radius,-radius,0],[radius,-radius,0],[radius,radius,0],[-radius,radius,0]],
             faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
         let material = MaterialResource(baseColorFactor: [0.8,0.6,0.1,1],
             metallicFactor: metal, roughnessFactor: rough, ior: 1.5)
@@ -125,6 +126,27 @@ final class CalibratedGlossTests: XCTestCase {
             }
         }
         return result * (0.7*0.45/Double(n*n))
+    }
+
+    func testMetalKeepsSubmillimeterFrontFacesFacingTheLight() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let plan = PathTraceTilePlan(width: 257, height: 257, tileSize: 32, cropX: 128, cropY: 128,
+                                     cropWidth: 1, cropHeight: 1, calibrated: true)
+        let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false)
+        // The center ray hits the same front-facing mirror at both scales.
+        // Each triangle on the smaller mirror is only 0.125 square millimeters.
+        var red = [Float]()
+        for r in [0.00025, 0.025] {
+            let packet = try panel(metal: 1, rough: 0.02, offset: 0, radius: r)
+            var pixel: SIMD4<Float>?
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { pixel = $0.beauty.first }
+            red.append(try XCTUnwrap(pixel).x)
+        }
+        XCTAssertGreaterThan(red[1], 0.7)
+        XCTAssertEqual(red[0], red[1], accuracy: 0.0001)
     }
 
     func testSubmillimeterAreaRadianceUsesAuthoredDimensions() throws {

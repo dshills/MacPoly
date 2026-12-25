@@ -44,14 +44,15 @@ enum AutomationCharacters {
             }
             let place = a.translation ?? [0, 0, 0]
             guard place.count == 3 else { throw AutomationError("\(a.op): 'translation' needs three numbers.") }
+            let style = try a.faceStyle.map { try choice(FaceShape.Style.self, $0, "faceStyle", a.op) } ?? .natural
             let body = CharacterBody(try a.build.map { try choice(CharacterBody.Build.self, $0, "build", a.op) } ?? .hero, height: a.height, head: a.head, legs: a.legs, width: a.width,
-                                     detail: try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? .lowPoly, colors: colors)
+                                     detail: try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? (style == .anime ? .high : .lowPoly), face: FaceShape(style), colors: colors)
             let name = freeName(try AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name))
             let made = try scene.characterCommand(body, name: name, objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0,
                                                   expressions: a.expressions ?? true, blinks: a.blinks ?? true, moves: settings)
             let after = made.moves.contains { $0.motion.move.handsOnWeapon > 0 } ? try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot : scene
             return .init(output: try reply(["id": id.uuidString, "name": name, "skeletonID": rigID.uuidString, "clips": made.moves.map(describe),
-                                             "expressions": a.expressions == false ? [] : FaceExpression.allCases.map(\.rawValue)], made.moves, rigID, after), command: made.command)
+                                             "expressions": a.expressions == false ? [] : (style == .anime ? FaceExpression.allCases : FaceExpression.basic).map(\.rawValue)], made.moves, rigID, after), command: made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 

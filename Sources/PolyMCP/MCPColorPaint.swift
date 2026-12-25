@@ -14,6 +14,7 @@ extension MCPToolRegistry {
                     "objects": S.array(items: S.string("Mesh object name or UUID."), description: "The meshes to color, in one undo step."),
                     "color": S.vec3("sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths."),
                     "paletteColor": S.string("Name of a color of the project palette, in place of color. The paint then follows the palette and its looks."),
+                    "lineWeight": S.number("0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color."),
                     "faceIDs": S.array(items: .object(["type": .string("integer")]), description: "Color only these faces. Works with one object."),
                     "points": S.array(items: S.vec3("World position on the surface."), description: "For stroke: 1 to 4096 points in meters, in order."),
                     "radius": S.number("For stroke: brush radius in meters."),
@@ -34,8 +35,8 @@ extension MCPToolRegistry {
         let action = try requireString("action", in: args), stroke = ["points", "radius", "strength", "hardness", "mode", "wholeFaces", "mirror"]
         let known: [String]
         switch action {
-        case "fill": known = ["color", "paletteColor", "faceIDs"]
-        case "stroke": known = ["color", "paletteColor", "faceIDs"] + stroke
+        case "fill": known = ["color", "paletteColor", "lineWeight", "faceIDs"]
+        case "stroke": known = ["color", "paletteColor", "lineWeight", "faceIDs"] + stroke
         case "inspect": known = []
         default: throw fail("Choose fill, stroke or inspect as the action.")
         }
@@ -71,7 +72,12 @@ extension MCPToolRegistry {
             guard let value = raw.vec3Value, value.isFinite, value.min() >= 0, value.max() <= 1 else { throw fail("Give 'color' as [red, green, blue], each 0 to 1.") }
             color = SIMD3(Double(ColorService.sRGBToLinear(Float(value.x))), Double(ColorService.sRGBToLinear(Float(value.y))), Double(ColorService.sRGBToLinear(Float(value.z))))
         }
-        let note = ColorPainting.note(ids, in: scene)
+        let weight = try number("lineWeight")
+        if let weight {
+            guard (0...1).contains(weight), color == nil, args["paletteColor"] == nil else { throw fail("Give 'lineWeight' as a number from 0 to 1, without a color.") }
+            color = SIMD3(repeating: weight)
+        }
+        let note = weight == nil ? ColorPainting.note(ids, in: scene) : nil
         var paletteSlot: Int?
         if let raw = args["paletteColor"] {
             guard color == nil else { throw fail("Give either color or paletteColor.") }
@@ -84,7 +90,7 @@ extension MCPToolRegistry {
             let command: DocumentCommand
             if action == "fill" {
                 guard let color else { throw fail("Give a color to fill with.") }
-                command = try ColorPainting.fill(ids, color: color, faces: faces, paletteSlot: paletteSlot, in: scene)
+                command = try weight.map { try ColorPainting.fillLineWeight(ids, weight: $0, faces: faces, in: scene) } ?? ColorPainting.fill(ids, color: color, faces: faces, paletteSlot: paletteSlot, in: scene)
             } else {
                 guard let mode = ColorBrush.Mode(rawValue: args["mode"]?.stringValue ?? (args["mode"] == nil ? "paint" : "")) else { throw fail("Choose paint, erase or smooth as mode.") }
                 guard color != nil || mode != .paint else { throw fail("Give a color to paint with.") }
@@ -93,10 +99,10 @@ extension MCPToolRegistry {
                 var brush = ColorBrush(radius: radius, strength: try number("strength") ?? 1, hardness: try number("hardness") ?? 0.5, mode: mode,
                                        wholeFaces: try flag("wholeFaces"), mirrored: try flag("mirror"), paletteSlot: paletteSlot)
                 if let color { brush.color = color }
-                command = try ColorPainting.stroke(ids, through: raw.compactMap(\.vec3Value), brush: brush, faces: faces, in: scene,
+                command = try ColorPainting.stroke(ids, through: raw.compactMap(\.vec3Value), brush: brush, faces: faces, lineWeight: weight != nil, in: scene,
                                                    isCancelled: { Task.isCancelled }).command
             }
-            _ = try await host.applyCommand(command, label: action == "fill" ? "Fill Colors" : "Paint Colors")
+            _ = try await host.applyCommand(command, label: weight != nil ? "Paint Line Weight" : action == "fill" ? "Fill Colors" : "Paint Colors")
         } catch let error as PolyCoreError { throw fail(error.localizedDescription) }
         var report = try Self.colorReport(ids, in: await host.readSnapshot()).objectValue ?? [:]
         if let note { report["note"] = .string(note) }
@@ -117,6 +123,7 @@ extension MCPToolRegistry {
             return .object([
                 "object": .string(object.name),
                 "layers": .array(mesh.colorLayers.map { .object(["name": .string($0.name), "painted": .bool($0.active), "exportedFirst": .bool($0.render)]) }),
+                "hasLineWeight": .bool(mesh.lineWeights != nil),
                 "colors": .array(common.map { item in
                     .object(["color": .array([item.key.x, item.key.y, item.key.z].map { .double((Double($0) / 255 * 1000).rounded() / 1000) }),
                              "share": .double((Double(item.value) / Double(max(1, colors.count)) * 1000).rounded() / 1000)])
