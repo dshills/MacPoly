@@ -11,6 +11,8 @@ import PolyMetal
 
 internal final class MCPRenderEngine: Sendable {
     let evaluator: SceneEvaluator
+    /// Draws the pictures of assets.
+    let pictures = PictureArtist()
     private let rendererLock = OSAllocatedUnfairLock<OffscreenRenderer?>(initialState: nil)
     private let pathTracerLock = OSAllocatedUnfairLock<MetalPathTracer?>(initialState: nil)
 

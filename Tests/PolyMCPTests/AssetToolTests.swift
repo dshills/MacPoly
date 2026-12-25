@@ -1,3 +1,4 @@
+import Metal
 import PolyCore
 @testable import PolyMCP
 import PolyStorage
@@ -33,6 +34,35 @@ final class AssetToolTests: XCTestCase {
         _ = try await room.undo()
         let undone = await room.readSnapshot()
         XCTAssertEqual(undone.semanticHash(), before.semanticHash())
+    }
+
+    func testAMarkedAssetGetsAPicture() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("There is no graphics chip.") }
+        let host = InMemoryMCPDocumentHost(), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), before = await host.readSnapshot()
+        let cube: [String: JSONValue] = ["action": .string("mark"), "object": .string("Cube")]
+        let first = await call(tools, cube)
+        XCTAssertFalse(first.isError, "\(first)")
+        var scene = await host.readSnapshot()
+        let drawn = try XCTUnwrap(scene.assets.first?.previewID)
+        XCTAssertEqual(scene.images[drawn]?.width, 384)
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), before.semanticHash(), "The mark and its picture are one step.")
+
+        // A picture that the artist took away stays away until someone asks for it.
+        _ = await call(tools, cube)
+        scene = await host.readSnapshot()
+        var mark = try XCTUnwrap(scene.assets.first)
+        mark.previewID = nil
+        _ = try await host.applyCommand(AssetMark.set(mark, in: scene), label: nil)
+        _ = await call(tools, cube.merging(["tags": .array([.string("wood")])]) { $1 })
+        scene = await host.readSnapshot()
+        XCTAssertEqual(scene.assets.first?.tags, ["wood"])
+        XCTAssertNil(scene.assets.first?.previewID)
+        _ = await call(tools, cube.merging(["picture": .bool(true)]) { $1 })
+        scene = await host.readSnapshot()
+        XCTAssertNotNil(scene.assets.first?.previewID)
+        XCTAssertEqual(scene.assets.first?.tags, ["wood"])
     }
 
     func testAnAgentUsesNodesAndPoses() async throws {

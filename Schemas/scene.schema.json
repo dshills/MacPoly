@@ -1635,6 +1635,10 @@
           "description": "What this object chose, by input ID. A missing entry uses the default.",
           "type": "object", "additionalProperties": { "type": "object", "required": ["type", "value"] }
         },
+        "inputColors": {
+          "description": "Color inputs that follow a color of the project's palette: input ID to the slot of the color. Requires the project-palette.v1 package feature. Omitted when there are none.",
+          "type": "object", "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 31 }
+        },
         "groups": {
           "description": "Every group that the graph uses, also inside other groups. Requires the geometry-groups.v1 package feature. Omitted when there are none.",
           "type": "array", "maxItems": 256,

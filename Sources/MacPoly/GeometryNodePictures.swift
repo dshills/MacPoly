@@ -67,34 +67,70 @@ extension InterfacePicture {
 
     /// Six buildings from the same ready graph, each with other values on its sliders.
     static let street: [InterfacePicture] = [false, true].map { light in
-        InterfacePicture("building-street" + (light ? "-light" : ""), size: NSSize(width: 1728, height: 1080), appearance: light ? .light : .dark, settle: 4000) { controller in
-            let state = controller.macPolyDocument.editorState
-            let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
-            _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false))
-            func color(_ r: Double, _ g: Double, _ b: Double) -> NodeValue { .color(SIMD4(r, g, b, 1)) }
-            let homes: [(Double, Double, [String: NodeValue])] = [
-                (12, 8, ["floors": .int(5), "seed": .int(4)]),
-                (8, 8, ["floors": .int(3), "front": .int(3), "seed": .int(9), "wallColor": color(0.08, 0.22, 0.26), "balconies": .float(0)]),
-                (14, 9, ["floors": .int(6), "front": .int(6), "seed": .int(12), "wallColor": color(0.62, 0.36, 0.09), "balconies": .float(0.6)]),
-                (9, 8, ["floors": .int(4), "front": .int(4), "seed": .int(21), "wallColor": color(0.20, 0.27, 0.12), "panesDown": .int(2)]),
-                (11, 8, ["floors": .int(7), "front": .int(4), "seed": .int(33), "wallColor": color(0.36, 0.07, 0.06), "lights": .float(0.6)]),
-                (10, 8, ["floors": .int(4), "front": .int(4), "seed": .int(41), "wallColor": color(0.42, 0.42, 0.40), "simple": .bool(true)])
-            ]
-            var x = -40.0
-            for (width, depth, values) in homes {
-                guard let made = try? state.snapshot.addingBuilding(at: [x + width / 2, 0, -depth / 2],
-                                                                    values: values.merging(["width": .float(width), "depth": .float(depth)]) { $1 }) else { continue }
-                _ = state.commit(made.command)
-                x += width + 3
+        InterfacePicture("building-street" + (light ? "-light" : ""), size: NSSize(width: 1728, height: 1080), appearance: light ? .light : .dark, settle: 4000) { build(street: $0) }
+    } + ["summer", "winter"].flatMap { look in
+        [NSSize(width: 1728, height: 1080), NSSize(width: 1024, height: 700)].map { size in
+            InterfacePicture("palette-street-\(look)" + (size.width < 1100 ? "-small" : ""), size: size, appearance: .dark, settle: 4000) { controller in
+                build(street: controller)
+                let state = controller.macPolyDocument.editorState
+                @MainActor func run(_ make: (DocumentSnapshot) throws -> DocumentCommand) { if let command = try? make(state.committedSnapshot) { _ = state.commit(command) } }
+                run { try $0.collectingPalette().command }
+                run { scene in
+                    var palette = scene.palette ?? ProjectPalette()
+                    palette.renameLook(palette.activeLookID, to: "Summer")
+                    let winter = try palette.addLook("Winter")
+                    // Frost makes every color paler and bluer.
+                    for swatch in palette.colors {
+                        guard var paint = palette.paint(slot: swatch.slot) else { continue }
+                        paint.color = paint.color * 0.35 + SIMD3(0.55, 0.62, 0.72) * 0.65
+                        palette.set(slot: swatch.slot, paint, look: winter)
+                    }
+                    if look == "winter" { palette.choose(look: winter) }
+                    return try scene.paletteCommand(palette, label: "Winter")
+                }
+                // The small picture shows the panel of a building too.
+                if size.width < 1100, let house = state.snapshot.objectOrder.first(where: { state.snapshot.objects[$0]?.kind.meshData != nil }) { _ = state.commit(.selectObjects(ids: [house])) }
+                state.reevaluateScene()
             }
-            state.shadingMode = .materialPreview
-            _ = state.commit(.selectObjects(ids: []))
-            state.editorCamera.yaw = 0.42
-            state.editorCamera.pitch = 0.3
-            state.frameVisibleScene()
-            state.editorCamera.distance *= 0.8
-            state.reevaluateScene()
         }
+    } + [false, true].map { light in
+        // The colors of a building: two that follow the palette, one that does not.
+        alone("palette-inputs", NSSize(width: 290, height: 190), light: light, starter: .building) { state, object in
+            if let made = try? state.committedSnapshot.collectingPalette().command { _ = state.commit(made) }
+            guard let now = state.snapshot.objects[object.id], var graph = now.kind.meshData?.geometryGraph else { return nil }
+            graph.inputs.removeAll { $0.kind != .color }
+            graph.inputColors["groundColor"] = nil
+            return AnyView(GeometryGraphInspector(editor: state, object: now, graph: graph).padding(12))
+        }
+    }
+
+    private static func build(street controller: StudioWindowController) {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false))
+        func color(_ r: Double, _ g: Double, _ b: Double) -> NodeValue { .color(SIMD4(r, g, b, 1)) }
+        let homes: [(Double, Double, [String: NodeValue])] = [
+            (12, 8, ["floors": .int(5), "seed": .int(4)]),
+            (8, 8, ["floors": .int(3), "front": .int(3), "seed": .int(9), "wallColor": color(0.08, 0.22, 0.26), "balconies": .float(0)]),
+            (14, 9, ["floors": .int(6), "front": .int(6), "seed": .int(12), "wallColor": color(0.62, 0.36, 0.09), "balconies": .float(0.6)]),
+            (9, 8, ["floors": .int(4), "front": .int(4), "seed": .int(21), "wallColor": color(0.20, 0.27, 0.12), "panesDown": .int(2)]),
+            (11, 8, ["floors": .int(7), "front": .int(4), "seed": .int(33), "wallColor": color(0.36, 0.07, 0.06), "lights": .float(0.6)]),
+            (10, 8, ["floors": .int(4), "front": .int(4), "seed": .int(41), "wallColor": color(0.42, 0.42, 0.40), "simple": .bool(true)])
+        ]
+        var x = -40.0
+        for (width, depth, values) in homes {
+            guard let made = try? state.snapshot.addingBuilding(at: [x + width / 2, 0, -depth / 2],
+                                                                values: values.merging(["width": .float(width), "depth": .float(depth)]) { $1 }) else { continue }
+            _ = state.commit(made.command)
+            x += width + 3
+        }
+        state.shadingMode = .materialPreview
+        _ = state.commit(.selectObjects(ids: []))
+        state.editorCamera.yaw = 0.42
+        state.editorCamera.pitch = 0.3
+        state.frameVisibleScene()
+        state.editorCamera.distance *= 0.8
+        state.reevaluateScene()
     }
 
     /// The choice of parts on a group, on its card and in its list.

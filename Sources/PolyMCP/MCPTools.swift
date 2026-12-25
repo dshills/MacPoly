@@ -7162,7 +7162,7 @@ internal struct MCPToolRegistry: Sendable {
         let outPath = try requireString("outputPath", in: args)
         let outURL = resolvePathURL(outPath)
         for key in ["motionPivots", "overwrite", "blinking"] {
-            if let value = args[key], !value.isNull, value.boolValue == nil {
+            if let value = args[key], value.boolValue == nil {
                 throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
             }
         }
