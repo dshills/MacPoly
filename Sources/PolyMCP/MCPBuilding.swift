@@ -25,7 +25,9 @@ extension MCPToolRegistry {
             "simple": "True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away.",
             "balconies": "Share of the upper windows with a balcony, 0 to 1.", "lights": "Share of the windows that are lit, 0 to 1.",
             "seed": "Another number puts balconies and lights elsewhere.", "wallColor": "Color of the walls, [r,g,b,a] from 0 to 1.",
-            "groundColor": "Color of the ground floor, [r,g,b,a] from 0 to 1.", "trimColor": "Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1."
+            "groundColor": "Color of the ground floor, [r,g,b,a] from 0 to 1.", "trimColor": "Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1.",
+            "roofColor": "Color of the roof, [r,g,b,a] from 0 to 1.", "doorColor": "Color of the front door, [r,g,b,a] from 0 to 1.",
+            "glassColor": "Color of windows without light, [r,g,b,a] from 0 to 1.", "litColor": "Color of lit windows, [r,g,b,a] from 0 to 1."
         ]
         var item: [String: JSONValue] = ["description": .string("\(about[input.id] ?? "\(input.name).") By default \(plain(input.value)).")]
         switch input.kind {

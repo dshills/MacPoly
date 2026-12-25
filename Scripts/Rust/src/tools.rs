@@ -343,16 +343,22 @@ pub struct BuildingAddTool<'a> {
     pub balconies: Option<f64>,
     /// Depth in meters. By default 8.
     pub depth: Option<f64>,
+    /// Color of the front door, \[r,g,b,a\] from 0 to 1. By default \[0.02, 0.12, 0.1, 1\].
+    pub door_color: Option<&'a [f64]>,
     /// Number of floors. By default 5.
     pub floors: Option<i64>,
     /// Windows in a row on the front and back. By default 5.
     pub front: Option<i64>,
+    /// Color of windows without light, \[r,g,b,a\] from 0 to 1. By default \[0.03, 0.055, 0.09, 1\].
+    pub glass_color: Option<&'a [f64]>,
     /// Color of the ground floor, \[r,g,b,a\] from 0 to 1. By default \[0.33, 0.29, 0.23, 1\].
     pub ground_color: Option<&'a [f64]>,
     /// Height of one floor in meters. By default 3.2.
     pub height: Option<f64>,
     /// Share of the windows that are lit, 0 to 1. By default 0.35.
     pub lights: Option<f64>,
+    /// Color of lit windows, \[r,g,b,a\] from 0 to 1. By default \[1, 0.62, 0.2, 1\].
+    pub lit_color: Option<&'a [f64]>,
     /// Name of the new object. By default Building.
     pub name: Option<&'a str>,
     /// Panes of glass side by side in a window. By default 2.
@@ -361,6 +367,8 @@ pub struct BuildingAddTool<'a> {
     pub panes_down: Option<i64>,
     /// Where the middle of its ground floor stands, \[x,y,z\] in meters. By default the origin.
     pub position: Option<Vector>,
+    /// Color of the roof, \[r,g,b,a\] from 0 to 1. By default \[0.07, 0.07, 0.08, 1\].
+    pub roof_color: Option<&'a [f64]>,
     /// Another number puts balconies and lights elsewhere. By default 4.
     pub seed: Option<i64>,
     /// Windows in a row on each side. By default 3.
@@ -382,15 +390,19 @@ impl Fields for BuildingAddTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.optional("balconies", &self.balconies);
         out.optional("depth", &self.depth);
+        out.optional("doorColor", &self.door_color);
         out.optional("floors", &self.floors);
         out.optional("front", &self.front);
+        out.optional("glassColor", &self.glass_color);
         out.optional("groundColor", &self.ground_color);
         out.optional("height", &self.height);
         out.optional("lights", &self.lights);
+        out.optional("litColor", &self.lit_color);
         out.optional("name", &self.name);
         out.optional("panesAcross", &self.panes_across);
         out.optional("panesDown", &self.panes_down);
         out.optional("position", &self.position);
+        out.optional("roofColor", &self.roof_color);
         out.optional("seed", &self.seed);
         out.optional("side", &self.side);
         out.optional("simple", &self.simple);
@@ -1681,7 +1693,7 @@ pub struct RigWeightToolTool<'a> {
     pub strength: Option<f64>,
     /// clean: remove weights below this, default 0.01.
     pub threshold: Option<f64>,
-    /// Only these vertices. Default all.
+    /// Only these vertices. IDs start at 1. Default all.
     pub vertex_i_ds: Option<&'a [usize]>,
 }
 impl Fields for RigWeightToolTool<'_> {
@@ -1892,6 +1904,48 @@ impl Fields for MotionTrailsTool<'_> {
         out.optional("objects", &self.objects);
         out.optional("skeleton", &self.skeleton);
         out.optional("startFrame", &self.start_frame);
+    }
+}
+
+/// The settings of `Tools::rig_get_weights`.
+#[derive(Clone, Copy, Default)]
+pub struct RigGetWeightsTool<'a> {
+    /// Bound mesh name or UUID.
+    pub object: &'a str,
+    /// Go on behind this vertex ID, for long lists.
+    pub after: Option<i64>,
+    /// Only points that this bone moves. Name or UUID.
+    pub bone: Option<&'a str>,
+    /// 1 to 5000 points, default 500.
+    pub limit: Option<i64>,
+    /// Only these. Default all.
+    pub vertex_i_ds: Option<&'a [usize]>,
+}
+impl Fields for RigGetWeightsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("after", &self.after);
+        out.optional("bone", &self.bone);
+        out.optional("limit", &self.limit);
+        out.optional("vertexIDs", &self.vertex_i_ds);
+    }
+}
+
+/// The settings of `Tools::rig_set_weights`.
+#[derive(Clone, Copy)]
+pub struct RigSetWeightsTool<'a> {
+    /// Mesh name or UUID.
+    pub object: &'a str,
+    /// Groups of points. A later group wins.
+    pub weights: &'a Json,
+    /// Armature name or UUID. Default: the one the mesh follows.
+    pub skeleton: Option<&'a str>,
+}
+impl Fields for RigSetWeightsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.field("weights", &self.weights);
+        out.optional("skeleton", &self.skeleton);
     }
 }
 
@@ -12850,7 +12904,7 @@ impl Tools<'_> {
         self.0.tool("scene_reference_picture", &settings)
     }
 
-    /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+    /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
     pub fn rig_shape_weights(&self, settings: RigShapeWeightsTool) -> Result<ToolReply> {
         self.0.tool("rig_shape_weights", &settings)
     }
@@ -12883,6 +12937,16 @@ impl Tools<'_> {
     /// Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
     pub fn motion_trails(&self, settings: MotionTrailsTool) -> Result<ToolReply> {
         self.0.tool("motion_trails", &settings)
+    }
+
+    /// Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+    pub fn rig_get_weights(&self, settings: RigGetWeightsTool) -> Result<ToolReply> {
+        self.0.tool("rig_get_weights", &settings)
+    }
+
+    /// Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+    pub fn rig_set_weights(&self, settings: RigSetWeightsTool) -> Result<ToolReply> {
+        self.0.tool("rig_set_weights", &settings)
     }
 
     /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.

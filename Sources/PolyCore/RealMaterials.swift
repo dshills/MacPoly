@@ -145,6 +145,11 @@ extension RealMaterial {
         { $0.clearcoatFactor = amount; $0.clearcoatRoughness = roughness }
     }
 
+    /// Light runs along the fibers of wood, so its shine is a soft band across them.
+    private static func grain(_ amount: Double, coat: Double = 0, _ coatRoughness: Double = 0.2) -> @Sendable (inout MaterialResource) -> Void {
+        { $0.anisotropy = amount; $0.clearcoatFactor = coat; $0.clearcoatRoughness = coatRoughness }
+    }
+
     private static func sheen(_ color: SIMD3<Double>, _ roughness: Double) -> @Sendable (inout MaterialResource) -> Void {
         { $0.sheenColor = color; $0.sheenRoughness = roughness }
     }
@@ -165,16 +170,16 @@ extension RealMaterial {
     }
 
     public static let all: [RealMaterial] = [
-        .init("oak-natural", "Natural Oak", "Wood/Oak", "wood oak light furniture floor", "Oiled oak boards with open pores and fine rays."),
-        .init("oak-planks-worn", "Worn Oak Planks", "Wood/Oak", "wood oak floor old rustic planks", "An old oak floor with gaps, dents and dark joints."),
-        .init("walnut", "Walnut", "Wood/Walnut", "wood walnut dark furniture", "Dark walnut boards with a soft satin finish."),
-        .init("pine-knotty", "Knotty Pine", "Wood/Pine", "wood pine knots light cabin", "Pale pine boards with resin lines and knots."),
-        .init("cherry", "Cherry", "Wood/Fine", "wood cherry red furniture", "Warm red cherry with fine flecks."),
-        .init("maple", "Maple", "Wood/Fine", "wood maple pale furniture kitchen", "Pale, quiet maple with a silky shine."),
-        .init("mahogany", "Mahogany", "Wood/Fine", "wood mahogany red dark furniture", "Deep red mahogany under a thin varnish.", tune: coat(0.5, 0.12)),
-        .init("ebony", "Ebony", "Wood/Fine", "wood ebony black piano", "Nearly black ebony with faint brown grain."),
-        .init("teak-deck", "Teak Deck", "Wood/Outdoor", "wood teak deck boat garden", "Teak strips with dark caulked joints."),
-        .init("barn-wood", "Barn Wood", "Wood/Outdoor", "wood barn old weathered fence", "Weathered boards, split and silvered by the sun."),
+        .init("oak-natural", "Natural Oak", "Wood/Oak", "wood oak light furniture floor", "Oiled oak boards with open pores and fine rays.", tune: grain(0.5)),
+        .init("oak-planks-worn", "Worn Oak Planks", "Wood/Oak", "wood oak floor old rustic planks", "An old oak floor with gaps, dents and dark joints.", tune: grain(0.4)),
+        .init("walnut", "Walnut", "Wood/Walnut", "wood walnut dark furniture", "Dark walnut boards with a soft satin finish.", tune: grain(0.5)),
+        .init("pine-knotty", "Knotty Pine", "Wood/Pine", "wood pine knots light cabin", "Pale pine boards with resin lines and knots.", tune: grain(0.4)),
+        .init("cherry", "Cherry", "Wood/Fine", "wood cherry red furniture", "Warm red cherry with fine flecks.", tune: grain(0.55)),
+        .init("maple", "Maple", "Wood/Fine", "wood maple pale furniture kitchen", "Pale, quiet maple with a silky shine.", tune: grain(0.55)),
+        .init("mahogany", "Mahogany", "Wood/Fine", "wood mahogany red dark furniture", "Deep red mahogany under a thin varnish.", tune: grain(0.5, coat: 0.35, 0.22)),
+        .init("ebony", "Ebony", "Wood/Fine", "wood ebony black piano", "Nearly black ebony with faint brown grain.", tune: grain(0.5)),
+        .init("teak-deck", "Teak Deck", "Wood/Outdoor", "wood teak deck boat garden", "Teak strips with dark caulked joints.", tune: grain(0.4)),
+        .init("barn-wood", "Barn Wood", "Wood/Outdoor", "wood barn old weathered fence", "Weathered boards, split and silvered by the sun.", tune: grain(0.3)),
         .init("bark-oak", "Oak Bark", "Nature/Bark", "bark oak tree trunk nature", "Deep ridges with moss in the cracks."),
         .init("bark-pine", "Pine Bark", "Nature/Bark", "bark pine tree trunk nature", "Thick orange plates that flake at the edges."),
         .init("bark-birch", "Birch Bark", "Nature/Bark", "bark birch tree white nature", "White paper bark with dark scars."),

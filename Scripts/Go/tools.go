@@ -286,16 +286,22 @@ type BuildingAddTool struct {
 	Balconies *float64 `json:"balconies,omitempty"`
 	// Depth in meters. By default 8.
 	Depth *float64 `json:"depth,omitempty"`
+	// Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
+	DoorColor *[4]float64 `json:"doorColor,omitempty"`
 	// Number of floors. By default 5.
 	Floors *int `json:"floors,omitempty"`
 	// Windows in a row on the front and back. By default 5.
 	Front *int `json:"front,omitempty"`
+	// Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
+	GlassColor *[4]float64 `json:"glassColor,omitempty"`
 	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
 	GroundColor *[4]float64 `json:"groundColor,omitempty"`
 	// Height of one floor in meters. By default 3.2.
 	Height *float64 `json:"height,omitempty"`
 	// Share of the windows that are lit, 0 to 1. By default 0.35.
 	Lights *float64 `json:"lights,omitempty"`
+	// Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
+	LitColor *[4]float64 `json:"litColor,omitempty"`
 	// Name of the new object. By default Building.
 	Name *string `json:"name,omitempty"`
 	// Panes of glass side by side in a window. By default 2.
@@ -304,6 +310,8 @@ type BuildingAddTool struct {
 	PanesDown *int `json:"panesDown,omitempty"`
 	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
 	Position *Vector `json:"position,omitempty"`
+	// Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
+	RoofColor *[4]float64 `json:"roofColor,omitempty"`
 	// Another number puts balconies and lights elsewhere. By default 4.
 	Seed *int `json:"seed,omitempty"`
 	// Windows in a row on each side. By default 3.
@@ -1365,7 +1373,7 @@ type RigShapeWeightsTool struct {
 	UseDualQuaternion *bool `json:"useDualQuaternion,omitempty"`
 }
 
-// RigShapeWeights: Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+// RigShapeWeights: Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
 func (t Tools) RigShapeWeights(settings RigShapeWeightsTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_shape_weights", settings)
 }
@@ -1394,7 +1402,7 @@ type RigWeightToolTool struct {
 	Strength *float64 `json:"strength,omitempty"`
 	// clean: remove weights below this, default 0.01.
 	Threshold *float64 `json:"threshold,omitempty"`
-	// Only these vertices. Default all.
+	// Only these vertices. IDs start at 1. Default all.
 	VertexIDs []int `json:"vertexIDs,omitempty"`
 }
 
@@ -1565,6 +1573,48 @@ type MotionTrailsTool struct {
 // MotionTrails: Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
 func (t Tools) MotionTrails(settings MotionTrailsTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_trails", settings)
+}
+
+// RigGetWeightsTool holds the settings of Tools.RigGetWeights.
+type RigGetWeightsTool struct {
+	// Bound mesh name or UUID.
+	Object string `json:"object"`
+	// Go on behind this vertex ID, for long lists.
+	After *int `json:"after,omitempty"`
+	// Only points that this bone moves. Name or UUID.
+	Bone *string `json:"bone,omitempty"`
+	// 1 to 5000 points, default 500.
+	Limit *int `json:"limit,omitempty"`
+	// Only these. Default all.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// RigGetWeights: Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+func (t Tools) RigGetWeights(settings RigGetWeightsTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_get_weights", settings)
+}
+
+// RigSetWeightsWeights is one part of RigSetWeightsWeights.
+type RigSetWeightsWeights struct {
+	// One to four bone names or UUIDs with their shares, such as {"Hand.L": 0.7, "Forearm.L": 0.3}. They are brought to a sum of 1.
+	Bones map[string]any `json:"bones"`
+	// Points that get these weights. IDs start at 1. Leave out for all points.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// RigSetWeightsTool holds the settings of Tools.RigSetWeights.
+type RigSetWeightsTool struct {
+	// Mesh name or UUID.
+	Object string `json:"object"`
+	// Groups of points. A later group wins.
+	Weights []RigSetWeightsWeights `json:"weights"`
+	// Armature name or UUID. Default: the one the mesh follows.
+	Skeleton *string `json:"skeleton,omitempty"`
+}
+
+// RigSetWeights: Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+func (t Tools) RigSetWeights(settings RigSetWeightsTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_set_weights", settings)
 }
 
 // CharacterAddColors is one part of CharacterAddColors.

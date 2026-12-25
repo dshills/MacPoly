@@ -60,17 +60,25 @@ final class SurfaceMapMetalTests: XCTestCase {
         return PolyCore.ImageResource(name: "Patch", format: .png, width: size, height: size, encodedBytes: png)
     }
 
-    private func packet(_ mesh: MeshHandle, _ material: MaterialResource, _ images: [PolyCore.ImageResource], reflected: Bool = false) -> RenderPacket {
+    private func packet(_ mesh: MeshHandle, _ material: MaterialResource, _ images: [PolyCore.ImageResource], reflected: Bool = false, lit: Bool = false) -> RenderPacket {
         let root = CollectionID()
         let host = SceneObject(name: "Quad", collectionID: root, transform: Transform(scale: SIMD3(reflected ? -1 : 1, 1, 1)), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
         let camera = SceneObject(name: "Camera", collectionID: root,
             transform: CameraMath.cameraWorldTransform(eye: SIMD3(0, 0, 3), target: .zero),
             kind: .camera(CameraData(projection: .orthographic(width: 2))))
-        let scene = DocumentSnapshot(rootCollectionID: root,
+        var scene = DocumentSnapshot(rootCollectionID: root,
             collections: [root: CollectionNode(id: root, name: "Scene", objectIDs: [host.id, camera.id])],
             objects: [host.id: host, camera.id: camera], objectOrder: [host.id, camera.id],
             meshes: [mesh.meshID: mesh], materials: [material.id: material],
             images: Dictionary(uniqueKeysWithValues: images.map { ($0.id, $0) }))
+        if lit {
+            let lamp = SceneObject(name: "Lamp", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: [1, 1.5, 3], target: .zero),
+                                   kind: .light(LightData(kind: .directional, intensity: 2)))
+            scene.objects[lamp.id] = lamp
+            scene.objectOrder.append(lamp.id)
+            scene.collections[root]?.objectIDs.append(lamp.id)
+            scene.environment.ambientIntensity = 0.6
+        }
         return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
     }
 
@@ -242,6 +250,74 @@ final class SurfaceMapMetalTests: XCTestCase {
             let p = ((16 + 32 * (i / 2)) * 64 + 16 + 32 * (i % 2)) * 4
             for channel in 0..<3 {
                 XCTAssertEqual(frame.rgba8SRGBBytes[p + channel] > 128, color[channel], "Tile \(i) channel \(channel)")
+            }
+        }
+    }
+
+    /// Both views draw an image that runs past its edges like a larger image that is already laid out that way.
+    func testBothViewsFollowHowAnImageGoesOnPastItsEdges() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device)
+        let plain = try quad()
+        let layer = try XCTUnwrap(plain.uvLayers.first(where: { $0.name == "Tiles" })).id
+        let mesh = try plain.replacingUVLayer(layer, coordinates: [SIMD2(-1, 2), SIMD2(2, 2), SIMD2(2, -1), SIMD2(-1, -1)])
+        let small = 8, large = 24
+        func texel(_ role: MapRole, _ x: Int, _ y: Int) -> SIMD4<UInt8> {
+            let a = UInt8(20 + 30 * x), b = UInt8(20 + 30 * y)
+            if role == .occlusion { return SIMD4(repeating: UInt8(15 + 14 * x + 14 * y)) }
+            return role == .normal ? SIMD4(UInt8(86 + 12 * x), UInt8(86 + 12 * y), 230, 255) : SIMD4(a, b, UInt8(230 - 25 * x), x + 2 * y > 9 ? 255 : 0)
+        }
+        func at(_ i: Int, _ wrap: SamplerWrap) -> Int {
+            let i = i - small, inside = (i + small) % small
+            switch wrap {
+            case .repeat: return inside
+            case .clampToEdge: return min(max(i, 0), small - 1)
+            case .mirroredRepeat: return (0..<small).contains(i) ? i : small - 1 - inside
+            }
+        }
+        func picture(_ size: Int, _ value: (Int, Int) -> SIMD4<UInt8>) throws -> PolyCore.ImageResource {
+            let pixels = (0..<size * size).map { value($0 % size, $0 / size) }.withUnsafeBytes { Array($0) }
+            let png = try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: pixels, width: size, height: size, transparentBackground: true)
+            return PolyCore.ImageResource(name: "Edges", format: .png, width: size, height: size, encodedBytes: png)
+        }
+        func draw(_ role: MapRole, cutout: Bool, _ image: PolyCore.ImageResource, _ binding: TextureBinding) throws -> [[UInt8]] {
+            var material = MaterialResource(metallicFactor: role == .combined ? 1 : 0, roughnessFactor: role == .combined ? 1 : 0.5)
+            switch role {
+            case .base: material.baseColorTexture = binding
+            case .normal: material.normalTexture = binding
+            case .combined: material.metallicRoughnessTexture = binding
+            case .occlusion: material.occlusionTexture = binding
+            default:
+                (material.emissiveTexture, material.emissiveFactor, material.baseColorFactor) = (binding, .one, [0, 0, 0, 1])
+            }
+            if cutout { material.alphaMode = .mask(cutoff: 0.5) } else if role == .base { material.alphaMode = .opaque }
+            let scene = packet(mesh, material, [image], lit: true)
+            return try [live.renderFrame(packet: scene, settings: .init(width: 72, height: 72, samplesPerPixel: 1, transparentBackground: true)).rgba8SRGBBytes,
+                        tracer.renderFrame(packet: scene, width: 72, height: 72, settings: .init(samplesPerPixel: 16, maxBounces: 2, enableDenoiser: false),
+                                           transparentBackground: true).rgba8SRGBBytes]
+        }
+        /// The mean difference away from the rim, where the large image itself repeats.
+        func apart(_ a: [UInt8], _ b: [UInt8]) -> Double {
+            var sum = 0
+            for y in 4..<68 { for x in 4..<68 { for c in 0..<4 { sum += abs(Int(a[(y * 72 + x) * 4 + c]) - Int(b[(y * 72 + x) * 4 + c])) } } }
+            return Double(sum) / Double(64 * 64 * 4)
+        }
+        let ways: [(SamplerWrap, SamplerWrap)] = [(.repeat, .repeat), (.clampToEdge, .clampToEdge), (.mirroredRepeat, .mirroredRepeat), (.clampToEdge, .mirroredRepeat), (.repeat, .clampToEdge)]
+        for (role, cutout) in [(MapRole.emission, false), (.base, false), (.base, true), (.normal, false), (.combined, false), (.occlusion, false)] {
+            let one = try picture(small) { texel(role, $0, $1) }
+            let repeated = try draw(role, cutout: cutout, one, TextureBinding(imageID: one.id, uvLayerID: layer))
+            for (s, t) in ways {
+                for filter in role == .emission ? [SamplerFilter.linear, .nearest] : [.linear] {
+                    let laidOut = try picture(large) { texel(role, at($0, s), at($1, t)) }
+                    let expected = try draw(role, cutout: cutout, laidOut, TextureBinding(imageID: laidOut.id, minFilter: filter, magFilter: filter))
+                    let drawn = try draw(role, cutout: cutout, one, TextureBinding(imageID: one.id, wrapS: s, wrapT: t, minFilter: filter, magFilter: filter, uvLayerID: layer))
+                    for (view, name) in ["live", "final"].enumerated() {
+                        let off = apart(drawn[view], expected[view]), before = apart(repeated[view], expected[view])
+                        print("EDGES \(role) \(cutout ? "cutout " : "")\(s) \(t) \(filter) \(name): \(off), repeated \(before)")
+                        XCTAssertLessThan(off, 0.6, "\(role) \(s) \(t) \(filter) in the \(name) view")
+                        if (s, t) != (.repeat, .repeat) { XCTAssertGreaterThan(before, 2 * off, "\(role) \(s) \(t): the setting must show in the \(name) view") }
+                    }
+                }
             }
         }
     }

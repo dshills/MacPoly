@@ -111,9 +111,9 @@ extension InterfacePicture {
         func color(_ r: Double, _ g: Double, _ b: Double) -> NodeValue { .color(SIMD4(r, g, b, 1)) }
         let homes: [(Double, Double, [String: NodeValue])] = [
             (12, 8, ["floors": .int(5), "seed": .int(4)]),
-            (8, 8, ["floors": .int(3), "front": .int(3), "seed": .int(9), "wallColor": color(0.08, 0.22, 0.26), "balconies": .float(0)]),
+            (8, 8, ["floors": .int(3), "front": .int(3), "seed": .int(9), "wallColor": color(0.08, 0.22, 0.26), "balconies": .float(0), "roofColor": color(0.30, 0.08, 0.05), "doorColor": color(0.55, 0.16, 0.04)]),
             (14, 9, ["floors": .int(6), "front": .int(6), "seed": .int(12), "wallColor": color(0.62, 0.36, 0.09), "balconies": .float(0.6)]),
-            (9, 8, ["floors": .int(4), "front": .int(4), "seed": .int(21), "wallColor": color(0.20, 0.27, 0.12), "panesDown": .int(2)]),
+            (9, 8, ["floors": .int(4), "front": .int(4), "seed": .int(21), "wallColor": color(0.20, 0.27, 0.12), "panesDown": .int(2), "roofColor": color(0.06, 0.12, 0.10), "doorColor": color(0.40, 0.05, 0.05), "glassColor": color(0.10, 0.22, 0.30)]),
             (11, 8, ["floors": .int(7), "front": .int(4), "seed": .int(33), "wallColor": color(0.36, 0.07, 0.06), "lights": .float(0.6)]),
             (10, 8, ["floors": .int(4), "front": .int(4), "seed": .int(41), "wallColor": color(0.42, 0.42, 0.40), "simple": .bool(true)])
         ]

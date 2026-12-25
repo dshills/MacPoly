@@ -26,10 +26,11 @@ struct GeometryPaletteMenu: View {
             } label: {
                 // The panel has no room for the name of the color. The tooltip and the menu tell it.
                 Image(systemName: name == nil ? "paintpalette" : "paintpalette.fill").foregroundStyle(name == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                    // On the symbol, because a menu passes on the name of its symbol and not its own.
+                    .accessibilityLabel(name.map { "\(input.name) follows \($0)" } ?? "Palette color for \(input.name)")
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help(name.map { "\(input.name) follows ‘\($0)’ in the palette" } ?? "Let \(input.name) follow a color of the palette")
-            .accessibilityLabel(name.map { "\(input.name) follows \($0)" } ?? "Palette color for \(input.name)")
             .accessibilityIdentifier("macpoly.inspector.geometryNodes.palette.\(input.id)")
         }
     }

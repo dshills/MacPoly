@@ -98,7 +98,7 @@ final class VertexDissolveTests: XCTestCase {
         }
         try blocked(base.setFaceAttributes(faceIDs: [base.faces[0].id], smooth: true).get().mesh, "shading")
         try blocked(base.setFaceAttributes(faceIDs: [base.faces[0].id], materialSlot: 2).get().mesh, "materials")
-        try blocked(patch(split: true), "normal")
+        try blocked(patch(split: true), "shading")
         let pinned = try base.uvSetPins(cornerIDs: [base.corners[2].id], pinned: true).get().mesh
         try blocked(pinned, "pinned")
         let pinMaps = try pinned.addingUVLayer(name: "Second", coordinates: XCTUnwrap(base.uvCoordinates()))

@@ -1237,14 +1237,14 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
                 continue;
             }
             if (e.v0 == e.v1) {
-                recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, 0, tol, "Edge has identical endpoints");
+                recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, 0, tol, "An edge starts and ends at the same vertex");
             } else {
                 const auto& p0 = mesh->vertices[v0].position;
                 const auto& p1 = mesh->vertices[v1].position;
                 if (isFinite(p0) && isFinite(p1)) {
                     double len = dist(p0, p1);
                     if (len < tol) {
-                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, len, tol, "Zero-length edge below tolerance");
+                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, len, tol, "Two joined vertices are in the same place");
                     }
                 }
             }
@@ -1322,7 +1322,7 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
                 recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_FACE, f.id, static_cast<double>(f.id), static_cast<double>(mesh->nextID), "Face ID exceeds nextElementID");
             }
             if (f.cornerCount < 3) {
-                recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_FACE, f.id, f.cornerCount, 3, "Face has fewer than 3 corners");
+                recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_FACE, f.id, f.cornerCount, 3, "A face has fewer than three corners");
                 continue;
             }
             if (static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh->corners.size()) {
@@ -1354,7 +1354,7 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
                     : !faceVerts.insert(c.vertexID).second;
                 if (repeated) {
                     unique = false;
-                    recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, c.id, 0, 0, "Repeated vertex in face loop");
+                    recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, c.id, 0, 0, "A face uses the same vertex more than once");
                     faceGeoValid = false;
                 }
                 sortedVerts.push_back(c.vertexID);
@@ -1389,27 +1389,27 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             if (unique) {
                 std::sort(sortedVerts.begin(), sortedVerts.end());
                 if (!insertFace(sortedVerts)) {
-                    recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_FACE, f.id, 0, 0, "Duplicate face with identical vertex set");
+                    recordErr(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_FACE, f.id, 0, 0, "Two faces use the same vertices");
                 }
             }
 
             if (faceGeoValid && fPts.size() == f.cornerCount) {
                 PGVec3d fn = computeNewellNormal(fPts);
                 if (lengthSq(fn) < 0.5) {
-                    recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, areaTol, "Face has zero area or degenerate normal");
+                    recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, areaTol, "A face has no area");
                 } else {
                     double area = computePolygonArea(fPts, fn);
                     if (area < areaTol) {
-                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "Face area below tolerance");
+                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "A face is almost without area");
                     } else if (isPolygonSelfCrossing2D(fPts, fn, tol)) {
-                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, tol, "Self-crossing face outline");
+                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, tol, "The outline of a face crosses itself");
                     } else {
                         // Check triangulation produces non-degenerate triangles
                         triangulateFaceLocal(fPts, fn, localTris);
                         for (const auto& t : localTris) {
                             double tArea = 0.5 * length(cross(sub(fPts[t[1]], fPts[t[0]]), sub(fPts[t[2]], fPts[t[0]])));
                             if (tArea < areaTol) {
-                                recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, tArea, areaTol, "Face contains zero-area triangle");
+                                recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, tArea, areaTol, "Three neighboring corners of a face lie on one line");
                                 break;
                             }
                         }
@@ -1430,7 +1430,7 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             const auto& uses = edgeUses[ei];
             const auto& e = mesh->edges[ei];
             if (uses.count > 2) {
-                recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, e.id, static_cast<double>(uses.count), 2.0, "Non-manifold edge shared by more than 2 faces");
+                recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, e.id, static_cast<double>(uses.count), 2.0, "More than two faces share an edge");
             } else if (uses.count == 2) {
                 uint32_t c0 = uses.pair[0].corner;
                 uint32_t c1 = uses.pair[1].corner;
@@ -1443,7 +1443,7 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
                 uint64_t a0 = mesh->corners[c0].vertexID, b0 = mesh->corners[n0].vertexID;
                 uint64_t a1 = mesh->corners[c1].vertexID, b1 = mesh->corners[n1].vertexID;
                 if (!(a0 == b1 && b0 == a1)) {
-                    recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, e.id, 0, 0, "Inconsistent face winding across shared edge");
+                    recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, e.id, 0, 0, "Two faces that share an edge face opposite ways");
                 }
             }
         }
@@ -1492,7 +1492,7 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             for (uint32_t face : vFaces) local[face] = absent;
             size_t countVisited = queue.size();
             if (countVisited != vFaces.size()) {
-                recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, vid, static_cast<double>(vFaces.size() - countVisited), 0.0, "Non-manifold pinched/bow-tie vertex with multiple fans");
+                recordErr(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, vid, static_cast<double>(vFaces.size() - countVisited), 0.0, "Separate groups of faces touch at a single vertex");
             }
         }
 

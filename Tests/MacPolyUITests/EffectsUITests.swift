@@ -13,15 +13,26 @@ final class EffectsUITests: XCTestCase {
     @MainActor
     private func element(_ id: String, in app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
+    /// The effects are further down in the Add panel, and tiles out of sight do not exist yet.
+    @MainActor
+    private func addEffect(_ id: String, in app: XCUIApplication) {
+        app.buttons["Add"].firstMatch.click()
+        let effects = element("macpoly.add.part.effects", in: app)
+        XCTAssertTrue(effects.waitForExistence(timeout: 5))
+        effects.click()
+        let tile = element(id, in: app)
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        // Wait until the panel has stopped scrolling.
+        usleep(600_000)
+        tile.click()
+    }
+
     /// One click in the Add panel gives a force with its settings open.
     @MainActor
     func testAddingWindShowsItsSettings() throws {
         let app = launched()
         defer { app.terminate() }
-        app.buttons["Add"].firstMatch.click()
-        let tile = element("macpoly.add.force.wind", in: app)
-        XCTAssertTrue(tile.waitForExistence(timeout: 5))
-        tile.click()
+        addEffect("macpoly.add.force.wind", in: app)
         let strength = element("macpoly.force.strength", in: app)
         XCTAssertTrue(strength.waitForExistence(timeout: 5))
         XCTAssertTrue(element("macpoly.force.problem", in: app).exists, "nothing feels it yet")
@@ -37,10 +48,7 @@ final class EffectsUITests: XCTestCase {
     func testAddingSparksShowsParticleSettings() throws {
         let app = launched()
         defer { app.terminate() }
-        app.buttons["Add"].firstMatch.click()
-        let tile = element("macpoly.add.particles.sparks", in: app)
-        XCTAssertTrue(tile.waitForExistence(timeout: 5))
-        tile.click()
+        addEffect("macpoly.add.particles.sparks", in: app)
         XCTAssertTrue(element("macpoly.particles.status", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(element("macpoly.particles.rate", in: app).exists)
         let remove = element("macpoly.particles.remove", in: app)
@@ -60,10 +68,7 @@ final class EffectsUITests: XCTestCase {
     func testTheMouseSelectsAndMovesAForce() throws {
         let app = launched()
         defer { app.terminate() }
-        app.buttons["Add"].firstMatch.click()
-        let tile = element("macpoly.add.force.wind", in: app)
-        XCTAssertTrue(tile.waitForExistence(timeout: 5))
-        tile.click()
+        addEffect("macpoly.add.force.wind", in: app)
         let strength = element("macpoly.force.strength", in: app)
         XCTAssertTrue(strength.waitForExistence(timeout: 5))
         // Framing puts the force in the middle of the canvas.

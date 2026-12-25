@@ -46,8 +46,8 @@ enum ConfinedTools {
         object_apply_transform object_attach_to_bone object_delete object_duplicate object_make_unique object_paint object_particles object_physics object_rename object_reparent
         object_transform object_wear objects_edit objects_join physics_joint physics_scene physics_simulate physics_simulate_cloth physics_simulate_rigid_bodies
         pose_evaluate render_frame render_multiview_contact_sheet render_pathtraced_contact_sheet rig_add_articulated_character
-        rig_add_human rig_add_ik rig_animate rig_bind_automatic_weights rig_bone_relation rig_create_skeleton rig_extrude_bone rig_paint_weights
-        rig_pose_edit rig_pose_joint rig_shape_weights rig_weight_stroke rig_weight_tool scene_add_chess_set scene_align_and_distribute
+        rig_add_human rig_add_ik rig_animate rig_bind_automatic_weights rig_bone_relation rig_create_skeleton rig_extrude_bone rig_get_weights rig_paint_weights
+        rig_pose_edit rig_pose_joint rig_set_weights rig_shape_weights rig_weight_stroke rig_weight_tool scene_add_chess_set scene_align_and_distribute
         scene_align_objects_row scene_align_to_grid scene_arrange scene_analyze_lighting_contrast scene_apply_studio_look scene_audit_materials
         scene_auto_compose_hero_shot scene_auto_light scene_auto_place_on_ground scene_batch_material_replace scene_batch_set_visibility
         scene_blender_parity_report scene_clone_object_grid scene_create_boulevard scene_create_canal_corridor

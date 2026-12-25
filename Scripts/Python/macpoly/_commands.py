@@ -17,6 +17,8 @@ BUFFERS = {
     ('mesh.replace', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.positions', 'fields'): {'positions': 'f64x3'},
     ('mesh.paintColors', 'fields'): {'positions': 'f64x3'},
+    ('rig.getWeights', 'result'): {'joints': 'u32', 'weights': 'f32x4'},
+    ('rig.setWeights', 'fields'): {'joints': 'u32', 'weights': 'f32x4', 'indices': 'u32'},
 }
 
 
@@ -269,6 +271,14 @@ class Commands:
     def rig_lock_bone(self, *, skeleton_id: str, bone_id: str, locked: bool) -> dict:
         """Protects the weights of a bone from changes, or frees them."""
         return self.command('rig.lockBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "locked": locked})
+
+    def rig_get_weights(self, *, id: str) -> dict:
+        """Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0."""
+        return self.command('rig.getWeights', **{"id": id})
+
+    def rig_set_weights(self, *, id: str, skeleton_id: str, bones: Sequence[str], joints: Sequence[int], weights: Sequence[float], indices: Sequence[int] | None = None) -> dict:
+        """Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."""
+        return self.command('rig.setWeights', **{"id": id, "skeletonID": skeleton_id, "bones": bones, "joints": joints, "weights": weights, "indices": indices})
 
     def rig_parent_bone(self, *, skeleton_id: str, bone_id: str, parent_bone_id: str | None = None) -> dict:
         """Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."""

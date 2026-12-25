@@ -104,9 +104,8 @@ struct SurfacePanelView: View {
                         Divider()
                     }
                     Button("Delete Unused Materials and Images") { _ = editorState.commit(.removeUnusedResources) }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").accessibilityLabel("Material Actions") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Material Actions")
             }
             if materials.isEmpty {
                 StudioHint("There are no materials yet. Choose New to make one.")
@@ -215,6 +214,7 @@ struct SurfacePanelView: View {
                 slider("Opacity", mat.baseColorFactor.w) { value in update(mat) { $0.baseColorFactor.w = value } }
             }
             Toggle("Show both sides", isOn: Binding(get: { mat.doubleSided }, set: { on in update(mat) { $0.doubleSided = on } }))
+                .help("For games: engines hide the backs of thin shapes such as leaves and cloth unless this is on. MacPoly always shows them.")
         }
 
         StudioSection("Ready-Made Looks", systemImage: "square.grid.2x2", open: true) {

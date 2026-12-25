@@ -169,9 +169,9 @@ struct StoredValueNameField: View {
             if names.contains(where: { $0 != name }) {
                 Menu {
                     ForEach(names, id: \.self) { item in Button(item) { draft = nil; change(item) } }
-                } label: { Image(systemName: "chevron.down") }
+                } label: { Image(systemName: "chevron.down").accessibilityLabel("Stored values") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Values stored in this graph").accessibilityLabel("Stored values")
+                .help("Values stored in this graph")
             }
         }
         .help("Up to \(GeometryStoredValue.nameLimit) characters. Later nodes read the value by this name.")
