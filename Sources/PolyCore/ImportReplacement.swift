@@ -1,6 +1,6 @@
 import Foundation
 
-/// Puts a changed file in the place of its earlier import. Shapes come from the file. Names, materials, modifiers, collision,
+/// Puts a changed file in the place of its earlier import. Shapes and bones come from the file, and so do moves that nobody changed here. Names, materials, modifiers, collision,
 /// motion and everything that was moved by hand stay as they are in the scene.
 public struct ImportReplacement: Sendable {
     /// What happens to shapes that were also changed in the scene.
@@ -28,6 +28,8 @@ public struct ImportReplacement: Sendable {
     public internal(set) var missing = [ObjectID]()
     /// Every object of the earlier import that the file still has.
     public internal(set) var matched = [ObjectID]()
+    /// Figures with bones.
+    public internal(set) var figures = [Figure]()
     /// Whether it is the very same file. Otherwise only its name is the same, or the names of its objects.
     public internal(set) var isSameFile = false
     /// The scene afterwards.
@@ -36,7 +38,7 @@ public struct ImportReplacement: Sendable {
     let label: String
     var isDecided = true
 
-    public var changesAnything: Bool { !(replaced.isEmpty && moved.isEmpty && edited.isEmpty && added.isEmpty) }
+    public var changesAnything: Bool { !(replaced.isEmpty && moved.isEmpty && edited.isEmpty && added.isEmpty) || figures.contains(where: \.changesAnything) }
 
     /// One step to undo. Asks first when a shape was changed on both sides.
     public func command() throws -> DocumentCommand {
@@ -54,7 +56,6 @@ public extension DocumentSnapshot {
     func replacingImport(with file: DocumentSnapshot, edited choice: ImportReplacement.Edited = .ask, addsNew: Bool = true) throws -> ImportReplacement? {
         let known = importMatches(in: file)
         guard !known.pairs.isEmpty, let name = file.objects.values.lazy.compactMap(\.importSource?.file).first else { return nil }
-        guard file.skeletons.isEmpty else { return nil }
         var result = ImportReplacement(snapshot: self, before: self, label: "Replace " + name)
         result.isSameFile = known.isSameFile
         result.missing = known.missing
@@ -87,12 +88,31 @@ public extension DocumentSnapshot {
             hashes[ObjectIdentifier(mesh)] = value
             return value
         }
-        for id in result.matched {
+        let rigs = try importedRigs(known.pairs, in: file, choice, hash: hash) { id in
+            guard let object = objects[id], let data = object.kind.meshData, let part = known.pairs[id].flatMap({ file.objects[$0] }), let next = part.kind.meshData else { return nil }
+            return whyShapeStays(object, data, file, part, next, slots[id] ?? [])
+        }
+        // A figure changes as a whole or not at all, because half of each would tear.
+        var bending = Set<ObjectID>(), still = Set<ObjectID>()
+        for rig in rigs {
+            switch rig.verdict {
+            case .take: bending.formUnion(rig.members)
+            case .held(let id, let reason):
+                still.formUnion(rig.members)
+                result.left.append(.init(id: id, name: objects[id]?.name ?? "", reason: reason))
+            case .same, .keep: still.formUnion(rig.members)
+            }
+            if rig.isEdited {
+                result.edited += rig.members
+                if choice == .ask { result.isDecided = false }
+            }
+        }
+        for id in result.matched where !still.contains(id) {
             guard let object = objects[id], let data = object.kind.meshData, let part = known.pairs[id].flatMap({ file.objects[$0] }), let next = part.kind.meshData,
                   let now = meshes[data.meshID], let new = file.meshes[next.meshID] else { continue }
             let latest = hash(new)
-            guard latest != object.importSource?.mesh, latest != hash(now) else { continue }
-            if let reason = whyShapeStays(object, data, file, part, next, slots[id] ?? []) {
+            guard latest != hash(now), bending.contains(id) || latest != object.importSource?.mesh else { continue }
+            if !bending.contains(id), let reason = whyShapeStays(object, data, file, part, next, slots[id] ?? []) {
                 result.left.append(.init(id: id, name: object.name, reason: reason))
                 continue
             }
@@ -105,7 +125,7 @@ public extension DocumentSnapshot {
             try Task.checkCancellation()
             guard let members = groups[pair], let now = meshes[pair.old], let new = file.meshes[pair.new] else { continue }
             let touched = members.filter { objects[$0]?.importSource?.mesh != hash(now) }
-            if !touched.isEmpty || sculpts[pair.old] != nil {
+            if !bending.isSuperset(of: members), !touched.isEmpty || sculpts[pair.old] != nil {
                 result.edited += members
                 if choice == .ask { result.isDecided = false }
                 if choice != .replace { continue }
@@ -124,11 +144,17 @@ public extension DocumentSnapshot {
             after.sculpts[id] = nil
             if !isWhole { after.meshNames[id] = file.meshNames[pair.new] ?? meshNames[pair.old] }
         }
+        for rig in rigs {
+            if case .held = rig.verdict, !rig.fits { continue }
+            for id in rig.members where bending.contains(id) { changed.insert(id) }
+            result.figures.append(try after.replaceRig(rig, from: file, before: self, pairs: known.pairs, addsMoves: addsNew))
+        }
         result.replaced = result.matched.filter(changed.contains)
 
         // Places. Each part of a place that was changed here stays.
         let animated = Set(clips.values.flatMap { $0.tracks.map(\.target.objectID) })
         let undecided = Set(result.edited).subtracting(changed), stuck = Set(result.left.map(\.id)).union(undecided)
+            .union(rigs.filter { if case .held = $0.verdict { true } else { false } }.flatMap(\.members))
         for id in result.matched where !stuck.contains(id) {
             guard var object = after.objects[id], let part = known.pairs[id].flatMap({ file.objects[$0] }), let source = part.importSource else { continue }
             if let old = object.importSource, old.part == source.part, !effectiveLocked(objectID: id), !animated.contains(id) {
@@ -138,13 +164,16 @@ public extension DocumentSnapshot {
                     result.moved.append(id)
                 }
             }
+            // A figure knows its moves already, without those that were not wanted.
+            let moves = object.kind.meshData?.skinBinding == nil ? nil : object.importSource?.figure?.moves
             object.importSource = source
+            if let moves { object.importSource?.figure?.moves = moves }
             after.objects[id] = object
         }
 
         let fresh = addsNew ? known.new : []
         if !fresh.isEmpty || !needed.isEmpty {
-            result.added = try after.append(fresh, needing: needed, from: file, standIns: stand, matches: known.pairs, home: result.matched.first.flatMap { objects[$0]?.collectionID } ?? homeForNewObjects)
+            result.added = try after.append(fresh, needing: needed, from: file, standIns: stand, matches: known.pairs, home: result.matched.first.flatMap { objects[$0]?.collectionID } ?? homeForNewObjects, rigs: rigs)
         }
         result.snapshot = after
         return result
@@ -154,7 +183,8 @@ public extension DocumentSnapshot {
     private func whyShapeStays(_ object: SceneObject, _ data: MeshObjectData, _ file: DocumentSnapshot, _ part: SceneObject, _ next: MeshObjectData, _ slots: [MaterialID?]) -> String? {
         let users = objectsUsingMesh(data.meshID)
         if users.contains(where: effectiveLocked) { return "is locked." }
-        if data.skinBinding != nil || next.skinBinding != nil { return "bends with bones, which cannot be replaced yet." }
+        if data.skinBinding != nil, next.skinBinding == nil { return "bends with bones, and in the file it has none now." }
+        if data.skinBinding == nil, next.skinBinding != nil { return "has bones in the file now, and here it has none. Import the file as another copy to use them." }
         if !data.shapeKeys.isEmpty || !next.shapeKeys.isEmpty { return "has shape keys, which cannot be replaced yet." }
         if geometrySources[data.meshID] != nil || file.geometrySources[next.meshID] != nil { return "is an editable curve or text." }
         if meshCaches[object.id] != nil || meshMotions[object.id] != nil || file.meshCaches[part.id] != nil { return "has recorded motion for its points." }
@@ -230,7 +260,7 @@ public extension DocumentSnapshot {
 
     /// Adds some objects of a file, and materials that known objects need from it. Returns the new objects.
     private mutating func append(_ wanted: [ObjectID], needing materialIDs: Set<MaterialID>, from file: DocumentSnapshot, standIns: [MaterialID: MaterialID],
-                                 matches: [ObjectID: ObjectID], home: CollectionID) throws -> [ObjectID] {
+                                 matches: [ObjectID: ObjectID], home: CollectionID, rigs: [ImportedRig]) throws -> [ObjectID] {
         var part = file
         let chosen = Set(wanted), dropped = Set(file.objects.keys).subtracting(chosen)
         var parents = [ObjectID: ObjectID]()
@@ -249,6 +279,9 @@ public extension DocumentSnapshot {
         part.objectOrder = wanted
         for id in part.collections.keys { part.collections[id]?.objectIDs.removeAll { !chosen.contains($0) } }
         let data = part.objects.values.compactMap(\.kind.meshData), meshIDs = Set(data.map(\.meshID))
+        let bones = Set(data.compactMap(\.skinBinding?.skeletonID))
+        part.skeletons = part.skeletons.filter { bones.contains($0.key) }
+        for id in part.skeletons.keys { if let owner = part.skeletons[id]?.carrier?.objectID, !chosen.contains(owner) { part.skeletons[id]?.carrier = nil } }
         part.meshes = part.meshes.filter { meshIDs.contains($0.key) }
         part.meshNames = part.meshNames.filter { meshIDs.contains($0.key) }
         part.sculpts = part.sculpts.filter { meshIDs.contains($0.key) }
@@ -318,6 +351,17 @@ public extension DocumentSnapshot {
             node.childCollectionIDs = node.childCollectionIDs.filter { collections[$0] != nil }
             node.objectIDs = node.objectIDs.filter { objects[$0]?.collectionID == id }
             collections[id] = node
+        }
+        // A new part of a known figure follows the bones that are here already, as long as they rest as in the file.
+        for rig in rigs where rig.verdict == .take || rig.verdict == .same {
+            let copy = ns.map(rig.theirs.id)
+            guard skeletons[copy] != nil else { continue }
+            for id in wanted {
+                guard var data = objects[ns.map(id)]?.kind.meshData, data.skinBinding?.skeletonID == copy, let skin = file.objects[id]?.kind.meshData?.skinBinding else { continue }
+                data.skinBinding = rig.binding(skin, like: nil)
+                objects[ns.map(id)]?.kind = .mesh(data)
+            }
+            skeletons[copy] = nil
         }
         for id in added { if let home = objects[id]?.collectionID { collections[home]?.objectIDs.append(id) } }
         return added

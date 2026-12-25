@@ -13,22 +13,25 @@ public struct ImportSource: Codable, Hashable, Sendable {
     /// The names of its materials in the file, one for each slot.
     public var materials: [String]
     public var transform: Transform
+    /// Nil on objects without bones.
+    public var figure: Figure?
 
     public static let maximumText = 1024, maximumSlots = 256
 
-    public init(file: String, place: String, part: String, mesh: String? = nil, materials: [String] = [], transform: Transform = .identity) {
+    public init(file: String, place: String, part: String, mesh: String? = nil, materials: [String] = [], transform: Transform = .identity, figure: Figure? = nil) {
         self.file = String(file.suffix(Self.maximumText))
         self.place = place
         self.part = String(part.suffix(Self.maximumText))
         self.mesh = mesh
         self.materials = materials.prefix(Self.maximumSlots).map { String($0.prefix(Self.maximumText)) }
         self.transform = transform
+        self.figure = figure
     }
 
     /// Why this cannot be stored, in one sentence.
     public var problem: String? {
         let texts = [file, place, part, mesh ?? ""] + materials
-        return texts.allSatisfy { $0.count <= Self.maximumText } && materials.count <= Self.maximumSlots
+        return texts.allSatisfy { $0.count <= Self.maximumText } && materials.count <= Self.maximumSlots && figure?.isInRange != false
             && transform.translation.isFinite && transform.rotation.isFinite && transform.scale.isFinite ? nil : "The note about the imported file is out of range."
     }
 
@@ -51,7 +54,7 @@ public extension DocumentSnapshot {
     /// The scene of a file that was just read, with every object knowing where it came from.
     func rememberingImport(of url: URL) -> DocumentSnapshot {
         var next = self, used = [String: Int]()
-        let file = url.lastPathComponent, place = ImportSource.place(of: url)
+        let file = url.lastPathComponent, place = ImportSource.place(of: url), figures = importedFigures()
         for id in objectOrder {
             guard let object = objects[id] else { continue }
             var names = [object.name], parent = object.parentID, steps = 0
@@ -66,7 +69,7 @@ public extension DocumentSnapshot {
             if let count = used[part], count > 1 { part += " (\(count))" }
             let data = object.kind.meshData
             next.objects[id]?.importSource = ImportSource(file: file, place: place, part: part, mesh: data.flatMap { meshes[$0.meshID]?.importHash },
-                                                          materials: data?.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" } ?? [], transform: object.transform)
+                                                          materials: data?.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" } ?? [], transform: object.transform, figure: figures[id])
         }
         return next
     }

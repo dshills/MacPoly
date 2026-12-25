@@ -81,6 +81,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
     case importSources = "import-sources.v1"
+    case importFigures = "import-figures.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
     case haze = "haze.v1"
@@ -89,7 +90,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .haze, .projectPalette, .hairStyles, .outfits, .importSources, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .haze, .projectPalette, .hairStyles, .outfits, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -128,6 +129,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles: return "Keep hairstyles adjustable."
         case .outfits: return "Keep clothes adjustable."
         case .importSources: return "Remember which file an object came from."
+        case .importFigures: return "Remember how the bones and moves of an imported character came in."
         case .haze: return "Keep the haze and fog of the scene."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
@@ -246,6 +248,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
+        if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil }) { features.append(.importFigures) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }

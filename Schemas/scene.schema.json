@@ -1790,7 +1790,17 @@
         "part": { "description": "The object in that file: its name after the names of its parents.", "type": "string", "maxLength": 1024 },
         "mesh": { "description": "Hash of the mesh as it came in. Missing on objects without one.", "type": "string", "maxLength": 1024 },
         "materials": { "description": "Names of its materials in the file, one for each slot.", "type": "array", "maxItems": 256, "items": { "type": "string", "maxLength": 1024 } },
-        "transform": { "description": "Its place in the file.", "type": "object" }
+        "transform": { "description": "Its place in the file.", "type": "object" },
+        "figure": {
+          "description": "How an object with bones came in, as short digests. Missing on objects without bones.",
+          "type": "object",
+          "required": ["skin", "bones", "moves"],
+          "properties": {
+            "skin": { "description": "Which bones pull on which points.", "type": "string", "maxLength": 1024 },
+            "bones": { "description": "The rest of each bone, by its name.", "type": "object", "maxProperties": 4096, "additionalProperties": { "type": "string", "maxLength": 1024 } },
+            "moves": { "description": "Each move, by its name.", "type": "object", "maxProperties": 4096, "additionalProperties": { "type": "string", "maxLength": 1024 } }
+          }
+        }
       }
     },
     "surfaceWearLayer": {

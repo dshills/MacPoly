@@ -437,7 +437,9 @@ Objects remember the file they came from. When you change that file in another p
 - If you changed a shape here too, the window asks which version stays.
 - One Undo brings everything back.
 
-**Add Another Copy** imports the file beside the first one. Characters with bones and objects with shape keys cannot be replaced yet. MacPoly remembers the name of the file, not its folder.
+**Add Another Copy** imports the file beside the first one. MacPoly remembers the name of the file, not its folder.
+
+**Characters** with bones can be replaced too. The window says how many bones match and which moves change. The body, the skin weights and the bones come from the file. Moves that you made or changed in MacPoly stay and are fitted to the new body: with longer arms, the hands reach further and nothing snaps back. Moves you never touched follow the file, and new ones are added. A sword in a hand stays there. If you changed the body here as well, MacPoly asks which version stays. Characters with shape keys, or with clothes or hair from MacPoly, cannot be replaced yet.
 
 MacPoly never silently drops scene features on export. Every export runs a preflight check and classifies unavoidable format omissions using five stable **Loss Codes**:
 

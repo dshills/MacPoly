@@ -186,7 +186,7 @@ struct SceneImportView: View {
                 Text("Add Another Copy").tag(false)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .help("Replacing takes the new shapes. Names, places, materials, modifiers, collision and motion stay as they are in your scene.")
+            .help("Replacing takes the new shapes. Names, places, materials, modifiers, collision and your own motion stay as they are in your scene.")
             .accessibilityIdentifier("macpoly.exchange.earlierImport")
             if item.replaces {
                 VStack(alignment: .leading, spacing: 7) { ForEach(earlier.lines.filter { item.choice.addsNew || $0.symbol != "plus.circle" }, id: \.text) { line($0.symbol, $0.text, colors.accent) } }
@@ -202,7 +202,7 @@ struct SceneImportView: View {
                     .labelsHidden().fixedSize().padding(.leading, 26)
                     .accessibilityIdentifier("macpoly.exchange.editedHere")
                 }
-                if !earlier.added.isEmpty {
+                if !earlier.added.isEmpty || earlier.figures.contains(where: { !$0.newMoves.isEmpty }) {
                     Toggle("Add what is new in the file", isOn: Binding(get: { item.choice.addsNew }, set: { value in change(item) { $0.addsNew = value } }))
                         .padding(.leading, 26).accessibilityIdentifier("macpoly.exchange.addNew")
                 }

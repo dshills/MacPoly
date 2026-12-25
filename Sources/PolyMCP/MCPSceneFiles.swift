@@ -20,7 +20,7 @@ extension MCPToolRegistry {
                     "staticOnly": S.boolean("Leave out skeletons, shape keys and all motion (default false)."),
                     "alembicUnit": S.string("What one unit of an Alembic file is (default meters).", enumValues: LengthUnit.allCases.map(\.rawValue)),
                     "versions": .object(["type": .string("object"), "description": .string("Versions to use, by the id that inspect reports, such as {\"/Car{color}\": \"red\"}."), "additionalProperties": .object(["type": .string("string")])]),
-                    "earlier": S.string("What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none, and does not cover characters.", enumValues: ["add", "replace"]),
+                    "earlier": S.string("What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. It does not cover shape keys yet, or characters that wear clothes or hair from MacPoly.", enumValues: ["add", "replace"]),
                     "editedHere": S.string("With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file.", enumValues: ImportReplacement.Edited.allCases.map(\.rawValue)),
                     "addNew": S.boolean("With earlier replace, also add objects that only the file has now (default true)."),
                     "replaceScene": S.boolean("Replace the current document instead of adding to it (default false).")
@@ -111,6 +111,14 @@ extension MCPToolRegistry {
         return .object([
             "sameFile": .bool(item.isSameFile), "summary": .array(item.lines.map { .string($0.text) }), "newShape": names(item.replaced), "moved": names(item.moved),
             "changedHereToo": names(item.edited), "added": names(item.added), "noLongerInFile": names(item.missing),
+            "characters": .array(item.figures.map { figure in
+                func list(_ names: [String]) -> JSONValue { .array(names.map { .string($0) }) }
+                return .object([
+                    "object": .string(item.snapshot.objects[figure.id]?.name ?? ""), "bones": .int(Int64(figure.bones)), "bonesMatched": .int(Int64(figure.matched)), "newBody": .bool(figure.hasNewBody),
+                    "newRest": .bool(figure.hasNewRest), "newBones": list(figure.newBones), "bonesNoLongerInFile": list(figure.goneBones), "movesUpdated": list(figure.updatedMoves), "movesAdded": list(figure.newMoves),
+                    "movesKeptAsHere": list(figure.keptMoves), "movesNoLongerInFile": list(figure.goneMoves)
+                ])
+            }),
             "keptShape": .array(item.left.map { .object(["object": .string($0.name), "reason": .string("It " + $0.reason)]) })
         ])
     }

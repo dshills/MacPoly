@@ -1451,7 +1451,7 @@ class Tools:
         action: Default import. inspect reads the files and changes nothing.
         add_new: With earlier replace, also add objects that only the file has now (default true).
         alembic_unit: What one unit of an Alembic file is (default meters).
-        earlier: What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none, and does not cover characters.
+        earlier: What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. It does not cover shape keys yet, or characters that wear clothes or hair from MacPoly.
         edited_here: With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file.
         replace_scene: Replace the current document instead of adding to it (default false).
         root: Folder that linked images and layers may be read from.

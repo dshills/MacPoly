@@ -3492,7 +3492,7 @@ pub struct ImportSceneTool<'a> {
     pub add_new: Option<bool>,
     /// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
     pub alembic_unit: Option<&'a str>,
-    /// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none, and does not cover characters. One of: add, replace.
+    /// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. It does not cover shape keys yet, or characters that wear clothes or hair from MacPoly. One of: add, replace.
     pub earlier: Option<&'a str>,
     /// With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace.
     pub edited_here: Option<&'a str>,

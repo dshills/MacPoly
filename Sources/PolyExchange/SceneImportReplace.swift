@@ -40,6 +40,7 @@ public extension ImportReplacement {
         var result = [SceneImportSummary.Line]()
         let clean = replaced.filter { !edited.contains($0) }, places = moved.filter { !replaced.contains($0) }
         if !clean.isEmpty { result.append(.init(symbol: "arrow.triangle.2.circlepath", text: count(clean, "shape changes: ", "shapes change: ") + names(clean))) }
+        for figure in figures { result += lines(figure) }
         if !places.isEmpty { result.append(.init(symbol: "arrow.up.and.down.and.arrow.left.and.right", text: count(places, "object moves", "objects move") + " as in the file: " + names(places))) }
         if !added.isEmpty { result.append(.init(symbol: "plus.circle", text: "New: " + names(added))) }
         if !missing.isEmpty { result.append(.init(symbol: "tray", text: "No longer in the file, but kept in your scene: " + names(missing))) }
@@ -48,6 +49,27 @@ public extension ImportReplacement {
         let loose = replaced.filter { GameAssetRealization.hasOutdatedHulls($0, in: snapshot) }
         if !loose.isEmpty { result.append(.init(symbol: "shippingbox", text: "Collision was fitted to the old shape. Fit it again for " + names(loose) + ".")) }
         if !changesAnything && left.isEmpty { result.append(.init(symbol: "checkmark.circle", text: "Nothing has changed in this file since you imported it.")) }
+        return result
+    }
+
+    /// How well the bones fit, and what becomes of the moves.
+    private func lines(_ figure: Figure) -> [SceneImportSummary.Line] {
+        guard figure.changesAnything || !figure.keptMoves.isEmpty else { return [] }
+        func names(_ all: [String]) -> String {
+            let shown = all.prefix(3).map { "“\($0)”" }
+            return all.count > 3 ? shown.joined(separator: ", ") + " and \(all.count - 3) more" : shown.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+        }
+        let name = snapshot.objects[figure.id]?.name ?? "", all = figure.matched == figure.bones
+        var bones = "“\(name)”: " + (all ? "all \(figure.bones) bones match" : "\(figure.matched) of \(figure.bones) bones match")
+        if !figure.newBones.isEmpty { bones += ". New: " + names(figure.newBones) }
+        if !figure.goneBones.isEmpty { bones += ". Not in the file, but kept: " + names(figure.goneBones) }
+        var result = [SceneImportSummary.Line(symbol: "figure.walk", text: bones + ".")]
+        if figure.hasNewRest { result.append(.init(symbol: "figure.arms.open", text: "Its proportions or rest pose changed. Your own moves are fitted to it.")) }
+        func moves(_ list: [String], _ one: String, _ many: String) -> String { (list.count == 1 ? "1 move " + one : "\(list.count) moves " + many) + ": " + names(list) }
+        if !figure.updatedMoves.isEmpty { result.append(.init(symbol: "arrow.triangle.2.circlepath", text: moves(figure.updatedMoves, "follows the file", "follow the file"))) }
+        if !figure.newMoves.isEmpty { result.append(.init(symbol: "plus.circle", text: "New " + (figure.newMoves.count == 1 ? "move: " : "moves: ") + names(figure.newMoves))) }
+        if !figure.keptMoves.isEmpty { result.append(.init(symbol: "hand.raised", text: moves(figure.keptMoves, "changed here too and stays yours", "changed here too and stay yours"))) }
+        if !figure.goneMoves.isEmpty { result.append(.init(symbol: "tray", text: "No longer in the file, but kept: " + names(figure.goneMoves))) }
         return result
     }
 
