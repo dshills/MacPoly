@@ -96,6 +96,8 @@ struct AnimeLook {
     bool borders;
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
+    float innerTint;     // how far inner lines take the color of their surface
+    float speckle, speckleSize, lamps;
     float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
     float3 ink, center, extent;
 };
@@ -106,6 +108,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.tones = r[0].x & 0xFu;
     a.shine = (r[0].x >> 4u) & 0xFu;
     a.borders = (r[0].x & 0x100u) != 0u;
+    a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
     a.material = r[0].y;
     a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
     a.accent = float3(as_type<float>(r[2].y), as_type<float>(r[3].x), as_type<float>(r[3].y));
@@ -129,6 +132,9 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.gradient = as_type<float>(r[15].y);
     a.foldShade = as_type<float>(r[16].x);
     a.foldSize = as_type<float>(r[16].y);
+    a.speckle = as_type<float>(r[17].x);
+    a.speckleSize = max(as_type<float>(r[17].y), 1e-5f);
+    a.lamps = as_type<float>(r[18].x);
     return a;
 }
 
@@ -190,12 +196,23 @@ inline float3 animeNormal(AnimeLook a, float3 N, float3 local, float3x3 normals)
 // Shadows from closer than this are left out on a calm part, so that a nose throws none and a fringe still does.
 inline float animeReach(AnimeLook a, float3 scale) { return a.calm * 0.16f * min(a.extent.x * scale.x, a.extent.z * scale.z); }
 
+// Flecks as in stone, bark and rough plaster: some darker, some lighter, in patches. They melt away once they are smaller than a pixel.
+inline float3 animeSpeckle(AnimeLook a, float3 base, float3 grain, float seen) {
+    if (a.speckle <= 0.0f) return base;
+    float3 at = grain / a.speckleSize;
+    float clear = smoothstep(1.2f, 0.4f, seen / a.speckleSize), broad = smoothstep(1.2f, 0.4f, seen / (a.speckleSize * 9.0f));
+    float fine = animeNoise(at) * 0.65f + animeNoise(at * 2.3f + 11.0f) * 0.35f, patch = animeNoise(at / 9.0f + 5.0f);
+    float dark = smoothstep(0.12f, 0.34f, fine + 0.18f * patch), light = smoothstep(0.16f, 0.42f, -fine);
+    return base * max(1.0f + a.speckle * ((0.35f * light - 0.55f * dark) * clear + 0.22f * patch * broad), 0.05f);
+}
+
 // `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
 // `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
 template <typename Lights>
 inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
                            Lights lights, uint count, int key, uint linked, float cast, float painted) {
+    base = animeSpeckle(a, base, grain, seen);
     if (a.tones <= 1u) return base;
     float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f);
     if (key >= 0) {
@@ -217,7 +234,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         if (kind > 2.5f) glow *= lights[i].spotParams.x * lights[i].spotParams.y * max(dot(-d, lights[i].directionAndRange.xyz), 0.0f);
         else if (kind > 1.5f) glow *= smoothstep(lights[i].spotParams.y, max(lights[i].spotParams.x, lights[i].spotParams.y + 1e-3f), dot(-d, lights[i].directionAndRange.xyz));
         float3 c = lights[i].colorAndIntensity.xyz;
-        lamps += c / max(max(c.x, max(c.y, c.z)), 1e-4f) * 0.17f * (smoothstep(0.25f, 0.45f, glow) + smoothstep(1.2f, 1.6f, glow));
+        lamps += c / max(max(c.x, max(c.y, c.z)), 1e-4f) * 0.17f * a.lamps * (smoothstep(0.25f, 0.45f, glow) + smoothstep(1.2f, 1.6f, glow));
     }
     float width = max(max(turn, a.softness * 0.6f), 0.003f);
     float grey = a.paper > 0.0f ? animeNoise(grain * 60.0f) * 0.5f * smoothstep(0.012f, 0.004f, seen)

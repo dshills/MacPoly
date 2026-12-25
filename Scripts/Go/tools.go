@@ -629,11 +629,15 @@ type MaterialAnimeTool struct {
 	InkColor []float64 `json:"inkColor,omitempty"`
 	// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
 	InnerLine *float64 `json:"innerLine,omitempty"`
+	// 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.
+	InnerTint *float64 `json:"innerTint,omitempty"`
+	// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+	LampLight *float64 `json:"lampLight,omitempty"`
 	// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
 	Line *float64 `json:"line,omitempty"`
 	// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
 	Paper *float64 `json:"paper,omitempty"`
-	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. One of: cloth, skin, face, hair, leather, metal, scenery, flat.
+	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, hair, leather, metal, scenery, stone, flat.
 	Preset *string `json:"preset,omitempty"`
 	// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
 	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
@@ -641,10 +645,14 @@ type MaterialAnimeTool struct {
 	Rim *float64 `json:"rim,omitempty"`
 	// How far the rim light reaches in. From 0.0 to 1.0.
 	RimWidth *float64 `json:"rimWidth,omitempty"`
+	// Draw an inner line along every edge that is marked as a seam.
+	SeamLines *bool `json:"seamLines,omitempty"`
 	// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
 	ShadowColor []float64 `json:"shadowColor,omitempty"`
 	// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
 	ShadowEdge *float64 `json:"shadowEdge,omitempty"`
+	// Draw an inner line along every edge that is marked as sharp.
+	SharpLines *bool `json:"sharpLines,omitempty"`
 	// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
 	Shine *string `json:"shine,omitempty"`
 	// How large the spot or how wide the band is. From 0.0 to 1.0.
@@ -653,6 +661,10 @@ type MaterialAnimeTool struct {
 	ShineStrength *float64 `json:"shineStrength,omitempty"`
 	// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
 	Softness *float64 `json:"softness,omitempty"`
+	// Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+	Speckle *float64 `json:"speckle,omitempty"`
+	// How large one fleck is, in meters. From 0.0001 to 10.0.
+	SpeckleSize *float64 `json:"speckleSize,omitempty"`
 	// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
 	Tones *int `json:"tones,omitempty"`
 }
@@ -2821,6 +2833,8 @@ type MeshPaintColorsTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
 	Hardness *float64 `json:"hardness,omitempty"`
+	// 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
+	LineWeight *float64 `json:"lineWeight,omitempty"`
 	// For stroke: paint the other side too, across the object's X axis (default false).
 	Mirror *bool `json:"mirror,omitempty"`
 	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.

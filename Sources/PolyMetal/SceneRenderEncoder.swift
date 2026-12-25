@@ -481,20 +481,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let hdriBackgroundBlur = Float(min(max(env.hdriBackgroundBlur, 0.0), 1.0))
         let hdriVisibleInBackground: Float = (!effectiveTransparent && env.hdriVisibleInBackground && diagnosticMode == .none) ? 1.0 : 0.0
 
-        let atmo = env.atmosphere
-        let fogDensity: Float = (diagnosticMode == .none && shadingCode >= 2) ? Float(max(0.0, atmo.fogDensity)) : 0.0
-        let fogColorAndDensity = SIMD4<Float>(
-            Float(max(0.0, atmo.fogColor.x)),
-            Float(max(0.0, atmo.fogColor.y)),
-            Float(max(0.0, atmo.fogColor.z)),
-            fogDensity
-        )
-        let fogHeightParams = SIMD4<Float>(
-            Float(max(0.0, atmo.fogHeightFalloff)),
-            Float(atmo.fogBaseHeight - packet.cameraPositionWorld.y),
-            Float(max(0.0, atmo.fogStartDistance)),
-            Float(min(max(atmo.fogMaxOpacity, 0.0), 1.0))
-        )
+        let clear = diagnosticMode != .none || shadingCode < 2, air = Self.air(packet)
+        let fogColorAndDensity = SIMD4(air.color.x, air.color.y, air.color.z, clear ? 0 : air.color.w), fogHeightParams = air.height
 
         let frame = FrameUniforms(
             viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
@@ -524,6 +512,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         )
 
         return (frame, gpuLights, enableShadows)
+    }
+
+    /// The color and density of the air, and how it thins out with height, as the shaders want them.
+    static func air(_ packet: RenderPacket) -> (color: SIMD4<Float>, height: SIMD4<Float>) {
+        let air = packet.environment.atmosphere
+        return (SIMD4(SIMD3<Float>(simd_max(air.fogColor, .zero)), Float(max(0, air.fogDensity))),
+                SIMD4(Float(max(0, air.fogHeightFalloff)), Float(air.fogBaseHeight - packet.cameraPositionWorld.y),
+                      Float(max(0, air.fogStartDistance)), Float(min(max(air.fogMaxOpacity, 0), 1))))
     }
 
     static func computeDirectionalShadowMatrix(
@@ -712,6 +708,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         return complete
     }
 
+    /// Fills the close map with the part of the scene that throws shadows into `area`.
+    @discardableResult
+    func encodeCloseShadow(_ area: CloseShadow.Area, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frameUniforms: FrameUniforms,
+                           texture: any MTLTexture, forRender: Bool, viewportTable: ViewportDrawTable? = nil) -> Bool {
+        var frame = frameUniforms
+        frame.lightViewProjMatrix = area.crop * frame.lightViewProjMatrix
+        return encodeShadowPass(commandBuffer: commandBuffer, packet: packet, frameUniforms: frame, shadowMap: texture,
+                                forRender: forRender, viewportTable: viewportTable)
+    }
+
     // MARK: - Pass 2: Main Linear HDR Scene Pass
 
     @discardableResult
@@ -734,7 +740,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         volumes: VolumeScene? = nil,
         showsVolumes: Bool = true,
         volumePicture: Int? = nil,
-        volumeRest: VolumeRest? = nil
+        volumeRest: VolumeRest? = nil,
+        closeShadow: CloseShadow? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
@@ -849,10 +856,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting && maps.pointColors.isEmpty
         // Near smoke, surfaces also look up its shadow.
-        let surface = stage == nil
+        var surface = stage == nil
             ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, plain: pipelines.pbrPlainPipeline,
                                               cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
             : smoke?.pipelines.stage ?? pipelines.stagePipelines
+        // Only scenes with the anime look use shaders that know it. Materials without extras keep their fast ones.
+        if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true) {
+            surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
+        }
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         if let smoke { self.volumes.bindShade(smoke, encoder: encoder) }
         Self.bindOrdinary(encoder, fragment: true)
@@ -862,6 +873,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
         encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
         encoder.setFragmentTexture(light ?? fallbackSkyLight, index: ShaderTextureIndex.skyLight)
+        var close = closeShadow?.area.uniforms(light: frame.lightViewProjMatrix) ?? CloseShadowUniforms()
+        encoder.setFragmentBytes(&close, length: MemoryLayout<CloseShadowUniforms>.stride, index: 18)
+        encoder.setFragmentTexture(closeShadow?.texture ?? fallbackShadowTexture, index: 12)
         encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
         lights.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
@@ -874,7 +888,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         binder.finish = stage.map { ($0.finish, packet.instances.count) }
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let painted = maps.pointColors.isEmpty ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
@@ -1484,7 +1498,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     // MARK: - Guide for ink lines
 
     /// Distance, normal, object and look of every pixel. Everything is drawn, because plain objects can hide drawn ones.
-    func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, pipeline: any MTLRenderPipelineState,
+    func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, pipeline: any MTLRenderPipelineState, marks: any MTLRenderPipelineState,
                         guide: any MTLTexture, depth: any MTLTexture, crop: simd_float4x4, forRender: Bool, viewportTable: ViewportDrawTable? = nil) -> Bool {
         guard let maps = cache.maps(packet) else { return false }
         let table = !forRender && viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -1508,6 +1522,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
         var meshes: [String: PassMesh] = [:]
+        var lift: Float = 0
+        encoder.setVertexBytes(&lift, length: 4, index: 9)
         for (number, instance) in (table?.visible ?? packet.frustumCulledInstances(forRender: forRender)).enumerated() {
             guard forRender ? instance.renderVisible : instance.viewportVisible,
                   let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes),
@@ -1523,6 +1539,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setCullMode(surface.doubleSided ? .none : .back)
                 encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: indices,
                                               indexBufferOffset: part.indexOffset * MemoryLayout<UInt32>.stride)
+                if let edges = maps.markedEdges, let range = maps.marks[SurfaceKey(hash: mesh.hash, material: surface.material)] {
+                    lift = 0.002
+                    encoder.setVertexBytes(&lift, length: 4, index: 9)
+                    encoder.setRenderPipelineState(marks)
+                    encoder.drawIndexedPrimitives(type: .line, indexCount: range.count, indexType: .uint32, indexBuffer: edges,
+                                                  indexBufferOffset: range.lowerBound * MemoryLayout<UInt32>.stride)
+                    lift = 0
+                    encoder.setVertexBytes(&lift, length: 4, index: 9)
+                    encoder.setRenderPipelineState(pipeline)
+                }
             }
         }
         drawBatches(.pick, encoder, packet: packet, table: table, forRender: forRender, binder: binder)

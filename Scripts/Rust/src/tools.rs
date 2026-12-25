@@ -815,11 +815,15 @@ pub struct MaterialAnimeTool<'a> {
     pub ink_color: Option<&'a [f64]>,
     /// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
     pub inner_line: Option<f64>,
+    /// 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0.
+    pub inner_tint: Option<f64>,
+    /// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+    pub lamp_light: Option<f64>,
     /// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
     pub line: Option<f64>,
     /// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
     pub paper: Option<f64>,
-    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. One of: cloth, skin, face, hair, leather, metal, scenery, flat.
+    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, hair, leather, metal, scenery, stone, flat.
     pub preset: Option<&'a str>,
     /// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
     pub received_shadow: Option<f64>,
@@ -827,10 +831,14 @@ pub struct MaterialAnimeTool<'a> {
     pub rim: Option<f64>,
     /// How far the rim light reaches in. From 0.0 to 1.0.
     pub rim_width: Option<f64>,
+    /// Draw an inner line along every edge that is marked as a seam.
+    pub seam_lines: Option<bool>,
     /// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
     pub shadow_color: Option<&'a [f64]>,
     /// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
     pub shadow_edge: Option<f64>,
+    /// Draw an inner line along every edge that is marked as sharp.
+    pub sharp_lines: Option<bool>,
     /// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
     pub shine: Option<&'a str>,
     /// How large the spot or how wide the band is. From 0.0 to 1.0.
@@ -839,6 +847,10 @@ pub struct MaterialAnimeTool<'a> {
     pub shine_strength: Option<f64>,
     /// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
     pub softness: Option<f64>,
+    /// Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+    pub speckle: Option<f64>,
+    /// How large one fleck is, in meters. From 0.0001 to 10.0.
+    pub speckle_size: Option<f64>,
     /// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
     pub tones: Option<i64>,
 }
@@ -857,18 +869,24 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("gradient", &self.gradient);
         out.optional("inkColor", &self.ink_color);
         out.optional("innerLine", &self.inner_line);
+        out.optional("innerTint", &self.inner_tint);
+        out.optional("lampLight", &self.lamp_light);
         out.optional("line", &self.line);
         out.optional("paper", &self.paper);
         out.optional("preset", &self.preset);
         out.optional("receivedShadow", &self.received_shadow);
         out.optional("rim", &self.rim);
         out.optional("rimWidth", &self.rim_width);
+        out.optional("seamLines", &self.seam_lines);
         out.optional("shadowColor", &self.shadow_color);
         out.optional("shadowEdge", &self.shadow_edge);
+        out.optional("sharpLines", &self.sharp_lines);
         out.optional("shine", &self.shine);
         out.optional("shineSize", &self.shine_size);
         out.optional("shineStrength", &self.shine_strength);
         out.optional("softness", &self.softness);
+        out.optional("speckle", &self.speckle);
+        out.optional("speckleSize", &self.speckle_size);
         out.optional("tones", &self.tones);
     }
 }
@@ -3416,6 +3434,8 @@ pub struct MeshPaintColorsTool<'a> {
     pub face_i_ds: Option<&'a [usize]>,
     /// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
     pub hardness: Option<f64>,
+    /// 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
+    pub line_weight: Option<f64>,
     /// For stroke: paint the other side too, across the object's X axis (default false).
     pub mirror: Option<bool>,
     /// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
@@ -3438,6 +3458,7 @@ impl Fields for MeshPaintColorsTool<'_> {
         out.optional("color", &self.color);
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("hardness", &self.hardness);
+        out.optional("lineWeight", &self.line_weight);
         out.optional("mirror", &self.mirror);
         out.optional("mode", &self.mode);
         out.optional("paletteColor", &self.palette_color);

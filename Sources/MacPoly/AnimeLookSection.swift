@@ -65,7 +65,10 @@ struct AnimeLookSection: View {
                 .help(setting.help)
                 .accessibilityIdentifier("macpoly.materials.anime.\(setting.key)")
         }
-        Toggle("Lines between materials", isOn: Binding(get: { look.borders }, set: { on in update { $0.borders = on } }))
-            .help("Draws a line where this material meets another one on the same object. Both have to allow it.")
+        ForEach(AnimeLook.switches, id: \.key) { mark in
+            Toggle(mark.title, isOn: Binding(get: { look[keyPath: mark.path] }, set: { on in update { $0[keyPath: mark.path] = on } }))
+                .help(mark.help)
+                .accessibilityIdentifier("macpoly.materials.anime.\(mark.key)")
+        }
     }
 }

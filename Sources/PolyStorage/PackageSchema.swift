@@ -680,6 +680,7 @@ public enum PackageCodec {
         if let look = material.anime {
             var fields: [String: CanonicalJSONValue] = ["tones": .int64(Int64(look.tones)), "shine": .string(look.shine.rawValue), "borders": .bool(look.borders)]
             for setting in AnimeLook.settings { fields[setting.key] = .double(look[keyPath: setting.path]) }
+            for mark in AnimeLook.switches where mark.key != "borders" && look[keyPath: mark.path] { fields[mark.key] = .bool(true) }
             for tint in AnimeLook.tints { fields[tint.key] = .array((0..<3).map { .double(look[keyPath: tint.path][$0]) }) }
             obj["anime"] = .object(fields)
         }
@@ -1077,14 +1078,19 @@ public enum PackageCodec {
         }
         if let raw = dict["anime"], !raw.isNull {
             var look = AnimeLook()
-            guard let fields = raw.objectValue, fields.count == 3 + AnimeLook.settings.count + AnimeLook.tints.count,
+            // Left out while they are off, so projects without them stay as they were.
+            let marks = AnimeLook.switches.filter { $0.key != "borders" && raw.objectValue?[$0.key] != nil }
+            let missing = AnimeLook.later.filter { raw.objectValue?[$0.key] == nil }
+            guard let fields = raw.objectValue, fields.count == 3 - missing.count + AnimeLook.settings.count + AnimeLook.tints.count + marks.count,
+                  marks.allSatisfy({ fields[$0.key]?.boolValue == true }),
                   let tones = fields["tones"]?.int64Value, let shine = fields["shine"]?.stringValue.flatMap(AnimeLook.Shine.init(rawValue:)),
                   let borders = fields["borders"]?.boolValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime'.")
             }
             (look.tones, look.shine, look.borders) = (Int(tones), shine, borders)
+            for mark in marks { look[keyPath: mark.path] = true }
             for setting in AnimeLook.settings {
-                guard let value = fields[setting.key]?.doubleValue else {
+                guard let value = missing[setting.key] ?? fields[setting.key]?.doubleValue else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'anime.\(setting.key)'.")
                 }
                 look[keyPath: setting.path] = value
