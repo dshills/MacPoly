@@ -52,6 +52,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
     case tiltingFeet = "tilting-feet.v1"
+    case largePictures = "large-pictures.v1"
     case riggedSculpts = "rigged-sculpts.v1"
     case carriedRigs = "carried-rigs.v1"
     case ownClips = "own-clips.v1"
@@ -98,6 +99,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
+        case .largePictures: return "1.17.0"
         case .objectRules, .tiltingFeet, .cadLink, .haze, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
@@ -164,6 +166,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .shapedFog: return "Keep fog in the shape of a mesh."
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
+        case .largePictures: return "Render pictures of more than 4,096 pixels a side."
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
@@ -275,6 +278,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
+        if snapshot.renderSettings.isLarge { features.append(.largePictures) }
         if snapshot.usesPhysics { features.append(.physics) }
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
         try snapshot.validateEffects()

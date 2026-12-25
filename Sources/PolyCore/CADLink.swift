@@ -201,7 +201,8 @@ public struct CADLink: Codable, Equatable, Sendable {
         let size = try file.seekToEnd()
         guard size <= limit else { throw invalidCAD("“\(url.lastPathComponent)” is larger than 512 MiB, the most a link can hold.") }
         try file.seek(toOffset: 0)
-        guard let bytes = try file.read(upToCount: Int(size) + 1), bytes.count == size else {
+        let bytes = try file.read(upToCount: Int(size) + 1) ?? Data()  // nil at the end of the file, so for an empty one
+        guard bytes.count == size else {
             throw invalidCAD("“\(url.lastPathComponent)” changed while it was being read. Try again.")
         }
         let link: CADLink
