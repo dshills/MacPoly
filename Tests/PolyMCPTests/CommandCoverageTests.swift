@@ -275,7 +275,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
     /// Vertex groups add one, 41: `group_edit` makes them and sets their weights.
     /// Shape keys add three: `shape_key_edit` manages, mirrors, blends and removes them, which closes a gap, and `face_slider_edit` sets the sliders.
-    private let mayNeedATool = 44
+    /// Realistic surfaces add one, 45: `configure_post_process` turns them on and off, one setting for the whole scene.
+    private let mayNeedATool = 45
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

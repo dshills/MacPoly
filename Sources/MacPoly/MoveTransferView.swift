@@ -88,6 +88,8 @@ struct MoveTransferView: View {
         }
         .background(colors.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        // Without its own element, the card would give its name to every button and menu in it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.transfer.\(kind)")
     }
 
@@ -141,7 +143,10 @@ struct MoveTransferView: View {
             } else if let take = model.video { TrimStrip(take: take, part: $model.trim, still: $still) }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 TrialBadge()
-                StudioHint("One person, the whole body in view, and a camera that stands still. The video stays on this Mac.")
+                if model.watching == nil, let advice = model.video?.advice {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                    Text(advice).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("macpoly.transfer.advice")
+                } else { StudioHint("One person, the whole body in view, and a camera that stands still. The video stays on this Mac.") }
             }
         }
     }
