@@ -119,6 +119,21 @@ public extension DocumentSnapshot {
                 slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
             }
         }
+        if made.hasShine {
+            let light = SIMD4(ColorLink.shaded(style.color, ColorLink.hairShine), 1), link = hair.map { ColorLink($0, shade: ColorLink.hairShine) }
+            if var shine = own(3) {
+                // A band that was given a color of its own keeps it.
+                if shine.colorLink != nil, shine.colorLink != link {
+                    (shine.baseColorFactor, shine.colorLink) = (light, link)
+                    commands.append(.updateMaterial(material: shine))
+                }
+            } else {
+                var shine = MaterialResource(name: "\(figure.name) Hair Shine", baseColorFactor: light, metallicFactor: 0, roughnessFactor: 0.85, ior: Self.hairShine)
+                shine.colorLink = link
+                commands.append(.createMaterial(material: shine))
+                slots = (0..<3).map { slots.indices.contains($0) ? slots[$0] : nil } + [shine.id]
+            }
+        }
         let weights = MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)
         if let before, let meshID = before.kind.meshData?.meshID {
             if grooms[id] != nil { commands.append(.setGroom(objectID: id, groom: nil)) }

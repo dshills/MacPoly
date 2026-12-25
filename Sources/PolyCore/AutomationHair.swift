@@ -36,6 +36,7 @@ public extension HairStyle {
     /// Another cut brings its own curl, mess and part. Length, volume, color and finish stay.
     static func changing(_ old: HairStyle?, to cut: Cut?) -> HairStyle {
         guard let old else { return HairStyle(cut ?? .short) }
+        if let cut, old.layers != nil { return HairStyle(cut, color: old.color, seed: old.seed) }
         guard let cut, cut != old.cut else { return old }
         return HairStyle(cut, finish: old.finish, length: old.length, volume: old.volume, color: old.color, density: old.density, seed: old.seed)
     }

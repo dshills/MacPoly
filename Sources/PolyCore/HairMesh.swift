@@ -141,6 +141,8 @@ public extension HairStyle {
         public let hasBand: Bool
         /// Fine hair lets the dark roots show, in slot 2.
         public let hasRoots: Bool
+        /// Drawn hair has a band of light across its locks, in slot 3.
+        public var hasShine = false
         public let triangles: Int
         /// Fine hairs that grow from the mesh.
         public let groom: GroomResource?
@@ -150,6 +152,7 @@ public extension HairStyle {
 
     func make(on head: HairHead, meshID: MeshID = MeshID()) throws -> Made {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
+        if let layers { return try drawn(layers, on: head, meshID: meshID) }
         var style = self
         if finish == .cards { style.density = min(4, density * 1.9) }
         var growth = HairGrowth(style, on: head), mesh = HairMesh()
