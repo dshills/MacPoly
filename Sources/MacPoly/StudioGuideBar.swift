@@ -26,6 +26,8 @@ struct StudioGuideBar: View {
             now.toolTakesValue = editor.meshToolField != nil
             now.toolHasChoices = !tool.parameters.isEmpty
         }
+        now.drawsLocks = editor.hairDraw.owns(editor)
+        now.shapesLocks = editor.hairShape.owns(editor) ? editor.hairShape.chosen != nil : nil
         now.sculptOutline = editor.sculptTool.owns(editor) ? editor.sculptTool.gesture?.result : nil
         now.knifePoints = editor.knife.owns(editor) ? editor.knife.pointCount : nil
         now.canAttach = editor.boneAttach.couldAttach(editor)
@@ -109,6 +111,11 @@ struct StudioGuideBar: View {
                 Image(systemName: "info.circle.fill").foregroundStyle(colors.accent)
                 Text(message).font(.system(size: 12)).lineLimit(1).help(message)
                     .accessibilityIdentifier("macpoly.status.message")
+                if let offer = editor.statusBannerOffer, offer.message == message {
+                    Button(offer.title) { offer.act(editor) }
+                        .controlSize(.small).fixedSize().help(offer.help)
+                        .accessibilityIdentifier("macpoly.status.offer")
+                }
             }
         } else {
             HStack(spacing: 14) {
@@ -235,4 +242,12 @@ private struct SceneCount: View {
     private func faces(_ instance: RenderInstance, in packet: RenderPacket) -> Int {
         packet.meshes[instance.contentKey]?.meshHandle.faceCount ?? 0
     }
+}
+
+/// What the status bar offers beside one of its messages.
+struct StatusOffer {
+    let message: String
+    let title: String
+    let help: String
+    let act: @MainActor (DocumentEditorState) -> Void
 }

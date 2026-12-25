@@ -8,7 +8,7 @@ New here? **Help > MacPoly Help** starts with seven small steps for your first d
 
 ## 1. Getting Started
 
-A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing.
+A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing. New projects start with a wider sun, which gives soft shadows in Realistic, and a gentle glow around bright things. Change them in **Effects** and in the **Softness** of a light. Projects you already have keep their look.
 
 Opening a `.macpoly` project from Finder starts directly in that project. **File → Open Recent** lists recent projects, shows folders for identical filenames and marks unavailable files. Choosing an already open project selects its tab or window. **Clear Menu** removes the list and leaves the files intact.
 
@@ -39,7 +39,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Shapes that combine:** Cut, join, repair, bend, repeat and rebuild shapes. See [Shape with modifiers](#shape-with-modifiers) and [Quad Remesh and Quad Draw](RETOPOLOGY.md).
 - **Characters:** Ready figures with moves, or your own with bones. See [Rig and pose a character](#rig-and-pose-a-character).
 - **Smoke, fire and fog:** They are in the **Add** panel. See [Smoke, fire and fog](VOLUMES.md).
-- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur.
+- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur. It shows the glow of the scene as the view does. Turn off **Scene glow** to leave it out. A glow without extra reach is as wide as in a view 1,080 pixels high.
 - **Many files at once:** **File > Deliver Asset Package** makes a folder with GLB, USDZ and OBJ. It never replaces a folder that is already there.
 - **AI agents:** Connect one in **Settings > Agents**, then watch it build, pause it or take over. See [Agents and MCP](MCP.md).
 
@@ -128,6 +128,8 @@ The panel button at the right end of the toolbar hides the controls so you can e
 
 Under **More Options**, existing files are kept unless you choose to replace them. MacPoly checks the destination and codec dimensions before rendering, then publishes a movie only after encoding succeeds.
 
+**Finish a picture:** In the Render workspace, choose **Choose a Look…** under **Compositing**, or **View > Compositing**. Every look is shown on your own shot. Pictures and movies use it at once. See [Compositing](COMPOSITING.md).
+
 ### Put 3D objects into your own video
 Film a place where nothing moves, and walk a step or two sideways while you film. Then drop the video on the MacPoly window, or choose **File > Match Video…**. MacPoly follows points in the picture and finds out how your camera moved.
 
@@ -140,6 +142,8 @@ The window says whether the match is good, fair or poor, and what would help. Th
 ### Export to another app
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.
+
+**Characters in USD:** The file holds the bones, the motion and the shape keys of a character, with one clip. If something cannot come along, the export window names it and says why. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 
 **Leaves, cloth and other thin shapes:** MacPoly shows both of their sides, in the live view and in final pictures. Game engines hide the back unless **Show both sides** is on in the material, so turn it on before you export.
 
@@ -206,13 +210,20 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 ### Rig and pose a character
 
-Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. For a game, take away the bones that nobody will miss. See [Character posing](CHARACTER_POSING.md).
+
+- **Relax or Push:** While posing, open **Relax or Push**. Left settles the pose toward the keys around it, right makes it stronger, and the middle leaves it as it is.
+- **Carry Forward:** Gives later keys the pose of this frame: the next key, all later keys, or keys up to a frame. It says beforehand how many keys change.
+- **Key sets:** Choose what K records: **Whole Pose**, **Only What Has Keys**, or a set of your own that is saved with the project.
+- **Turn into Keys:** Turns motion that comes from rules, physics or blinking into ordinary keys that you can edit. Hair and skirts go on swinging.
 
 ### Give a character hair
 
 Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
 
 Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. Characters from a file can wear them too, whatever their bones are called. If MacPoly does not know an arm or a leg, the Outfit section says which bones to name. See [Outfits](OUTFITS.md).
+
+Pose the fingers of a detailed character under **Hands**, or close them around an object. See [Hands](HANDS.md).
 
 ### Make and animate faces
 

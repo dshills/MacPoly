@@ -3,6 +3,7 @@ import Foundation
 import simd
 import PolyCore
 import PolyEvaluation
+import PolyGeometry
 import PolyExchange
 
 final class PolyExchangeTests: XCTestCase {
@@ -170,7 +171,7 @@ final class PolyExchangeTests: XCTestCase {
 
         // Independent raw-text OBJ verification: parse v, vn, f and verify outward winding & normals!
         let parsed = parseRawOBJIndependently(objText)
-        XCTAssertEqual(parsed.triangles.count, 12)
+        XCTAssertEqual(parsed.triangles.count, 6, "One line for each side of the cube")
 
         let center = SIMD3<Double>(3.0, 1.0, 0.0)
         for tri in parsed.triangles {
@@ -204,6 +205,54 @@ final class PolyExchangeTests: XCTestCase {
         let reimported = try OBJExchange.importOBJ(data: objData, name: "Check")
         let mesh = reimported.snapshot.meshes.values.first!
         XCTAssertEqual(mesh.signedVolume, 16.0, accuracy: 1e-3)
+    }
+
+    /// Counts of the v, vt, vn and f lines, and the mesh that comes back.
+    private func throughOBJ(_ mesh: MeshHandle) throws -> (points: Int, uvs: Int, normals: Int, faces: Int, back: MeshHandle) {
+        var doc = DocumentSnapshot.makeEmpty()
+        let object = SceneObject(name: "Shape", collectionID: doc.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh.meshID)))
+        doc = try DocumentReducer.apply(command: .addObject(object: object, mesh: mesh, meshName: "Shape"), to: doc, selection: .init()).get().snapshot
+        let data = try exportOBJ(snapshot: doc, options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).data
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+        func count(_ kind: String) -> Int { lines.filter { $0.hasPrefix(kind + " ") }.count }
+        return (count("v"), count("vt"), count("vn"), count("f"), try XCTUnwrap(importOBJ(data: data).snapshot.meshes.values.first))
+    }
+
+    func testOBJKeepsAMeshInOnePieceWithItsQuads() throws {
+        let cube = MeshHandle.cube(size: [2, 2, 2]), hard = try throughOBJ(cube)
+        XCTAssertEqual([hard.points, hard.normals, hard.faces], [8, 6, 6])
+        XCTAssertEqual([hard.back.vertexCount, hard.back.edgeCount, hard.back.faceCount], [8, 12, 6])
+        XCTAssertEqual(hard.back.signedVolume, 8, accuracy: 1e-6)
+
+        let soft = try cube.setFaceAttributes(faceIDs: cube.faces.map(\.id), smooth: true).get().mesh, round = try throughOBJ(soft)
+        XCTAssertEqual([round.points, round.normals, round.faces], [8, 8, 6])
+
+        let edge = try XCTUnwrap(soft.edges.first).id
+        let creased = try throughOBJ(soft.setEdgeFlags(edgeIDs: [edge], setFlags: UInt32(PG_EDGE_SHARP.rawValue)).get().mesh)
+        XCTAssertEqual([creased.points, creased.faces, creased.back.vertexCount], [8, 6, 8])
+    }
+
+    func testOBJSeamsSplitTheMapAndNotTheMesh() throws {
+        func sheet(_ second: Float) throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 1, 0], [1, 1, 0], [2, 1, 0]], faceCornerCounts: [4, 4],
+                                        faceVertexIndices: [0, 1, 4, 3, 1, 2, 5, 4],
+                                        cornerUVs: [[0, 0], [0.25, 0], [0.25, 1], [0, 1], [second, 0], [second + 0.25, 0], [second + 0.25, 1], [second, 1]]).get().mesh
+        }
+        let whole = try throughOBJ(sheet(0.25)), cut = try throughOBJ(sheet(0.5))
+        XCTAssertEqual([whole.points, whole.uvs, whole.faces], [6, 6, 2])
+        XCTAssertEqual([cut.points, cut.uvs, cut.faces], [6, 8, 2])
+        XCTAssertEqual([cut.back.vertexCount, cut.back.edgeCount], [6, 7])
+        let far = try XCTUnwrap(cut.back.uvCoordinates(layerID: cut.back.renderUVLayerID)).map(\.x).max()
+        XCTAssertEqual(try XCTUnwrap(far), 0.75, accuracy: 1e-5)
+    }
+
+    func testOBJKeepsTouchingBoxesApart() throws {
+        let cube = MeshHandle.cube(size: [2, 2, 2]), number = Dictionary(uniqueKeysWithValues: cube.vertices.enumerated().map { ($1.id, UInt32($0)) })
+        let points = cube.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }, corners = cube.corners.map { number[$0.vertexID] ?? 0 }
+        let pair = try MeshHandle.buildFromRaw(positions: points + points.map { $0 + [2, 0, 0] }, faceCornerCounts: .init(repeating: 4, count: 12),
+                                               faceVertexIndices: corners + corners.map { $0 + 8 }).get().mesh
+        let made = try throughOBJ(pair)
+        XCTAssertEqual([made.points, made.faces, made.back.vertexCount, made.back.edgeCount], [16, 12, 16, 24])
     }
 
     func testOBJPositionTextMatchesSixDecimalPOSIXRounding() throws {

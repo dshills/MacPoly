@@ -17,18 +17,21 @@ struct HatLine {
         size = simd_length(SIMD3(head.place.columns.1.x, head.place.columns.1.y, head.place.columns.1.z))
     }
 
+    /// The same for a place in the measure of the head.
+    func rise(_ p: V) -> Double { simd_dot(p - origin, up) }
+
     /// How high above the line a place of the mesh lies, in units of the mesh.
-    func height(_ p: V) -> Double { simd_dot(inside.transformPoint(p) - origin, up) * size }
+    func height(_ p: V) -> Double { rise(inside.transformPoint(p)) * size }
 
     /// Locks that go up into the hat outside its brim. Their lower ends would float in the air, so they are left out whole.
-    func looseEnds(_ hair: [(id: UInt64, place: V)], of mesh: MeshHandle, hidden: Set<UInt64>, below hat: FittedGarment) -> Set<UInt64> {
+    func looseEnds(_ hair: [(id: UInt64, place: V)], of mesh: MeshHandle, hidden: Set<UInt64>, below hat: [V]) -> Set<UInt64> {
         func flat(_ p: V) -> (angle: Double, out: Double) {
             let q = inside.transformPoint(p) - origin, z = simd_dot(q, forward)
             return (atan2(q.x, z), (q.x * q.x + z * z).squareRoot())
         }
         var brim = [Double](repeating: 0, count: 24)
         func bin(_ angle: Double) -> Int { Int(((angle / (2 * .pi) + 1) * 24).rounded()) % 24 }
-        for p in hat.points { let f = flat(p); brim[bin(f.angle)] = max(brim[bin(f.angle)], f.out) }
+        for p in hat { let f = flat(p); brim[bin(f.angle)] = max(brim[bin(f.angle)], f.out) }
         let places = Dictionary(uniqueKeysWithValues: hair.map { ($0.id, $0.place) }), corners = mesh.corners
         var leader = Dictionary(uniqueKeysWithValues: hair.map { ($0.id, $0.id) })
         func top(_ i: UInt64) -> UInt64 { var i = i; while let next = leader[i], next != i { leader[i] = leader[next]; i = next }; return i }

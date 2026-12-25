@@ -29,11 +29,21 @@ public struct AutomationServices: Sendable {
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
     /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
+    /// Adds the swing of a figure's hair to a change of its hair or clips.
+    /// The same edits with hair and skirts settled in the poses and keys that they changed, or nil when there is nothing to settle.
+    public var settlePoses: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand?)?
+    public var swingHair: (@Sendable (DocumentCommand, SkeletonID, DocumentSnapshot) throws -> DocumentCommand)?
     public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
+
+    /// Takes bones away for a game and keeps the look of every clip.
+    public typealias FewerBones = @Sendable (SkeletonID, BoneReduction, DocumentSnapshot) throws -> (command: DocumentCommand, output: [String: Any])
+    public var reduceBones: FewerBones?
 
     /// Puts objects on bones and takes them off. The notes say what a person should know.
     public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
     public var attachments: Attachments?
+    /// Poses fingers, and closes hands around objects.
+    public var poseHands: (@Sendable (HandRequest, DocumentSnapshot) throws -> HandResult)?
 
     /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
     public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
@@ -78,7 +88,7 @@ enum AutomationAuthoring {
 
     static let fields: [String: Set<String>] = [
         "mesh.replace": ["id", "positions", "counts", "indices", "uvs", "colors", "materials"],
-        "mesh.edit": ["id", "operation", "vertices", "edges", "faces", "target", "settings"],
+        "mesh.edit": ["id", "operation", "part", "vertices", "edges", "faces", "target", "settings"],
         "mesh.reduce": ["id", "triangles", "protect", "protection", "symmetric"],
         "materials.list": ["offset", "count"], "images.list": ["offset", "count"],
         "material.slots": ["id"],
@@ -118,7 +128,7 @@ enum AutomationAuthoring {
         }
         func material() throws -> MaterialResource {
             guard let id = a.materialID, let material = scene.materials[id] else {
-                throw AutomationError("\(a.op): 'materialID' must name an existing material.")
+                throw AutomationError("\(a.op): 'materialID' must name an existing material. materials.list shows them.")
             }
             return material
         }
@@ -573,7 +583,7 @@ extension AutomationAuthoring {
         guard mesh.cornerCount * growth <= maxCorners else {
             throw AutomationError("\(context): the result could exceed \(maxCorners) corners. Edit a smaller mesh or use fewer steps.", code: .limit)
         }
-        let components = try resolveComponents(a, domain: domain, mesh: mesh, previous: previous, context: context)
+        let components = try resolveComponents(a, domain: domain, object: object, mesh: mesh, scene: scene, previous: previous, context: context)
         guard let operation else {
             let edited = try editUVs(name, mesh: mesh, faces: components.ids, settings: &s, context: context)
             try requireEditable(object, mesh: mesh, scene: scene, context: context)
@@ -638,14 +648,14 @@ extension AutomationAuthoring {
     }
 
     /// Requests address components by zero-based index in mesh.read order.
-    private static func resolveComponents(_ a: Action, domain: Domain, mesh: MeshHandle, previous: Results.Components?,
+    private static func resolveComponents(_ a: Action, domain: Domain, object: SceneObject, mesh: MeshHandle, scene: DocumentSnapshot, previous: Results.Components?,
                                           context: String) throws -> Results.Components {
         var lists = [(domain: ComponentDomain, indices: [Int])]()
         if let vertices = a.vertices { lists.append((.vertex, vertices)) }
         if let edges = a.edges { lists.append((.edge, edges)) }
         if let faces = a.faces { lists.append((.face, faces)) }
-        guard lists.count + (a.target == nil ? 0 : 1) == 1 else {
-            throw AutomationError("\(context): supply exactly one of 'vertices', 'edges', 'faces' or 'target'.")
+        guard lists.count + (a.target == nil ? 0 : 1) + (a.part == nil ? 0 : 1) == 1 else {
+            throw AutomationError("\(context): supply exactly one of 'part', 'vertices', 'edges', 'faces' or 'target'.")
         }
         func ids(_ kind: ComponentDomain) -> [UInt64] {
             switch kind {
@@ -655,7 +665,14 @@ extension AutomationAuthoring {
             }
         }
         let chosen: Results.Components
-        if let (kind, indices) = lists.first {
+        if let words = a.part {
+            var wanted: ComponentDomain?
+            if case .only(let required) = domain { wanted = required }
+            do {
+                let part = try PartWords(object, mesh: mesh, in: scene, earlier: previous.map { .init(domain: $0.domain, ids: $0.ids) }).find(words, as: wanted)
+                chosen = .init(domain: part.domain, ids: part.ids)
+            } catch { throw AutomationError("\(context): \(error.localizedDescription)") }
+        } else if let (kind, indices) = lists.first {
             let all = ids(kind)
             guard !indices.isEmpty, Set(indices).count == indices.count, indices.allSatisfy(all.indices.contains) else {
                 throw AutomationError("\(context): \(kind.rawValue) indices must be unique and from 0 to \(all.count - 1).")

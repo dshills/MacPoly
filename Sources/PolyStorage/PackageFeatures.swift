@@ -77,6 +77,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryGroups = "geometry-groups.v1"
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
+    case compositeCanvas = "composite-canvas.v1"
     case lightShaping = "light-shaping.v1"
     case hollowCollision = "hollow-collision.v1"
     case followingCollision = "following-collision.v1"
@@ -84,18 +85,25 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case farPictures = "far-pictures.v1"
     case pointLight = "point-light.v1"
     case projectPalette = "project-palette.v1"
+    case keySets = "key-sets.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
+    case gloves = "gloves.v1"
+    case straps = "straps.v1"
     case importSources = "import-sources.v1"
     case importFigures = "import-figures.v1"
     case faceShapes = "face-shapes.v1"
+    case ruffles = "ruffles.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
+    case hairLayers = "hair-layers.v1"
     case objectRules = "object-rules.v1"
     case viewLight = "view-light.v1"
     case haze = "haze.v1"
     case starryNight = "starry-night.v1"
     case softAurora = "soft-aurora.v1"
+    case waterLight = "water-light.v1"
+    case fullSkyLight = "full-sky-light.v1"
     case boneGroups = "bone-groups.v1"
 
     public var minimumReader: String {
@@ -103,7 +111,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .objectRules, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .fullSkyLight, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -142,18 +150,25 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles: return "Keep hairstyles adjustable."
         case .objectRules: return "Keep rules between objects, such as distances, ground to stand on and movements that drive others."
         case .outfits: return "Keep clothes adjustable."
+        case .gloves: return "Keep gloves adjustable."
+        case .straps: return "Keep straps and lacing adjustable."
         case .importSources: return "Remember which file an object came from."
         case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
         case .haze: return "Keep the haze and fog of the scene."
         case .starryNight: return "Show stars and a moon in a calculated night sky."
         case .softAurora: return "Keep the northern lights gentle."
+        case .waterLight: return "Keep the light patterns under water."
+        case .fullSkyLight: return "Give final pictures all the light of a sun in the sky."
         case .faceShapes: return "Keep faces adjustable."
+        case .ruffles: return "Keep ruffles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
+        case .hairLayers: return "Keep hair drawn in layers of locks and braids, and its tones."
         case .viewLight: return "Keep whether pictures use the light of the view."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
         case .animeLook: return "Draw materials with clean tones and ink lines."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
+        case .keySets: return "Keep the key sets that were made in the project."
         case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
         case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
@@ -206,6 +221,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
         case .compositeDenoise: return "Read denoise operations and surface guidance passes."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
+        case .compositeCanvas: return "Keep compositing operations, their places, sources and use in renders."
         case .shaderAOVs: return "Preserve named shader passes and their material bindings."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
@@ -276,10 +292,15 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.gameAsset?.screenPixels != nil }) { features.append(.screenSize) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFarPicture == true }) { features.append(.farPictures) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
+        // A tone lighter than its source came with drawn hair, and can outlast it.
+        if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil || $0.hair?.swing != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
+        if snapshot.objects.values.contains(where: { $0.garment?.kind == .gloves }) { features.append(.gloves) }
+        if snapshot.objects.values.contains(where: { $0.strap != nil }) { features.append(.straps) }
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
         if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil || $0.importSource?.shapes != nil }) { features.append(.importFigures) }
         if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
+        if snapshot.objects.values.contains(where: { $0.ruffle != nil }) { features.append(.ruffles) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
@@ -321,6 +342,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try ProjectPalette.validate(snapshot.palettes)
             features.append(.projectPalette)
         }
+        if !snapshot.keySets.isEmpty {
+            try KeySet.validate(snapshot.keySets)
+            features.append(.keySets)
+        }
         if let resource = snapshot.drawing {
             try resource.validate()
             features.append(.drawing)
@@ -334,8 +359,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(resource.formatVersion == 2 ? .sequenceFraming : .sequenceTimeline)
         }
         if let graph = snapshot.compositeGraph {
-            try graph.validate()
+            try graph.validateStructure()
             features.append(.compositeGraph)
+            if graph.usesCanvasFeatures { features.append(.compositeCanvas) }
             if graph.nodes.contains(where: { $0.operation.requiresDenoiseReader }) {
                 features.append(.compositeDenoise)
             }
@@ -353,6 +379,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.environment.atmosphere.isActive { features.append(.haze) }
         if snapshot.environment.sunSky?.starryNight == true { features.append(.starryNight) }
         if snapshot.environment.showsSoftAurora { features.append(.softAurora) }
+        if snapshot.environment.waterLight != 0 { features.append(.waterLight) }
+        if snapshot.environment.fullSkyLight { features.append(.fullSkyLight) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if snapshot.usesAnimationEditing { features.append(.animationEditing) }
@@ -492,7 +520,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     static func validate(manifest: PackageManifest, snapshot: DocumentSnapshot, limits: StorageLimits) throws {
         let requirements = try requirements(for: snapshot, limits: limits)
-        guard manifest.requiredFeatures == requirements.features,
+        // Projects saved before gloves had a name of their own ask for outfits only.
+        var known = manifest.requiredFeatures
+        if known.contains(PackageFeature.outfits.rawValue), !known.contains(PackageFeature.gloves.rawValue), requirements.features.contains(PackageFeature.gloves.rawValue) {
+            known = (known + [PackageFeature.gloves.rawValue]).sorted()
+        }
+        guard known == requirements.features,
               let declared = SemanticVersion(parsing: manifest.minimumReaderVersion),
               let required = SemanticVersion(parsing: requirements.minimumReader),
               declared >= required else {

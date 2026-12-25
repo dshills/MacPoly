@@ -63,6 +63,8 @@ public protocol MCPDocumentHost: Sendable {
     func readHistorySteps() async -> (undo: [String], redo: [String])
     /// Goes to the state after the first `count` steps.
     func goToHistory(step count: Int) async throws
+    /// Reads the state of the project without counting as a look at it. Nil without a project.
+    func sceneMark() async -> SceneMark?
 }
 
 /// For a host that keeps no steps a person could go back to, such as the one for scripts.
@@ -72,6 +74,8 @@ public extension MCPDocumentHost {
     func repeatLastAction() async throws -> LastAction { throw noSteps }
     func readHistorySteps() async -> (undo: [String], redo: [String]) { ([], []) }
     func goToHistory(step count: Int) async throws { throw noSteps }
+
+    func sceneMark() async -> SceneMark? { SceneMark(await readSnapshot()) }
 
     private var noSteps: MCPToolError {
         MCPToolError(code: "NO_HISTORY", message: "There are no earlier steps to change here.", suggestedAction: "Make a new edit instead.")
@@ -123,8 +127,9 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
         label: String? = nil
     ) async throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         _ = label
+        try ServedCall.current?.mayApply()
         let scene = history.committedSnapshot
-        switch history.commit(command: BoneAttachmentMotion.releasing(command, in: scene, at: .first(of: scene)), policy: .warn) {
+        switch history.commit(command: HairMotion.settling(BoneAttachmentMotion.releasing(command, in: scene, at: .first(of: scene)), in: scene), policy: .warn) {
         case .committed(_, _, let outcome):
             if let action = LastAction(command) { last = (action, history.newestStep) }
             return (outcome.snapshot, outcome.selection, outcome.diagnostics)
@@ -136,6 +141,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     }
 
     public func undo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        try ServedCall.current?.mayApply()
         switch history.undo() {
         case .success:
             return (history.committedSnapshot, history.currentSelection)
@@ -145,6 +151,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     }
 
     public func redo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        try ServedCall.current?.mayApply()
         switch history.redo() {
         case .success:
             return (history.committedSnapshot, history.currentSelection)
@@ -153,7 +160,8 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
         }
     }
 
-    public func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async {
+    public func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async throws {
+        try ServedCall.current?.mayApply()
         self.history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection, budgetBytes: history.budgetBytes)
         last = nil
         self.fileURL = fileURL
@@ -166,6 +174,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     public func changeLastAction(_ values: [(String, Double)]) throws -> LastAction {
         guard let last, let step = last.step else { throw PolyCoreError.invalidOperation("There is nothing to adjust yet.") }
         let next = try values.reduce(last.action) { try $0.setting($1.0, to: $1.1) }
+        try ServedCall.current?.mayApply()
         switch history.replaceNewestStep(step, with: { try next.command(in: $0, selection: $1, at: .first(of: $0)) }) {
         case .committed:
             self.last = (next, history.newestStep)
@@ -186,6 +195,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     public func readHistorySteps() -> (undo: [String], redo: [String]) { history.stepLabels }
 
     public func goToHistory(step count: Int) throws {
+        try ServedCall.current?.mayApply()
         while history.undoCount > count { _ = try history.undo().get() }
         while history.undoCount < count { _ = try history.redo().get() }
     }

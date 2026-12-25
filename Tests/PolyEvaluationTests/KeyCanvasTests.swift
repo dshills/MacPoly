@@ -82,7 +82,7 @@ final class KeyCanvasTests: XCTestCase {
             host = KeyHost(scene)
             session = KeyEditSession()
             session.timeline.tab = tab
-            session.timeline.layout(width: 810, clip: scene.clips[setup.clip])
+            session.timeline.layout(width: 810, clip: setup.clip, frames: scene.shownFrames)
             session.resize(CGSize(width: 1000, height: 400))
             session.sync(scene, clipID: setup.clip)
         }
@@ -582,18 +582,49 @@ final class KeyCanvasTests: XCTestCase {
 
     func testZoomKeepsTheFrameUnderThePointer() {
         let timeline = TimelineViewState()
-        timeline.layout(width: 800, clip: nil)
+        timeline.layout(width: 800, clip: nil, frames: 0...47)
         XCTAssertEqual(timeline.axis.x(frame: 0), TimelineViewState.margin, accuracy: 1e-6)
         XCTAssertEqual(timeline.axis.x(frame: 47), 800 - TimelineViewState.margin, accuracy: 1e-6)
         let frame = timeline.axis.frame(300)
         timeline.zoom(by: 3, around: 300)
         XCTAssertEqual(timeline.axis.frame(300), frame, accuracy: 1e-9)
-        timeline.layout(width: 900, clip: nil)
+        timeline.layout(width: 900, clip: nil, frames: 0...47)
         XCTAssertFalse(timeline.showsWholeClip, "resizing leaves a chosen view alone")
         for factor in [0, -1, .nan, .infinity, 1e300, 1e-300] { timeline.zoom(by: factor, around: 10) }
         for points in [CGFloat.infinity, .nan, 1e300] { timeline.pan(by: points) }
         XCTAssertTrue(timeline.axis.firstFrame.isFinite && timeline.axis.framesPerPoint > 0)
         XCTAssertLessThan(Array(timeline.axis.labelFrames(width: 900)).count, 200)
+    }
+
+    /// The starter scene showed "Frame 106 of 47", and its marker ran off to the right.
+    func testTheMarkerStaysInSightAndTheTextIsNeverWrong() {
+        let timeline = TimelineViewState()
+        timeline.layout(width: 800, clip: nil, frames: 0...47)
+        timeline.layout(width: 800, clip: nil, frames: 0...119)
+        XCTAssertTrue(timeline.showsWholeClip)
+        for frame in 0...119 { XCTAssertTrue((0...800).contains(timeline.axis.x(frame: Double(frame)))) }
+        timeline.show(0...30)
+        for frame in Array(0...119) + [0, 119, -40] {
+            timeline.follow(frame)
+            XCTAssertTrue((0...800).contains(timeline.axis.x(frame: Double(frame))), "frame \(frame)")
+        }
+        // Playing starts over: one page back to the start, which then stands still.
+        timeline.follow(119)
+        timeline.follow(0)
+        XCTAssertEqual(timeline.axis.x(frame: 0), TimelineViewState.margin, accuracy: 1e-6, "No empty time before the first frame.")
+        let start = timeline.axis
+        for frame in 1...29 { timeline.follow(frame) }
+        XCTAssertEqual(timeline.axis, start, "No second page.")
+        // Stepping back in the middle turns a whole page, with the marker at its end.
+        timeline.show(60...90)
+        timeline.follow(50)
+        XCTAssertEqual(timeline.axis.x(frame: 50), 800 - TimelineViewState.margin, accuracy: 1e-6)
+        timeline.follow(-40)
+        let axis = timeline.axis
+        timeline.follow(-39)
+        XCTAssertEqual(timeline.axis, axis, "It stands still while the marker is in sight.")
+        XCTAssertEqual(TimelineViewState.rangeText(0...119, at: 106), "of 119")
+        XCTAssertEqual(TimelineViewState.rangeText(0...47, at: 106), "outside 0 to 47")
     }
 
     // MARK: Drawing

@@ -58,6 +58,44 @@ public struct ImageComparisonResult: Sendable, Equatable {
 
 // MARK: - Offscreen Full-Quality PBR Renderer (REND-02)
 
+/// The command buffers of one picture. Buffers on one queue run in order, so waiting for the last one covers them all.
+final class RasterCommands {
+    private let queue: any MTLCommandQueue
+    private(set) var buffer: any MTLCommandBuffer
+    private var submitted: [any MTLCommandBuffer] = []
+
+    init(queue: any MTLCommandQueue) throws {
+        self.queue = queue
+        buffer = try Self.make(queue)
+    }
+
+    private static func make(_ queue: any MTLCommandQueue) throws -> any MTLCommandBuffer {
+        guard let commands = queue.makeCommandBuffer() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate MTLCommandBuffer.")
+        }
+        commands.label = "MacPoly.OffscreenRender"
+        return commands
+    }
+
+    func submit() throws {
+        let next = try Self.make(queue)
+        buffer.commit()
+        submitted.append(buffer)
+        buffer = next
+    }
+
+    func finish(_ fallback: String) throws {
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        for commands in submitted + [buffer] where commands.status != .completed {
+            let failure = TraceBatchFailure(cause: commands.error as NSError?,
+                                            message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+            TraceBatchFailure.report(failure)
+            throw failure
+        }
+    }
+}
+
 /// Full-quality offscreen Metal PBR renderer sharing the exact same shaders, lighting,
 /// shadows, exposure, tone mapping, and sRGB conversion as the viewport's camera preview,
 /// strictly excluding all editor overlays (`REND-02`).
@@ -75,6 +113,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
     public let pipelines: PipelineCatalog
     public let cache: GPUResourceCache
     public let sceneEncoder: SceneRenderEncoder
+    /// Draws glass in the order known so far, as the live view does, and looks for a better one in the background.
+    /// Only for measuring how fast the view turns: a first picture may then show clear things in the wrong order.
+    public var ordersGlassLikeLiveView = false
 
     public init(
         device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(),
@@ -199,6 +240,58 @@ public final class OffscreenRenderer: @unchecked Sendable {
         shadingMode: ShadingMode = .sceneLit,
         forRender: Bool = true
     ) throws -> [UInt8] {
+        let commands = try RasterCommands(queue: commandQueue)
+        let scene = try encodeLinearScene(commands, packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                                          transparentBackground: transparentBackground, shadingMode: shadingMode, forRender: forRender)
+        return try encodeDisplay(commands, scene: scene, packet: packet, shadingMode: shadingMode, forRender: forRender)
+    }
+
+    /// The picture in linear light, before screen effects, exposure and tone mapping.
+    struct LinearScene {
+        let color, depth: any MTLTexture
+        let isTransparent: Bool
+        /// What soft corner shading reads. Nil where the project has none.
+        let lighting: SoftShadeScene?
+        /// Whether the ink lines of drawn materials are in the color already.
+        var hasLines = false
+    }
+
+    /// The lights of a scene with their shadow map.
+    func encodeLighting(_ commands: RasterCommands, packet: RenderPacket, width: Int, height: Int, transparentBackground: Bool, shadingMode: ShadingMode,
+                        forRender: Bool) throws -> SoftShadeScene {
+        let setup = sceneEncoder.buildLightingAndFrame(
+            packet: packet,
+            width: width,
+            height: height,
+            shadingMode: shadingMode,
+            diagnosticMode: .none,
+            transparentBackground: transparentBackground,
+            xRay: false,
+            jitterPixels: .zero,
+            forRender: forRender
+        )
+        // Directional shadow map, shared across all subpixel samples
+        var shadowMap: (any MTLTexture)?
+        if setup.hasShadowLight {
+            let texture = try makeTexture(.shadows(setup.frame), label: "MacPoly.Offscreen.ShadowMap")
+            sceneEncoder.encodeShadowPass(commandBuffer: commands.buffer, packet: packet, frameUniforms: setup.frame, shadowMap: texture, forRender: forRender)
+            shadowMap = texture
+        }
+        return SoftShadeScene(frame: setup.frame, lights: setup.lights, shadowMap: shadowMap)
+    }
+
+    /// `sampled` is called after each of the 1 or 4 samples, while its depth is still in the texture.
+    func encodeLinearScene(
+        _ commands: RasterCommands,
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int,
+        transparentBackground: Bool,
+        shadingMode: ShadingMode,
+        forRender: Bool,
+        sampled: (Int, any MTLTexture) throws -> Void = { _, _ in }
+    ) throws -> LinearScene {
         guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
               (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
             throw PolyMetalError.invalidDimensions(width: width, height: height)
@@ -210,78 +303,27 @@ public final class OffscreenRenderer: @unchecked Sendable {
         let hdrTex = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.HDR")
         let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.Depth")
 
-
-        let baseSetup = sceneEncoder.buildLightingAndFrame(
-            packet: packet,
-            width: width,
-            height: height,
-            shadingMode: shadingMode,
-            diagnosticMode: .none,
-            transparentBackground: transparentBackground,
-            xRay: false,
-            jitterPixels: .zero,
-            forRender: forRender
-        )
-
-        let shadowMap: (any MTLTexture)?
-        if baseSetup.hasShadowLight {
-            shadowMap = try makeTexture(.shadows(baseSetup.frame), label: "MacPoly.Offscreen.ShadowMap")
-        } else {
-            shadowMap = nil
-        }
-
+        let baseSetup = try encodeLighting(commands, packet: packet, width: width, height: height, transparentBackground: transparentBackground,
+                                           shadingMode: shadingMode, forRender: forRender)
+        let shadowMap = baseSetup.shadowMap
         let effectiveTransparent = baseSetup.frame.backgroundColor.w > 0.5
 
-        func makeCommands() throws -> any MTLCommandBuffer {
-            guard let commands = commandQueue.makeCommandBuffer() else {
-                throw PolyMetalError.commandExecutionFailed("Failed to allocate MTLCommandBuffer.")
-            }
-            commands.label = "MacPoly.OffscreenRender"
-            return commands
-        }
-        var cmdBuf = try makeCommands()
-        var submitted: [any MTLCommandBuffer] = []
-        // Buffers on one queue run in order, so waiting for the last one covers them all.
-        func finish(_ fallback: String) throws {
-            cmdBuf.commit()
-            cmdBuf.waitUntilCompleted()
-            for commands in submitted + [cmdBuf] where commands.status != .completed {
-                let failure = TraceBatchFailure(cause: commands.error as NSError?,
-                                                message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
-                TraceBatchFailure.report(failure)
-                throw failure
-            }
-        }
-
-        // 1. Directional Shadow Map (shared across all subpixel samples)
-        if let shadowTex = shadowMap {
-            sceneEncoder.encodeShadowPass(
-                commandBuffer: cmdBuf,
-                packet: packet,
-                frameUniforms: baseSetup.frame,
-                shadowMap: shadowTex,
-                forRender: forRender
-            )
-        }
         var closeShadow: CloseShadow?
         if shadowMap != nil, let maps = sceneEncoder.cache.maps(packet),
            let area = CloseShadow.area(packet: packet, maps: maps, light: baseSetup.frame.lightViewProjMatrix, forRender: forRender) {
             let texture = try makeTexture(pixelFormat: .depth32Float, width: ShaderConstants.shadowMapSize, height: ShaderConstants.shadowMapSize,
                                           usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.CloseShadow")
-            sceneEncoder.encodeCloseShadow(area, commandBuffer: cmdBuf, packet: packet, frameUniforms: baseSetup.frame, texture: texture, forRender: forRender)
+            sceneEncoder.encodeCloseShadow(area, commandBuffer: commands.buffer, packet: packet, frameUniforms: baseSetup.frame, texture: texture, forRender: forRender)
             closeShadow = CloseShadow(texture: texture, area: area)
         }
 
         // Volumes take the longest, so each band of them has a command buffer of its own.
-        let smoke = sceneEncoder.volumes.prepare(commandBuffer: cmdBuf, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, forRender: forRender, shadingMode: shadingMode)
+        let smoke = sceneEncoder.volumes.prepare(commandBuffer: commands.buffer, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, forRender: forRender, shadingMode: shadingMode)
         func drawVolumes(_ frame: FrameUniforms, _ lights: [LightUniform]) throws {
             guard let smoke else { return }
             for rows in VolumeRasterPass.bands(width: width, height: height) {
-                let next = try makeCommands()
-                cmdBuf.commit()
-                submitted.append(cmdBuf)
-                cmdBuf = next
-                sceneEncoder.encodeVolumes(smoke, commandBuffer: cmdBuf, packet: packet, frameUniforms: frame, lights: lights, colorTarget: hdrTex,
+                try commands.submit()
+                sceneEncoder.encodeVolumes(smoke, commandBuffer: commands.buffer, packet: packet, frameUniforms: frame, lights: lights, colorTarget: hdrTex,
                                            depthTarget: depthTex, shadowMap: shadowMap, forRender: forRender, rows: rows)
             }
         }
@@ -302,7 +344,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     forRender: forRender
                 )
                 sceneEncoder.encodeScenePass(
-                    commandBuffer: cmdBuf,
+                    commandBuffer: commands.buffer,
                     packet: packet,
                     frameUniforms: sampleSetup.frame,
                     lights: sampleSetup.lights,
@@ -313,26 +355,25 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     xRay: false,
                     forRender: forRender,
                     includeSelectionTint: false,
-                    volumes: smoke, closeShadow: closeShadow
+                    volumes: smoke, closeShadow: closeShadow,
+                    ordersGlassLater: ordersGlassLikeLiveView
                 )
                 try drawVolumes(sampleSetup.frame, sampleSetup.lights)
                 sceneEncoder.encodeAccumulatePass(
-                    commandBuffer: cmdBuf,
+                    commandBuffer: commands.buffer,
                     sampleHDR: hdrTex,
                     accumTarget: accumTex,
                     clearAccum: idx == 0,
                     weight: 0.25
                 )
+                try sampled(idx, depthTex)
                 // Let the GPU start on this sample while the next one is encoded.
-                let next = try makeCommands()
-                cmdBuf.commit()
-                submitted.append(cmdBuf)
-                cmdBuf = next
+                try commands.submit()
             }
             resolveSource = accumTex
         } else {
             sceneEncoder.encodeScenePass(
-                commandBuffer: cmdBuf,
+                commandBuffer: commands.buffer,
                 packet: packet,
                 frameUniforms: baseSetup.frame,
                 lights: baseSetup.lights,
@@ -343,18 +384,30 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 xRay: false,
                 forRender: forRender,
                 includeSelectionTint: false,
-                volumes: smoke, closeShadow: closeShadow
+                volumes: smoke, closeShadow: closeShadow,
+                    ordersGlassLater: ordersGlassLikeLiveView
             )
             try drawVolumes(baseSetup.frame, baseSetup.lights)
+            try sampled(0, depthTex)
             resolveSource = hdrTex
         }
+        return LinearScene(color: resolveSource, depth: depthTex, isTransparent: effectiveTransparent, lighting: baseSetup)
+    }
+
+    /// Screen effects, then either the project's film view or exposure and tone mapping.
+    func encodeDisplay(_ commands: RasterCommands, scene: LinearScene, packet: RenderPacket, shadingMode: ShadingMode, forRender: Bool) throws -> [UInt8] {
+        let resolveSource = scene.color
+        let depthTex = scene.depth
+        let effectiveTransparent = scene.isTransparent
+        let width = resolveSource.width
+        let height = resolveSource.height
 
         // 1.5 Optional V1.8 Post-Processing (SSAO, HDR Bloom, Vignette) when active
         var finalLinearSource: any MTLTexture = resolveSource
         let pp = packet.environment.postProcess
         let drawsInk = shadingMode == .sceneLit || shadingMode == .materialPreview
         let ink = InkRenderer(), inkPart = InkPart(resolveSource)
-        let drawnParts = drawsInk ? try ink.prepare(inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender) : nil
+        let drawnParts = drawsInk ? try ink.prepare(inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: commands.buffer, forRender: forRender) : nil
         let allowPost = pp.isActive && (shadingMode == .sceneLit || shadingMode == .materialPreview)
         if allowPost && (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4) {
             let postA = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.PostA")
@@ -364,7 +417,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             let bloomA = try makeTexture(pixelFormat: .rgba16Float, width: halfW, height: halfH, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomA")
             let bloomB = try makeTexture(pixelFormat: .rgba16Float, width: halfW, height: halfH, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomB")
             finalLinearSource = sceneEncoder.encodeHDRPostProcess(
-                commandBuffer: cmdBuf,
+                commandBuffer: commands.buffer,
                 linearSource: resolveSource,
                 depthSource: depthTex,
                 postTargetA: postA,
@@ -373,12 +426,12 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 bloomHalfB: bloomB,
                 packet: packet,
                 drawnParts: drawnParts,
-                lighting: SoftShadeScene(frame: baseSetup.frame, lights: baseSetup.lights, shadowMap: shadowMap)
+                lighting: scene.lighting
             )
         }
 
-        if drawnParts != nil {
-            finalLinearSource = try ink.draw(over: finalLinearSource, part: inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender)
+        if drawnParts != nil, !scene.hasLines {
+            finalLinearSource = try ink.draw(over: finalLinearSource, part: inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: commands.buffer, forRender: forRender)
         }
 
         // A configured view replaces the legacy tone map and display look.
@@ -387,14 +440,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
             let half = finalLinearSource.pixelFormat == .rgba16Float
             let rowBytes = (width * (half ? 8 : 16) + 255) & ~255
             guard let buffer = device.makeBuffer(length:rowBytes*height,options:.storageModeShared),
-                  let copy = cmdBuf.makeBlitCommandEncoder() else {
+                  let copy = commands.buffer.makeBlitCommandEncoder() else {
                 throw PolyMetalError.commandExecutionFailed("Cannot allocate linear film readback.")
             }
             copy.copy(from:finalLinearSource,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(x:0,y:0,z:0),
                       sourceSize:MTLSize(width:width,height:height,depth:1),to:buffer,destinationOffset:0,
                       destinationBytesPerRow:rowBytes,destinationBytesPerImage:rowBytes*height)
             copy.endEncoding()
-            try finish("Film readback failed")
+            try commands.finish("Film readback failed")
             // Convert directly from the padded readback. Keep the MTLBuffer
             // alive through the synchronous workers without copying an HDR frame.
             return withExtendedLifetime(buffer) {
@@ -409,7 +462,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         if allowPost && pp.fxaaEnabled {
             let preFXAA = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.PreFXAA")
             sceneEncoder.encodeResolvePass(
-                commandBuffer: cmdBuf,
+                commandBuffer: commands.buffer,
                 linearSource: finalLinearSource,
                 outputTarget: preFXAA,
                 exposureStops: packet.environment.exposureStops,
@@ -424,13 +477,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 fineDither: true
             )
             sceneEncoder.encodeFXAAPass(
-                commandBuffer: cmdBuf,
+                commandBuffer: commands.buffer,
                 srgbIn: preFXAA,
                 srgbOut: outTex
             )
         } else {
             sceneEncoder.encodeResolvePass(
-                commandBuffer: cmdBuf,
+                commandBuffer: commands.buffer,
                 linearSource: finalLinearSource,
                 outputTarget: outTex,
                 exposureStops: packet.environment.exposureStops,
@@ -446,7 +499,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             )
         }
 
-        try finish("Unknown GPU execution error")
+        try commands.finish("Unknown GPU execution error")
 
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         pixels.withUnsafeMutableBytes { raw in
@@ -714,7 +767,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
     // MARK: - Texture Allocation Helper
 
-    private func makeTexture(
+    func makeTexture(
         pixelFormat: MTLPixelFormat,
         width: Int,
         height: Int,

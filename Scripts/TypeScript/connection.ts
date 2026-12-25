@@ -34,6 +34,7 @@ export interface Parts {
   readonly edges?: readonly number[];
   readonly faces?: readonly number[];
   readonly target?: "all" | "result";
+  readonly part?: string;
 }
 
 /** The whole mesh. */
@@ -44,6 +45,8 @@ export const lastResult: Parts = { target: "result" };
 export const faces = (...numbers: number[]): Parts => ({ faces: numbers });
 export const edges = (...numbers: number[]): Parts => ({ edges: numbers });
 export const vertices = (...numbers: number[]): Parts => ({ vertices: numbers });
+/** A part in words, such as "top rim" or "vertical edges". Still right after the shape changed. */
+export const part = (words: string): Parts => ({ part: words });
 
 /** A refused command. */
 export class ScriptError extends Error {

@@ -699,10 +699,11 @@ extension PackageCodec.DecodedScenePayload {
             repairIssues: repairIssues
         )
         snapshot.palettes = palettes
+        snapshot.keySets = keySets
         snapshot.nodeGroups = nodeGroups
 
         do {
-            try snapshot.compositeGraph?.validate()
+            try snapshot.compositeGraph?.validateStructure()
             for cache in snapshot.meshCaches.values { try cache.validate() }
             try snapshot.validateLibraryLinks()
             try snapshot.validateCADBinding()

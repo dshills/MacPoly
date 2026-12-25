@@ -61,6 +61,22 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
     }
 
+    /// Light under water is new. Projects from before must neither gain it nor ask for a newer MacPoly.
+    func testOnlyNewScenesHaveLightUnderWater() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let old = try write(scene)
+        XCTAssertFalse(old.json.contains("waterLight"))
+        XCTAssertFalse(old.manifest.requiredFeatures.contains("water-light.v1"))
+        XCTAssertEqual(old.scene.environment.waterLight, 0)
+        scene = scene.asNewScene()
+        XCTAssertEqual(scene.environment.waterLight, 1)
+        scene.environment.waterLight = 0.5
+        let new = try write(scene)
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("water-light.v1"))
+        XCTAssertEqual(new.scene.environment, scene.environment)
+        XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
+    }
+
     /// Northern lights chosen before the gentle ones existed keep their brightness, and earlier versions may still open them.
     func testOnlyNewlyChosenNorthernLightsAreGentle() throws {
         var scene = DocumentSnapshot.makeDefault()
@@ -80,6 +96,18 @@ final class EnvironmentStorageTests: XCTestCase {
         let new = try write(scene)
         XCTAssertTrue(new.manifest.requiredFeatures.contains("soft-aurora.v1"))
         XCTAssertTrue(new.scene.environment.softAurora)
+        XCTAssertNotEqual(new.scene.semanticHash(), reopened.semanticHash())
+    }
+
+    /// Projects from before the repair keep their look, and earlier versions may still open them. New ones get all the light.
+    func testOnlyNewProjectsGetAllTheSunlightOfTheSky() throws {
+        let (old, reopened, json) = try write(DocumentSnapshot.makeDefault())
+        XCTAssertFalse(json.contains("fullSkyLight"))
+        XCTAssertFalse(old.requiredFeatures.contains("full-sky-light.v1"))
+        XCTAssertFalse(reopened.environment.fullSkyLight)
+        let new = try write(DocumentSnapshot.makeDefault().asNewScene())
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("full-sky-light.v1"))
+        XCTAssertTrue(new.scene.environment.fullSkyLight)
         XCTAssertNotEqual(new.scene.semanticHash(), reopened.semanticHash())
     }
 
@@ -110,7 +138,7 @@ final class EnvironmentStorageTests: XCTestCase {
             "studioPreviewOverride": { $0.studioPreviewOverride = true }, "hdriImageID": { $0.hdriImageID = sky.id },
             "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
             "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
-            "atmosphere": { $0.atmosphere = .alpineFog }, "softAurora": { $0.softAurora = true },
+            "atmosphere": { $0.atmosphere = .alpineFog }, "waterLight": { $0.waterLight = 0.5 }, "softAurora": { $0.softAurora = true }, "fullSkyLight": { $0.fullSkyLight = true },
             "sunSky": { $0.sunSky = SunSky(placement: .angles(elevation: 12, azimuth: 250), northDegrees: 30, haze: 0.6) }
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [

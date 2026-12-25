@@ -243,12 +243,18 @@ inline void animeBehind(float3 color, float3 d, float3 V, float power, thread fl
     back = animeUnit(mix(back, animeUnit(d + V * 1.2f, d), there), back);
 }
 
+// The bright edge lies where a form turns away from the eye. A floor or the side of a crate has no such place, however flat it is
+// seen, so it stays out of it: 0 there, 1 on anything round. The normal turns by `turned` over `along`, in the object's own space.
+inline float animeBend(AnimeLook a, float turned, float along) {
+    return smoothstep(0.03f, 0.15f, turned * max(a.extent.x, max(a.extent.y, a.extent.z)) / max(along, 1e-12f));
+}
+
 // `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
-// `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
-template <typename Lights>
-inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
-                           Lights lights, uint count, int key, uint linked, float cast, float painted) {
+// `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel. `bend` is from animeBend.
+template <typename Lights, typename Linked>
+inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn, float bend,
+                           Lights lights, uint count, int key, Linked linked, float cast, float painted) {
     base = animeSpeckle(a, base, grain, seen);
     if (a.tones <= 1u) return base * (1.0f + a.glow);
     float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f), rim = float3(1.0f);
@@ -263,7 +269,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         if (a.behind) animeBehind(c, L, V, 1.0f / peak, behind, back, rim);
     }
     for (uint i = 0u; i < count; ++i) {
-        if (int(i) == key || lights[i].colorAndIntensity.w <= 0.0f || (linked & (1u << i)) == 0u) continue;
+        if (int(i) == key || lights[i].colorAndIntensity.w <= 0.0f || !linked(i)) continue;
         float kind = lights[i].positionAndKind.w;
         if (kind < 0.5f) {
             float3 l = animeUnit(-lights[i].directionAndRange.xyz, back);
@@ -316,11 +322,11 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         steel = mix(steel, mix(base, float3(1.0f, 0.97f, 0.88f), 0.85f), animeStep(1.02f - 0.8f * a.shineSize, w * 0.5f, m) * open);
         c = mix(c, steel, a.shineStrength);
     }
-    if (a.rim > 0.0f) {
+    if (a.rim > 0.0f && bend > 0.0f) {
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
         // Light from behind glances off any cloth in its own color, so little of the surface's own stays in it. It also wraps
         // further around the form.
-        c += mix(base * 0.8f + 0.06f, base * 0.5f + 0.9f, behind) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth - 0.2f * behind, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
+        c += mix(base * 0.8f + 0.06f, base * 0.5f + 0.9f, behind) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth - 0.2f * behind, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back)) * bend;
     }
     return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
 }
@@ -647,7 +653,7 @@ struct PTFrameUniforms {
     uint4 passInfo;    // plane count, local pixels, sample offset, 1 = real-world light units, 2 = realistic surfaces
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
-    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it
+    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -979,6 +985,43 @@ inline float ptFresnelSchlickScalar(float cosTheta, float F0) {
     float x2 = x * x;
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
+
+// Seven ripples that cross each other on calm water: direction, 2 pi / length in meters, and share of the bending.
+constant float4 kRipples[7] = {
+    float4(0.93937f, 0.34290f, 12.8692f, 1.00f),
+    float4(0.12050f, 0.99271f, 17.5105f, 0.90f),
+    float4(-0.86703f, 0.49826f, 15.0443f, 0.95f),
+    float4(-0.72593f, -0.68777f, 22.7264f, 0.75f),
+    float4(0.37798f, -0.92581f, 27.3882f, 0.65f),
+    float4(0.58168f, 0.81342f, 34.4561f, 0.50f),
+    float4(-0.30733f, -0.95160f, 39.5609f, 0.40f)
+};
+
+// How ripples gather sunlight below the water: 1 where it falls evenly, more on the bright lines, less between them. `entry` is where
+// the light went into the water, in meters of the world, and `depth` its way through the water. The two shaders share this rule.
+inline float rippleLight(float2 entry, float depth, float seconds) {
+    // Right below the surface the light has not come together yet.
+    float focus = 0.56f * (1.0f - exp(-max(depth, 0.0f) / 0.12f));
+    float2 from = entry;
+    for (uint turn = 0u; turn < 3u; ++turn) {
+        float2 slope = float2(0.0f);
+        for (uint i = 0u; i < 7u; ++i) {
+            float4 w = kRipples[i];
+            slope += w.xy * (cos(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w / w.z);
+        }
+        from = entry - focus * slope;
+    }
+    float3 bend = float3(0.0f);
+    for (uint i = 0u; i < 7u; ++i) {
+        float4 w = kRipples[i];
+        bend -= float3(w.x * w.x, w.x * w.y, w.y * w.y) * (sin(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w);
+    }
+    float spread = (1.0f + focus * bend.x) * (1.0f + focus * bend.z) - focus * focus * bend.y * bend.y;
+    // The last factor keeps the average, so that the ground gets neither more nor less light.
+    return (1.0f + 0.05f * focus) / sqrt(spread * spread + 0.03f);
+}
+
+inline bool isWater(float transmission, float ior) { return transmission > 0.05f && ior > 1.299f && ior < 1.361f; }
 
 // Unpolarized reflectance. eta is the incident/transmitted index ratio,
 // so the same function covers both entry and near-critical exit.
@@ -3427,6 +3470,13 @@ inline bool ptReceives(device const uint* extra, uint row, uint light) {
     return row != 0u && (extra[extra[1] + (row - 1u) * extra[0] + (light >> 5u)] & (1u << (light & 31u))) != 0u;
 }
 
+// Which lights reach an object. With shaped lights or light groups the mask is the number of a row, otherwise it has one bit for each light.
+struct PTLinked {
+    device const uint* extra;
+    uint mask;
+    bool operator()(uint light) const { return kShapedLights ? ptReceives(extra, mask, light) : (mask & (1u << light)) != 0u; }
+};
+
 inline void ptAddToGroup(thread float3* parts, device const uint* extra, uint light, float3 value) {
     uint group = ptLightShape(extra, light).group;
     if (group != 0u && group <= kPTLightGroups) parts[group - 1u] += value;
@@ -3655,6 +3705,70 @@ inline float3 ptSampleDiffuseEnvironment(float3 initial, float3 T, float3 B, flo
     }
     throughput *= total / (4.0f * chosen);
     return pick;
+}
+
+/// The sky has parts far brighter than the rest, and `skyAim` tells where they are. See SkyAim.swift.
+constant bool kAimedSky [[function_constant(3)]];
+
+// The first place in a running sum that reaches u.
+inline uint ptSkyFind(device const float* sums, uint count, float u) {
+    uint low = 0u, high = count - 1u;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (sums[middle] < u) low = middle + 1u; else high = middle;
+    }
+    return low;
+}
+
+// Turns a direction into the frame of the sky picture, and back.
+inline float3 ptIntoSky(float3 d, float turn) {
+    float c = cos(turn), s = sin(turn);
+    return float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+}
+inline float3 ptOutOfSky(float3 r, float turn) {
+    float c = cos(turn), s = sin(turn);
+    return float3(r.x * c + r.z * s, r.y, r.z * c - r.x * s);
+}
+
+// Chance per steradian that ptSkyDraw gives a direction in the frame of the sky.
+inline float ptSkyDensity(device const float* sky, float3 r) {
+    uint w = uint(sky[0]), h = uint(sky[1]);
+    float v = acos(clamp(r.y, -1.0f, 1.0f)) * kPTInvPi;
+    uint x = min(uint((atan2(r.z, r.x) * (0.5f * kPTInvPi) + 0.5f) * float(w)), w - 1u), y = min(uint(v * float(h)), h - 1u);
+    device const float* rows = sky + 8;
+    device const float* row = rows + h + y * w;
+    float chance = (rows[y] - (y > 0u ? rows[y - 1u] : 0.0f)) * (row[x] - (x > 0u ? row[x - 1u] : 0.0f));
+    return chance * float(w * h) / (2.0f * kPTPi * kPTPi * max(sin(v * kPTPi), 1e-4f));
+}
+
+inline float3 ptSkyDraw(device const float* sky, float2 u) {
+    uint w = uint(sky[0]), h = uint(sky[1]);
+    device const float* rows = sky + 8;
+    uint y = ptSkyFind(rows, h, u.x);
+    device const float* row = rows + h + y * w;
+    uint x = ptSkyFind(row, w, u.y);
+    float top = y > 0u ? rows[y - 1u] : 0.0f, left = x > 0u ? row[x - 1u] : 0.0f;
+    float v = (float(y) + saturate((u.x - top) / max(rows[y] - top, 1e-12f))) / float(h) * kPTPi;
+    float a = ((float(x) + saturate((u.y - left) / max(row[x] - left, 1e-12f))) / float(w) - 0.5f) * 2.0f * kPTPi;
+    return float3(sin(v) * cos(a), cos(v), sin(v) * sin(a));
+}
+
+// How often a matte surface aims at the bright parts: by the light they give it, next to that of the rest of the sky.
+inline float ptSkyShareMatte(device const float* sky, float3 normal) {
+    float3 middle = float3(sky[4], sky[5], sky[6]);
+    float facing = max(dot(normal, middle), 0.0f) + 0.25f * (1.0f - min(length(middle), 1.0f));
+    float bright = sky[2] * facing;
+    return min(bright / max(bright + kPTPi * sky[3], 1e-9f), 0.85f);
+}
+
+// The same for a shiny surface, which sees the bright parts only near its mirror direction.
+inline float ptSkyShareGloss(device const float* sky, float3 normal, float3 view, float nv, float alpha) {
+    float3 middle = float3(sky[4], sky[5], sky[6]);
+    float together = min(length(middle), 1.0f);
+    float3 way = ptSafeNormalize(middle, float3(0.0f, 1.0f, 0.0f));
+    if (dot(way, normal) <= 0.0f) return 0.0f;
+    float bright = sky[2] * together * ptGlossPDF(dot(normal, ptSafeNormalize(view + way, normal)), nv, alpha);
+    return min(bright / max(bright + sky[3], 1e-9f), 0.7f);
 }
 
 struct PTContributions {
@@ -3907,6 +4021,7 @@ kernel void pathtrace_rows_kernel(
     device float4* passes [[buffer(25)]],
     device const PTShaderWord* shaderCode [[buffer(14)]],
     device const float2* coordinates [[buffer(9)]],
+    device const float* skyAim [[buffer(16), function_constant(kAimedSky)]],
     device const uint2* tiles [[buffer(10)]],
     texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
     constant PTFrameUniforms& params [[buffer(0)]],
@@ -4174,7 +4289,7 @@ kernel void pathtrace_rows_kernel(
 
 #if MACPOLY_VOLUMES
         float clearDistance = didHit ? hit.distance : 1e6f;
-        if (!verifying && smokeIndex < 0 && smokes.info.x > 0u) {
+        if (visibilityMode < 2u && smokeIndex < 0 && smokes.info.x > 0u) {
             // Cells show only where the camera looks straight at them. Bounces and shadows read them the quick way.
             SmokeHit event;
             if (bounce == 0u && smokes.info.w != 0u) {
@@ -4232,6 +4347,22 @@ kernel void pathtrace_rows_kernel(
             if (any(mat.sheenParams.xyz != float3(0))) starWay = rayDir = mat.sheenParams.xyz;
             throughput *= mat.subsurfaceColorAndFactor.xyz;
             continue;
+        }
+
+        if (visibilityMode == 3u) {
+            // Masks: only counts the samples that see a chosen object or material first. `visibility` starts with how many
+            // objects and materials it lists, then holds one bit for each mask. The counts follow 64 words in `visibilityStatus`.
+            if (all(localPixel == 0u)) atomic_fetch_add_explicit(visibilityStatus, 1u, memory_order_relaxed);
+            if (!didHit || portal) return;
+            const uint object = inst.flags >> 1u;
+            uint chosen = 0u;
+            if (object < visibility[0].x) chosen |= visibility[1u + object].x;
+            if (sm.pad0 < visibility[0].y) chosen |= visibility[1u + sm.pad0].y;
+            while (chosen != 0u) {
+                atomic_fetch_add_explicit(&visibilityStatus[64u + ctz(chosen) * params.passInfo.y + visibilityIndex], 1u, memory_order_relaxed);
+                chosen &= chosen - 1u;
+            }
+            return;
         }
 
         if (bounce == 0u && visibilityMode != 0u) {
@@ -4587,8 +4718,16 @@ kernel void pathtrace_rows_kernel(
                 test.max_distance = 1e5f;
                 cast = shadowInter.intersect(test, tlas, 0xFFu).type == intersection_type::none ? 1.0f : 0.0f;
             }
+            float bend = 0.0f;
+            if (look.rim > 0.0f) {
+                const float3 a = v0.positionAndU.xyz, b = v1.positionAndU.xyz, c = v2.positionAndU.xyz;
+                const float3 na = v0.normalAndV.xyz, nb = v1.normalAndV.xyz, nc = v2.normalAndV.xyz;
+                bend = max(animeBend(look, length(nb - na), length(b - a)), max(animeBend(look, length(nc - nb), length(c - b)), animeBend(look, length(na - nc), length(a - c))));
+                const uint facets = mat.maps.pointColor.w;
+                if (facets != 0xffffffffu) bend = max(bend, coordinates[facets + i0].x * w0 + coordinates[facets + i1].x * w1 + coordinates[facets + i2].x * w2);
+            }
             float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
-                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, lights, params.lightCount, key, sm.lightMask, cast, paintedShade);
+                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, bend, lights, params.lightCount, key, PTLinked{lightExtra, sm.lightMask}, cast, paintedShade);
             // Behind glass and in a mirror the lines are found here, because the picture that the others come from is flat. A few rays
             // around this one tell whether an edge is closer than the width of a line, which lies on the surface in front.
             if (bounce > 0u && clearView && look.line > 0.0f && hit.distance > 1e-4f) {
@@ -4859,6 +4998,7 @@ kernel void pathtrace_rows_kernel(
                 }
 
                 float3 shadowTransmittance = float3(1.0f);
+                float throughWater = 0.0f;
                 bool occluded = false;
                 if (light.spotParams.z > 0.5f) {
                     ray sRay;
@@ -4958,6 +5098,7 @@ kernel void pathtrace_rows_kernel(
                                 }
                                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                                 shadowTransmittance *= sqrt(max(slabTint, float3(0.005f)));
+                                if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
                                 if (max(shadowTransmittance.r, max(shadowTransmittance.g, shadowTransmittance.b)) < 0.01f) {
                                     occluded = true;
                                     break;
@@ -4972,6 +5113,11 @@ kernel void pathtrace_rows_kernel(
                     }
                 }
 
+                // Only the sun, as in the live view: its light arrives in parallel, which is what draws the lines.
+                if (!occluded && throughWater > 0.0f && params.film.z > 0.0f && kind == 0u) {
+                    float3 entry = shadowOrigin + L * throughWater + params.cameraWorld.xyz;
+                    shadowTransmittance *= mix(1.0f, rippleLight(entry.xz, throughWater, params.film.w), params.film.z);
+                }
 #if MACPOLY_VOLUMES
                 if (!occluded && light.spotParams.z > 0.5f)
                     shadowTransmittance *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
@@ -5039,6 +5185,8 @@ kernel void pathtrace_rows_kernel(
         float u1 = scatter.x, u2 = scatter.y;
 
         float3 nextDir;
+        // The part of the weight that comes only from aiming at bright parts of the sky. It says nothing about how much a path matters.
+        float aimed = 1.0f;
         float3 nextOrigin = shadowOrigin;
         clearStep = false;
 
@@ -5168,12 +5316,24 @@ kernel void pathtrace_rows_kernel(
                     starWay = ptStarWay(starWay, roughness, reflect(-V, N));
                     matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
                     float alpha = max(roughness * roughness, 0.0025f);
-                    float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
-                    float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
-                    nextDir = reflect(-V, H);
+                    float aim = kAimedSky ? ptSkyShareGloss(skyAim, ptIntoSky(N, hdriRot), ptIntoSky(V, hdriRot), Ve.z, alpha) : 0.0f;
+                    float3 H;
+                    if (kAimedSky && aim > 0.0f && rngNextFloat(rng) < aim) {
+                        nextDir = ptOutOfSky(ptSkyDraw(skyAim, float2(u1, u2)), hdriRot);
+                        H = ptSafeNormalize(V + nextDir, N);
+                    } else {
+                        float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
+                        H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+                        nextDir = reflect(-V, H);
+                    }
                     float NdotL = dot(N, nextDir);
                     if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
                         break;
+                    }
+                    if (kAimedSky && aim > 0.0f) {
+                        float own = ptGlossPDF(dot(N, H), Ve.z, alpha);
+                        aimed = own / max(aim * ptSkyDensity(skyAim, ptIntoSky(nextDir, hdriRot)) + (1.0f - aim) * own, 1e-12f);
+                        throughput *= aimed;
                     }
                     float VdotH = max(dot(V, H), 0.0f);
                     float3 Fh = calibrated && iridFactor == 0.0f
@@ -5190,6 +5350,22 @@ kernel void pathtrace_rows_kernel(
                     float pSSS = sssFactor * 0.46f;
                     if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
                         // Scatter transmitted subsurface ray through opposite hemisphere into/out of translucent volume
+                        if (kAimedSky) {
+                            // Thin parts lit from behind face the bright parts with their other side.
+                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(-N, hdriRot));
+                            float3 way;
+                            if (rngNextFloat(rng) < aim) {
+                                way = ptSkyDraw(skyAim, float2(u1, u2));
+                                float3 world = ptOutOfSky(way, hdriRot);
+                                Llocal = float3(dot(world, T), dot(world, B), -dot(world, N));
+                                if (Llocal.z <= 1e-5f) break;
+                            } else {
+                                way = ptIntoSky(T * Llocal.x + B * Llocal.y - N * Llocal.z, hdriRot);
+                            }
+                            float own = Llocal.z * kPTInvPi;
+                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            throughput *= aimed;
+                        }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
                         if (dot(Ng, nextDir) >= 0.0f) {
                             nextDir = ptSafeNormalize(nextDir - Ng * (0.05f + dot(Ng, nextDir)), -Ng);
@@ -5198,7 +5374,21 @@ kernel void pathtrace_rows_kernel(
                         float3 sssTint = frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f);
                         throughput *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     } else {
-                        if (calibrated && ambientIntensity > 0 && bounce < 2u) {
+                        if (kAimedSky) {
+                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(N, hdriRot));
+                            float3 way;
+                            if (rngNextFloat(rng) < aim) {
+                                way = ptSkyDraw(skyAim, float2(u1, u2));
+                                float3 world = ptOutOfSky(way, hdriRot);
+                                Llocal = float3(dot(world, T), dot(world, B), dot(world, N));
+                                if (Llocal.z <= 1e-5f) break;
+                            } else {
+                                way = ptIntoSky(T * Llocal.x + B * Llocal.y + N * Llocal.z, hdriRot);
+                            }
+                            float own = Llocal.z * kPTInvPi;
+                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            throughput *= aimed;
+                        } else if (calibrated && ambientIntensity > 0 && bounce < 2u) {
                             Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
                         }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
@@ -5233,7 +5423,7 @@ kernel void pathtrace_rows_kernel(
         }
 
         // Guard against numerical instability
-        if (!all(isfinite(throughput)) || max(throughput.r, max(throughput.g, throughput.b)) <= 1e-5f) {
+        if (!all(isfinite(throughput)) || max(throughput.r, max(throughput.g, throughput.b)) <= (kAimedSky ? 1e-5f * min(aimed, 1.0f) : 1e-5f)) {
             break;
         }
 
@@ -5243,6 +5433,7 @@ kernel void pathtrace_rows_kernel(
         uint rouletteStart = calibrated ? (layers.lobe == 2u ? 4u : 2u) : 3u;
         if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta;
+            if (kAimedSky) peak /= max(min(aimed, 1.0f), 1e-12f);
             float pSurvive = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f);
             if (rngNextFloat(rng) > pSurvive) {
                 break;

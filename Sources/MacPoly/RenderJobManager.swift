@@ -189,7 +189,7 @@ public final class RenderJobManager {
                         onOutput: aovCallback
                     )
                 }.value
-                effectiveRequest = RenderJobRequest(
+                var traced = RenderJobRequest(
                     snapshot: request.snapshot,
                     cameraID: request.cameraID,
                     clipID: request.clipID,
@@ -199,6 +199,8 @@ public final class RenderJobManager {
                     rendererBuild: ptBackend.rendererBuild,
                     documentName: request.documentName
                 )
+                traced.region = request.region
+                effectiveRequest = traced
                 backendOverride = ptBackend
             }
 

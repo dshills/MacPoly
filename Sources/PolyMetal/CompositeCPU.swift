@@ -188,6 +188,8 @@ public struct CompositeCPUKernel: CompositeKernel {
                 source = CompositeTile(region: source.region, pixels: result)
             }
             return map { source.at($0,$1) }
+        case .effect(let effect):
+            return try CompositeEffectsCPU.render(effect, inputs: inputs, region: region, canvas: canvas, frame: frame)
         case .toDisplay8:
             return unary { p in
                 let c = p.straight

@@ -21,7 +21,8 @@ struct TileOptions: Equatable, Sendable {
     in calibrated renders. Zero disables clamping and preserves unrestricted HDR.
     Give the same checkpoint directory on restart to reuse verified complete tiles.
     --passes includes transport passes in EXR. --sample-start selects the first
-    absolute random sample. The memory limit applies to tile buffers, not the scene.
+    absolute random sample. The glow of the scene is left out, since a tile does not
+    see the whole picture. Use render --engine pathtracer for it. The memory limit applies to tile buffers, not the scene.
     """
     let package: String
     let output: String
@@ -135,6 +136,9 @@ enum TileCommand {
             let (loaded, digest) = try PackageLoader.load(packagePath: options.package, command: .render)
             hash = digest
             let doc = loaded.snapshot
+            if doc.compositeGraph?.isActive == true {
+                CLIIO.writeStderr("Tiles are raw renders. The project's compositing graph is not applied. Use 'macpoly render' for composited pictures.\n")
+            }
             let clip = try options.clip.map {
                 try EntityResolver.resolveClip(query: $0, in: doc, command: .render, documentHash: digest).id
             } ?? doc.renderSettings.activeClipID

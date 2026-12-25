@@ -98,6 +98,8 @@ final class RigFixToolTests: XCTestCase {
         _ = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: .init(1), skeleton: rig, progress: { _ in marks.lock.withLock { if marks.solving == nil { marks.solving = Date() } } })
         let whole = Date().timeIntervalSince(start), lead = try XCTUnwrap(marks.solving).timeIntervalSince(start)
         print("SOLVE seconds \(whole), before the solve phase \(lead)")
+        // The first call of a session also builds the list of tools, which takes as long as a part of the solve.
+        _ = await registry.callTool(name: "rig_get_weights", arguments: ["object": .string("Sheet")])
         let task = Task { await registry.callTool(name: "rig_shape_weights", arguments: ["object": .string("Sheet"), "skeleton": .string("Chain")]) }
         try await Task.sleep(for: .seconds(lead + (whole - lead) * 0.3))
         let stop = Date()

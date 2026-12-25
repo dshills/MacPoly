@@ -167,6 +167,8 @@ private struct RareParts: Sendable, Hashable {
     var garment: Apart<Garment> = .none
     var source: Apart<ImportSource> = .none
     var figure: Apart<FigureShape> = .none
+    var strap: Apart<Strap> = .none
+    var ruffle: Apart<Ruffle> = .none
 }
 
 public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
@@ -238,6 +240,16 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         get { rare.figure.value }
         set { rare.figure = Apart(newValue) }
     }
+    /// The settings that made this strap or lacing, so that it can be laid again. Nil on everything else.
+    public var strap: Strap? {
+        get { rare.strap.value }
+        set { rare.strap = Apart(newValue) }
+    }
+    /// The settings that gathered this cloth, so that it can be made again. Nil on everything else.
+    public var ruffle: Ruffle? {
+        get { rare.ruffle.value }
+        set { rare.ruffle = Apart(newValue) }
+    }
 
     public init(
         id: ObjectID = ObjectID(),
@@ -259,8 +271,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceField: ForceField? = nil,
         hair: HairStyle? = nil,
         garment: Garment? = nil,
+        strap: Strap? = nil,
         importSource: ImportSource? = nil,
-        figure: FigureShape? = nil
+        figure: FigureShape? = nil,
+        ruffle: Ruffle? = nil
     ) {
         self.id = id
         self.name = name
@@ -280,13 +294,13 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.particlesApart = Apart(particles)
         self.rareApart = .none
         rare = RareParts(force: Apart(forceField), hair: Apart(hair), garment: Apart(garment), source: Apart(importSource),
-                         figure: Apart(figure))
+                         figure: Apart(figure), strap: Apart(strap), ruffle: Apart(ruffle))
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment, importSource, figure
+        case particles, forceField, hair, garment, strap, importSource, figure, ruffle
     }
 
     public init(from decoder: any Decoder) throws {
@@ -312,7 +326,9 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
                          hair: Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair)),
                          garment: Apart(try c.decodeIfPresent(Garment.self, forKey: .garment)),
                          source: Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource)),
-                         figure: Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure)))
+                         figure: Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure)),
+                         strap: Apart(try c.decodeIfPresent(Strap.self, forKey: .strap)),
+                         ruffle: Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle)))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -336,8 +352,10 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(forceField, forKey: .forceField)
         try c.encodeIfPresent(hair, forKey: .hair)
         try c.encodeIfPresent(garment, forKey: .garment)
+        try c.encodeIfPresent(strap, forKey: .strap)
         try c.encodeIfPresent(importSource, forKey: .importSource)
         try c.encodeIfPresent(figure, forKey: .figure)
+        try c.encodeIfPresent(ruffle, forKey: .ruffle)
     }
 }
 
@@ -359,6 +377,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
     public var palettes: [ProjectPalette] = []
+    /// What Insert Keyframe records when one of these sets is picked. Made by the artist.
+    public var keySets: [KeySet] = []
     /// Groups of geometry nodes that the library offers, with those inside them. Objects have copies of their own.
     public var nodeGroups: [GeometryNodeGroup] = []
     /// What other projects can use from this one.
@@ -595,10 +615,33 @@ public struct DocumentSnapshot: Sendable, Equatable {
     }
 
     /// The same scene with what every new project starts with. Tests and helpers that only need a container leave it out.
-    public func asNewScene() -> Self {
+    /// An imported scene keeps its lights exactly as they came.
+    public func asNewScene(imported: Bool = false) -> Self {
         var scene = self
         scene.realisticSurfaces = true
+        if scene.environment.postProcess == PostProcessSettings() { scene.environment.postProcess = .newScene }
+        scene.environment.waterLight = 1
+        scene.environment.fullSkyLight = true
+        guard !imported else { return scene }
+        for (id, object) in scene.objects {
+            guard let light = object.kind.lightData else { continue }
+            let soft = scene.asNewLight(light)
+            scene.objects[id]?.kind = .light(soft)
+        }
         return scene
+    }
+
+    /// A light as people add it: large enough for soft shadows. A light that already has a shape stays, and so do lights
+    /// in projects from before realistic surfaces, which earlier versions of MacPoly may still open.
+    public func asNewLight(_ light: LightData) -> LightData {
+        guard realisticSurfaces, light.shaping == .standard else { return light }
+        var light = light
+        switch light.kind {
+        case .directional: light.shaping.sunAngleDegrees = LightShaping.newSunAngle
+        case .point, .spot: light.shaping.sourceRadius = LightShaping.newLampRadius
+        case .area: break
+        }
+        return light
     }
 
     /// Empty scene template with only a root collection.
@@ -931,6 +974,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("palettes.v1")
             if let data = try? LibraryCoding.data(palette) { feedJSON(data) }
         }
+        for set in keySets {
+            feedTag("key-sets.v1")
+            if let data = try? LibraryCoding.data(set) { hasher.update(data: data) }
+        }
         for group in nodeGroups {
             feedTag("node-groups.v1")
             if let data = try? LibraryCoding.data(group) { feedJSON(data) }
@@ -1194,11 +1241,19 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("figure")
                 if let data = try? LibraryCoding.data(figure) { feedJSON(data) }
             }
+            if let ruffle = o.ruffle {
+                feedTag("ruffle")
+                if let data = try? LibraryCoding.data(ruffle) { feedJSON(data) }
+            }
             if let garment = o.garment {
                 feedTag("garment")
                 if let data = try? LibraryCoding.data(garment) { feedJSON(data) }
             }
 
+            if let strap = o.strap {
+                feedTag("strap")
+                if let data = try? LibraryCoding.data(strap) { feedJSON(data) }
+            }
             if let source = o.importSource {
                 feedTag("importSource")
                 if let data = try? LibraryCoding.data(source) { feedJSON(data) }
@@ -1558,6 +1613,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
         if environment.softAurora { feedTag("soft-aurora.v1") }
+        if environment.waterLight != 0 { feedTag("water-light.v1"); feedDouble(environment.waterLight) }
+        if environment.fullSkyLight { feedTag("full-sky-light.v1") }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")
@@ -1582,6 +1639,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
+            if !realistic.sceneGlow { feedTag("no-scene-glow.v1") }
         }
         if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 

@@ -387,6 +387,7 @@ public final class MCPLiveBridgeServer: Sendable {
                 do {
                     try UnixSocketHelpers.writeAll(fd: fd, data: payload)
                 } catch {
+                    if let notice = MacPolyMCPServer.unheardNotice(for: trimmed) { Task { _ = await handler(notice, process) } }
                     break
                 }
             }
@@ -461,7 +462,9 @@ public final class MCPLiveBridgeClient: Sendable {
     /// Passes an agent's messages to the app. What the helper knows itself, such as the tool list, it answers without the app,
     /// so an agent can start before MacPoly runs. The first tool call opens MacPoly.
     public func runStdioProxyLoop(app: URL? = nil, listsAllTools: Bool = false) async -> Int32 {
-        await pass(from: STDIN_FILENO, app: app, listsAllTools: listsAllTools) { MacPolyMCPServer.writeLineToStdout($0) }
+        // An agent that has ended must not end the helper before the app knows that nobody heard the answer.
+        signal(SIGPIPE, SIG_IGN)
+        return await pass(from: STDIN_FILENO, app: app, listsAllTools: listsAllTools) { MacPolyMCPServer.writeLineToStdout($0) }
     }
 
     /// Tells the app once that the agent closed its input. The app learns of the helper's end by itself, but the helper
@@ -486,13 +489,16 @@ public final class MCPLiveBridgeClient: Sendable {
         }
     }
 
-    func pass(from input: Int32, app: URL? = nil, listsAllTools: Bool = false, answer: @escaping @Sendable (String) -> Void) async -> Int32 {
+    func pass(from input: Int32, app: URL? = nil, listsAllTools: Bool = false, answer: @escaping @Sendable (String) -> Bool) async -> Int32 {
         guard app != nil || Self.isServerReachable(socketPath: socketPath) else {
             MacPolyMCPServer.logStderr("Live MacPoly app MCP socket not reachable at '\(socketPath)'. Launch MacPoly and enable Live MCP Bridge first.")
             return 1
         }
         let helper = MacPolyMCPServer(host: InMemoryMCPDocumentHost(), listsAllTools: listsAllTools)
-        let farewell = Farewell(self), reader = LinesAhead(fd: input) { farewell.inputEnded() }
+        let farewell = Farewell(self)
+        // On a thread of its own, so that a busy app does not hold up the reading.
+        let calls = HelperCalls { notice in DispatchQueue.global(qos: .userInitiated).async { _ = try? self.sendRequest(notice) } }
+        let reader = LinesAhead(fd: input, hears: calls.hears) { farewell.inputEnded() }
         var greeting: String?, greeted = false
         // The app that has the agent's project. Another start of MacPoly knows nothing of it.
         var home: Int32?
@@ -503,20 +509,24 @@ public final class MCPLiveBridgeClient: Sendable {
             let method = parsed?["method"]?.stringValue
             if method == "initialize" { (greeting, greeted) = (message, false) }
             guard method == "tools/call" || method == "resources/read" else {
-                if let reply = await helper.handleJSONRPCMessage(message) { answer(reply) }
+                if let reply = await helper.handleJSONRPCMessage(message) { _ = answer(reply) }
                 continue
             }
+            let id = parsed?["id"]
+            guard calls.willSend(id) else { continue }
+            /// Nothing for a call the agent gave up on.
+            func tell(_ reply: String) { if !calls.isGivenUp(id) { _ = answer(reply) } }
             do {
                 var now = Self.server(at: socketPath)
                 if let known = home, known != now {
                     let tool = Self.tool(in: parsed)
                     if tool == "tools_find" || tool == "build_commands" {
-                        if let reply = await helper.handleJSONRPCMessage(message) { answer(reply) }
+                        if let reply = await helper.handleJSONRPCMessage(message) { tell(reply) }
                         continue
                     }
                     // The agent hears that its project is gone, and picks the next one itself.
                     guard tool == "scene_new" || tool == "scene_open" else {
-                        if let reply = Self.closedReply(to: parsed) { answer(reply) }
+                        if let reply = Self.closedReply(to: parsed) { tell(reply) }
                         continue
                     }
                     greeted = false
@@ -532,13 +542,15 @@ public final class MCPLiveBridgeClient: Sendable {
                 home = now
                 farewell.willSend()
                 guard let reply = try sendRequest(message) else {
+                    if calls.isGivenUp(id) { continue }
                     throw MCPLiveBridgeError.ioFailed("MacPoly closed before it answered. Look at the scene before you repeat this call.")
                 }
-                answer(reply)
+                // The app keeps the answer when the agent is gone.
+                if !calls.isGivenUp(id), !answer(reply), let notice = MacPolyMCPServer.unheardNotice(for: message) { _ = try? sendRequest(notice) }
             } catch {
                 // Never sent twice: the app may have done the work before the connection ended.
                 MacPolyMCPServer.logStderr("Live bridge error: \(error.localizedDescription)")
-                if let reply = Self.errorReply(to: message, message: error.localizedDescription) { answer(reply) }
+                if let reply = Self.errorReply(to: message, message: error.localizedDescription) { tell(reply) }
             }
         }
         return 0

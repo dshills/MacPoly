@@ -19,8 +19,14 @@ extension CharacterBody {
         var plain = self
         plain.detail = .lowPoly; plain.face = .init()
         var rig = try plain.make(name: name).skeleton
-        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime), face: .init(face)), levels = detail.levels
-        for side in ["L", "R"] { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
+        let full = hasFullHands ? hand.map { HandModel($0) } : nil
+        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime), face: .init(face), hand: full), levels = detail.levels
+        for side in ["L", "R"] {
+            if let full {
+                try rig.addForearmTwist(side: side)
+                try rig.addHand(side: side, full, wrist: [shape.s.wx, shape.s.sy, 0], unit: shape.s.palm)
+            } else { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
+        }
         rig.recomputeInverseBindMatrices()
 
         var figure = try DetailedBody.Figure(DetailedBody.cage(shape), bones: Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.name, $0) }))
@@ -32,6 +38,7 @@ extension CharacterBody {
         try figure.settle(on: shape)
         figure.closeLips(shape)
         try figure.shapeLids(shape)
+        if let full { figure.formHands(full, shape.s) }
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
         let skin = figure.points.count
         var brows = [Range<Int>](), drawn = [(Range<Int>, FaceExpressions.Region)]()
@@ -53,12 +60,24 @@ extension CharacterBody {
             drawn.append((figure.points.count..<(figure.points.count + marks.points.count), .skin))
             figure.add(marks, bone: skull)
         }
+        var nails = 0..<0
+        if let full, full.look.nails > 0 {
+            let first = figure.points.count
+            for side in ["L", "R"] { for finger in HandModel.Finger.allCases {
+                let last = finger == .thumb ? "Thumb 3" : "\(finger.bone) 3"
+                guard let bone = rig.joints.firstIndex(where: { $0.name == last + "." + side }) else { continue }
+                let sign = side == "L" ? 1.0 : -1, tip = full[finger], near = figure.triangles(around: (tip.points[2] + tip.points[3]) / 2, within: tip.length(2) * 1.6, before: skin) { ($0 * [sign, 1, 1] - [shape.s.wx, shape.s.sy, 0]) / shape.s.palm }
+                let nail = full.nail(finger, levels, on: { from, way in DetailedBody.outermost(near, from, way) })
+                figure.add(.init(points: nail.points.map { [sign * (shape.s.wx + shape.s.palm * $0.x), shape.s.sy + shape.s.palm * $0.y, shape.s.palm * $0.z] }, faces: nail.faces, parts: nail.faces.map { _ in .nails }), bone: bone)
+            } }
+            nails = first..<figure.points.count
+        }
         let u = shape.s.hh, form = FaceExpressions(u: u, chin: shape.s.chin, front: { x, y in
             DetailedBody.hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u * 0.6).z / u
         }, isLowPoly: false, face: shape.face)
         let lowest = shape.s.chin - u * 0.12
         func region(_ i: Int) -> FaceExpressions.Region? {
-            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : brows.contains { $0.contains(i) } ? .brow : drawn.first { $0.0.contains(i) }?.1 ?? .eye
+            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : nails.contains(i) ? nil : brows.contains { $0.contains(i) } ? .brow : drawn.first { $0.0.contains(i) }?.1 ?? .eye
         }
 
         // The changes go by the places that the cage gave the points, so the friendly look comes last.
@@ -73,10 +92,17 @@ extension CharacterBody {
             }
         }
 
-        let slots = shape.face.isAnime ? Part.allCases : Part.natural, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
-        var mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
-                                               faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
-            .smoothlyShaded()
+        let slots = (shape.face.isAnime ? Part.allCases : Part.natural + [.nails]).filter { $0 != .nails || !nails.isEmpty }, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
+        func built() throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
+                                        faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh.smoothlyShaded()
+        }
+        // On a very short and thick finger a face can stay folded. As two triangles it is clean. Every other body keeps its four-sided faces.
+        var mesh: MeshHandle
+        do { mesh = try built() } catch {
+            guard figure.splitFolded() else { throw error }
+            mesh = try built()
+        }
         if shape.face.isAnime {
             // Blush, soft shadows and the tones of the drawn parts. All of it is painted on the points, so anybody can paint over it.
             let f = shape.face, lipSlot = place[.lips]!, line = shape.s.chin + f.mouth.y * u, middle = SIMD2(f.eye.x + 0.020, f.eye.y - f.eye.low - 0.048)
@@ -137,6 +163,18 @@ extension DetailedBody {
 
     /// `tones` are painted on points of a drawn piece and multiply its color.
     struct Piece { var points = [V](), faces = [[Int]](), parts = [Part](), tones = [Int: V]() }
+
+    /// How far it is from a place inside to the outermost surface in a direction.
+    static func outermost(_ triangles: [(V, V, V)], _ from: V, _ way: V) -> Double? {
+        var far: Double?
+        for (a, b, c) in triangles {
+            let e = b - a, f = c - a, p = simd_cross(way, f), d = simd_dot(e, p)
+            guard abs(d) > 1e-14 else { continue }
+            let q = from - a, u = simd_dot(q, p) / d, r = simd_cross(q, e), v = simd_dot(way, r) / d, t = simd_dot(f, r) / d
+            if u >= -1e-9, v >= -1e-9, u + v <= 1 + 1e-9, t > 0 { far = max(far ?? 0, t) }
+        }
+        return far
+    }
 
     /// The surface while it becomes finer. Each point carries its bones, how firmly it keeps its place, and how much hair covers it.
     struct Figure {
@@ -296,6 +334,46 @@ extension DetailedBody {
             if shape.face.isAnime { try unfold(beside, keeping: Set(points.indices.filter { lids[$0].x > 0.999 && lids[$0].w >= 1 })) }
         }
 
+        /// The knuckles, sinews and pads of a full hand.
+        mutating func formHands(_ hand: HandModel, _ s: Size) {
+            var normals = [V](repeating: .zero, count: points.count)
+            for face in faces where abs(points[face[0]].x) > s.wx {
+                let n = simd_cross(points[face[2]] - points[face[0]], points[face[3]] - points[face[1]])
+                for i in face { normals[i] += n }
+            }
+            let smooth = points
+            var push = [Int: V]()
+            for i in points.indices where abs(points[i].x) > s.wx && points[i].y > s.sy - s.palm * 3 && normals[i] != .zero {
+                let sign = points[i].x < 0 ? -1.0 : 1, mirror = V(sign, 1, 1), own = (points[i] * mirror - V(s.wx, s.sy, 0)) / s.palm
+                // Nothing moves at the wrist itself.
+                let share = ease(0.05, 0.35, own.x / hand.look.size)
+                push[i] = (hand.formed(own, normal: simd_normalize(normals[i]) * mirror) - own) * share * s.palm * mirror
+            }
+            for (i, way) in push { points[i] += way }
+            // In a tight corner a form can fold a face over. It gets flatter there until the face is clean.
+            let own = faces.filter { $0.contains { push[$0] != nil } }
+            for _ in 0..<12 {
+                let bad = Set(own.filter { isFolded($0.map { points[$0] }) }.joined())
+                if bad.isEmpty { break }
+                for i in bad { if let way = push[i] { push[i] = way * 0.5; points[i] = smooth[i] + way * 0.5 } }
+            }
+        }
+
+        /// Cuts each folded face in two along the way that keeps both halves looking the same way. False if there is none.
+        mutating func splitFolded() -> Bool {
+            var cut = [[Int]](), kinds = [Part]()
+            for (face, part) in zip(faces, parts) {
+                guard face.count == 4, isFolded(face.map { points[$0] }) else { cut.append(face); kinds.append(part); continue }
+                func normal(_ t: [Int]) -> V { simd_cross(points[t[1]] - points[t[0]], points[t[2]] - points[t[0]]) }
+                let ways = [[[face[0], face[1], face[2]], [face[0], face[2], face[3]]], [[face[1], face[2], face[3]], [face[1], face[3], face[0]]]]
+                func fit(_ pair: [[Int]]) -> Double { let a = normal(pair[0]), b = normal(pair[1]), l = simd_length(a) * simd_length(b); return l > 1e-24 ? simd_dot(a, b) / l : -2 }
+                cut += fit(ways[0]) >= fit(ways[1]) ? ways[0] : ways[1]
+                kinds += [part, part]
+            }
+            defer { (faces, parts) = (cut, kinds) }
+            return cut.count > faces.count
+        }
+
         private func isFolded(_ p: [V]) -> Bool {
             let n = simd_cross(p[2] - p[0], p[3] - p[1]), l = simd_length_squared(n)
             if (0..<4).contains(where: { k in simd_dot(simd_cross(p[(k + 1) % 4] - p[k], p[(k + 3) % 4] - p[k]), n) < 0.03 * l }) { return true }
@@ -304,6 +382,17 @@ extension DetailedBody {
             func side(_ a: Int, _ b: Int, _ c: Int) -> Double { (p[b][u] - p[a][u]) * (p[c][v] - p[a][v]) - (p[b][v] - p[a][v]) * (p[c][u] - p[a][u]) }
             func isClear(_ a: Int, _ b: Int, _ c: Int, _ d: Int) -> Bool { let one = side(a, b, c), two = side(a, b, d); return min(abs(one), abs(two)) > least && one * two > 0 }
             return !(isClear(0, 1, 2, 3) || isClear(2, 3, 0, 1)) || !(isClear(1, 2, 3, 0) || isClear(3, 0, 1, 2))
+        }
+
+        /// The skin around a place as triangles, in a space of its own.
+        func triangles(around middle: V, within reach: Double, before end: Int, _ into: (V) -> V) -> [(V, V, V)] {
+            var result = [(V, V, V)]()
+            for face in faces where face[0] < end {
+                let ring = face.map { into(points[$0]) }
+                guard simd_distance(ring[0], middle) < reach else { continue }
+                for k in 1..<(ring.count - 1) { result.append((ring[0], ring[k], ring[k + 1])) }
+            }
+            return result
         }
 
         /// A closed part of its own that follows one bone.

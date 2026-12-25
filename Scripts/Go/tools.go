@@ -7,6 +7,83 @@ package macpoly
 // Objects are named by their ID or their name.
 type Tools struct{ scene *Scene }
 
+// RigPoseShapeTool holds the settings of Tools.RigPoseShape.
+type RigPoseShapeTool struct {
+	// relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. One of: relax, push, carry.
+	Action string `json:"action"`
+	// Frame of the pose.
+	Frame int `json:"frame"`
+	// Armature name or ID.
+	Skeleton string `json:"skeleton"`
+	// relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5.
+	Amount *float64 `json:"amount,omitempty"`
+	// Bones to work on. Default all.
+	Bones []string `json:"bones,omitempty"`
+	// Animation name or ID. Default the active one.
+	Clip *string `json:"clip,omitempty"`
+	// carry to frame: the last frame whose keys change.
+	LastFrame *int `json:"lastFrame,omitempty"`
+	// Say how many keys would change and change nothing. Default false.
+	Preview *bool `json:"preview,omitempty"`
+	// carry: which later keys change. Default next_key. One of: next_key, all_later, frame.
+	To *string `json:"to,omitempty"`
+}
+
+// RigPoseShape: Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+func (t Tools) RigPoseShape(settings RigPoseShapeTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_pose_shape", settings)
+}
+
+// KeySetTool holds the settings of Tools.KeySet.
+type KeySetTool struct {
+	// list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. One of: list, key, save, remove.
+	Action string `json:"action"`
+	// Bones of the armature. Default all.
+	Bones []string `json:"bones,omitempty"`
+	// Animation name or ID. Default the active one.
+	Clip *string `json:"clip,omitempty"`
+	// key: the frame.
+	Frame *int `json:"frame,omitempty"`
+	// save: the name of the own set. A set of that name is replaced.
+	Name *string `json:"name,omitempty"`
+	// Objects that the set is about.
+	Objects []string `json:"objects,omitempty"`
+	// selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection.
+	Set *string `json:"set,omitempty"`
+	// Armature name or ID, to work on bones instead of objects.
+	Skeleton *string `json:"skeleton,omitempty"`
+}
+
+// KeySet: Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+func (t Tools) KeySet(settings KeySetTool) (*ToolReply, error) {
+	return t.scene.Tool("key_set", settings)
+}
+
+// RigReduceBonesLimits is one part of RigReduceBonesLimits.
+type RigReduceBonesLimits struct {
+	// How many of them may stay, from 0.
+	AtMost int `json:"atMost"`
+	// A chain or group of bones.
+	Bones []string `json:"bones"`
+}
+
+// RigReduceBonesTool holds the settings of Tools.RigReduceBones.
+type RigReduceBonesTool struct {
+	// Armature name or UUID.
+	Skeleton string `json:"skeleton"`
+	// MacPoly picks the bones that show the least until each group is small enough.
+	Limits []RigReduceBonesLimits `json:"limits,omitempty"`
+	// Only say what would happen. Default false.
+	Preview *bool `json:"preview,omitempty"`
+	// Exactly these bones go.
+	Remove []string `json:"remove,omitempty"`
+}
+
+// RigReduceBones: Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+func (t Tools) RigReduceBones(settings RigReduceBonesTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_reduce_bones", settings)
+}
+
 // CadLinkLoadTool holds the settings of Tools.CadLinkLoad.
 type CadLinkLoadTool struct {
 	// Local .cadlink file from MacCad.
@@ -1843,6 +1920,8 @@ type CharacterAddColors struct {
 	Lips *string `json:"lips,omitempty"`
 	// Color of the mouth, such as #c98a5e.
 	Mouth *string `json:"mouth,omitempty"`
+	// Color of the nails, such as #c98a5e. Not for lowPoly.
+	Nails *string `json:"nails,omitempty"`
 	// Color of the pupils, such as #c98a5e. Not for lowPoly.
 	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
@@ -1851,6 +1930,22 @@ type CharacterAddColors struct {
 	Skin *string `json:"skin,omitempty"`
 	// Color of the top, such as #c98a5e.
 	Top *string `json:"top,omitempty"`
+}
+
+// CharacterAddHands is one part of CharacterAddHands.
+type CharacterAddHands struct {
+	// 0.7 to 1.4. Default 1.
+	FingerLength *float64 `json:"fingerLength,omitempty"`
+	// 0.7 to 1.4. Lower is more slender. Default 1.
+	FingerThickness *float64 `json:"fingerThickness,omitempty"`
+	// full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full. One of: full, simple.
+	Kind *string `json:"kind,omitempty"`
+	// How clearly knuckles and sinews show, 0 to 2. Default 1.
+	Knuckles *float64 `json:"knuckles,omitempty"`
+	// 0 without nails, 1 short, up to 3 long.
+	NailLength *float64 `json:"nailLength,omitempty"`
+	// The whole hand, 0.6 to 1.6. Default 1.
+	Size *float64 `json:"size,omitempty"`
 }
 
 // CharacterAddTool holds the settings of Tools.CharacterAdd.
@@ -1869,7 +1964,8 @@ type CharacterAddTool struct {
 	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
 	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
-	Fps *int `json:"fps,omitempty"`
+	Fps   *int               `json:"fps,omitempty"`
+	Hands *CharacterAddHands `json:"hands,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
 	Head *float64 `json:"head,omitempty"`
 	// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
@@ -1956,6 +2052,82 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
 }
 
+// CharacterHairLayers is one part of CharacterHairLayers.
+type CharacterHairLayers struct {
+	// The layer to change, such as Fringe. A name that no layer has makes a new one.
+	Name string `json:"name"`
+	// How far a lock swings to one side and back on its way. 0 to 1.
+	Bend *float64 `json:"bend,omitempty"`
+	// How far the locks of a guide come together at the tip. 0 to 1.
+	Bunch *float64 `json:"bunch,omitempty"`
+	// 0 is straight, 1 winds in ringlets. 0 to 1.
+	Curl *float64 `json:"curl,omitempty"`
+	// How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.
+	Depth *float64 `json:"depth,omitempty"`
+	// Curves that the locks follow. Replaces all guides of the layer.
+	Guides [][]Vector `json:"guides,omitempty"`
+	// locks are solid pointed locks. braid is a plaited braid along each guide. One of: locks, braid.
+	Kind *string `json:"kind,omitempty"`
+	// How long the hair is, as a share of its guides. 1 ends where they end. 0.2 to 3.
+	Length *float64 `json:"length,omitempty"`
+	// For a new layer: the layer it starts as.
+	Like *string `json:"like,omitempty"`
+	// How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.
+	Lines *int `json:"lines,omitempty"`
+	// How many locks follow each guide. 1 to 24.
+	Locks *int `json:"locks,omitempty"`
+	// How far the locks differ in length and place. 0 to 1.
+	Mess *float64 `json:"mess,omitempty"`
+	// Also grows on the other side of the head.
+	Mirrored *bool `json:"mirrored,omitempty"`
+	// How often the strands of a braid cross. 1 to 30.
+	Plaits *float64 `json:"plaits,omitempty"`
+	// Takes the layer away.
+	Remove *bool `json:"remove,omitempty"`
+	// Its new name.
+	Rename *string `json:"rename,omitempty"`
+	// Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.
+	Ribbon *bool `json:"ribbon,omitempty"`
+	// How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.
+	Roundness *float64 `json:"roundness,omitempty"`
+	// Another number lays the locks a little differently.
+	Seed *int `json:"seed,omitempty"`
+	// How tall the band of light across the locks is. 0 leaves it out. 0 to 1.
+	Shine *float64 `json:"shine,omitempty"`
+	// Into how many points the tip of a lock divides. 1 to 6.
+	Split *int `json:"split,omitempty"`
+	// How far the locks of a guide lie apart at the root. 0 to 0.4.
+	Spread *float64 `json:"spread,omitempty"`
+	// Fine strands that leave each guide and go their own way. 0 to 12.
+	Strays *int `json:"strays,omitempty"`
+	// 0 stays wide and closes in a short point, 1 narrows all the way. 0 to 1.
+	Taper *float64 `json:"taper,omitempty"`
+	// How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.
+	Traced [][][]float64 `json:"traced,omitempty"`
+	// How long the loose end of a braid is. 1 is the height of the head. 0 to 2.
+	Tuft *float64 `json:"tuft,omitempty"`
+	// How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.
+	Twist *float64 `json:"twist,omitempty"`
+	// Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterHairPicture is one part of CharacterHairPicture.
+type CharacterHairPicture struct {
+	// [x, y]: the middle of the head in the picture, in pixels from its upper left corner.
+	Center [2]float64 `json:"center"`
+	// The height of the head from chin to crown, without its hair, in pixels.
+	Size float64 `json:"size"`
+	// Degrees that it tips toward the right of the picture. Default 0.
+	Lean *float64 `json:"lean,omitempty"`
+	// Degrees that it looks down. Default 0.
+	Nod *float64 `json:"nod,omitempty"`
+	// Degrees that the head looks to the right of the picture, or to the left with a minus. Default 0.
+	Turn *float64 `json:"turn,omitempty"`
+}
+
 // CharacterHairTool holds the settings of Tools.CharacterHair.
 type CharacterHairTool struct {
 	// Name or UUID of the character, its armature or its hair.
@@ -1968,16 +2140,27 @@ type CharacterHairTool struct {
 	Density *float64 `json:"density,omitempty"`
 	// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
 	Finish *string `json:"finish,omitempty"`
+	// Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
+	Layers []CharacterHairLayers `json:"layers,omitempty"`
 	// 0.3 to 3, where 1 is usual for the style.
 	Length *float64 `json:"length,omitempty"`
 	// 0 tidy to 1 wild.
 	Mess *float64 `json:"mess,omitempty"`
+	// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+	OverEyes *float64 `json:"overEyes,omitempty"`
 	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
-	Part *float64 `json:"part,omitempty"`
+	Part    *float64              `json:"part,omitempty"`
+	Picture *CharacterHairPicture `json:"picture,omitempty"`
+	// For drawn styles: the color of the ribbons, such as #8c0f1e.
+	RibbonColor *string `json:"ribbonColor,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
-	// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+	// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+	Stiffness *float64 `json:"stiffness,omitempty"`
+	// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail.
 	Style *string `json:"style,omitempty"`
+	// For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
+	Swing *float64 `json:"swing,omitempty"`
 	// 0.3 to 2.5, where 1 is usual for the style.
 	Volume *float64 `json:"volume,omitempty"`
 }
@@ -1993,17 +2176,17 @@ type CharacterDressTool struct {
 	Character string `json:"character"`
 	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
 	Color *string `json:"color,omitempty"`
-	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
 	Length *float64 `json:"length,omitempty"`
 	// 0 close to the body to 1 wide.
 	Looseness *float64 `json:"looseness,omitempty"`
-	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
 	Outfit *string `json:"outfit,omitempty"`
 	// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
 	Pieces []string `json:"pieces,omitempty"`
 	// True takes off everything that is not named here. Default false.
 	Replace *bool `json:"replace,omitempty"`
-	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
 	Sleeves *float64 `json:"sleeves,omitempty"`
 	// Pieces to take off.
 	TakeOff []string `json:"takeOff,omitempty"`
@@ -3256,7 +3439,7 @@ type ObjectAttachToBoneTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// Name or ID of the object to attach. Required except for list.
 	Object *string `json:"object,omitempty"`
-	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand.
 	Place *string `json:"place,omitempty"`
 }
 
@@ -3624,13 +3807,15 @@ type MeshBevelTool struct {
 	EdgeIDs []int `json:"edgeIDs,omitempty"`
 	// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
 	FaceDirection *string `json:"faceDirection,omitempty"`
+	// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
 	Profile *float64 `json:"profile,omitempty"`
 	// Number of bevel profile segments, 1 to 32 (default 1).
 	Segments *int `json:"segments,omitempty"`
 }
 
-// MeshBevel: Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+// MeshBevel: Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection).
 func (t Tools) MeshBevel(settings MeshBevelTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_bevel", settings)
 }
@@ -3655,6 +3840,8 @@ type MeshReshapeTool struct {
 	EdgeIDs []int `json:"edgeIDs,omitempty"`
 	// Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
 	FaceIDs []int `json:"faceIDs,omitempty"`
+	// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
 	Profile *float64 `json:"profile,omitempty"`
 	// bevel_vertices: Faces across the curve. From 1 to 32, default 1.
@@ -3690,6 +3877,8 @@ type MeshOpenTool struct {
 	Fill *bool `json:"fill,omitempty"`
 	// intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap.
 	Keep *string `json:"keep,omitempty"`
+	// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// intersect: Also open the surface along the cut. Works with Cut. Default false.
 	Separate *bool `json:"separate,omitempty"`
 	// Vertices for rip. Without IDs the current selection is used.
@@ -3733,6 +3922,8 @@ type MeshSimplifyTool struct {
 	KeepBorders *bool `json:"keepBorders,omitempty"`
 	// reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
 	Levels *int `json:"levels,omitempty"`
+	// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
 	ShapeAngle *float64 `json:"shapeAngle,omitempty"`
 	// Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
@@ -3758,6 +3949,8 @@ type EdgeSetValuesTool struct {
 	EdgeIDs []int `json:"edgeIDs,omitempty"`
 	// Length of every edge in meters. Connected edges stay centered.
 	Length *float64 `json:"length,omitempty"`
+	// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 }
 
 // EdgeSetValues: Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
@@ -3965,6 +4158,190 @@ func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
 }
 
+// CompositeGraphNodes is one part of CompositeGraphNodes.
+type CompositeGraphNodes struct {
+	// Name, unique in this call. inputs refer to it.
+	Name string `json:"name"`
+	// Operation type from the operations action, such as glare or colorBalance.
+	Operation string         `json:"operation"`
+	Inputs    map[string]any `json:"inputs,omitempty"`
+	// For materialMask.
+	Materials []string `json:"materials,omitempty"`
+	// Let the picture pass unchanged.
+	Muted *bool `json:"muted,omitempty"`
+	// For objectMask.
+	Objects  []string       `json:"objects,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// CompositeGraphTool holds the settings of Tools.CompositeGraph.
+type CompositeGraphTool struct {
+	// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
+	Action string `json:"action"`
+	// Path tracer maximum bounces for render (1-16, default 6).
+	Bounces *int `json:"bounces,omitempty"`
+	// For source: camera object name or UUID.
+	Camera *string `json:"camera,omitempty"`
+	// For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. One of: scene, file.
+	Colors *string `json:"colors,omitempty"`
+	// Remove path tracer noise for render (default true).
+	Denoise *bool `json:"denoise,omitempty"`
+	// For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
+	Distance *float64 `json:"distance,omitempty"`
+	// For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
+	Draft *bool `json:"draft,omitempty"`
+	// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
+	Engine *string `json:"engine,omitempty"`
+	// For render, pick and look. Default 0.
+	Frame *int `json:"frame,omitempty"`
+	// Node whose result goes in, for connect. For insert: connect only this node to the new one.
+	From *string `json:"from,omitempty"`
+	// For render. Default follows the width.
+	Height *int `json:"height,omitempty"`
+	// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
+	Input  *string        `json:"input,omitempty"`
+	Inputs map[string]any `json:"inputs,omitempty"`
+	// For source: view layer name or UUID.
+	Layer *string `json:"layer,omitempty"`
+	// Ready look One of: studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor.
+	Look *string `json:"look,omitempty"`
+	// Materials of a materialMask.
+	Materials []string `json:"materials,omitempty"`
+	// Name of a new node, a new name for set, or the name of a source.
+	Name *string `json:"name,omitempty"`
+	// Several nodes for remove, duplicate and mute, instead of node.
+	Names []string `json:"names,omitempty"`
+	// Node name or UUID.
+	Node *string `json:"node,omitempty"`
+	// For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
+	Nodes []CompositeGraphNodes `json:"nodes,omitempty"`
+	// Objects of an objectMask, or what the look objectInColor keeps.
+	Objects []string `json:"objects,omitempty"`
+	// For activate and mute. Default true.
+	On *bool `json:"on,omitempty"`
+	// Operation type from the operations action, such as glare or colorBalance.
+	Operation *string `json:"operation,omitempty"`
+	// PNG file to write, for render.
+	Path *string `json:"path,omitempty"`
+	// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
+	Picture *string `json:"picture,omitempty"`
+	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
+	Region []float64 `json:"region,omitempty"`
+	// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
+	Samples *int `json:"samples,omitempty"`
+	// For source: scene name or UUID.
+	Scene *string `json:"scene,omitempty"`
+	// Path tracer: the scene's glow. Default from the project, or true.
+	SceneGlow *bool          `json:"sceneGlow,omitempty"`
+	Settings  map[string]any `json:"settings,omitempty"`
+	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+	Shutter *float64 `json:"shutter,omitempty"`
+	// For render: see-through background. Default false.
+	Transparent *bool `json:"transparent,omitempty"`
+	// For render. Default is the render width of the project.
+	Width *int `json:"width,omitempty"`
+	// Place of the card. For pick: place in the picture, 0 at the left to 1.
+	X *float64 `json:"x,omitempty"`
+	// Place of the card. For pick: place in the picture, 0 at the top to 1.
+	Y *float64 `json:"y,omitempty"`
+}
+
+// CompositeGraph: Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+func (t Tools) CompositeGraph(settings CompositeGraphTool) (*ToolReply, error) {
+	return t.scene.Tool("composite_graph", settings)
+}
+
+// DeliverShotsShotsCuts is one part of DeliverShotsShotsCuts.
+type DeliverShotsShotsCuts struct {
+	// Camera object name or UUID
+	Camera string `json:"camera"`
+	// Frame
+	Frame int `json:"frame"`
+}
+
+// DeliverShotsShots is one part of DeliverShotsShots.
+type DeliverShotsShots struct {
+	// Last frame, included
+	End int `json:"end"`
+	// First frame
+	Start int `json:"start"`
+	// Camera object name or UUID. Default follows the camera markers of the animation, then the active camera.
+	Camera *string `json:"camera,omitempty"`
+	// Animation name or UUID.
+	Clip *string `json:"clip,omitempty"`
+	// Camera switches, in order.
+	Cuts []DeliverShotsShotsCuts `json:"cuts,omitempty"`
+	// Include the drawing of the project.
+	Drawing *bool `json:"drawing,omitempty"`
+	// png, or exr for compositing elsewhere. Default png. One of: png, exr.
+	Image *string `json:"image,omitempty"`
+	// View layer name or UUID.
+	Layer *string `json:"layer,omitempty"`
+	// Also make a movie of the pictures. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
+	Movie *string `json:"movie,omitempty"`
+	// Unique name of the shot. Default Shot-1, Shot-2 and so on.
+	Name *string `json:"name,omitempty"`
+	// Separate layers in EXR files.
+	Passes *bool `json:"passes,omitempty"`
+	// Scene name or UUID. Default is the active one.
+	Scene *string `json:"scene,omitempty"`
+}
+
+// DeliverShotsTool holds the settings of Tools.DeliverShots.
+type DeliverShotsTool struct {
+	// What to do One of: create, run.
+	Action string `json:"action"`
+	// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
+	// Path tracer maximum bounces (1-16, default 6).
+	Bounces *int `json:"bounces,omitempty"`
+	// false leaves the compositing graph out. true also applies it to EXR files.
+	Compositing *bool `json:"compositing,omitempty"`
+	// Remove path tracer noise (default true).
+	Denoise *bool `json:"denoise,omitempty"`
+	// Render engine (default raster). One of: raster, pathtracer.
+	Engine *string `json:"engine,omitempty"`
+	// File names with {shot} and {frame}. Default {shot}-{frame}.
+	Filename *string `json:"filename,omitempty"`
+	// Focus distance in meters. Defaults to the camera's own, then the project's.
+	FocusDistance *float64 `json:"focusDistance,omitempty"`
+	// Frames per second, or its numerator. Default 24.
+	Fps *int `json:"fps,omitempty"`
+	// Such as 1001. Default 1.
+	FpsDenominator *int `json:"fpsDenominator,omitempty"`
+	// Default is the render height of the project.
+	Height *int `json:"height,omitempty"`
+	// For create: the folder in which the new folder is made.
+	OutputDirectory *string `json:"outputDirectory,omitempty"`
+	// For run: path to the job.json file.
+	Path *string `json:"path,omitempty"`
+	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+	Quality *string `json:"quality,omitempty"`
+	// For run: continue earlier work. Default false.
+	Resume *bool `json:"resume,omitempty"`
+	// Raster samples: 1 or 4.
+	Samples *int `json:"samples,omitempty"`
+	// Path tracer: the scene's glow, as in the live view. Default from the project, or true.
+	SceneGlow *bool `json:"sceneGlow,omitempty"`
+	// For create.
+	Shots []DeliverShotsShots `json:"shots,omitempty"`
+	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+	Shutter *float64 `json:"shutter,omitempty"`
+	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+	Spp *int `json:"spp,omitempty"`
+	// Transparent background. Default is the setting of the project.
+	Transparent *bool `json:"transparent,omitempty"`
+	// Name of the output folder. Default Review-01.
+	Version *string `json:"version,omitempty"`
+	// Default is the render width of the project.
+	Width *int `json:"width,omitempty"`
+}
+
+// DeliverShots: Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+func (t Tools) DeliverShots(settings DeliverShotsTool) (*ToolReply, error) {
+	return t.scene.Tool("deliver_shots", settings)
+}
+
 // MeshBudgetTool holds the settings of Tools.MeshBudget.
 type MeshBudgetTool struct {
 	// Mesh object name or UUID.
@@ -3984,6 +4361,230 @@ type MeshBudgetTool struct {
 // MeshBudget: Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
 func (t Tools) MeshBudget(settings MeshBudgetTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_budget", settings)
+}
+
+// CharacterHandsTool holds the settings of Tools.CharacterHands.
+type CharacterHandsTool struct {
+	// Name or UUID of the character or its armature.
+	Character string `json:"character"`
+	// How far to go toward it, 0 to 1. Default 0.5.
+	Amount *float64 `json:"amount,omitempty"`
+	// Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+	Clip *string `json:"clip,omitempty"`
+	// On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+	Curl *float64 `json:"curl,omitempty"`
+	// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+	Frame *int `json:"frame,omitempty"`
+	// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+	Grip *string `json:"grip,omitempty"`
+	// The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+	Pose *string `json:"pose,omitempty"`
+	// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
+	Side *string `json:"side,omitempty"`
+	// -1 presses the fingers together, 1 fans them out. Default 0.
+	Spread *float64 `json:"spread,omitempty"`
+	// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+	Thumb *float64 `json:"thumb,omitempty"`
+	// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+	Toward *string `json:"toward,omitempty"`
+	// With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers.
+	Wrist *bool `json:"wrist,omitempty"`
+}
+
+// CharacterHands: Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+func (t Tools) CharacterHands(settings CharacterHandsTool) (*ToolReply, error) {
+	return t.scene.Tool("character_hands", settings)
+}
+
+// CharacterRuffleTool holds the settings of Tools.CharacterRuffle.
+type CharacterRuffleTool struct {
+	// add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list.
+	Action string `json:"action"`
+	// Name or UUID of the character, its armature or something it wears.
+	Character string `json:"character"`
+	// Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
+	Bloomers *bool `json:"bloomers,omitempty"`
+	// The cloth, such as #f0e6d2.
+	Color *string `json:"color,omitempty"`
+	// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.
+	Creases *float64 `json:"creases,omitempty"`
+	// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+	Depth *float64 `json:"depth,omitempty"`
+	// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
+	Edge *string `json:"edge,omitempty"`
+	// 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+	Evenness *float64 `json:"evenness,omitempty"`
+	// Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+	Facing *float64 `json:"facing,omitempty"`
+	// 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
+	Flare *float64 `json:"flare,omitempty"`
+	// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+	Fullness *float64 `json:"fullness,omitempty"`
+	// Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
+	Gathers *float64 `json:"gathers,omitempty"`
+	// How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5.
+	LaceDepth *float64 `json:"laceDepth,omitempty"`
+	// Tiers above each other, 1 to 8.
+	Layers *int `json:"layers,omitempty"`
+	// How long it is, where 1 is usual for the place. 0.3 to 2.0.
+	Length *float64 `json:"length,omitempty"`
+	// Lets the hems fly up, as in a turn. 0.0 to 1.0.
+	Lift *float64 `json:"lift,omitempty"`
+	// How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
+	Opening *float64 `json:"opening,omitempty"`
+	// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
+	Over *float64 `json:"over,omitempty"`
+	// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
+	Place *string `json:"place,omitempty"`
+	// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+	Points *float64 `json:"points,omitempty"`
+	// A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks.
+	Print *string `json:"print,omitempty"`
+	// How much shorter it is in front than behind. 0.0 to 0.8.
+	Rise *float64 `json:"rise,omitempty"`
+	// Name or UUID of the ruffle to change or remove.
+	Ruffle *string `json:"ruffle,omitempty"`
+	// Another number gives other folds, 0 to 1000000.
+	Seed *int `json:"seed,omitempty"`
+	// Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+	Slit *float64 `json:"slit,omitempty"`
+	// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+	Spread *float64 `json:"spread,omitempty"`
+	// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
+	Start *float64 `json:"start,omitempty"`
+	// For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
+	Stiffness *float64 `json:"stiffness,omitempty"`
+	// A line of stitches above the edge.
+	Stitches *bool `json:"stitches,omitempty"`
+	// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs.
+	Style *string `json:"style,omitempty"`
+	// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
+	Swing *float64 `json:"swing,omitempty"`
+	// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+	Swirl *float64 `json:"swirl,omitempty"`
+	// 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
+	SymbolRows *float64 `json:"symbolRows,omitempty"`
+	// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
+	SymbolSize *float64 `json:"symbolSize,omitempty"`
+	// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+	Symbols []string `json:"symbols,omitempty"`
+	// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+	Top *float64 `json:"top,omitempty"`
+	// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+	Triangles *int `json:"triangles,omitempty"`
+	// Lace and stitches, such as #fff8e8.
+	Trim *string `json:"trim,omitempty"`
+	// Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
+	Waves *float64 `json:"waves,omitempty"`
+}
+
+// CharacterRuffle: Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+func (t Tools) CharacterRuffle(settings CharacterRuffleTool) (*ToolReply, error) {
+	return t.scene.Tool("character_ruffle", settings)
+}
+
+// CharacterStrapFittings is one part of CharacterStrapFittings.
+type CharacterStrapFittings struct {
+	// buckle, loop and rivet lie on the strap. The others hang from it, each on a bone of its own. One of: buckle, loop, rivet, ring, pouch, vial, key, watch, tail.
+	Kind string `json:"kind"`
+	// How many. Default 1.
+	Count *int `json:"count,omitempty"`
+	// Its place along the strap: 0 at the buckle end, 1 at the other end. Default 0.
+	Place *float64 `json:"place,omitempty"`
+	// 0.2 to 5, where 1 suits the width of the strap.
+	Size *float64 `json:"size,omitempty"`
+	// From one to the next, as a share of the strap. Default 0.05.
+	Spacing *float64 `json:"spacing,omitempty"`
+}
+
+// CharacterStrapTool holds the settings of Tools.CharacterStrap.
+type CharacterStrapTool struct {
+	// Name or UUID of the character, its armature or something it wears. Dress it first.
+	Character string `json:"character"`
+	// For a lacing: ends in a bow.
+	Bow *bool `json:"bow,omitempty"`
+	// For points: true goes back to the first point.
+	Closed *bool `json:"closed,omitempty"`
+	// 0.5 is light for games, 1 is usual, 2 is for close-ups.
+	Detail *float64 `json:"detail,omitempty"`
+	// For a corset: how far its lower edge comes to a point in front, in meters.
+	Dip *float64 `json:"dip,omitempty"`
+	// 0 square to 1 round.
+	Edge *float64 `json:"edge,omitempty"`
+	// For a lacing: 2 to 40 pairs.
+	Eyelets *int `json:"eyelets,omitempty"`
+	// Everything on the strap. This list takes the place of the old one.
+	Fittings []CharacterStrapFittings `json:"fittings,omitempty"`
+	// Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. One of: strap, lacing, corset, sole.
+	Form *string `json:"form,omitempty"`
+	// How far up the part: 0 at its lower end to 1 at its upper end.
+	Height *float64 `json:"height,omitempty"`
+	// 0 to 24.
+	Holes *int `json:"holes,omitempty"`
+	// Degrees that it leans to the front, -60 to 60.
+	Lean *float64 `json:"lean,omitempty"`
+	// Such as #6b4a2f.
+	Leather *string `json:"leather,omitempty"`
+	// The color of buckles and hooks.
+	Metal *string `json:"metal,omitempty"`
+	// Name of a new strap.
+	Name *string `json:"name,omitempty"`
+	// How far the end goes on beyond the buckle, in meters.
+	Overlap *float64 `json:"overlap,omitempty"`
+	// For a corset: 4 to 32.
+	Panels *int `json:"panels,omitempty"`
+	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+	Part *string `json:"part,omitempty"`
+	// Instead of a part: places on the surface that it runs along, in the space of the character.
+	Points [][]float64 `json:"points,omitempty"`
+	// True takes off the named strap, or all of them when none is named.
+	Remove *bool `json:"remove,omitempty"`
+	// A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, bracers, boots.
+	Set *string `json:"set,omitempty"`
+	// 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+	Span *float64 `json:"span,omitempty"`
+	// A line of stitches along both edges.
+	Stitched *bool `json:"stitched,omitempty"`
+	// Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+	Strap *string `json:"strap,omitempty"`
+	// Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+	Sweep *float64 `json:"sweep,omitempty"`
+	// Meters. For a lacing, of the cord.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// The color of stitches and cords.
+	Thread *string `json:"thread,omitempty"`
+	// Degrees that it leans to the side, -60 to 60.
+	Tilt *float64 `json:"tilt,omitempty"`
+	// Where it closes: degrees from the front of the body toward its left. 0 is the front.
+	Turn *float64 `json:"turn,omitempty"`
+	// Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterStrap: Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+func (t Tools) CharacterStrap(settings CharacterStrapTool) (*ToolReply, error) {
+	return t.scene.Tool("character_strap", settings)
+}
+
+// MeshPointsTool holds the settings of Tools.MeshPoints.
+type MeshPointsTool struct {
+	// Mesh name or UUID. Its children are not included.
+	Object string `json:"object"`
+	// Go on behind this vertex ID, for long lists.
+	After *int `json:"after,omitempty"`
+	// Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.
+	Frame *int `json:"frame,omitempty"`
+	// 1 to 5000 points, default 500.
+	Limit *int `json:"limit,omitempty"`
+	// world (default), or object for its own coordinates. One of: world, object.
+	Space *string `json:"space,omitempty"`
+	// Only these. Default all.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// MeshPoints: Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use.
+func (t Tools) MeshPoints(settings MeshPointsTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_points", settings)
 }
 
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
@@ -4149,7 +4750,7 @@ type ObjectAddLightTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Spot: inner cone in degrees (default 20).
 	InnerConeDegrees *float64 `json:"innerConeDegrees,omitempty"`
-	// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
+	// Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene.
 	Intensity *float64 `json:"intensity,omitempty"`
 	// Light kind. One of: directional, point, spot, area.
 	Kind *string `json:"kind,omitempty"`
@@ -4296,15 +4897,19 @@ func (t Tools) ObjectApplyTransform(settings ObjectApplyTransformTool) (*ToolRep
 
 // MeshSelectFacesTool holds the settings of Tools.MeshSelectFaces.
 type MeshSelectFacesTool struct {
-	// Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all.
-	Direction string `json:"direction"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
 	// Max angle from target direction in degrees (default 35).
 	AngleToleranceDegrees *float64 `json:"angleToleranceDegrees,omitempty"`
+	// Instead of words, all faces that look this way. One of: +X, -X, +Y, -Y, +Z, -Z, all.
+	Direction *string `json:"direction,omitempty"`
+	// What to select. By default what the words name. One of: faces, edges, points.
+	Kind *string `json:"kind,omitempty"`
+	// The part in words.
+	Part *string `json:"part,omitempty"`
 }
 
-// MeshSelectFaces: Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.
+// MeshSelectFaces: Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
 func (t Tools) MeshSelectFaces(settings MeshSelectFacesTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_select_faces", settings)
 }
@@ -4325,9 +4930,11 @@ type MeshExtrudeTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// Extrude each face separately along its own normal. Omit customDirection. Default false.
 	Individual *bool `json:"individual,omitempty"`
+	// The part in words, such as "top" or "front and left". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 }
 
-// MeshExtrude: Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.
+// MeshExtrude: Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.
 func (t Tools) MeshExtrude(settings MeshExtrudeTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_extrude", settings)
 }
@@ -4348,9 +4955,11 @@ type MeshInsetTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// Give each face its own border, so the faces need not lie in one plane. Default false.
 	Individual *bool `json:"individual,omitempty"`
+	// The part in words, such as "top" or "front and left". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 }
 
-// MeshInset: Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
+// MeshInset: Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.
 func (t Tools) MeshInset(settings MeshInsetTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_inset", settings)
 }
@@ -4450,7 +5059,7 @@ type ModifierAddTool struct {
 	Object string `json:"object"`
 	// Bevel: smallest angle in degrees (default 30).
 	AngleDegrees *float64 `json:"angleDegrees,omitempty"`
-	// Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). One of: x, y, z.
+	// Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x). One of: x, y, z.
 	Axis *string `json:"axis,omitempty"`
 	// Try both projection directions (default true).
 	Bidirectional *bool `json:"bidirectional,omitempty"`
@@ -4514,7 +5123,7 @@ type ModifierAddTool struct {
 	Operation *string `json:"operation,omitempty"`
 	// Subdivide: hold corner vertices on open boundaries.
 	PinBoundaryCorners *bool `json:"pinBoundaryCorners,omitempty"`
-	// Bevel: cut the corners where edges meet instead of the edges (default false).
+	// Bevel: cut corners instead of edges (default false).
 	Points *bool `json:"points,omitempty"`
 	// Subdivide: keep open boundaries sharp (default true).
 	PreserveBoundaries *bool `json:"preserveBoundaries,omitempty"`
@@ -4538,7 +5147,7 @@ type ModifierAddTool struct {
 	Segments *int `json:"segments,omitempty"`
 	// Solidify: offset in [-1, 1] (default 0).
 	SolidifyOffset *float64 `json:"solidifyOffset,omitempty"`
-	// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
+	// curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve. One of: count, distance, fit.
 	Spacing *string `json:"spacing,omitempty"`
 	// Spin (screw): steps, 3 to 128 (default 24).
 	Steps *int `json:"steps,omitempty"`
@@ -4568,7 +5177,7 @@ type ModifierAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// ModifierAdd: Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+// ModifierAdd: Add a non-destructive modifier to a mesh object. See kind.
 func (t Tools) ModifierAdd(settings ModifierAddTool) (*ToolReply, error) {
 	return t.scene.Tool("modifier_add", settings)
 }
@@ -4641,9 +5250,9 @@ func (t Tools) UVUnwrapAndPack(settings UVUnwrapAndPackTool) (*ToolReply, error)
 type MaterialCreateTool struct {
 	// Linear RGBA [r,g,b,a] or RGB [r,g,b].
 	BaseColor []float64 `json:"baseColor,omitempty"`
-	// Clearcoat factor in [0, 1].
+	// Clearcoat, 0 to 1.
 	Clearcoat *float64 `json:"clearcoat,omitempty"`
-	// Clearcoat roughness in [0, 1].
+	// Clearcoat roughness, 0 to 1.
 	ClearcoatRoughness *float64 `json:"clearcoatRoughness,omitempty"`
 	// Rainbow fire, as in a diamond, 0 to 1 (default 0).
 	Dispersion *float64 `json:"dispersion,omitempty"`
@@ -4655,9 +5264,9 @@ type MaterialCreateTool struct {
 	Ior *float64 `json:"ior,omitempty"`
 	// Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
 	Iridescence *float64 `json:"iridescence,omitempty"`
-	// Thin-film thickness in nanometers [100..1200] (default 420.0).
+	// Film thickness in nanometers, 100 to 1200 (default 420).
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`
-	// Metallic factor in [0, 1].
+	// Metallic, 0 to 1.
 	Metallic *float64 `json:"metallic,omitempty"`
 	// Material name.
 	Name *string `json:"name,omitempty"`
@@ -4665,15 +5274,15 @@ type MaterialCreateTool struct {
 	PatternScale *float64 `json:"patternScale,omitempty"`
 	// Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
 	Preset *string `json:"preset,omitempty"`
-	// Roughness factor in [0, 1].
+	// Roughness, 0 to 1.
 	Roughness *float64 `json:"roughness,omitempty"`
 	// Light through skin, wax or leaves, 0 to 1 (default 0).
 	Subsurface *float64 `json:"subsurface,omitempty"`
 	// Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
 	SubsurfaceColor *Vector `json:"subsurfaceColor,omitempty"`
-	// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
+	// Pattern that needs no texture (default none). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
 	SurfacePattern *string `json:"surfacePattern,omitempty"`
-	// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+	// How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
 	TintDepth *float64 `json:"tintDepth,omitempty"`
 	// Light through glass, 0 to 1.
 	Transmission *float64 `json:"transmission,omitempty"`
@@ -4703,23 +5312,27 @@ func (t Tools) MaterialAssign(settings MaterialAssignTool) (*ToolReply, error) {
 type EnvironmentSetTool struct {
 	// Ambient/IBL intensity (>= 0).
 	AmbientIntensity *float64 `json:"ambientIntensity,omitempty"`
-	// Linear RGB background color [r,g,b].
+	// Background, linear [r,g,b].
 	BackgroundColor *Vector `json:"backgroundColor,omitempty"`
-	// Exposure compensation in EV stops.
+	// Exposure in EV stops.
 	ExposureStops *float64 `json:"exposureStops,omitempty"`
-	// HDRI skybox blur factor in [0, 1].
+	// Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.
+	FullSkyLight *bool `json:"fullSkyLight,omitempty"`
+	// HDRI blur, 0 to 1.
 	HdriBackgroundBlur *float64 `json:"hdriBackgroundBlur,omitempty"`
-	// HDRI dome azimuth rotation in degrees.
+	// HDRI turn in degrees.
 	HdriRotationDegrees *float64 `json:"hdriRotationDegrees,omitempty"`
-	// Display HDRI dome in the background.
+	// Show the HDRI in the background.
 	HdriVisibleInBackground *bool `json:"hdriVisibleInBackground,omitempty"`
-	// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
+	// Lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
 	Preset *string `json:"preset,omitempty"`
-	// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+	// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
 	SoftAurora *bool `json:"softAurora,omitempty"`
+	// Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.
+	WaterLight *float64 `json:"waterLight,omitempty"`
 }
 
-// EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+// EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
 func (t Tools) EnvironmentSet(settings EnvironmentSetTool) (*ToolReply, error) {
 	return t.scene.Tool("environment_set", settings)
 }
@@ -4926,7 +5539,7 @@ func (t Tools) ClipAction(settings ClipActionTool) (*ToolReply, error) {
 type ClipCreateTool struct {
 	// Clip name.
 	Name string `json:"name"`
-	// End frame inclusive (default 47).
+	// End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
 	EndFrame *int `json:"endFrame,omitempty"`
 	// Frames per second (1-120, default 24).
 	Fps *int `json:"fps,omitempty"`
@@ -4979,11 +5592,11 @@ func (t Tools) PoseEvaluate(settings PoseEvaluateTool) (*ToolReply, error) {
 
 // RenderFrameTool holds the settings of Tools.RenderFrame.
 type RenderFrameTool struct {
-	// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+	// Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.
 	AovDir *string `json:"aovDir,omitempty"`
-	// f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
+	// Depth of field (0 = all sharp). Default from the camera, then the project.
 	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
-	// Path tracer bounces (1-16, default 6).
+	// Path tracer: 1-16, default 6.
 	Bounces *int `json:"bounces,omitempty"`
 	// Camera name or UUID.
 	Camera *string `json:"camera,omitempty"`
@@ -4991,39 +5604,45 @@ type RenderFrameTool struct {
 	Clip *string `json:"clip,omitempty"`
 	// Path tracer: remove noise (default true).
 	Denoise *bool `json:"denoise,omitempty"`
-	// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
+	// raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
-	// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+	// Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.
 	EstimateOnly *bool `json:"estimateOnly,omitempty"`
-	// Focus distance in meters. Defaults to the camera's, then the project's.
+	// Meters. Default as for apertureFStop.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
-	// Animation frame to render (default 0).
+	// Default 0.
 	Frame *int `json:"frame,omitempty"`
-	// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+	// Pixels, like width.
 	Height *int `json:"height,omitempty"`
 	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
-	// Optional file path to save the rendered PNG.
+	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
-	// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
+	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
 	Quality *string `json:"quality,omitempty"`
-	// Raster samples: 1 or 4 (default 1).
+	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
+	Region []float64 `json:"region,omitempty"`
+	// For raster: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
-	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
+	// Path tracer: the scene's glow. Default from the project, or true.
+	SceneGlow *bool `json:"sceneGlow,omitempty"`
+	// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
-	// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+	Shutter *float64 `json:"shutter,omitempty"`
+	// Instead of width and height. One of: HD, 4K, 8K, 16K.
 	Size *string `json:"size,omitempty"`
-	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+	// Path tracer samples per pixel, 1-4096. Default from the project, or 32.
 	Spp *int `json:"spp,omitempty"`
-	// Transparent background (default false).
+	// Transparent background.
 	Transparent *bool `json:"transparent,omitempty"`
-	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+	// A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
 	ViewLight *string `json:"viewLight,omitempty"`
-	// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+	// Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderFrame: Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+// RenderFrame: Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
 func (t Tools) RenderFrame(settings RenderFrameTool) (*ToolReply, error) {
 	return t.scene.Tool("render_frame", settings)
 }
@@ -5032,13 +5651,13 @@ func (t Tools) RenderFrame(settings RenderFrameTool) (*ToolReply, error) {
 type RenderMultiviewContactSheetTool struct {
 	// Clip name or UUID.
 	Clip *string `json:"clip,omitempty"`
-	// Animation frame to render (default 0).
+	// Default 0.
 	Frame *int `json:"frame,omitempty"`
 	// Whole height in pixels (default 1024).
 	Height *int `json:"height,omitempty"`
 	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
-	// Optional file path to save the contact sheet PNG.
+	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Samples per pixel: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
@@ -5057,22 +5676,40 @@ func (t Tools) RenderMultiviewContactSheet(settings RenderMultiviewContactSheetT
 type RenderMovieTool struct {
 	// Destination movie file path (.mp4 or .mov).
 	OutputPath string `json:"outputPath"`
+	// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
+	// Path tracer maximum bounces (1-16, default 6).
+	Bounces *int `json:"bounces,omitempty"`
 	// Optional camera object name or UUID.
 	Camera *string `json:"camera,omitempty"`
 	// Clip name or UUID (defaults to active clip).
 	Clip *string `json:"clip,omitempty"`
+	// Remove path tracer noise (default true).
+	Denoise *bool `json:"denoise,omitempty"`
 	// End frame inclusive (defaults to clip endFrame or 23).
 	EndFrame *int `json:"endFrame,omitempty"`
+	// Render engine (default raster). One of: raster, pathtracer.
+	Engine *string `json:"engine,omitempty"`
+	// Focus distance in meters. Defaults to the camera's own, then the project's.
+	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
 	Format *string `json:"format,omitempty"`
 	// Movie height in pixels (default 360, even for H.264/HEVC).
 	Height *int `json:"height,omitempty"`
 	// Overwrite existing output file (default true).
 	Overwrite *bool `json:"overwrite,omitempty"`
+	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+	Quality *string `json:"quality,omitempty"`
 	// Samples per pixel: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
+	// Path tracer: the scene's glow, as in the live view. Default from the project, or true.
+	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
 	ShadingMode *string `json:"shadingMode,omitempty"`
+	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+	Shutter *float64 `json:"shutter,omitempty"`
+	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+	Spp *int `json:"spp,omitempty"`
 	// Start frame (defaults to clip startFrame or 0).
 	StartFrame *int `json:"startFrame,omitempty"`
 	// Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
@@ -5088,9 +5725,9 @@ func (t Tools) RenderMovie(settings RenderMovieTool) (*ToolReply, error) {
 type ExportGlbTool struct {
 	// Destination .glb file path.
 	OutputPath string `json:"outputPath"`
-	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
-	// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+	// Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
 	Blinking *bool `json:"blinking,omitempty"`
 	// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
 	MotionPivots *bool `json:"motionPivots,omitempty"`
@@ -5109,9 +5746,11 @@ func (t Tools) ExportGlb(settings ExportGlbTool) (*ToolReply, error) {
 type ExportObjTool struct {
 	// Destination .obj file path.
 	OutputPath string `json:"outputPath"`
-	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
-	// Optional single object name or UUID to export.
+	// false writes the named object alone. Default true.
+	Children *bool `json:"children,omitempty"`
+	// Name or UUID of the object to export, with its children. Default the whole scene.
 	Object *string `json:"object,omitempty"`
 	// Overwrite existing file (default true).
 	Overwrite *bool `json:"overwrite,omitempty"`
@@ -5134,7 +5773,7 @@ type ExportUsdzTool struct {
 	Overwrite *bool `json:"overwrite,omitempty"`
 }
 
-// ExportUsdz: Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+// ExportUsdz: Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
 func (t Tools) ExportUsdz(settings ExportUsdzTool) (*ToolReply, error) {
 	return t.scene.Tool("export_usdz", settings)
 }
@@ -6247,7 +6886,7 @@ type CameraFrameSubjectTool struct {
 	AzimuthDegrees *float64 `json:"azimuthDegrees,omitempty"`
 	// Camera to change, by name or UUID. Without it a new one is made.
 	Camera *string `json:"camera,omitempty"`
-	// Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
+	// Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
 	DistanceScale *float64 `json:"distanceScale,omitempty"`
 	// Angle above the ground in degrees (-60 to 85, default 24).
 	ElevationDegrees *float64 `json:"elevationDegrees,omitempty"`
@@ -6261,7 +6900,7 @@ type CameraFrameSubjectTool struct {
 	SetActive *bool `json:"setActive,omitempty"`
 }
 
-// CameraFrameSubject: Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
+// CameraFrameSubject: Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
 func (t Tools) CameraFrameSubject(settings CameraFrameSubjectTool) (*ToolReply, error) {
 	return t.scene.Tool("camera_frame_subject", settings)
 }
@@ -9646,9 +10285,21 @@ func (t Tools) SceneCreateTerraceSteps(settings SceneCreateTerraceStepsTool) (*T
 	return t.scene.Tool("scene_create_terrace_steps", settings)
 }
 
-// SceneInspectMaterialUsage: Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.
-func (t Tools) SceneInspectMaterialUsage() (*ToolReply, error) {
-	return t.scene.Tool("scene_inspect_material_usage", nil)
+// SceneInspectMaterialUsageTool holds the settings of Tools.SceneInspectMaterialUsage.
+type SceneInspectMaterialUsageTool struct {
+	// Most materials to list (1-200, default 100).
+	Limit *int `json:"limit,omitempty"`
+	// Only materials whose name contains this text.
+	Match *string `json:"match,omitempty"`
+	// Name or UUID. Only materials of this object and its children.
+	Object *string `json:"object,omitempty"`
+	// Materials to skip, to read on (default 0).
+	Offset *int `json:"offset,omitempty"`
+}
+
+// SceneInspectMaterialUsage: List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.
+func (t Tools) SceneInspectMaterialUsage(settings SceneInspectMaterialUsageTool) (*ToolReply, error) {
+	return t.scene.Tool("scene_inspect_material_usage", settings)
 }
 
 // ObjectAddPetraTreasuryTool holds the settings of Tools.ObjectAddPetraTreasury.
@@ -10777,7 +11428,7 @@ type RenderAovPassesTool struct {
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderAovPasses: Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.
+// RenderAovPasses: Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.
 func (t Tools) RenderAovPasses(settings RenderAovPassesTool) (*ToolReply, error) {
 	return t.scene.Tool("render_aov_passes", settings)
 }
@@ -10792,7 +11443,7 @@ type CompositorApplyGraphTool struct {
 	Preset *string `json:"preset,omitempty"`
 }
 
-// CompositorApplyGraph: Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.
+// CompositorApplyGraph: Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.
 func (t Tools) CompositorApplyGraph(settings CompositorApplyGraphTool) (*ToolReply, error) {
 	return t.scene.Tool("compositor_apply_graph", settings)
 }

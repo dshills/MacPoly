@@ -740,6 +740,7 @@ impl Fields for MeshPositionsFields<'_> {
 pub struct MeshEditFields<'a> {
     pub id: &'a str,
     pub operation: &'a str,
+    pub part: Option<&'a str>,
     pub vertices: Option<&'a [usize]>,
     pub edges: Option<&'a [usize]>,
     pub faces: Option<&'a [usize]>,
@@ -752,6 +753,7 @@ impl Fields for MeshEditFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("id", &self.id);
         out.field("operation", &self.operation);
+        out.optional("part", &self.part);
         out.optional("vertices", &self.vertices);
         out.optional("edges", &self.edges);
         out.optional("faces", &self.faces);
@@ -1418,7 +1420,7 @@ pub struct ObjectAttachToBoneFields<'a> {
     pub ids: &'a [&'a str],
     pub skeleton_id: &'a str,
     pub bone_id: &'a str,
-    /// keep, bone
+    /// keep, bone, hand
     pub place: Option<&'a str>,
     pub clip_id: Option<&'a str>,
     pub frame: Option<i64>,
@@ -1455,7 +1457,7 @@ pub struct ObjectPickUpFields<'a> {
     pub ids: &'a [&'a str],
     pub skeleton_id: &'a str,
     pub bone_id: &'a str,
-    /// keep, bone
+    /// keep, bone, hand
     pub place: Option<&'a str>,
     pub clip_id: Option<&'a str>,
     pub frame: Option<i64>,
@@ -1678,6 +1680,48 @@ impl FromJson for RigSetWeightsResult {
     }
 }
 
+/// The fields of rig.reduceBones.
+#[derive(Clone, Copy, Default)]
+pub struct RigReduceBonesFields<'a> {
+    pub skeleton_id: &'a str,
+    pub bones: &'a [&'a str],
+    pub count: Option<i64>,
+}
+
+impl Fields for RigReduceBonesFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("bones", &self.bones);
+        out.optional("count", &self.count);
+    }
+}
+
+/// What rig.reduceBones returns.
+#[derive(Clone, Debug)]
+pub struct RigReduceBonesResult {
+    pub before: i64,
+    pub after: i64,
+    pub points: i64,
+    pub removed: Vec<Json>,
+    pub shift: Option<Json>,
+    pub notes: Vec<String>,
+    pub summary: String,
+}
+
+impl FromJson for RigReduceBonesResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigReduceBonesResult {
+            before: needed(json, "before")?,
+            after: needed(json, "after")?,
+            points: needed(json, "points")?,
+            removed: needed(json, "removed")?,
+            shift: maybe(json, "shift")?,
+            notes: needed(json, "notes")?,
+            summary: needed(json, "summary")?,
+        })
+    }
+}
+
 /// The fields of rig.parentBone.
 #[derive(Clone, Copy, Default)]
 pub struct RigParentBoneFields<'a> {
@@ -1860,6 +1904,14 @@ pub struct CharacterAddFields<'a> {
     pub pupils: Option<Color>,
     pub brows: Option<Color>,
     pub mouth: Option<Color>,
+    pub nails: Option<Color>,
+    /// full, simple
+    pub hands: Option<&'a str>,
+    pub hand_size: Option<f64>,
+    pub finger_length: Option<f64>,
+    pub finger_thickness: Option<f64>,
+    pub knuckles: Option<f64>,
+    pub nail_length: Option<f64>,
     pub expressions: Option<bool>,
     pub blinks: Option<bool>,
     pub translation: Option<Vector>,
@@ -1895,6 +1947,13 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("pupils", &self.pupils);
         out.optional("brows", &self.brows);
         out.optional("mouth", &self.mouth);
+        out.optional("nails", &self.nails);
+        out.optional("hands", &self.hands);
+        out.optional("handSize", &self.hand_size);
+        out.optional("fingerLength", &self.finger_length);
+        out.optional("fingerThickness", &self.finger_thickness);
+        out.optional("knuckles", &self.knuckles);
+        out.optional("nailLength", &self.nail_length);
         out.optional("expressions", &self.expressions);
         out.optional("blinks", &self.blinks);
         out.optional("translation", &self.translation);
@@ -1948,6 +2007,12 @@ pub struct CharacterHairFields<'a> {
     pub density: Option<f64>,
     pub seed: Option<i64>,
     pub color: Option<Color>,
+    pub layers: Option<&'a [Json]>,
+    pub picture: Option<&'a dyn Fields>,
+    pub swing: Option<f64>,
+    pub stiffness: Option<f64>,
+    pub over_eyes: Option<f64>,
+    pub ribbon_color: Option<Color>,
 }
 
 impl Fields for CharacterHairFields<'_> {
@@ -1964,6 +2029,12 @@ impl Fields for CharacterHairFields<'_> {
         out.optional("density", &self.density);
         out.optional("seed", &self.seed);
         out.optional("color", &self.color);
+        out.optional("layers", &self.layers);
+        out.optional("picture", &self.picture);
+        out.optional("swing", &self.swing);
+        out.optional("stiffness", &self.stiffness);
+        out.optional("overEyes", &self.over_eyes);
+        out.optional("ribbonColor", &self.ribbon_color);
     }
 }
 
@@ -1972,6 +2043,10 @@ impl Fields for CharacterHairFields<'_> {
 pub struct CharacterHairResult {
     pub id: String,
     pub triangles: i64,
+    pub layers: Option<Vec<Json>>,
+    pub swing: Option<f64>,
+    pub stiffness: Option<f64>,
+    pub over_eyes: Option<f64>,
 }
 
 impl FromJson for CharacterHairResult {
@@ -1979,6 +2054,10 @@ impl FromJson for CharacterHairResult {
         Some(CharacterHairResult {
             id: needed(json, "id")?,
             triangles: needed(json, "triangles")?,
+            layers: maybe(json, "layers")?,
+            swing: maybe(json, "swing")?,
+            stiffness: maybe(json, "stiffness")?,
+            over_eyes: maybe(json, "overEyes")?,
         })
     }
 }
@@ -2055,6 +2134,96 @@ impl FromJson for CharacterBlinkResult {
     }
 }
 
+/// The fields of character.ruffle.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterRuffleFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    /// waist, neck, sleeves, wrists
+    pub place: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CharacterRuffleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("place", &self.place);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What character.ruffle returns.
+#[derive(Clone, Debug)]
+pub struct CharacterRuffleResult {
+    pub id: String,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterRuffleResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterRuffleResult {
+            id: needed(json, "id")?,
+            triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
+/// The fields of character.hands.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHandsFields<'a> {
+    pub skeleton_id: &'a str,
+    /// left, right, both
+    pub side: Option<&'a str>,
+    /// rest, relaxed, open, fist, point, hip, hold
+    pub pose: Option<&'a str>,
+    /// rest, relaxed, open, fist, point, hip, hold
+    pub toward: Option<&'a str>,
+    pub amount: Option<f64>,
+    pub curl: Option<f64>,
+    pub spread: Option<f64>,
+    pub thumb: Option<f64>,
+    pub grip_id: Option<&'a str>,
+    pub wrist: Option<bool>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for CharacterHandsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("side", &self.side);
+        out.optional("pose", &self.pose);
+        out.optional("toward", &self.toward);
+        out.optional("amount", &self.amount);
+        out.optional("curl", &self.curl);
+        out.optional("spread", &self.spread);
+        out.optional("thumb", &self.thumb);
+        out.optional("gripID", &self.grip_id);
+        out.optional("wrist", &self.wrist);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What character.hands returns.
+#[derive(Clone, Debug)]
+pub struct CharacterHandsResult {
+    pub touching: Vec<Json>,
+    pub clips: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for CharacterHandsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterHandsResult {
+            touching: needed(json, "touching")?,
+            clips: needed(json, "clips")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of character.dress.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterDressFields<'a> {
@@ -2099,6 +2268,43 @@ impl FromJson for CharacterDressResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CharacterDressResult {
             pieces: needed(json, "pieces")?,
+            triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
+/// The fields of character.strap.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStrapFields<'a> {
+    pub skeleton_id: &'a str,
+    pub id: Option<&'a str>,
+    /// corset, shoulders, belt, thigh, cuffs, bracers, boots
+    pub strap_set: Option<&'a str>,
+    pub strap: Option<&'a dyn Fields>,
+    pub remove: Option<bool>,
+}
+
+impl Fields for CharacterStrapFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("id", &self.id);
+        out.optional("strapSet", &self.strap_set);
+        out.optional("strap", &self.strap);
+        out.optional("remove", &self.remove);
+    }
+}
+
+/// What character.strap returns.
+#[derive(Clone, Debug)]
+pub struct CharacterStrapResult {
+    pub straps: Vec<Json>,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterStrapResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterStrapResult {
+            straps: needed(json, "straps")?,
             triangles: needed(json, "triangles")?,
         })
     }
@@ -2531,6 +2737,154 @@ impl Fields for ClipSetFields<'_> {
         out.optional("name", &self.name);
         out.optional("startFrame", &self.start_frame);
         out.optional("endFrame", &self.end_frame);
+    }
+}
+
+/// What composite.get returns.
+#[derive(Clone, Debug)]
+pub struct CompositeGetResult {
+    pub used_in_renders: bool,
+    pub nodes: Vec<Json>,
+    pub links: Vec<Json>,
+    pub output_id: Option<String>,
+    pub colors: String,
+}
+
+impl FromJson for CompositeGetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CompositeGetResult {
+            used_in_renders: needed(json, "usedInRenders")?,
+            nodes: needed(json, "nodes")?,
+            links: needed(json, "links")?,
+            output_id: maybe(json, "outputID")?,
+            colors: needed(json, "colors")?,
+        })
+    }
+}
+
+/// The fields of composite.look.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeLookFields<'a> {
+    pub look: &'a str,
+    pub object_i_ds: Option<&'a [&'a str]>,
+    pub distance: Option<f64>,
+}
+
+impl Fields for CompositeLookFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("look", &self.look);
+        out.optional("objectIDs", &self.object_i_ds);
+        out.optional("distance", &self.distance);
+    }
+}
+
+/// The fields of composite.add.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeAddFields<'a> {
+    pub node_id: &'a str,
+    pub operation: &'a str,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+    pub object_i_ds: Option<&'a [&'a str]>,
+    pub material_i_ds: Option<&'a [&'a str]>,
+    pub after_id: Option<&'a str>,
+    pub from_id: Option<&'a str>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
+impl Fields for CompositeAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("nodeID", &self.node_id);
+        out.field("operation", &self.operation);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+        out.optional("objectIDs", &self.object_i_ds);
+        out.optional("materialIDs", &self.material_i_ds);
+        out.optional("afterID", &self.after_id);
+        out.optional("fromID", &self.from_id);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
+/// What composite.add returns.
+#[derive(Clone, Debug)]
+pub struct CompositeAddResult {
+    pub node_id: String,
+}
+
+impl FromJson for CompositeAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CompositeAddResult {
+            node_id: needed(json, "nodeID")?,
+        })
+    }
+}
+
+/// The fields of composite.set.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeSetFields<'a> {
+    pub node_id: &'a str,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+    pub object_i_ds: Option<&'a [&'a str]>,
+    pub material_i_ds: Option<&'a [&'a str]>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
+impl Fields for CompositeSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("nodeID", &self.node_id);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+        out.optional("objectIDs", &self.object_i_ds);
+        out.optional("materialIDs", &self.material_i_ds);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
+/// The fields of composite.source.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeSourceFields<'a> {
+    pub node_id: &'a str,
+    pub name: Option<&'a str>,
+    pub scene_id: Option<&'a str>,
+    pub view_layer_id: Option<&'a str>,
+    pub camera_id: Option<&'a str>,
+    pub image_id: Option<&'a str>,
+}
+
+impl Fields for CompositeSourceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("nodeID", &self.node_id);
+        out.optional("name", &self.name);
+        out.optional("sceneID", &self.scene_id);
+        out.optional("viewLayerID", &self.view_layer_id);
+        out.optional("cameraID", &self.camera_id);
+        out.optional("imageID", &self.image_id);
+    }
+}
+
+/// The fields of composite.edit.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeEditFields<'a> {
+    pub operation: &'a str,
+    pub node_id: Option<&'a str>,
+    pub from_id: Option<&'a str>,
+    pub input: Option<&'a str>,
+    pub new_node_id: Option<&'a str>,
+}
+
+impl Fields for CompositeEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("operation", &self.operation);
+        out.optional("nodeID", &self.node_id);
+        out.optional("fromID", &self.from_id);
+        out.optional("input", &self.input);
+        out.optional("newNodeID", &self.new_node_id);
     }
 }
 
@@ -3338,7 +3692,7 @@ impl Scene {
         self.command("mesh.positions", &fields).map(|_: Json| ())
     }
 
-    /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
+    /// Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
     pub fn mesh_edit(&self, fields: MeshEditFields) -> Result<MeshEditResult> {
         self.command("mesh.edit", &fields)
     }
@@ -3478,7 +3832,7 @@ impl Scene {
         self.command("rigs.list", &NoFields)
     }
 
-    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand.
     pub fn object_attach_to_bone(&self, fields: ObjectAttachToBoneFields) -> Result<ObjectAttachToBoneResult> {
         self.command("object.attachToBone", &fields)
     }
@@ -3523,6 +3877,11 @@ impl Scene {
         self.command("rig.setWeights", &fields)
     }
 
+    /// Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused.
+    pub fn rig_reduce_bones(&self, fields: RigReduceBonesFields) -> Result<RigReduceBonesResult> {
+        self.command("rig.reduceBones", &fields)
+    }
+
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
     pub fn rig_parent_bone(&self, fields: RigParentBoneFields) -> Result<()> {
         self.command("rig.parentBone", &fields).map(|_: Json| ())
@@ -3558,12 +3917,12 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
 
-    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
     }
@@ -3578,9 +3937,24 @@ impl Scene {
         self.command("character.blink", &fields)
     }
 
-    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+    /// Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: style (layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs, a finished look to begin with), layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.92), points (0 to 1), facing (-180 to 180), slit (0 to 0.9), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), gathers (0 to 1), creases (0 to 1), waves (0 to 1), laceDepth (0.2 to 1.5), over (0 to 9), swing (0 to 1), stiffness (0 to 1), symbolSize (0.5 to 1.4), symbolRows (0 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), symbols (texts such as heart 1 -20 0.5 0.8 for the symbol, its tier, angle, height and size), stitches (true or false), bloomers (true or false, short ones under a skirt that keep hips and upper thighs covered), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
+    pub fn character_ruffle(&self, fields: CharacterRuffleFields) -> Result<CharacterRuffleResult> {
+        self.command("character.ruffle", &fields)
+    }
+
+    /// Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers.
+    pub fn character_hands(&self, fields: CharacterHandsFields) -> Result<CharacterHandsResult> {
+        self.command("character.hands", &fields)
+    }
+
+    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
     pub fn character_dress(&self, fields: CharacterDressFields) -> Result<CharacterDressResult> {
         self.command("character.dress", &fields)
+    }
+
+    /// Puts belts, straps, cuffs and boot lacing on a character, over its clothes. They bend with it and go out to games with it. Dress it first. strapSet adds a ready set. strap adds one strap, or changes the one that id names; an unused id becomes the new strap's. What is left out stays. remove takes off that strap, or all. strap is {name, form, part, height, span, sweep, tilt, lean, turn, points, closed, width, thickness, edge, overlap, holes, stitched, eyelets, bow, panels, dip, fittings, leather, metal, thread, detail}. form is strap or lacing or corset or sole. part is neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. height goes from 0 to 1 up the part. span 0 goes around the part, and more goes up along it, which a lacing needs. Over a shoulder, span is how far down both ends reach. sweep 360 closes, and fewer degrees leave a strap open around turn. A corset has panels, and dip is how far its lower edge comes to a point in front. The width of a corset or a sole is its height. turn is where it closes, in degrees from the front toward the left. Sizes are in meters. fittings are {kind, place, size, count, spacing}, with place from 0 to 1 along the strap and kind buckle, loop, rivet, ring, pouch, vial, key, watch, tail. Colors look like #6b4a2f. Each hanging piece turns on a bone of its own, named under hooks.
+    pub fn character_strap(&self, fields: CharacterStrapFields) -> Result<CharacterStrapResult> {
+        self.command("character.strap", &fields)
     }
 
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
@@ -3638,6 +4012,36 @@ impl Scene {
         self.command("clip.set", &fields).map(|_: Json| ())
     }
 
+    /// Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.
+    pub fn composite_get(&self) -> Result<CompositeGetResult> {
+        self.command("composite.get", &NoFields)
+    }
+
+    /// Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
+    pub fn composite_look(&self, fields: CompositeLookFields) -> Result<()> {
+        self.command("composite.look", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings.
+    pub fn composite_add(&self, fields: CompositeAddFields) -> Result<CompositeAddResult> {
+        self.command("composite.add", &fields)
+    }
+
+    /// Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers.
+    pub fn composite_set(&self, fields: CompositeSetFields) -> Result<()> {
+        self.command("composite.set", &fields).map(|_: Json| ())
+    }
+
+    /// Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.
+    pub fn composite_source(&self, fields: CompositeSourceFields) -> Result<()> {
+        self.command("composite.source", &fields).map(|_: Json| ())
+    }
+
+    /// Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. connect goes from fromID to nodeID, and disconnect without input frees every input.
+    pub fn composite_edit(&self, fields: CompositeEditFields) -> Result<()> {
+        self.command("composite.edit", &fields).map(|_: Json| ())
+    }
+
     /// Lists the materials in the project, one page at a time.
     pub fn materials_list(&self, fields: MaterialsListFields) -> Result<MaterialsListResult> {
         self.command("materials.list", &fields)
@@ -3658,7 +4062,7 @@ impl Scene {
         self.command("material.add", &fields)
     }
 
-    /// Renames a material or changes its settings.
+    /// Renames a material or changes its settings. materials.list shows the IDs.
     pub fn material_set(&self, fields: MaterialSetFields) -> Result<()> {
         self.command("material.set", &fields).map(|_: Json| ())
     }
