@@ -1481,6 +1481,54 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         return true
     }
 
+    // MARK: - Guide for ink lines
+
+    /// Distance, normal, object and look of every pixel. Everything is drawn, because plain objects can hide drawn ones.
+    func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, pipeline: any MTLRenderPipelineState,
+                        guide: any MTLTexture, depth: any MTLTexture, forRender: Bool, viewportTable: ViewportDrawTable? = nil) -> Bool {
+        guard let maps = cache.maps(packet) else { return false }
+        let table = !forRender && viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = guide
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.depthAttachment.texture = depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        defer { encoder.endEncoding() }
+        encoder.label = "MacPoly.Ink.Guide"
+        encoder.setRenderPipelineState(pipeline)
+        Self.bindOrdinary(encoder)
+        encoder.setDepthStencilState(pipelines.depthLessWrite)
+        var frame = FrameUniforms(viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
+                                  viewMatrix: packet.activeCamera.cameraRelativeViewMatrix,
+                                  viewportParams: SIMD4(Float(guide.width), Float(guide.height), 0, 0))
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+        var meshes: [String: PassMesh] = [:]
+        for (number, instance) in (table?.visible ?? packet.frustumCulledInstances(forRender: forRender)).enumerated() {
+            guard forRender ? instance.renderVisible : instance.viewportVisible,
+                  let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes),
+                  let indices = mesh.gpu.indexBuffer else { continue }
+            var place = Self.makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: 0)
+            place.pickID = UInt32(number + 1)
+            encoder.setVertexBuffer(mesh.gpu.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+            encoder.setVertexBytes(&place, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
+            for part in mesh.gpu.submeshes where part.indexCount > 0 {
+                let surface = binder.surface(instance, slot: part.materialSlot, hash: mesh.hash)
+                binder.bind(surface)
+                encoder.setCullMode(surface.doubleSided ? .none : .back)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: indices,
+                                              indexBufferOffset: part.indexOffset * MemoryLayout<UInt32>.stride)
+            }
+        }
+        drawBatches(.pick, encoder, packet: packet, table: table, forRender: forRender, binder: binder)
+        return true
+    }
+
     // MARK: - Helpers
 
     fileprivate static func makeInstanceUniforms(

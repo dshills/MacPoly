@@ -607,6 +607,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var hairRoughness: Double
     /// Lay the pictures over the object at their true size. Nil follows the UV map.
     public var realSize: RealSize?
+    /// Drawn with clean tones and ink lines instead of realistic light.
+    public var anime: AnimeLook?
     /// The color is a shade of that of another material. Nil is a color of its own.
     public var colorLink: ColorLink?
     /// Optional procedural shader node graph (V1.6 / Track C).
@@ -693,7 +695,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
-        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, colorLink
+        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, anime, colorLink
     }
 
     public init(from decoder: any Decoder) throws {
@@ -732,6 +734,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         hairRoughness = try c.decodeIfPresent(Double.self, forKey: .hairRoughness) ?? 0
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
         realSize = try c.decodeIfPresent(RealSize.self, forKey: .realSize)
+        anime = try c.decodeIfPresent(AnimeLook.self, forKey: .anime)
         colorLink = try c.decodeIfPresent(ColorLink.self, forKey: .colorLink)
     }
 

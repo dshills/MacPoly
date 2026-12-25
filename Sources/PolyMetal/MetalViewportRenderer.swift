@@ -121,6 +121,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var physicsRenderer: PhysicsOverlayRenderer?
     private var stageRenderer: StageRenderer?
     private var selectionRim: SelectionRim?
+    private let inkRenderer = InkRenderer()
     private var stageRefiner: StageRefiner?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
@@ -973,6 +974,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 return
             }
             resolvedLinearSource = hdrTex
+        }
+
+        if diagnosticMode == .none, traced != nil || effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
+            do {
+                resolvedLinearSource = try inkRenderer.draw(over: resolvedLinearSource, packet: packet, encoder: encoder, commandBuffer: cmdBuf,
+                                                            forRender: isShotPreview, table: isShotPreview ? nil : drawing)
+            } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
