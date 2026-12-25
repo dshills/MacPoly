@@ -547,17 +547,32 @@ final class ObjectRuleTests: XCTestCase {
             s.move(.objectTranslation(id), [(0, .vec3([-8, 0, z])), (48, .vec3([8, 0, z]))])
         }
         let clip = s.doc.clips.values.first!
-        func frame(_ frame: Int, _ doc: DocumentSnapshot, _ previous: TransformPlan?) throws -> (TransformPlan, Double) {
-            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: doc, clipID: clip.id, frame: frame).pose, start = ContinuousClock.now
+        // All of the work is on this thread. Its processor time leaves out the wait for other programs on a busy Mac.
+        func spent() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
+        func frame(_ frame: Int, _ doc: DocumentSnapshot, _ previous: TransformPlan?) throws -> (TransformPlan, spent: Double, watch: Double) {
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: doc, clipID: clip.id, frame: frame).pose, start = ContinuousClock.now, before = spent()
             let plan = try ConstraintEvaluator.resolve(snapshot: doc, pose: pose, previous: previous)
-            return (plan, Double((ContinuousClock.now - start).components.attoseconds) / 1e15)
+            return (plan, spent() - before, Double((ContinuousClock.now - start).components.attoseconds) / 1e15)
         }
-        var (plan, first) = try frame(0, s.doc, TransformPlan(documentID: s.doc.documentID)), times = [Double]()
-        for i in 1...48 { let next = try frame(i, s.doc, plan); plan = next.0; times.append(next.1) }
-        s.doc.objects[ground]?.transform.translation.y = 1
-        let moved = try frame(48, s.doc, plan).1
-        print("GROUND first \(first) ms, median \(times.sorted()[24]) ms, slowest \(times.max()!) ms, after moving the ground \(moved) ms")
-        XCTAssertLessThan(times.sorted()[24], 2)
-        XCTAssertLessThan(moved, max(2, first / 2), "Moving the ground prepares nothing again.")
+        func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+        var (plan, first, _) = try frame(0, s.doc, TransformPlan(documentID: s.doc.documentID)), rounds = [Double](), watches = [Double](), moves = [Double]()
+        // Five rounds, and the one in the middle counts.
+        for round in 1...5 {
+            var times = [Double]()
+            for i in 1...48 {
+                let next = try frame(i, s.doc, plan)
+                plan = next.0
+                times.append(next.spent)
+                watches.append(next.watch)
+            }
+            rounds.append(median(times))
+            s.doc.objects[ground]?.transform.translation.y = Double(round)
+            let moved = try frame(48, s.doc, plan)
+            plan = moved.0
+            moves.append(moved.spent)
+        }
+        print("GROUND first \(first) ms, rounds \(rounds) ms, on the clock \(median(watches)) ms, after moving the ground \(moves) ms")
+        XCTAssertLessThan(median(rounds), 2)
+        XCTAssertLessThan(median(moves), max(2, first / 2), "Moving the ground prepares nothing again.")
     }
 }
