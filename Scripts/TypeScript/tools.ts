@@ -1996,7 +1996,7 @@ export interface ObjectAttachToBoneTool {
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
-  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows. */
+  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
   readonly collision?: readonly ({ readonly shape: "box" | "sphere" | "capsule" | "convex" | "mesh"; readonly center?: Vector; readonly height?: number; readonly object?: string; readonly radius?: number; readonly rotationDegrees?: Vector; readonly size?: Vector; })[];
   /** Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
   readonly hideBelow?: number;
@@ -2042,6 +2042,15 @@ export interface GameAssetExportTool {
   readonly outputPath?: string;
   /** Replace files that are already there. Default false. */
   readonly overwrite?: boolean;
+}
+
+export interface GameAssetHollowTool {
+  /** Mesh objects, each fitted on its own. */
+  readonly objects: readonly string[];
+  /** Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all. */
+  readonly keepOthers?: boolean;
+  /** Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough. */
+  readonly limit?: number;
 }
 
 export interface GameAssetPaletteTool {
@@ -7697,6 +7706,11 @@ export class Tools {
   /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
+  }
+
+  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step. */
+  gameAssetHollow(settings: GameAssetHollowTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_hollow", settings);
   }
 
   /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
