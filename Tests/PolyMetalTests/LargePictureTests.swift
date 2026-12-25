@@ -1,3 +1,4 @@
+import ImageIO
 import Metal
 import PolyCore
 import PolyEvaluation
@@ -91,6 +92,63 @@ final class LargePictureTests: XCTestCase {
             let worst = zip(large.rgba8, frame.rgba8SRGBBytes).map { abs(Int($0) - Int($1)) }.max()!
             XCTAssertLessThanOrEqual(worst, 1, "\(samples) samples")
         }
+    }
+
+    /// A picture too large to keep whole is measured on a small version. That must not show edges either.
+    func testTilesMatchWhenMeasuredOnASmallVersion() throws {
+        let tracer = try tracer(), look = Look(name: "plain")
+        var whole = LargePicturePlan(width: width, height: height, rows: height, tileWidth: width)
+        var tiles = LargePicturePlan(width: width, height: height, rows: 23, tileWidth: 41)
+        XCTAssertTrue(whole.isMeasuredWhole)
+        XCTAssertFalse(LargePicturePlan(width: 3840, height: 2160).isMeasuredWhole)
+        whole.isMeasuredWhole = false
+        tiles.isMeasuredWhole = false
+        XCTAssertEqual(try render(tracer, look, whole), try render(tracer, look, tiles))
+    }
+
+    /// Ordinary final pictures are cleaned the same way as large ones, and come closer to a picture with many samples.
+    func testOrdinaryPicturesAreCleanedLikeLargeOnes() throws {
+        let tracer = try tracer(), look = Look(name: "plain"), packet = packet(look)
+        tracer.recoveryWait = { _ in }
+        func frame(_ samples: Int, _ clean: Bool) throws -> PathTraceOutput {
+            try tracer.renderFrame(packet: packet, width: width, height: height,
+                settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: 3, enableDenoiser: clean, enableAOVExport: true))
+        }
+        let cleaned = try frame(7, true), noisy = try frame(7, false), good = try frame(512, false)
+        XCTAssertEqual(cleaned.rgba8SRGBBytes, try render(tracer, look, .init(width: width, height: height), samples: 7).rgba8)
+        XCTAssertEqual(cleaned.samplesRendered, 7)
+        func error(_ picture: PathTraceOutput) -> Int {
+            zip(picture.rgba8SRGBBytes, good.rgba8SRGBBytes).map { let d = Int($0) - Int($1); return d * d }.reduce(0, +)
+        }
+        XCTAssertLessThan(error(cleaned) * 2, error(noisy))
+        // The separate layers hold what was traced, whether the picture is cleaned or not.
+        let a = try XCTUnwrap(cleaned.aovs), b = try XCTUnwrap(noisy.aovs)
+        for (name, left, right) in [("color", a.albedoPNG, b.albedoPNG), ("direction", a.normalPNG, b.normalPNG)] {
+            XCTAssertLessThanOrEqual(try difference(left, right), 2, name)
+        }
+        XCTAssertEqual(a.linearHDRTIFF.count, b.linearHDRTIFF.count)
+
+        var left = ["MacPoly.PT.Large", "MacPoly.Denoise.film_regress"]
+        tracer.simulatedFailure = { buffer in
+            guard let index = left.firstIndex(of: buffer.label ?? "") else { return nil }
+            left.remove(at: index)
+            return NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.timeout.rawValue))
+        }
+        XCTAssertEqual(try frame(7, true).rgba8SRGBBytes, cleaned.rgba8SRGBBytes, "after resets")
+        XCTAssertEqual(left, [])
+        XCTAssertThrowsError(try tracer.renderFrame(packet: packet, width: width, height: height, settings: .init(samplesPerPixel: 4),
+                                                    isCancelled: { true })) { XCTAssertTrue($0 is CancellationError) }
+    }
+
+    /// The largest difference of one color value between two PNG files.
+    private func difference(_ a: Data, _ b: Data) throws -> Int {
+        let pictures = try [a, b].map { data in
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            return try [UInt8](XCTUnwrap(image.dataProvider?.data) as Data)
+        }
+        XCTAssertEqual(pictures[0].count, pictures[1].count)
+        return zip(pictures[0], pictures[1]).map { abs(Int($0) - Int($1)) }.max() ?? 255
     }
 
     /// A reset of the graphics chip takes one tile, two denoiser steps and the lens step. The picture must come out as if nothing happened.

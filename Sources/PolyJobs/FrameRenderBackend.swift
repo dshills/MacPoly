@@ -131,7 +131,8 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(settings)
         let digest = SHA256.hash(data: bytes).hexText
-        return "\(base)-metal-visibility-v3-\(digest)"
+        // Frames cleaned by the older filter must not end up in one film with new ones.
+        return "\(base)-metal-visibility-\(settings.enableDenoiser ? "v4" : "v3")-\(digest)"
     }
 
     public let rendererBuild: String

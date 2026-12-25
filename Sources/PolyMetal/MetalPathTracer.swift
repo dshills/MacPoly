@@ -480,6 +480,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         let densePrototype = packet.instanceBatches.contains { batch in
             (packet.meshes[batch.prototype.contentKey]?.triangleCount ?? 0) >= 100_000
         }
+        // Telling noise from detail takes two samples that can be compared.
+        if settings.enableDenoiser, settings.samplesPerPixel > 1 {
+            return try withoutActuallyEscaping(isCancelled) { isCancelled in
+                try renderCleaned(packet: packet, width: width, height: height, settings: settings, transparentBackground: transparentBackground,
+                                  forRender: forRender, nextCameraViewProjMatrix: nextCameraViewProjMatrix, isCancelled: isCancelled)
+            }
+        }
         return try renderRows(packet: packet, width: width, height: height, settings: settings,
                        transparentBackground: transparentBackground, forRender: forRender,
                        nextCameraViewProjMatrix: nextCameraViewProjMatrix,
@@ -660,10 +667,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     tile: nil, recovery: TraceRecovery(wait: recoveryWait), isCancelled: isCancelled)
             }
         } catch let failure as TraceBatchFailure {
-            // Repeating did not help. The next picture starts with newly built structures and uploads.
-            blasLock.withLock { $0.entries.removeAll() }
-            packedGeometry.withLock { $0 = nil }
-            resourceCache.clearAll()
+            forgetUploads()
             throw failure
         }
         guard !isCancelled() else { throw CancellationError() }
@@ -671,6 +675,13 @@ public final class MetalPathTracer: @unchecked Sendable {
             throw PolyMetalError.commandExecutionFailed("Missing frame output.")
         }
         return frame
+    }
+
+    /// For when repeating did not help. The next picture starts with newly built structures and uploads.
+    func forgetUploads() {
+        blasLock.withLock { $0.entries.removeAll() }
+        packedGeometry.withLock { $0 = nil }
+        resourceCache.clearAll()
     }
 
     private func traceRegion(
@@ -2087,7 +2098,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - AOV & 32-bit Linear Float HDR TIFF Encoding
 
-    private func encodeAOVBundle(
+    func encodeAOVBundle(
         linearBeautyTexture: any MTLTexture,
         albedoTexture: any MTLTexture,
         normalTexture: any MTLTexture,

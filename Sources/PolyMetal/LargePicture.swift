@@ -22,6 +22,8 @@ public struct LargePicturePlan: Sendable, Equatable {
     /// Rows traced before they are cleaned, and pixels across that one tile traces.
     public let rows, tileWidth: Int
     public let transparentBackground: Bool
+    /// Whether both halves stay in memory until the picture is traced, about 260 MB at most.
+    var isMeasuredWhole: Bool
 
     public init(width: Int, height: Int, rows: Int? = nil, tileWidth: Int = 512, transparentBackground: Bool = false) {
         self.width = width
@@ -30,6 +32,7 @@ public struct LargePicturePlan: Sendable, Equatable {
         self.rows = rows ?? min(256, max(32, 200_000_000 / (104 * max(1, width))))
         self.tileWidth = tileWidth
         self.transparentBackground = transparentBackground
+        isMeasuredWhole = width * height <= 2_500_000
     }
 
     func validate() throws {
@@ -57,26 +60,99 @@ public extension MetalPathTracer {
         guard !packet.hasBlockingErrors else {
             throw PolyMetalError.commandExecutionFailed("The evaluated frame has blocking diagnostics.")
         }
+        try traceStrips(packet: packet, plan: plan, settings: settings.focused(by: packet.activeCamera),
+                        nextCameraViewProjMatrix: nextCameraViewProjMatrix, isCancelled: isCancelled, progress: progress, consume: consume)
+    }
+}
+
+extension MetalPathTracer {
+    /// An ordinary picture, traced in two halves and cleaned by the noise they show, like a large one.
+    func renderCleaned(
+        packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings, transparentBackground: Bool, forRender: Bool,
+        nextCameraViewProjMatrix: simd_float4x4?, isCancelled: @escaping @Sendable () -> Bool
+    ) throws -> PathTraceOutput {
+        let start = Date()
         let settings = settings.focused(by: packet.activeCamera)
+        guard !isCancelled() else { throw CancellationError() }
+        guard device.supportsRaytracing else {
+            throw PolyMetalError.unsupportedFeature("Metal ray tracing not supported on this GPU")
+        }
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
+            throw PolyMetalError.invalidDimensions(width: width, height: height)
+        }
+        var rgba8: [UInt8] = [], linear: [SIMD4<Float>] = []
+        var layers = settings.enableAOVExport ? FilmHalf(empty: 0) : nil
+        rgba8.reserveCapacity(width * height * 4)
+        do {
+            try traceStrips(packet: packet, plan: LargePicturePlan(width: width, height: height, transparentBackground: transparentBackground),
+                            settings: settings, forRender: forRender, nextCameraViewProjMatrix: nextCameraViewProjMatrix, isCancelled: isCancelled,
+                            halves: { layers?.appendLayers($0, $1, share: $2) }) { rows in
+                rgba8 += rows.rgba8
+                if settings.enableAOVExport { linear += rows.linear }
+            }
+        } catch let failure as TraceBatchFailure {
+            forgetUploads()
+            throw failure
+        }
+        guard !isCancelled() else { throw CancellationError() }
+        let transparent = transparentBackground || (packet.environment.preset == .transparent && forRender)
+        let png = try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: rgba8, width: width, height: height, transparentBackground: transparent)
+        let bundle = try layers.map { layers in
+            func texture<T>(_ values: [T], _ format: MTLPixelFormat, _ name: String) throws -> any MTLTexture {
+                let texture = try makeTexture(pixelFormat: format, width: width, height: height, usage: .shaderRead,
+                                              storage: .shared, label: "MacPoly.PT.Pass." + name)
+                values.withUnsafeBytes {
+                    texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                                    withBytes: $0.baseAddress!, bytesPerRow: width * MemoryLayout<T>.stride)
+                }
+                return texture
+            }
+            return try encodeAOVBundle(linearBeautyTexture: texture(linear, .rgba32Float, "Color"),
+                albedoTexture: texture(layers.albedo.map { SIMD4<Float16>($0) }, .rgba16Float, "Albedo"),
+                normalTexture: texture(layers.normal.map { SIMD4<Float16>($0) }, .rgba16Float, "Normal"),
+                depthTexture: texture(layers.depth, .r32Float, "Depth"), width: width, height: height, transparentBackground: transparent)
+        }
+        return PathTraceOutput(width: width, height: height, samplesRendered: Self.halfSamples(settings), pngData: png, rgba8SRGBBytes: rgba8,
+                               aovs: bundle, renderTimeMilliseconds: Date().timeIntervalSince(start) * 1000, usedHardwareRayTracing: true)
+    }
+
+    /// Two halves need a sample each.
+    private static func halfSamples(_ settings: PathTracerSettings) -> Int { max(2, min(4096, settings.samplesPerPixel)) }
+
+    /// Traces rows from top to bottom, cleans them, applies the lens and hands them out. `halves` also gets both halves as they were traced,
+    /// and how much the second one counts.
+    private func traceStrips(
+        packet: RenderPacket, plan: LargePicturePlan, settings: PathTracerSettings, forRender: Bool = true, nextCameraViewProjMatrix: simd_float4x4?,
+        isCancelled: @escaping @Sendable () -> Bool, progress: (Double) -> Void = { _ in },
+        halves: (FilmHalf, FilmHalf, Float) -> Void = { _, _, _ in }, consume: @escaping (LargePictureRows) throws -> Void
+    ) throws {
         let recovery = TraceRecovery(wait: recoveryWait)
-        let prepared = try prepareScene(packet: packet, forRender: true, recovery: recovery, isCancelled: isCancelled)
+        let prepared = try prepareScene(packet: packet, forRender: forRender, recovery: recovery, isCancelled: isCancelled)
         let tracer = HalfTracer(tracer: self, packet: packet, prepared: prepared, settings: settings,
-                                transparent: plan.transparentBackground || packet.environment.preset == .transparent,
+                                transparent: plan.transparentBackground || (packet.environment.preset == .transparent && forRender),
                                 nextCamera: nextCameraViewProjMatrix, recovery: recovery)
         let lens = LensStrips(tracer: self, packet: packet, plan: plan, transparent: tracer.transparent,
                               recovery: recovery, isCancelled: isCancelled, output: consume)
         var strips: FilmStrips?
-        if settings.enableDenoiser {
-            // All parts are cleaned by one brightness and distance, so these come from a small version of the picture.
+        func clean(_ scale: FilmScale) throws -> FilmStrips {
+            try FilmStrips(denoiser: FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure),
+                           width: plan.width, height: plan.height, scale: scale) { _, pixels in try lens.append(pixels) }
+        }
+        // All parts are cleaned by one brightness and distance. A picture of ordinary size is kept until it can be measured whole.
+        // A larger one is measured on a small version, traced for this alone.
+        var whole: (FilmHalf, FilmHalf)?
+        if settings.enableDenoiser, plan.isMeasuredWhole {
+            whole = (FilmHalf(empty: 0), FilmHalf(empty: 0))
+        } else if settings.enableDenoiser {
             let width = min(plan.width, 256), height = min(max(1, plan.height * width / plan.width), 1024)
             let small = try tracer.trace(film: SIMD2(width, height), left: 0, top: 0, width: width, height: height,
                                          samples: min(8, max(2, settings.samplesPerPixel)), isCancelled: isCancelled)
-            strips = try FilmStrips(denoiser: FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure), width: plan.width, height: plan.height,
-                                    scale: FilmScale(small.0, small.1)) { _, pixels in try lens.append(pixels) }
+            strips = try clean(FilmScale(small.0, small.1))
         }
         let film = SIMD2(plan.width, plan.height)
-        // Two halves need a sample each.
-        let samples = max(2, min(4096, settings.samplesPerPixel))
+        let samples = Self.halfSamples(settings)
+        let share = Float(samples / 2) / Float(samples) // An odd number gives the first half one more.
         for top in stride(from: 0, to: plan.height, by: plan.rows) {
             let rows = min(plan.rows, plan.height - top)
             try autoreleasepool {
@@ -90,13 +166,19 @@ public extension MetalPathTracer {
                     second.paste(tile.1, width: width, at: left, across: plan.width)
                     progress((Double(top) * Double(plan.width) + Double(rows * (left + width))) / (Double(plan.width) * Double(plan.height)))
                 }
-                if let strips {
+                halves(first, second, share)
+                if whole != nil {
+                    whole!.0.append(first)
+                    whole!.1.append(second)
+                } else if let strips {
                     try strips.append(first, second, isCancelled: isCancelled)
                 } else {
-                    let share = Float(samples / 2) / Float(samples) // An odd number gives the first half one more.
                     try lens.append(zip(first.color, second.color).map { $0 + ($1 - $0) * share })
                 }
             }
+        }
+        if let whole {
+            try clean(FilmScale(whole.0, whole.1)).append(whole.0, whole.1, isCancelled: isCancelled)
         }
     }
 }
@@ -310,6 +392,20 @@ private extension FilmHalf {
     init(empty count: Int) {
         self.init(color: .init(repeating: .zero, count: count), albedo: .init(repeating: .zero, count: count),
                   normal: .init(repeating: .zero, count: count), depth: .init(repeating: 0, count: count))
+    }
+
+    mutating func append(_ other: FilmHalf) {
+        color += other.color
+        albedo += other.albedo
+        normal += other.normal
+        depth += other.depth
+    }
+
+    /// Adds the surface layers of both halves together, without their color.
+    mutating func appendLayers(_ a: FilmHalf, _ b: FilmHalf, share: Float) {
+        albedo += zip(a.albedo, b.albedo).map { $0 + ($1 - $0) * share }
+        normal += zip(a.normal, b.normal).map { $0 + ($1 - $0) * share }
+        depth += zip(a.depth, b.depth).map { $0 + ($1 - $0) * share }
     }
 
     mutating func paste(_ tile: FilmHalf, width: Int, at left: Int, across: Int) {

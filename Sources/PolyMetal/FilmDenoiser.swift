@@ -100,6 +100,24 @@ public struct FilmScale: Sendable, Equatable {
     }
 }
 
+/// The compiled steps of the denoiser.
+final class FilmPipelines: @unchecked Sendable {
+    let steps: [String: any MTLComputePipelineState]
+
+    init(device: any MTLDevice) throws {
+        let library = try device.makeLibrary(source: FilmDenoiserSource.kernels, options: nil)
+        var steps = [String: any MTLComputePipelineState]()
+        for name in ["film_prepare", "film_smooth_variance", "film_clean_features", "film_regress",
+                     "film_despeckle", "film_restore", "film_finish"] {
+            guard let function = library.makeFunction(name: name) else {
+                throw FilmDenoiserError("The denoiser has no \(name) step.")
+            }
+            steps[name] = try device.makeComputePipelineState(function: function)
+        }
+        self.steps = steps
+    }
+}
+
 /// Removes noise from a finished path traced picture.
 ///
 /// It works on two halves of the samples. Their difference shows how much noise
@@ -132,18 +150,9 @@ public final class FilmDenoiser: @unchecked Sendable {
         guard let device, let queue = device.makeCommandQueue() else {
             throw FilmDenoiserError("Denoising needs a graphics device.")
         }
-        let library = try device.makeLibrary(source: FilmDenoiserSource.kernels, options: nil)
-        var pipelines = [String: any MTLComputePipelineState]()
-        for name in ["film_prepare", "film_smooth_variance", "film_clean_features", "film_regress",
-                     "film_despeckle", "film_restore", "film_finish"] {
-            guard let function = library.makeFunction(name: name) else {
-                throw FilmDenoiserError("The denoiser has no \(name) step.")
-            }
-            pipelines[name] = try device.makeComputePipelineState(function: function)
-        }
         self.device = device
         self.queue = queue
-        self.pipelines = pipelines
+        self.pipelines = try SharedShaders.film(device: device).steps
         self.recovery = recovery
         self.simulatedFailure = simulatedFailure
     }
