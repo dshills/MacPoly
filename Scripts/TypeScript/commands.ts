@@ -936,6 +936,7 @@ export interface CharacterDressFields {
   looseness?: number;
   length?: number;
   sleeves?: number;
+  bootShape?: "soft" | "heeled";
   color?: Color;
   trim?: Color;
   triangles?: number;
@@ -2375,7 +2376,7 @@ export class Commands extends Session {
     return (await this.command("character.hands", fields)) as unknown as CharacterHandsResult;
   }
 
-  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+  /** Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat, gloves. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. bootShape heeled gives boots a block heel, a slim ankle and a worn toe. Colors are linear. */
   async characterDress(fields: CharacterDressFields): Promise<CharacterDressResult> {
     return (await this.command("character.dress", fields)) as unknown as CharacterDressResult;
   }

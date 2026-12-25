@@ -5438,6 +5438,14 @@
       "name" : "character_dress",
       "settings" : {
         "properties" : {
+          "bootShape" : {
+            "description" : "For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe.",
+            "enum" : [
+              "soft",
+              "heeled"
+            ],
+            "type" : "string"
+          },
           "character" : {
             "description" : "Name or UUID of the character, its armature or a piece of its clothing.",
             "type" : "string"

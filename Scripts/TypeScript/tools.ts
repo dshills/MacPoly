@@ -1454,6 +1454,8 @@ export interface CharacterHairTool {
 export interface CharacterDressTool {
   /** Name or UUID of the character, its armature or a piece of its clothing. */
   readonly character: string;
+  /** For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe. */
+  readonly bootShape?: "soft" | "heeled";
   /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
   readonly color?: string;
   /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */

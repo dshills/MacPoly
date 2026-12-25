@@ -309,7 +309,7 @@ final class RuffleTests: XCTestCase {
         let wanted = ["heart 1 -40 0.8 0.8", "heart 1 0 0.2 0.8", "heart 1 60 0 1.2", "club 2 -60 0.5", "diamond 2 90 1", "spade 3 -100 0.5 0.6", "club 1 150 1 2", "diamond 3 24 0.5"]
         skirt.symbols = wanted.compactMap(Ruffle.Symbol.init)
         XCTAssertEqual(skirt.symbols.map(\.text), ["heart 1 -40 0.8 0.8", "heart 1 0 0.2 0.8", "heart 1 60 0 1.2", "club 2 -60 0.5 1", "diamond 2 90 1 1", "spade 3 -100 0.5 0.6", "club 1 150 1 2", "diamond 3 24 0.5 1"])
-        for wrong in ["", "star 1", "heart 0", "heart 1.5", "heart 1 200", "heart 1 0 2", "heart 1 0 0 9", "heart 1 0 0 1 1", "heart x"] { XCTAssertNil(Ruffle.Symbol(wrong), wrong) }
+        for wrong in ["", "star 1", "heart 0", "heart 1.5", "heart 1 200", "heart 1 0 2", "heart 1 0 0 9", "heart 1 0 0 1 9", "heart 1 0 0 1 1 1", "heart x"] { XCTAssertNil(Ruffle.Symbol(wrong), wrong) }
         let made = try scene.ruffleCommand(skirt, on: id), after = try run(made.command, scene), rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), shape = try mesh(made.id, after), corners = shape.corners, uv = try XCTUnwrap(shape.uvCoordinates())
         let world = after.matrix(of: made.id, asSeenBy: rig), places = Dictionary(uniqueKeysWithValues: shape.vertices.map { ($0.id, world.transformPoint(SIMD3<Double>(pgVec3d: $0.position))) }), middle = rig.restWorldMatrices()[body.hips]!.transformPoint(.zero)
         let left = body.side * (simd_dot(rig.restWorldMatrices()[body.left.thigh]!.transformPoint(.zero) - middle, body.side) > 0 ? 1 : -1)

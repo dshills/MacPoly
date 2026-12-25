@@ -1847,6 +1847,7 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
 
 typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or a piece of its clothing. */
+    const char *boot_shape; /* For boots. soft follows the foot on a flat sole. heeled has a block heel, a slim ankle and a worn toe. One of: soft, heeled. */
     const char *color; /* Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
     mp_number length; /* 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */
     mp_number looseness; /* 0 close to the body to 1 wide. */
@@ -1862,6 +1863,7 @@ typedef struct {
 static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_character_dress_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "bootShape", settings.boot_shape);
     mp_set_text(&w, "color", settings.color);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "looseness", settings.looseness);
