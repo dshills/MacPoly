@@ -231,7 +231,7 @@ public:
     mp_tool_reply import_scene(mp_tool_import_scene_settings settings) const { auto reply = mp_tool_import_scene(raw, settings); check(raw); return reply; }
     /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
     mp_tool_reply motion_cache(mp_tool_motion_cache_settings settings) const { auto reply = mp_tool_motion_cache(raw, settings); check(raw); return reply; }
-    /// Find and add real materials, models, worlds, poses, geometry nodes and node groups. MacPoly brings about a hundred real materials, such as oak planks, bricks, marble, rust, leather, snow and car paint: the first step when something should look more realistic. list with search finds them, use gives one to an object. Also takes parts from other projects, or offers parts of this one to them. Each change is one undo step.
+    /// Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
     mp_tool_reply asset_library(mp_tool_asset_library_settings settings) const { auto reply = mp_tool_asset_library(raw, settings); check(raw); return reply; }
     /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
     mp_tool_reply object_attach_to_bone(mp_tool_object_attach_to_bone_settings settings) const { auto reply = mp_tool_object_attach_to_bone(raw, settings); check(raw); return reply; }
@@ -363,7 +363,7 @@ public:
     mp_tool_reply render_movie(mp_tool_render_movie_settings settings) const { auto reply = mp_tool_render_movie(raw, settings); check(raw); return reply; }
     /// Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.
     mp_tool_reply export_glb(mp_tool_export_glb_settings settings) const { auto reply = mp_tool_export_glb(raw, settings); check(raw); return reply; }
-    /// Export the scene (or a specific object) to Wavefront .obj.
+    /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
     /// Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
     mp_tool_reply export_usdz(mp_tool_export_usdz_settings settings) const { auto reply = mp_tool_export_usdz(raw, settings); check(raw); return reply; }

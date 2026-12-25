@@ -4328,7 +4328,7 @@ pub struct GameAssetExportTool<'a> {
     pub objects: &'a [&'a str],
     /// Write no file when one object is refused. Default false.
     pub all_or_nothing: Option<bool>,
-    /// Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost.
+    /// Losses you accept, by the codes that game_asset_check reports.
     pub allow_loss: Option<&'a [&'a str]>,
     /// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
     pub at_origin: Option<bool>,
@@ -4960,6 +4960,8 @@ impl Fields for GroupEditTool<'_> {
 pub struct CompositeGraphTool<'a> {
     /// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
     pub action: &'a str,
+    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+    pub aperture_f_stop: Option<f64>,
     /// Path tracer maximum bounces for render (1-16, default 6).
     pub bounces: Option<i64>,
     /// For source: camera object name or UUID.
@@ -4974,6 +4976,8 @@ pub struct CompositeGraphTool<'a> {
     pub draft: Option<bool>,
     /// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
     pub engine: Option<&'a str>,
+    /// Focus distance in meters. Defaults to the camera's own, then the project's.
+    pub focus_distance: Option<f64>,
     /// For render, pick and look. Default 0.
     pub frame: Option<i64>,
     /// Node whose result goes in, for connect. For insert: connect only this node to the new one.
@@ -5009,6 +5013,8 @@ pub struct CompositeGraphTool<'a> {
     pub path: Option<&'a str>,
     /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
     pub picture: Option<&'a str>,
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
     /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
     pub region: Option<&'a [f64]>,
     /// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
@@ -5020,6 +5026,8 @@ pub struct CompositeGraphTool<'a> {
     pub settings: Option<&'a Json>,
     /// Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
+    /// For the pathtracer, the same as samples, which wins.
+    pub spp: Option<i64>,
     /// For render: see-through background. Default false.
     pub transparent: Option<bool>,
     /// For render. Default is the render width of the project.
@@ -5032,6 +5040,7 @@ pub struct CompositeGraphTool<'a> {
 impl Fields for CompositeGraphTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
+        out.optional("apertureFStop", &self.aperture_f_stop);
         out.optional("bounces", &self.bounces);
         out.optional("camera", &self.camera);
         out.optional("colors", &self.colors);
@@ -5039,6 +5048,7 @@ impl Fields for CompositeGraphTool<'_> {
         out.optional("distance", &self.distance);
         out.optional("draft", &self.draft);
         out.optional("engine", &self.engine);
+        out.optional("focusDistance", &self.focus_distance);
         out.optional("frame", &self.frame);
         out.optional("from", &self.from_);
         out.optional("height", &self.height);
@@ -5057,12 +5067,14 @@ impl Fields for CompositeGraphTool<'_> {
         out.optional("operation", &self.operation);
         out.optional("path", &self.path);
         out.optional("picture", &self.picture);
+        out.optional("quality", &self.quality);
         out.optional("region", &self.region);
         out.optional("samples", &self.samples);
         out.optional("scene", &self.scene);
         out.optional("sceneGlow", &self.scene_glow);
         out.optional("settings", &self.settings);
         out.optional("shutter", &self.shutter);
+        out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
         out.optional("width", &self.width);
         out.optional("x", &self.x);
@@ -6699,7 +6711,7 @@ impl Fields for RenderMovieTool<'_> {
 pub struct ExportGlbTool<'a> {
     /// Path of the .glb file.
     pub output_path: &'a str,
-    /// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
+    /// Approved losses: lighting, optics, materials, animation, hierarchy or all.
     pub allow_loss: Option<&'a [&'a str]>,
     /// Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
     pub blinking: Option<bool>,
@@ -6726,7 +6738,7 @@ impl Fields for ExportGlbTool<'_> {
 pub struct ExportObjTool<'a> {
     /// Destination .obj file path.
     pub output_path: &'a str,
-    /// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
+    /// Approved losses: lighting, optics, materials, animation, hierarchy or all.
     pub allow_loss: Option<&'a [&'a str]>,
     /// false writes the named object alone. Default true.
     pub children: Option<bool>,
@@ -6750,7 +6762,7 @@ impl Fields for ExportObjTool<'_> {
 pub struct ExportUsdzTool<'a> {
     /// Destination .usdz file path.
     pub output_path: &'a str,
-    /// As in export_glb.
+    /// Approved losses, such as optics, animation or all.
     pub allow_loss: Option<&'a [&'a str]>,
     /// With the active clip (default true).
     pub include_animation: Option<bool>,
@@ -14613,7 +14625,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add real materials, models, worlds, poses, geometry nodes and node groups. MacPoly brings about a hundred real materials, such as oak planks, bricks, marble, rust, leather, snow and car paint: the first step when something should look more realistic. list with search finds them, use gives one to an object. Also takes parts from other projects, or offers parts of this one to them. Each change is one undo step.
+    /// Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }
@@ -14943,7 +14955,7 @@ impl Tools<'_> {
         self.0.tool("export_glb", &settings)
     }
 
-    /// Export the scene (or a specific object) to Wavefront .obj.
+    /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
     pub fn export_obj(&self, settings: ExportObjTool) -> Result<ToolReply> {
         self.0.tool("export_obj", &settings)
     }

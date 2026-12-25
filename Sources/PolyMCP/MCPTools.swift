@@ -722,7 +722,7 @@ internal struct MCPToolRegistry: Sendable {
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
                     "blinking": MCPSchemaBuilder.boolean("Write automatic blinking into the clips (default true). False when the game blinks the eyes itself."),
-                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses: lighting, optics, materials, animation, hierarchy or all."),
                     "overwrite": MCPSchemaBuilder.boolean("Default true.")
                 ],
                 required: ["outputPath"]
@@ -730,13 +730,13 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "export_obj",
-            description: "Export the scene (or a specific object) to Wavefront .obj.",
+            description: "Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .obj file path."),
                     "object": MCPSchemaBuilder.string("Name or UUID of the object to export, with its children. Default the whole scene."),
                     "children": MCPSchemaBuilder.boolean("false writes the named object alone. Default true."),
-                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses: lighting, optics, materials, animation, hierarchy or all."),
                     "overwrite": MCPSchemaBuilder.boolean("Default true.")
                 ],
                 required: ["outputPath"]
@@ -749,7 +749,7 @@ internal struct MCPToolRegistry: Sendable {
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .usdz file path."),
                     "includeAnimation": MCPSchemaBuilder.boolean("With the active clip (default true)."),
-                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "As in export_glb."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved losses, such as optics, animation or all."),
                     "overwrite": MCPSchemaBuilder.boolean("Default true.")
                 ],
                 required: ["outputPath"]
@@ -9289,10 +9289,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func parseLossCodes(_ value: JSONValue?) -> Set<ExchangeLossCode> {
-        // Without a word about it, a file is written although lights, lenses or fine surface values stay behind, and the reply says so in 'lost'.
-        // Moves and the order of parts are never dropped without asking. A list, also an empty one, is taken at its word.
-        guard let value, !value.isNull else { return [.lighting, .optics, .materials] }
-        guard let arr = value.arrayValue else { return [] }
+        guard let arr = value?.arrayValue else { return [] }
         var result = Set<ExchangeLossCode>()
         for item in arr {
             guard let s = item.stringValue?.lowercased() else { continue }
@@ -13822,11 +13819,11 @@ internal struct MCPToolRegistry: Sendable {
         _ = try validateDelivery(snapshot, args: args, obj: true)
         let saveRes = try await handleSceneSave(["path": .string(macpolyPath)])
         if saveRes.isError { return saveRes }
-        let glbRes = try await handleExportGLB(["outputPath": .string(glbPath), "allowLoss": args["allowLoss"] ?? .null])
+        let glbRes = try await handleExportGLB(["outputPath": .string(glbPath), "allowLoss": args["allowLoss"] ?? .array([])])
         if glbRes.isError { return glbRes }
-        let usdzRes = try await handleExportUSDZ(["outputPath": .string(usdzPath), "allowLoss": args["allowLoss"] ?? .null])
+        let usdzRes = try await handleExportUSDZ(["outputPath": .string(usdzPath), "allowLoss": args["allowLoss"] ?? .array([])])
         if usdzRes.isError { return usdzRes }
-        let objRes = try await handleExportOBJ(["outputPath": .string(objPath), "allowLoss": args["allowLoss"] ?? .null])
+        let objRes = try await handleExportOBJ(["outputPath": .string(objPath), "allowLoss": args["allowLoss"] ?? .array([])])
         if objRes.isError { return objRes }
         let width = Int(args["width"]?.intValue ?? 640)
         let height = Int(args["height"]?.intValue ?? 400)

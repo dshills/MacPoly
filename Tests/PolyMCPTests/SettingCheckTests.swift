@@ -71,23 +71,32 @@ final class SettingCheckTests: XCTestCase {
         XCTAssertTrue(wrong.isError)
     }
 
-    /// Exporting a simple thing works at the first try and says what stays behind. An empty list still means: lose nothing.
-    func testExportGoesAheadAndTellsWhatIsLost() async throws {
+    /// Nothing is lost without a yes. The refusal leaves an earlier file alone and names what to allow, and the export then says what stayed behind.
+    func testExportAsksBeforeItLosesAndThenTellsWhatIsLost() async throws {
         let host = InMemoryMCPDocumentHost(), folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let object = try await { try XCTUnwrap($0.objects.values.first { $0.kind.meshData != nil }) }(host.readSnapshot())
-        let file = folder.appendingPathComponent("cube.glb")
-        let strict = try await call(host, "export_glb", ["outputPath": .string(file.path), "allowLoss": .array([])])
-        XCTAssertTrue(strict.text.contains("UNAPPROVED_EXCHANGE_LOSS"), strict.text)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-        for (tool, settings) in [("export_glb", ["outputPath": .string(file.path)]),
-                                 ("game_asset_export", ["engine": .string("unity"), "objects": .array([.string(object.name)]), "outputDirectory": .string(folder.path)])] as [(String, [String: JSONValue])] {
-            let reply = try await call(host, tool, settings)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let earlier = Data("earlier".utf8)
+        let all: JSONValue = .array(["lighting", "optics", "materials"].map { .string($0) })
+        for (tool, name, given) in [("export_glb", "cube.glb", [:]),
+                                    ("game_asset_export", "cube.fbx", ["engine": .string("unity"), "objects": .array([.string(object.name)]), "overwrite": .bool(true)])] as [(String, String, [String: JSONValue])] {
+            let file = folder.appendingPathComponent(name), settings = given.merging(["outputPath": .string(file.path)]) { $1 }
+            try earlier.write(to: file)
+            for allowed in [nil, .null, .array([])] as [JSONValue?] {
+                var asked = settings
+                asked["allowLoss"] = allowed
+                let refused = try await call(host, tool, asked)
+                XCTAssertTrue(refused.isError, refused.text)
+                XCTAssertTrue(refused.text.contains("allowLoss"), refused.text)
+                XCTAssertEqual(try Data(contentsOf: file), earlier, tool)
+            }
+            let reply = try await call(host, tool, settings.merging(["allowLoss": all]) { $1 })
             XCTAssertFalse(reply.isError, reply.text)
             let lost = try JSONDecoder().decode(JSONValue.self, from: Data(reply.text.utf8))["lost"]?.arrayValue ?? []
             XCTAssertFalse(lost.isEmpty, reply.text)
+            XCTAssertNotEqual(try Data(contentsOf: file), earlier, tool)
         }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     }
 
     func testHintsNameTheRightSetting() {

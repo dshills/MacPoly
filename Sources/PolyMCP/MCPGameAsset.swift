@@ -63,7 +63,7 @@ extension MCPToolRegistry {
                     "unlit": S.boolean("Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false."),
                     "blinking": S.boolean("Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
-                                         description: "Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost."),
+                                         description: "Losses you accept, by the codes that game_asset_check reports."),
                     "overwrite": S.boolean("Replace files that are already there. Default false."),
                     "allOrNothing": S.boolean("Write no file when one object is refused. Default false.")
                 ], required: ["objects", "engine"]))
@@ -326,8 +326,7 @@ extension MCPToolRegistry {
         let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: args["blinking"]?.boolValue == false ? await host.readSnapshot().withoutBlinking() : await host.readSnapshot())), notes: &notes)
         let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
-        // As in the other exports: light, lenses and fine surface values may stay behind when nothing is said about it, moves and the order of parts may not.
-        let approved: Set<ExchangeLossCode> = args["allowLoss"].map(\.isNull) ?? true ? [.lighting, .optics, .materials] : try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
+        let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
             guard let known = code.stringValue.flatMap(ExchangeLossCode.init(rawValue:)) else { throw Self.invalid("Unknown code in 'allowLoss'. Use \(ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")).") }
             return known
         })

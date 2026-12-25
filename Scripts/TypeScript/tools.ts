@@ -2552,7 +2552,7 @@ export interface GameAssetExportTool {
   readonly objects: readonly string[];
   /** Write no file when one object is refused. Default false. */
   readonly allOrNothing?: boolean;
-  /** Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost. */
+  /** Losses you accept, by the codes that game_asset_check reports. */
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
   readonly atOrigin?: boolean;
@@ -2924,6 +2924,8 @@ export interface GroupEditTool {
 export interface CompositeGraphTool {
   /** What to do */
   readonly action: "operations" | "inspect" | "look" | "build" | "add" | "insert" | "set" | "pick" | "connect" | "disconnect" | "remove" | "duplicate" | "mute" | "output" | "source" | "tidy" | "activate" | "render" | "clear";
+  /** Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+  readonly apertureFStop?: number;
   /** Path tracer maximum bounces for render (1-16, default 6). */
   readonly bounces?: number;
   /** For source: camera object name or UUID. */
@@ -2938,6 +2940,8 @@ export interface CompositeGraphTool {
   readonly draft?: boolean;
   /** For render: raster is Quick, pathtracer is Realistic. Default pathtracer. */
   readonly engine?: "raster" | "pathtracer";
+  /** Focus distance in meters. Defaults to the camera's own, then the project's. */
+  readonly focusDistance?: number;
   /** For render, pick and look. Default 0. */
   readonly frame?: number;
   /** Node whose result goes in, for connect. For insert: connect only this node to the new one. */
@@ -2973,6 +2977,8 @@ export interface CompositeGraphTool {
   readonly path?: string;
   /** For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
   readonly picture?: string;
+  /** Path tracer quality. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
   /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
   readonly region?: readonly number[];
   /** For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
@@ -2984,6 +2990,8 @@ export interface CompositeGraphTool {
   readonly settings?: Json;
   /** Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
+  /** For the pathtracer, the same as samples, which wins. */
+  readonly spp?: number;
   /** For render: see-through background. Default false. */
   readonly transparent?: boolean;
   /** For render. Default is the render width of the project. */
@@ -3956,7 +3964,7 @@ export interface RenderMovieTool {
 export interface ExportGlbTool {
   /** Path of the .glb file. */
   readonly outputPath: string;
-  /** What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all. */
+  /** Approved losses: lighting, optics, materials, animation, hierarchy or all. */
   readonly allowLoss?: readonly string[];
   /** Write automatic blinking into the clips (default true). False when the game blinks the eyes itself. */
   readonly blinking?: boolean;
@@ -3971,7 +3979,7 @@ export interface ExportGlbTool {
 export interface ExportObjTool {
   /** Destination .obj file path. */
   readonly outputPath: string;
-  /** What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all. */
+  /** Approved losses: lighting, optics, materials, animation, hierarchy or all. */
   readonly allowLoss?: readonly string[];
   /** false writes the named object alone. Default true. */
   readonly children?: boolean;
@@ -3984,7 +3992,7 @@ export interface ExportObjTool {
 export interface ExportUsdzTool {
   /** Destination .usdz file path. */
   readonly outputPath: string;
-  /** As in export_glb. */
+  /** Approved losses, such as optics, animation or all. */
   readonly allowLoss?: readonly string[];
   /** With the active clip (default true). */
   readonly includeAnimation?: boolean;
@@ -8716,7 +8724,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add real materials, models, worlds, poses, geometry nodes and node groups. MacPoly brings about a hundred real materials, such as oak planks, bricks, marble, rust, leather, snow and car paint: the first step when something should look more realistic. list with search finds them, use gives one to an object. Also takes parts from other projects, or offers parts of this one to them. Each change is one undo step. */
+  /** Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }
@@ -9046,7 +9054,7 @@ export class Tools {
     return this.session.tool("export_glb", settings);
   }
 
-  /** Export the scene (or a specific object) to Wavefront .obj. */
+  /** Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
   exportObj(settings: ExportObjTool): Promise<ToolReply> {
     return this.session.tool("export_obj", settings);
   }

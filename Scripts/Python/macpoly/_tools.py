@@ -1695,7 +1695,7 @@ class Tools:
         return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
 
     def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, group: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, picture: bool | None = None, pose: str | None = None, position: Vector | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
-        """Find and add real materials, models, worlds, poses, geometry nodes and node groups. MacPoly brings about a hundred real materials, such as oak planks, bricks, marble, rust, leather, snow and car paint: the first step when something should look more realistic. list with search finds them, use gives one to an object. Also takes parts from other projects, or offers parts of this one to them. Each change is one undo step.
+        """Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
 
         action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
         asset: use: name or ID from list. Required for use.
@@ -1797,7 +1797,7 @@ class Tools:
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
         objects: Objects to export, each with everything below it. An empty that holds the parts makes one asset.
         all_or_nothing: Write no file when one object is refused. Default false.
-        allow_loss: Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost.
+        allow_loss: Losses you accept, by the codes that game_asset_check reports.
         at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
         blinking: Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
@@ -2051,10 +2051,11 @@ class Tools:
         """
         return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight, "width": width})
 
-    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, include_image: bool | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, scene_glow: bool | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
+    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, include_image: bool | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, scene_glow: bool | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
         """Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
 
         action: What to do
+        aperture_f_stop: Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
         bounces: Path tracer maximum bounces for render (1-16, default 6).
         camera: For source: camera object name or UUID.
         colors: For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render.
@@ -2062,6 +2063,7 @@ class Tools:
         distance: For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
         draft: For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
         engine: For render: raster is Quick, pathtracer is Realistic. Default pathtracer.
+        focus_distance: Focus distance in meters. Defaults to the camera's own, then the project's.
         frame: For render, pick and look. Default 0.
         from_: Node whose result goes in, for connect. For insert: connect only this node to the new one.
         height: For render. Default follows the width.
@@ -2079,17 +2081,19 @@ class Tools:
         operation: Operation type from the operations action, such as glare or colorBalance.
         path: PNG file to write, for render. Without it the picture comes back in the reply.
         picture: For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
+        quality: Path tracer quality. spp, bounces and denoise still win.
         region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
         scene: For source: scene name or UUID.
         scene_glow: Path tracer: the scene's glow. Default from the project, or true.
         shutter: Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
+        spp: For the pathtracer, the same as samples, which wins.
         transparent: For render: see-through background. Default false.
         width: For render. Default is the render width of the project.
         x: Place of the card. For pick: place in the picture, 0 at the left to 1.
         y: Place of the card. For pick: place in the picture, 0 at the top to 1.
         """
-        return self._run('composite_graph', {"action": action, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "frame": frame, "from": from_, "height": height, "includeImage": include_image, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "region": region, "samples": samples, "scene": scene, "sceneGlow": scene_glow, "settings": settings, "shutter": shutter, "transparent": transparent, "width": width, "x": x, "y": y})
+        return self._run('composite_graph', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "focusDistance": focus_distance, "frame": frame, "from": from_, "height": height, "includeImage": include_image, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "quality": quality, "region": region, "samples": samples, "scene": scene, "sceneGlow": scene_glow, "settings": settings, "shutter": shutter, "spp": spp, "transparent": transparent, "width": width, "x": x, "y": y})
 
     def deliver_shots(self, *, action: Literal["create", "run"], aperture_f_stop: float | None = None, bounces: int | None = None, compositing: bool | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, filename: str | None = None, focus_distance: float | None = None, fps: int | None = None, fps_denominator: int | None = None, height: int | None = None, output_directory: str | None = None, path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, resume: bool | None = None, samples: int | None = None, scene_glow: bool | None = None, shots: Sequence[Mapping[str, Any]] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, version: str | None = None, width: int | None = None) -> Any:
         """Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
@@ -2764,7 +2768,7 @@ class Tools:
         """Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.
 
         output_path: Path of the .glb file.
-        allow_loss: What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
+        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
         blinking: Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
         motion_pivots: Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
         overwrite: Default true.
@@ -2773,10 +2777,10 @@ class Tools:
         return self._run('export_glb', {"outputPath": output_path, "allowLoss": allow_loss, "blinking": blinking, "motionPivots": motion_pivots, "overwrite": overwrite, "poseFrame": pose_frame})
 
     def export_obj(self, *, output_path: str, allow_loss: Sequence[str] | None = None, children: bool | None = None, object: str | None = None, overwrite: bool | None = None) -> Any:
-        """Export the scene (or a specific object) to Wavefront .obj.
+        """Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
 
         output_path: Destination .obj file path.
-        allow_loss: What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
+        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
         children: false writes the named object alone. Default true.
         object: Name or UUID of the object to export, with its children. Default the whole scene.
         overwrite: Default true.
@@ -2787,7 +2791,7 @@ class Tools:
         """Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
 
         output_path: Destination .usdz file path.
-        allow_loss: As in export_glb.
+        allow_loss: Approved losses, such as optics, animation or all.
         include_animation: With the active clip (default true).
         overwrite: Default true.
         """

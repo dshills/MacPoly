@@ -3439,7 +3439,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find and add real materials, models, worlds, poses, geometry nodes and node groups. MacPoly brings about a hundred real materials, such as oak planks, bricks, marble, rust, leather, snow and car paint: the first step when something should look more realistic. list with search finds them, use gives one to an object. Also takes parts from other projects, or offers parts of this one to them. Each change is one undo step.
+// AssetLibrary: Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }
@@ -3641,7 +3641,7 @@ type GameAssetExportTool struct {
 	Objects []string `json:"objects"`
 	// Write no file when one object is refused. Default false.
 	AllOrNothing *bool `json:"allOrNothing,omitempty"`
-	// Losses you accept, by the codes that game_asset_check reports. By default lighting, optics and materials, and the reply names them in lost.
+	// Losses you accept, by the codes that game_asset_check reports.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
 	AtOrigin *bool `json:"atOrigin,omitempty"`
@@ -4197,6 +4197,8 @@ type CompositeGraphNodes struct {
 type CompositeGraphTool struct {
 	// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
 	Action string `json:"action"`
+	// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
 	// Path tracer maximum bounces for render (1-16, default 6).
 	Bounces *int `json:"bounces,omitempty"`
 	// For source: camera object name or UUID.
@@ -4211,6 +4213,8 @@ type CompositeGraphTool struct {
 	Draft *bool `json:"draft,omitempty"`
 	// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
+	// Focus distance in meters. Defaults to the camera's own, then the project's.
+	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// For render, pick and look. Default 0.
 	Frame *int `json:"frame,omitempty"`
 	// Node whose result goes in, for connect. For insert: connect only this node to the new one.
@@ -4246,6 +4250,8 @@ type CompositeGraphTool struct {
 	Path *string `json:"path,omitempty"`
 	// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
 	Picture *string `json:"picture,omitempty"`
+	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+	Quality *string `json:"quality,omitempty"`
 	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
 	Region []float64 `json:"region,omitempty"`
 	// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
@@ -4257,6 +4263,8 @@ type CompositeGraphTool struct {
 	Settings  map[string]any `json:"settings,omitempty"`
 	// Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
 	Shutter *float64 `json:"shutter,omitempty"`
+	// For the pathtracer, the same as samples, which wins.
+	Spp *int `json:"spp,omitempty"`
 	// For render: see-through background. Default false.
 	Transparent *bool `json:"transparent,omitempty"`
 	// For render. Default is the render width of the project.
@@ -5746,7 +5754,7 @@ func (t Tools) RenderMovie(settings RenderMovieTool) (*ToolReply, error) {
 type ExportGlbTool struct {
 	// Path of the .glb file.
 	OutputPath string `json:"outputPath"`
-	// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
+	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
 	Blinking *bool `json:"blinking,omitempty"`
@@ -5767,7 +5775,7 @@ func (t Tools) ExportGlb(settings ExportGlbTool) (*ToolReply, error) {
 type ExportObjTool struct {
 	// Destination .obj file path.
 	OutputPath string `json:"outputPath"`
-	// What may be lost: lighting, optics, materials (these three by default), animation, hierarchy or all.
+	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// false writes the named object alone. Default true.
 	Children *bool `json:"children,omitempty"`
@@ -5777,7 +5785,7 @@ type ExportObjTool struct {
 	Overwrite *bool `json:"overwrite,omitempty"`
 }
 
-// ExportObj: Export the scene (or a specific object) to Wavefront .obj.
+// ExportObj: Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
 func (t Tools) ExportObj(settings ExportObjTool) (*ToolReply, error) {
 	return t.scene.Tool("export_obj", settings)
 }
@@ -5786,7 +5794,7 @@ func (t Tools) ExportObj(settings ExportObjTool) (*ToolReply, error) {
 type ExportUsdzTool struct {
 	// Destination .usdz file path.
 	OutputPath string `json:"outputPath"`
-	// As in export_glb.
+	// Approved losses, such as optics, animation or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// With the active clip (default true).
 	IncludeAnimation *bool `json:"includeAnimation,omitempty"`
