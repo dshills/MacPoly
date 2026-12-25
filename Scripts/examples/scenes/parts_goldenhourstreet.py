@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import uuid
+import zlib
 
 
 # ---- Colour on points ----------------------------------------------------
@@ -589,6 +590,32 @@ def puddle(z, level, seed, lean=(0, 0)):
     for _ in range(6): reach = [(reach[i - 1] + 2 * reach[i] + reach[(i + 1) % n]) / 4 for i in range(n)]
     m.face([m.point((r * cos(tau * i / n), 0, r * sin(tau * i / n))) for i, r in enumerate(reach)][::-1], 0, False)
     return m
+
+
+WATER = 3.6     # Metres across one picture of water shade.
+
+
+def houses_shade(x, z):
+    """How much sky the front water keeps: the houses beside the street would stand in its left, right and near sides."""
+    return .98 - .36 * smoothstep(.1, 1.05, abs(x + .03)) - .32 * smoothstep(-.55, .95, z)
+
+
+def clouds_shade(seed):
+    """Soft uneven shade for water farther up the street, long toward the eye because the street is seen so flat."""
+    return lambda x, z: .80 + .20 * noise(2.1 * x, .9 * z, seed) + .06 * noise(4.6 * x, 1.7 * z, seed + 3) - .14 * smoothstep(.3, 1.1, abs(x))
+
+
+def shade_water(s, material, shade, size=64):
+    """Dim the sky that lies in still water, by shade(x, z) from 0 to 1. Only the live view uses it: the picture holds occlusion in red, and
+    leaves gloss (green) and metal (blue) as they are, so the realistic view keeps its true mirror."""
+    rows = b"".join(b"\0" + b"".join(bytes((round(255 * clamp(shade(WATER * ((i + .5) / size - .5), WATER * ((j + .5) / size - .5)))), 255, 0)) for i in range(size)) for j in range(size))
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    folder = s._temp / "pictures"
+    folder.mkdir(exist_ok=True)
+    picture = folder / f"{material} Shade.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+    s.tool("image_add", name=f"{material} Shade", path=str(picture))
+    dress(s, material, {"metallicRoughness": f"{material} Shade"})
 
 
 

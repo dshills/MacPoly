@@ -126,7 +126,10 @@ def materials(s):
     s.material("Wet Slabs", (.20, .176, .145), .88, ior=1.25)
     dress(s, "Wet Slabs", baked["Granite"])
     s.material("Wet Sand", (.045, .037, .029), .4)
-    s.material("Rain Water", (.016, .012, .009), .03, ior=1.6)
+    for i, (shade, average) in enumerate(((houses_shade, .755), (clouds_shade(4), .715), (clouds_shade(9), .742), (None, 1))):
+        # The realistic view dims the water's own colour by the shade, so that colour starts higher by the shade's average.
+        s.material(f"Rain Water {i + 1}", tuple(c / average for c in (.016, .012, .009)), .03, ior=1.6)
+        if shade: shade_water(s, f"Rain Water {i + 1}", shade)
     s.material("Canvas Cream", (.72, .62, .46), .85, doubleSided=True)
     s.material("Canvas Terracotta", (.62, .24, .11), .85, doubleSided=True)
     s.material("Marble Top", (.62, .59, .54), .18, clearcoat=.5, clearcoatRoughness=.1)
@@ -189,7 +192,7 @@ def street(s):
             else: s.instance("Paving Left 01", name, at, rot)
     s.mesh("Street Bed", box(7.4, .3, 62), "Wet Sand", (0, ground(-21) - .378, -21), (TILT, 0, 0))
     for i, (z, level, seed, lean) in enumerate(POOLS):
-        put(s, f"Puddle {i + 1}", puddle(z, level, seed, lean), "Rain Water", (0, ground(z) + level, z), (TILT, 0, 0))
+        put(s, f"Puddle {i + 1}", puddle(z, level, seed, lean), f"Rain Water {i + 1}", (0, ground(z) + level, z), (TILT, 0, 0), uv=lambda p, n: (p[0] / WATER + .5, p[2] / WATER + .5))
 
 
 def far_house(s, name, side, z0, w, floors, colour, trim, seed, front=3, balconies=.4, height=3.0):
