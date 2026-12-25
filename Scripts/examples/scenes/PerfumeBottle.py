@@ -345,8 +345,8 @@ def build(s):
 
     s.tool("environment_set", preset="studio", backgroundColor=[.004, .008, .007], exposureStops=0.0, ambientIntensity=.30,
            hdriVisibleInBackground=False, hdriRotationDegrees=0)
-    # No corner shading: so far from the camera it draws fine lines on the smooth wall and a dark line under the clear water.
-    s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=False,
+    # Corner shading once drew fine lines on the smooth wall. MacPoly no longer does that, so it is on again.
+    s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=True, ssaoIntensity=1.1, ssaoRadius=.35,
            fxaaEnabled=True, vignetteIntensity=.25, toneMapper="aces")
     s.tool("object_add_light", kind="directional", name="Sun", position=list(mul(SUN, -20)), target=[0, 0, 0], color=[1, .86, .66], intensity=5.5, castsShadows=True)
     light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 2.5, False)
