@@ -63,6 +63,7 @@ enum ExampleDescriptions {
         "SculptedVaseStudio": ("Marble Vase", "A white marble vase with olive branches on a wooden stand, with golden letters in soft window light"),
         "SkyWhale": ("Whale in the Clouds", "A humpback whale flies through golden clouds and carries a village, a lighthouse and a waterfall on its back"),
         "SlowMorning": ("Breakfast by the Window", "A croissant, figs, blueberries, honey and coffee beside wildflowers on a wooden table in morning sun"),
+        "SnowFox": ("Red Fox in the Snow", "A red fox with thick fur walks through fresh snow between birch trees in warm winter light"),
         "StarterProp": ("Simple Box", "A plain box with two recessed panels, mirrored from one half. Good for a first try"),
         "StradivariusLuthierAtelier": ("Violin Maker’s Table", "A violin with its bow, a candle and sheet music on a wooden table, in front of a window with a mountain lake"),
         "SwissAlpineChaletMotorcycle": ("Chalet and Motorcycle", "A classic green motorcycle in front of a wooden Swiss chalet in the snow, under northern lights"),
