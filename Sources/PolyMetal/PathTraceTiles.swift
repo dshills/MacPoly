@@ -133,6 +133,8 @@ public extension PathTraceTilePlan {
                 shader.words.withUnsafeBytes { hash.update(bufferPointer: $0) }
             }
             if !groups.isEmpty { hash.update(data: try encoder.encode(["light-groups.v1"] + groups)) }
+            // Since then the processor keeps smoke in a layer of its own. Older tiles do not fit.
+            if settings.enableAOVExport, engine.contains("cpu") { hash.update(data: try encoder.encode(["smoke-layer.v1"])) }
             withUnsafeBytes(of: packet.activeCamera.projMatrix) { hash.update(bufferPointer: $0) }
             withUnsafeBytes(of: packet.activeCamera.viewMatrix) { hash.update(bufferPointer: $0) }
             let identity = hash.finalize().hexText

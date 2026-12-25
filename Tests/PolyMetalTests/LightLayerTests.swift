@@ -71,7 +71,7 @@ final class LightLayerTests: XCTestCase {
         for clean in [true, false] {
             let settings = PathTracerSettings(samplesPerPixel: 32, maxBounces: 4, enableDenoiser: clean)
             var steps = [Double]()
-            let picture = try LightLayerPicture.trace(scene, width: side, height: side, settings: settings, with: tracer) { steps.append($0) }
+            let picture = try LightLayerPicture.trace(scene, width: side, height: side, settings: settings, with: tracer, progress: { steps.append($0) })
             XCTAssertEqual(steps, steps.sorted())
             XCTAssertLessThan(worst(LightLayer.whole, picture.plane, picture.beauty), 1e-3, "clean \(clean)")
             XCTAssertLessThan(worst(LightLayer.bySource + [.glow, .fog], picture.plane, picture.beauty), 1e-3, "clean \(clean)")

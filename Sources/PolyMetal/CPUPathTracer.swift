@@ -281,6 +281,8 @@ private struct Surface: Sendable {
 private struct Contribution {
     var direct = RGB.zero, indirect = RGB.zero, emission = RGB.zero
     var glossy = RGB.zero, diffuse = RGB.zero, transmission = RGB.zero
+    /// Glowing and lit smoke in front of the first surface.
+    var volume = RGB.zero
     var normal = RGB.zero, albedo = RGB.zero, position = RGB.zero
     var alpha: Float = 0, depth: Float = 0, shadow: Float = 0
     var object: UInt32 = 0, material: UInt32 = 0
@@ -303,6 +305,7 @@ private struct Contribution {
         diffuse += s.diffuse
         glossy += s.glossy
         transmission += s.transmission
+        volume += s.volume
         alpha += s.alpha
         shadow += s.shadow
         if object == 0 && s.object != 0 {
@@ -577,7 +580,7 @@ private struct CPUIntegrator: Sendable {
             guard let volumes, waiting == nil else { return }
             let hit = volumes.travel(smooth: bounce == 0, origin: o, direction: d, limit: distance, random: &smokeRandom)
             let glow = throughput * hit.glow
-            if bounce == 0 { result.emission += glow } else { result.recordIndirect(limited(glow), from: firstLobe) }
+            if bounce == 0 { result.volume += glow } else { result.recordIndirect(limited(glow), from: firstLobe) }
             if hit.index >= 0 { waiting = (hit, o + d*hit.distance, d, throughput) }
         }
         // Lights the smoke where a path scatters and turns the path. False ends it.
@@ -598,8 +601,7 @@ private struct CPUIntegrator: Sendable {
                 let value = throughput * l.flux * (shade * volumes.phase(event.hit.index, along: simd_dot(event.way, l.direction)))
                 record(value, from: light)
                 if bounce == 0 {
-                    result.direct += value
-                    result.diffuse += value
+                    result.volume += value
                 } else {
                     result.recordIndirect(limited(value), from: firstLobe)
                 }
@@ -999,7 +1001,7 @@ private struct CPUIntegrator: Sendable {
                 let offset = (y+halo)*stride+x+halo
                 let c = samples[offset]
                 let alpha = c.alpha*scale
-                let raw = (c.direct+c.indirect+c.emission)*scale
+                let raw = (c.direct+c.indirect+c.emission+c.volume)*scale
                 beauty.append(Pixel(raw,alpha))
                 albedo.append(Pixel(c.albedo,alpha))
                 normal.append(Pixel(c.normal,alpha))
@@ -1014,7 +1016,7 @@ private struct CPUIntegrator: Sendable {
                         guard adj.object == c.object, adj.alpha == c.alpha else { continue }
                         let w = pow(max(0,simd_dot(c.normal,adj.normal)),16) /
                                 (1+abs(c.depth-adj.depth)*8)
-                        color += (adj.direct+adj.indirect+adj.emission)*(scale*w)
+                        color += (adj.direct+adj.indirect+adj.emission+adj.volume)*(scale*w)
                         weight += w
                     }
                     color /= weight
@@ -1044,6 +1046,7 @@ private struct CPUIntegrator: Sendable {
                     passes["Glossy",default:[]].append(Pixel(c.glossy*scale,alpha))
                     passes["Diffuse",default:[]].append(Pixel(c.diffuse*scale,alpha))
                     passes["Emission",default:[]].append(Pixel(c.emission*scale,alpha))
+                    passes["Volume",default:[]].append(Pixel(c.volume*scale,alpha))
                     passes["Transmission",default:[]].append(Pixel(c.transmission*scale,alpha))
                     passes["Shadow",default:[]].append(Pixel(RGB(repeating:c.shadow*scale),alpha))
                     passes["Position",default:[]].append(Pixel(c.position,alpha))
