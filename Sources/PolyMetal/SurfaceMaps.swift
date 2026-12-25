@@ -184,7 +184,8 @@ final class SurfaceMaps: @unchecked Sendable {
             if let look = mat.anime {
                 layout.pointColor.z = UInt32(tiles.count + 1)
                 let part = Self.extent(of: mat.id, on: mesh, slots: slotsOf[key] ?? [], when: look.calm > 0)
-                tiles += look.record(center: (part.min + part.max) / 2, half: (part.max - part.min) / 2)
+                tiles += look.record(center: (part.min + part.max) / 2, half: (part.max - part.min) / 2,
+                                     material: withUnsafeBytes(of: mat.id.rawValue.uuid) { $0.loadUnaligned(as: UInt32.self) })
             }
             if let size = mat.realSize {
                 let maps = [mat.baseColorTexture, mat.metallicRoughnessTexture, mat.normalTexture].compactMap { $0 }
@@ -214,7 +215,7 @@ final class SurfaceMaps: @unchecked Sendable {
         self.materials = resolved
         self.warnings = warnings.sorted()
         hasBlend = blend
-        hasInk = resolved.values.contains { ($0.anime?.line ?? 0) > 0 } && layouts.values.contains { $0.pointColor.z > 0 }
+        hasInk = layouts.values.contains { $0.pointColor.z > 0 }
         supportsStudioLighting = studio
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")

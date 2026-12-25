@@ -1485,7 +1485,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     /// Distance, normal, object and look of every pixel. Everything is drawn, because plain objects can hide drawn ones.
     func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, pipeline: any MTLRenderPipelineState,
-                        guide: any MTLTexture, depth: any MTLTexture, forRender: Bool, viewportTable: ViewportDrawTable? = nil) -> Bool {
+                        guide: any MTLTexture, depth: any MTLTexture, crop: simd_float4x4, forRender: Bool, viewportTable: ViewportDrawTable? = nil) -> Bool {
         guard let maps = cache.maps(packet) else { return false }
         let table = !forRender && viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         let pass = MTLRenderPassDescriptor()
@@ -1502,7 +1502,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         encoder.setRenderPipelineState(pipeline)
         Self.bindOrdinary(encoder)
         encoder.setDepthStencilState(pipelines.depthLessWrite)
-        var frame = FrameUniforms(viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
+        var frame = FrameUniforms(viewProjMatrix: crop * packet.activeCamera.cameraRelativeViewProjMatrix,
                                   viewMatrix: packet.activeCamera.cameraRelativeViewMatrix,
                                   viewportParams: SIMD4(Float(guide.width), Float(guide.height), 0, 0))
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
@@ -2350,7 +2350,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         effects: PostProcessSettings? = nil,
         turn: Float = 0,
         scale: Float = 1,
-        fewerSamples: Bool = false
+        fewerSamples: Bool = false,
+        drawnParts: (any MTLTexture)? = nil
     ) -> any MTLTexture {
         let pp = effects ?? packet.environment.postProcess
         let width = linearSource.width
@@ -2402,7 +2403,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if pp.ssaoEnabled && pp.ssaoIntensity > 1e-4 {
             if let enc = commandBuffer.makeComputeCommandEncoder() {
                 enc.label = "MacPoly.Post.SSAO"
-                enc.setComputePipelineState(pipelines.postSSAOPipeline)
+                if let drawnParts, let shading = try? pipelines.ink.pipelines().shading {
+                    enc.setComputePipelineState(shading)
+                    enc.setTexture(drawnParts, index: 3)
+                } else {
+                    enc.setComputePipelineState(pipelines.postSSAOPipeline)
+                }
                 enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
                 enc.setTexture(currentHDR, index: 0)
                 enc.setTexture(depthSource, index: 1)

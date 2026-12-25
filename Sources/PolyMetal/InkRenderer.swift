@@ -9,6 +9,8 @@ final class InkPipelines: @unchecked Sendable {
         let guide: any MTLRenderPipelineState
         let edges: any MTLComputePipelineState
         let lines: any MTLComputePipelineState
+        /// Contact shading that leaves drawn surfaces alone.
+        let shading: any MTLComputePipelineState
     }
 
     private let library: any MTLLibrary
@@ -31,9 +33,13 @@ final class InkPipelines: @unchecked Sendable {
         descriptor.fragmentFunction = try function("ink_guide_fragment")
         descriptor.colorAttachments[0].pixelFormat = .rgba32Uint
         descriptor.depthAttachmentPixelFormat = .depth32Float
+        let drawn = MTLFunctionConstantValues()
+        var yes = true
+        drawn.setConstantValue(&yes, type: .bool, index: 6)
         let ready = Made(guide: try library.device.makeRenderPipelineState(descriptor: descriptor),
                          edges: try library.device.makeComputePipelineState(function: function("ink_edges_kernel")),
-                         lines: try library.device.makeComputePipelineState(function: function("ink_lines_kernel")))
+                         lines: try library.device.makeComputePipelineState(function: function("ink_lines_kernel")),
+                         shading: try library.device.makeComputePipelineState(function: library.makeFunction(name: "post_ssao_kernel", constantValues: drawn)))
         made = ready
         return ready
     }
@@ -44,17 +50,37 @@ struct InkUniforms {
     var view: SIMD4<Float>
     var more: SIMD4<Float>
     var size: SIMD4<UInt32>
+    var paper: SIMD4<Float>
 
     /// A line of weight 1 is this wide in a picture 1,080 pixels high.
     static let width: Float = 2.4
+    /// How many pixels around it a line can cover at most.
+    static let reach = 24
+}
 
-    init(camera: EvaluatedCamera, width: Int, height: Int, scale: Int, heaviest: Double) {
-        let p = camera.projMatrix.columns
-        view = SIMD4(Float(p.0.x), Float(p.1.y), Float(p.2.x), Float(p.2.y))
-        let unit = Self.width / 2 * Float(height) / 1080
-        more = SIMD4(Float(p.3.x), Float(p.3.y), abs(p.2.w) > 0.5 ? 1 : 0, unit)
-        let reach = min(Int((unit * Float(heaviest) * 1.18).rounded(.up)) + scale, 24)
-        size = SIMD4(UInt32(width), UInt32(height), UInt32(scale), UInt32(reach))
+/// The part of a picture that is drawn at once. Very large final pictures are made in tiles.
+struct InkPart {
+    var left = 0, top = 0
+    var width: Int, height: Int
+    var fullWidth: Int, fullHeight: Int
+
+    init(_ texture: any MTLTexture) {
+        (width, height) = (texture.width, texture.height)
+        (fullWidth, fullHeight) = (width, height)
+    }
+
+    init(left: Int, top: Int, width: Int, height: Int, fullWidth: Int, fullHeight: Int) {
+        (self.left, self.top, self.width, self.height, self.fullWidth, self.fullHeight) = (left, top, width, height, fullWidth, fullHeight)
+    }
+
+    /// Guide pixels per picture pixel. Twice the detail gives smooth lines. Large pictures are fine enough without it.
+    func scale(forRender: Bool) -> Int { max(fullWidth, fullHeight) <= (forRender ? 4096 : 1600) ? 2 : 1 }
+
+    /// Brings this part of the picture to the whole view.
+    var crop: simd_float4x4 {
+        let x = Float(fullWidth) / Float(width), y = Float(fullHeight) / Float(height)
+        return simd_float4x4(rows: [SIMD4(x, 0, 0, x - 1 - 2 * Float(left) / Float(width)),
+                                    SIMD4(0, y, 0, 1 - y + 2 * Float(top) / Float(height)), SIMD4(0, 0, 1, 0), SIMD4(0, 0, 0, 1)])
     }
 }
 
@@ -65,40 +91,59 @@ final class InkRenderer {
     private var depth: (any MTLTexture)?
     private var edges: (any MTLTexture)?
     private var target: (any MTLTexture)?
+    private var isDrawn = false
 
-    /// The picture with lines, or the same one when nothing in the scene has any.
-    func draw(over source: any MTLTexture, packet: RenderPacket, encoder: SceneRenderEncoder, commandBuffer: any MTLCommandBuffer,
-              forRender: Bool, table: ViewportDrawTable? = nil) throws -> any MTLTexture {
-        guard let maps = encoder.cache.maps(packet), maps.hasInk, let tiles = maps.tileTable else {
+    static func bytesPerPixel(scale: Int) -> Int { scale * scale * 28 + 16 }
+
+    private func texture(_ old: (any MTLTexture)?, _ device: any MTLDevice, _ format: MTLPixelFormat, _ width: Int, _ height: Int,
+                         _ usage: MTLTextureUsage, storage: MTLStorageMode = .private, _ name: String) throws -> any MTLTexture {
+        if let old, old.width == width, old.height == height, old.pixelFormat == format { return old }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+        descriptor.usage = usage
+        descriptor.storageMode = storage
+        guard let made = device.makeTexture(descriptor: descriptor) else { throw PolyMetalError.textureAllocationFailed(width: width, height: height) }
+        made.label = "MacPoly.Ink.\(name)"
+        return made
+    }
+
+    /// Distance, normal, object and look of each pixel, or nil when nothing in the scene is drawn.
+    /// Contact shading reads it too, to leave drawn surfaces alone.
+    func prepare(_ part: InkPart, packet: RenderPacket, encoder: SceneRenderEncoder, commandBuffer: any MTLCommandBuffer,
+                 forRender: Bool, table: ViewportDrawTable? = nil) throws -> (any MTLTexture)? {
+        isDrawn = false
+        guard let maps = encoder.cache.maps(packet), maps.hasInk, maps.tileTable != nil else {
             (guide, depth, edges, target) = (nil, nil, nil, nil)
-            return source
+            return nil
         }
-        // Twice the detail gives smooth lines. Large pictures are fine enough without it.
-        let scale = max(source.width, source.height) <= (forRender ? 8192 : 1600) ? 2 : 1
-        let width = source.width * scale, height = source.height * scale
-        let device = encoder.cache.device
-        func texture(_ old: (any MTLTexture)?, _ format: MTLPixelFormat, _ width: Int, _ height: Int, _ usage: MTLTextureUsage, _ name: String) throws -> any MTLTexture {
-            if let old, old.width == width, old.height == height, old.pixelFormat == format { return old }
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
-            descriptor.usage = usage
-            // The tracer reads its linear picture back for color management.
-            descriptor.storageMode = name == "Target" ? source.storageMode : .private
-            guard let made = device.makeTexture(descriptor: descriptor) else { throw PolyMetalError.textureAllocationFailed(width: width, height: height) }
-            made.label = "MacPoly.Ink.\(name)"
-            return made
-        }
-        let guide = try texture(guide, .rgba32Uint, width, height, [.renderTarget, .shaderRead], "Guide")
-        let depth = try texture(depth, .depth32Float, width, height, .renderTarget, "Depth")
-        let edges = try texture(edges, .rg32Uint, width, height, [.shaderRead, .shaderWrite], "Edges")
-        let target = try texture(target, source.pixelFormat, source.width, source.height, [.shaderRead, .shaderWrite], "Target")
-        (self.guide, self.depth, self.edges, self.target) = (guide, depth, edges, target)
+        let scale = part.scale(forRender: forRender), device = encoder.cache.device
+        let guide = try texture(guide, device, .rgba32Uint, part.width * scale, part.height * scale, [.renderTarget, .shaderRead], "Guide")
+        let depth = try texture(depth, device, .depth32Float, part.width * scale, part.height * scale, .renderTarget, "Depth")
+        (self.guide, self.depth) = (guide, depth)
+        isDrawn = encoder.encodeInkGuide(commandBuffer: commandBuffer, packet: packet, pipeline: try encoder.pipelines.ink.pipelines().guide,
+                                         guide: guide, depth: depth, crop: part.crop, forRender: forRender, viewportTable: table)
+        return isDrawn ? guide : nil
+    }
 
+    /// The picture with lines, or the same one when `prepare` found nothing to draw.
+    func draw(over source: any MTLTexture, part: InkPart, packet: RenderPacket, encoder: SceneRenderEncoder,
+              commandBuffer: any MTLCommandBuffer, forRender: Bool) throws -> any MTLTexture {
+        guard isDrawn, let guide, let tiles = encoder.cache.maps(packet)?.tileTable else { return source }
+        let device = encoder.cache.device, scale = part.scale(forRender: forRender)
+        let edges = try texture(edges, device, .rg32Uint, guide.width, guide.height, [.shaderRead, .shaderWrite], "Edges")
+        // The tracer reads its linear picture back for color management.
+        let target = try texture(target, device, source.pixelFormat, source.width, source.height, [.shaderRead, .shaderWrite],
+                                 storage: source.storageMode, "Target")
+        (self.edges, self.target) = (edges, target)
         let pipelines = try encoder.pipelines.ink.pipelines()
-        guard encoder.encodeInkGuide(commandBuffer: commandBuffer, packet: packet, pipeline: pipelines.guide, guide: guide, depth: depth,
-                                     forRender: forRender, viewportTable: table),
-              let compute = commandBuffer.makeComputeCommandEncoder() else { return source }
-        let heaviest = packet.materials.values.lazy.compactMap { $0.anime?.line }.max() ?? 1
-        var uniforms = InkUniforms(camera: packet.activeCamera, width: width, height: height, scale: scale, heaviest: heaviest)
+        guard let compute = commandBuffer.makeComputeCommandEncoder() else { return source }
+        let heaviest = Float(packet.materials.values.lazy.compactMap { $0.anime?.line }.max() ?? 1)
+        let p = (part.crop * packet.activeCamera.projMatrixFloat).columns
+        // Small pictures get slightly stronger lines, so that a thumbnail still shows them.
+        let unit = max(InkUniforms.width / 2 * Float(part.fullHeight) / 1080, 0.55)
+        let reach = min(Int((unit * heaviest * 1.18).rounded(.up)) + 1, InkUniforms.reach) * scale
+        var uniforms = InkUniforms(view: SIMD4(p.0.x, p.1.y, p.2.x, p.2.y), more: SIMD4(p.3.x, p.3.y, abs(p.2.w) > 0.5 ? 1 : 0, unit * Float(scale)),
+                                   size: SIMD4(UInt32(guide.width), UInt32(guide.height), UInt32(scale), UInt32(reach)),
+                                   paper: SIMD4(Float(part.left), Float(part.top), 560 / Float(part.fullHeight), 0))
         compute.label = "MacPoly.Ink"
         compute.setBytes(&uniforms, length: MemoryLayout<InkUniforms>.stride, index: 0)
         compute.setBuffer(tiles, offset: 0, index: 1)
@@ -106,7 +151,7 @@ final class InkRenderer {
         compute.setTexture(edges, index: 1)
         let group = MTLSize(width: 8, height: 8, depth: 1)
         compute.setComputePipelineState(pipelines.edges)
-        compute.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: group)
+        compute.dispatchThreads(MTLSize(width: guide.width, height: guide.height, depth: 1), threadsPerThreadgroup: group)
         compute.setTexture(source, index: 2)
         compute.setTexture(target, index: 3)
         compute.setComputePipelineState(pipelines.lines)

@@ -12,7 +12,7 @@ extension MCPToolRegistry {
             "borders": S.boolean("Draw a line where this material meets another one on the same object. Both materials have to allow it."),
         ]
         for setting in AnimeLook.settings {
-            properties[setting.key] = S.number("\(setting.help) \(setting.range.lowerBound) to \(setting.range.upperBound).")
+            properties[setting.key] = S.number("\(setting.help) From \(setting.range.lowerBound) to \(setting.range.upperBound).")
         }
         for tint in AnimeLook.tints { properties[tint.key] = S.array(items: S.number("0 to 1."), description: "\(tint.help) Linear red, green and blue, 0 to 1.") }
         return [
