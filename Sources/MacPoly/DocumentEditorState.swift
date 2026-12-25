@@ -4514,7 +4514,7 @@ public final class DocumentEditorState {
     func noteMove(of ids: [ObjectID]) {
         let scene = history.committedSnapshot, keyed = autoKeyEnabled ? [] : ids.filter { scene.hasTransformAnimationTracks(for: $0) }
         guard !keyed.isEmpty else {
-            if autoKeyEnabled { pendingTemporaryPoseWarning = nil } // the move has its keys
+            if autoKeyEnabled { pendingTemporaryPoseWarning = nil; noteMoveOutsideKeySet(ids) } // the move has its keys
             return
         }
         var places = unkeyedMoves.places.filter { isUnkeyedMove($0.key) }

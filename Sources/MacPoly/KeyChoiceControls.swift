@@ -39,6 +39,17 @@ extension DocumentEditorState {
         return scene.completing(move, for: choice, selection: moved, clipID: clipID, tick: tick, pose: currentPacket?.evaluatedPose ?? EvaluatedPose(), slot: slot)
     }
 
+    /// Record is on, but the picked set holds nothing of what moved. The move is stored, and a person should know that it has no key.
+    func noteMoveOutsideKeySet(_ ids: [ObjectID]) {
+        let scene = committedSnapshot, choice = keyChoice, clip = scene.playingClip ?? firstClip
+        guard let (clipID, _, slot) = try? keyPlace(in: clip),
+              let only = scene.recordedKeys(for: choice, selection: KeySelection(objects: ids), clipID: clipID, slot: slot) else { return }
+        let left = ids.filter { id in !only.targets.contains { $0.isTransformChannel && $0.objectID == id } }
+        guard let first = left.first else { return }
+        let name = left.count == 1 ? scene.objects[first]?.name ?? "This object" : "\(left.count) objects"
+        statusBannerMessage = "\(name) moved without a key, because the set ‘\(only.name)’ does not hold \(left.count == 1 ? "it" : "them")."
+    }
+
     /// Keys a set at the playhead. The strip in hand gets the keys, if there is one.
     func insertKeys(_ choice: KeyChoice) {
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
