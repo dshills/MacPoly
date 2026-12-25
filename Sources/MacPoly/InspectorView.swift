@@ -2404,6 +2404,20 @@ public struct InspectorView: View {
                 .accessibilityLabel("Environment Preset")
                 .accessibilityIdentifier("macpoly.inspector.env.preset")
 
+                if env.preset == .auroraNight, env.sunSky == nil, activeHDRI == nil {
+                    Toggle("Gentle Northern Lights", isOn: Binding(
+                        get: { env.softAurora },
+                        set: { soft in
+                            var copy = env
+                            copy.softAurora = soft
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ))
+                    .controlSize(.small)
+                    .help("Rich colors and a dark night. Off gives brighter lights that also light the scene more.")
+                    .accessibilityIdentifier("macpoly.inspector.env.softAurora")
+                }
+
                 HStack {
                     Text("Brightness")
                         .font(.caption)

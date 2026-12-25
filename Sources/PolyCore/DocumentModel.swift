@@ -1520,6 +1520,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
+        if environment.softAurora { feedTag("soft-aurora.v1") }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")

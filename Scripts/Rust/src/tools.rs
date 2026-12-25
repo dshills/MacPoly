@@ -5381,6 +5381,8 @@ pub struct EnvironmentSetTool<'a> {
     pub hdri_visible_in_background: Option<bool>,
     /// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
     pub preset: Option<&'a str>,
+    /// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+    pub soft_aurora: Option<bool>,
 }
 impl Fields for EnvironmentSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5391,6 +5393,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("hdriRotationDegrees", &self.hdri_rotation_degrees);
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);
         out.optional("preset", &self.preset);
+        out.optional("softAurora", &self.soft_aurora);
     }
 }
 

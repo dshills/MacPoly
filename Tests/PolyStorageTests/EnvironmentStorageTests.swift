@@ -61,6 +61,28 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertNotEqual(new.scene.semanticHash(), old.scene.semanticHash())
     }
 
+    /// Northern lights chosen before the gentle ones existed keep their brightness, and earlier versions may still open them.
+    func testOnlyNewlyChosenNorthernLightsAreGentle() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.preset = .auroraNight
+        scene.environment.hdriVisibleInBackground = true
+        let (old, reopened, json) = try write(scene)
+        XCTAssertFalse(json.contains("softAurora"))
+        XCTAssertFalse(old.requiredFeatures.contains("soft-aurora.v1"))
+        XCTAssertFalse(reopened.environment.softAurora)
+
+        scene.environment.choose(.auroraNight)
+        XCTAssertFalse(scene.environment.softAurora, "choosing the same sky again changed it")
+        scene.environment.choose(.sunset)
+        XCTAssertFalse(scene.environment.softAurora)
+        scene.environment.choose(.auroraNight)
+        XCTAssertTrue(scene.environment.softAurora)
+        let new = try write(scene)
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("soft-aurora.v1"))
+        XCTAssertTrue(new.scene.environment.softAurora)
+        XCTAssertNotEqual(new.scene.semanticHash(), reopened.semanticHash())
+    }
+
     /// A writer checks its copy by this hash, so haze that gets lost must show in it.
     func testHazeIsPartOfTheHash() {
         let clear = DocumentSnapshot.makeDefault()
@@ -88,7 +110,7 @@ final class EnvironmentStorageTests: XCTestCase {
             "studioPreviewOverride": { $0.studioPreviewOverride = true }, "hdriImageID": { $0.hdriImageID = sky.id },
             "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
             "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
-            "atmosphere": { $0.atmosphere = .alpineFog },
+            "atmosphere": { $0.atmosphere = .alpineFog }, "softAurora": { $0.softAurora = true },
             "sunSky": { $0.sunSky = SunSky(placement: .angles(elevation: 12, azimuth: 250), northDegrees: 30, haze: 0.6) }
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [
