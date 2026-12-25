@@ -16,6 +16,7 @@ public struct HandGrip: Sendable {
     public func closed(from start: HandPose = HandPose.Ready.hold.pose, last: HandPose? = nil) -> HandPose {
         var pose = last ?? start
         let s = hand.look.size
+        var tips = [V]()
         func cost(_ f: Int, _ pose: HandPose, _ way: (V) -> Double) -> Double {
             let at = pose.placed(hand, HandModel.Finger.allCases[f]).points, r = hand.chains[f].radii
             var sum = 0.0
@@ -30,6 +31,8 @@ public struct HandGrip: Sendable {
             let now = f == 0 ? pose.thumb : pose.fingers[f - 1], own = f == 0 ? start.thumb : start.fingers[f - 1], d = (now - own) / 90
             // The tip bends along with the middle joint, as sinews make it.
             let coupled = f == 0 ? pow((now.w - 40) / 90, 2) * 0.10 : pow((now.z - now.y * 0.55) / 90, 2) * 0.10
+            // The tip of the thumb looks for the tips of the first two fingers, as in a closed hand.
+            if f == 0, let near = tips.map({ simd_distance($0, at[3]) / s - 0.42 }).min(), near > 0 { sum += 0.5 * near * near / (1 + near * near) }
             return sum + (f == 0 ? 0.06 : 0.012) * simd_dot(d, d) + (f == 0 ? 0 : 0.6 * pow(d.w, 2)) + coupled
         }
         func settle(_ f: Int, _ way: (V) -> Double) {
@@ -58,6 +61,7 @@ public struct HandGrip: Sendable {
         for f in 1...4 { settle(f, distance) }
         // The thumb closes over the fingers that already lie there.
         let placed = pose.placed(hand), chains = hand.chains
+        tips = [placed[1].points[3], placed[2].points[3]]
         settle(0) { p in
             // Not through the palm either.
             var d = p.x > 0.95 * s && abs(p.z) < 0.85 * s ? min(distance(p), -p.y - 0.30 * s) : distance(p)

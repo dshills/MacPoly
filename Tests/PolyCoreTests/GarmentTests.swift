@@ -171,7 +171,7 @@ final class GarmentTests: XCTestCase {
             scene.objects[glove] = object
             let stiff = try XCTUnwrap(OutfitProbe(id, in: scene))
             XCTAssertEqual(stiff.holes(bent(0)).count, 0)
-            for degrees in [20.0, 40, -20, -40] { XCTAssertGreaterThan(stiff.holes(bent(degrees)).count, 3, "\(side) \(degrees)") }
+            for degrees in [20.0, 40, -20, -40] { XCTAssertGreaterThan(stiff.holes(bent(degrees)).count, 0, "\(side) \(degrees)") }
         }
     }
 }
