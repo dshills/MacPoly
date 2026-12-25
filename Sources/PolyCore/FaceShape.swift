@@ -94,7 +94,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.faceLength: 0.15, .faceWidth: -0.45, .jaw: -0.55, .cheeks: -0.6, .chin: 0.45, .blush: -0.3, .eyeTilt: 0.8, .eyeWidth: 0.45, .eyeHeight: 0.3, .upperLid: 1, .lashes: 0.5, .lashTips: 0.6, .lowerLashes: -0.4, .iris: 0.5, .browTilt: 0.55, .browArch: 0.6, .browThickness: 0.6, .browHeight: 0.55, .noseSize: -0.2, .noseLevel: 0.05, .noseShade: -0.4, .mouthWidth: 0.45, .mouthLevel: 0.05, .lips: 0.5, .lipColor: 1])
+            case .fighter: FaceShape(.anime, [.faceLength: 0.15, .faceWidth: -0.45, .jaw: -0.55, .cheeks: -0.6, .chin: 0.45, .blush: -0.3, .eyeTilt: 0.9, .eyeWidth: 0.7, .upperLid: 1, .lashes: 0.5, .lashTips: 0.9, .lowerLashes: -0.4, .iris: 0.3, .browTilt: 0.85, .browArch: 0.6, .browThickness: 0.6, .browHeight: 0.1, .noseSize: -0.2, .noseLevel: 0.05, .noseShade: -0.4, .mouthWidth: 0.45, .mouthLevel: 0.05, .lips: 0.5, .lipColor: 1])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
         }
@@ -399,17 +399,18 @@ extension DetailedBody {
             }
             return world(q)
         }
-        // Above: a line that grows toward the outer corner and runs out in a wing.
+        // Above: a line that grows toward the outer corner and runs out in a wing, which reaches further and higher with strong lash tips.
+        let sweep = ease(0.12, 1, f.tips)
         let above = (0...steps * 2).map { i -> (low: V, high: V) in
-            let s = mixd(-0.99, 1.22, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
-            let base = SIMD2(s * e.wide, e.top(on) + out * e.wide * (0.50 + 0.12 * f.lash))
-            let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.10, -0.72, s) * (1 - ease(0.78, 1.24, s)) + 0.0002)
+            let s = mixd(-0.99, 1.22 + 0.14 * sweep, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
+            let base = SIMD2(s * e.wide, e.top(on) + out * e.wide * (0.50 + 0.12 * f.lash + 0.25 * sweep))
+            let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.10, -0.72, s) * (1 - ease(0.78, 1.24 + 0.14 * sweep, s)) + 0.0002)
             return (skin(base.x, base.y - 0.0012, 1.056), skin(base.x + thick * 0.25 * ease(0.2, 1, s), base.y + thick, mixd(1.061, 1.090, ease(-0.98, -0.60, s))))
         }
         ribbon(&parts.upperLash, above, .lashes, from: middle, thick: u * 0.004)
         // A few single lashes at the outside, the last one the longest. At their lowest they hide in the line.
         let single = f.tips
-        for (s, long, lean) in [(0.62, 0.015, 0.90), (0.80, 0.020, 1.08), (0.94, 0.023, 1.26)] {
+        for (s, long, lean) in [(0.62, 0.015 + 0.007 * sweep, 0.90), (0.80, 0.020 + 0.012 * sweep, 1.08 - 0.06 * sweep), (0.94, 0.023 + 0.017 * sweep, 1.26 - 0.10 * sweep)] {
             let root = SIMD2(s * e.wide, e.top(s) + f.lash * 0.010), way = SIMD2(sin(lean), cos(lean)), across = SIMD2(way.y, -way.x)
             ribbon(&parts.upperLash, (0...4).map { i in
                 let t = Double(i) / 4, on = root + way * (long * 1.25 * single * t) + across * (-0.006 * single * t * t), half = across * (0.0085 * single * pow(1 - t, 0.8) + 0.0002)
