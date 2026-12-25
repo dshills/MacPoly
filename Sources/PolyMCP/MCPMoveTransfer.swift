@@ -138,6 +138,8 @@ extension MCPToolRegistry {
             let take = try await VideoFile.read(url, between: part, cancelled: { Task.isCancelled }), used = take.best
             var motion = try take.motion(cancelled: { Task.isCancelled }), notes = [String(format: "The person was found in %.0f %% of %d pictures. Seconds %.2f to %.2f of the video were used.", take.share * 100, take.pictures, used.lowerBound, used.upperBound)]
             if let loops = args["loops"]?.boolValue { motion.loops = loops }
+            if take.others { notes.append("More than one person was seen. The move is of the one who was seen longest.") }
+            if let advice = take.advice { notes.append(advice) }
             notes.append("Moves from video are a trial. Depth is estimated, and feet, hands and face are not seen.")
             return (motion, notes)
         } catch let error where !(error is CancellationError) {

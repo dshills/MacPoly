@@ -4077,8 +4077,8 @@ kernel void pathtrace_rows_kernel(
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
                             if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
-                                (ptSolid(materials[sSm.materialIndex], calibrated) ||
-                                 !ptGather(sRay, tlas, instances, submeshes, materials, calibrated, sHit, place))) {
+                                (ptSolid(materials[sSm.materialIndex], units) ||
+                                 !ptGather(sRay, tlas, instances, submeshes, materials, units, sHit, place))) {
                                 occluded = true;
                                 break;
                             }

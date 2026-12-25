@@ -36,7 +36,7 @@ struct SceneImportView: View {
         self.editor = editor
         self.family = family
         self.dismiss = dismiss
-        _session = State(initialValue: SceneImportSession(files))
+        _session = State(initialValue: SceneImportSession(files, projectRate: editor.activeClip?.fps))
     }
 
     var body: some View {
