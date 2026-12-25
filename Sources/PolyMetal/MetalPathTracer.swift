@@ -521,7 +521,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         let maxY = 0.5 + Double(plan.overscan) / Double(plan.height)
         let extent = max(Double(plan.width) * maxX, Double(plan.height) * maxY)
         let shift = extent * (maxX * maxX + maxY * maxY) * min(1, max(0, fx.chromaticAberration)) * 0.024
-        let halo = (settings.enableDenoiser ? 62 : 0) + max(fx.anamorphicGlare > 0 ? 28 : 0, Int(ceil(shift)))
+        let hasInk = prepared.maps.hasInk, inkScale = InkPart(left: 0, top: 0, width: 1, height: 1, fullWidth: plan.width, fullHeight: plan.height).scale(forRender: true)
+        // A line reaches across the border of a tile.
+        let halo = max(settings.enableDenoiser ? 62 : 0, hasInk ? InkUniforms.reach + 2 : 0) + max(fx.anamorphicGlare > 0 ? 28 : 0, Int(ceil(shift)))
         let dense = packet.instanceBatches.contains {
             (packet.meshes[$0.prototype.contentKey]?.triangleCount ?? 0) >= 100_000
         }
@@ -532,7 +534,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v7" : (packet.realisticSurfaces ? "v7-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v7" : (packet.realisticSurfaces ? "v7-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? "-ink-v1" : "")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -542,7 +544,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let pixels = width * height
             let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*shader.outputs.count : 0
             let auditBytes = settings.enableAOVExport && prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
-            let gpu = pixels * (80 + passBytes) + auditBytes + 512 * 1024
+            let gpu = pixels * (80 + passBytes + (hasInk ? InkRenderer.bytesPerPixel(scale: inkScale) : 0)) + auditBytes + 512 * 1024
             let cpu = pixels * (128 + 2 * passBytes)
             guard width <= 16_384, height <= 16_384, gpu + cpu <= plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("Filtered tile exceeds memory budget. Reduce tile or lens effect size.")
@@ -908,9 +910,12 @@ public final class MetalPathTracer: @unchecked Sendable {
             } else {
                 finalLinearBeauty = accumBeauty
             }
-            if tile == nil, prepared.maps.hasInk {
+            if prepared.maps.hasInk, tile?.plan.transport.panoramic != true, tile?.plan.transport.eye ?? .mono == .mono {
                 let raster = try SceneRenderEncoder(device: device, pipelines: SharedShaders.raster(device: device, bundle: .main), cache: resourceCache)
-                finalLinearBeauty = try InkRenderer().draw(over: finalLinearBeauty, packet: packet, encoder: raster, commandBuffer: postCmdBuf, forRender: true)
+                let part = tile.map { InkPart(left: $0.left, top: $0.top, width: width, height: height, fullWidth: $0.plan.width, fullHeight: $0.plan.height) }
+                    ?? InkPart(finalLinearBeauty), ink = InkRenderer()
+                _ = try ink.prepare(part, packet: packet, encoder: raster, commandBuffer: postCmdBuf, forRender: true)
+                finalLinearBeauty = try ink.draw(over: finalLinearBeauty, part: part, packet: packet, encoder: raster, commandBuffer: postCmdBuf, forRender: true)
             }
 
             encodeResolveSRGB(

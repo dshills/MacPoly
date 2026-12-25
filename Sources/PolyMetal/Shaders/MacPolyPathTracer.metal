@@ -89,8 +89,9 @@ inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, floa
 struct AnimeLook {
     uint tones, shine;   // shine: 0 none, 1 spot, 2 band, 3 metal
     bool borders;
+    uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
-    float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds;
+    float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
     float3 ink, center, extent;
 };
 
@@ -100,6 +101,7 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.tones = r[0].x & 0xFu;
     a.shine = (r[0].x >> 4u) & 0xFu;
     a.borders = (r[0].x & 0x100u) != 0u;
+    a.material = r[0].y;
     a.shadow = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
     a.accent = float3(as_type<float>(r[2].y), as_type<float>(r[3].x), as_type<float>(r[3].y));
     a.shadowEdge = as_type<float>(r[4].x);
@@ -118,6 +120,10 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.ink = float3(as_type<float>(r[10].y), as_type<float>(r[11].x), as_type<float>(r[11].y));
     a.center = float3(as_type<float>(r[12].x), as_type<float>(r[12].y), as_type<float>(r[13].x));
     a.extent = max(float3(as_type<float>(r[13].y), as_type<float>(r[14].x), as_type<float>(r[14].y)), 1e-6f);
+    a.fade = as_type<float>(r[15].x);
+    a.gradient = as_type<float>(r[15].y);
+    a.foldShade = as_type<float>(r[16].x);
+    a.foldSize = as_type<float>(r[16].y);
     return a;
 }
 
@@ -179,11 +185,12 @@ inline float3 animeNormal(AnimeLook a, float3 N, float3 local, float3x3 normals)
 // Shadows from closer than this are left out on a calm part, so that a nose throws none and a fringe still does.
 inline float animeReach(AnimeLook a, float3 scale) { return a.calm * 0.16f * min(a.extent.x * scale.x, a.extent.z * scale.z); }
 
+// `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
 // `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
 template <typename Lights>
 inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
-                           Lights lights, uint count, int key, uint linked, float cast) {
+                           Lights lights, uint count, int key, uint linked, float cast, float painted) {
     if (a.tones <= 1u) return base;
     float3 L = animeToLight(lights, key, at, V), sun = float3(1.0f), back = animeUnit(float3(-L.x, 0.5f, -L.z) - V * 0.5f, -V), lamps = float3(0.0f);
     if (key >= 0) {
@@ -210,16 +217,20 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     float width = max(max(turn, a.softness * 0.6f), 0.003f);
     float grey = a.paper > 0.0f ? animeNoise(grain * 60.0f) * 0.5f * smoothstep(0.012f, 0.004f, seen)
                                 + animeNoise(grain * 420.0f) * 0.5f * smoothstep(0.002f, 0.0006f, seen) : 0.0f;
-    float h = dot(n, L) + 0.06f * a.paper * grey;
+    float h = dot(n, L) + 0.06f * a.paper * grey + 2.0f * (saturate(painted) - 1.0f);
     float shade = mix(1.0f, smoothstep(0.35f, 0.65f, cast), a.received);
     float lit = animeStep(a.shadowEdge, width, h) * shade;
     float deep = a.tones >= 3u ? animeStep(a.accentEdge, width, h) : 1.0f;
     float3 c = base * (mix(mix(a.accent, a.shadow, deep), sun, lit) + lamps);
+    // A quiet gradient inside each tone: brighter toward the light, darker below and where the shape turns away.
+    float inside = mix(mix(0.80f, 1.10f, smoothstep(-1.0f, a.shadowEdge, h)), mix(0.86f, 1.05f, smoothstep(a.shadowEdge, 0.9f, h)), lit);
+    inside *= mix(0.90f, 1.03f, 0.5f + 0.5f * n.y) * mix(1.0f, 0.88f, pow(1.0f - saturate(dot(n, V)), 2.0f));
+    c *= mix(1.0f, inside, a.gradient);
     if (a.shine == 1u) {
-        float nh = dot(N, animeUnit(L + V, N)), edge = 1.0f - 0.35f * a.shineSize * a.shineSize - 0.004f;
+        float nh = dot(N, animeUnit(L + V, N)), edge = 1.0f - 0.22f * a.shineSize * a.shineSize - 0.003f;
         float w = max(turn * 0.6f, 0.002f + 0.1f * a.softness);
-        c += (base * 0.9f + 0.04f) * lit * a.shineStrength * animeStep(1.0f - (1.0f - edge) * 2.6f, w, nh);
-        c += (base * 0.6f + 0.35f) * lit * a.shineStrength * animeStep(edge, w, nh);
+        c += base * 0.9f * lit * a.shineStrength * animeStep(1.0f - (1.0f - edge) * 2.4f, w, nh);
+        c += (base * 1.8f + 0.03f) * lit * a.shineStrength * animeStep(edge, w, nh);
     } else if (a.shine == 2u) {
         // Where the light from above slides over a round head. It moves with the view, as shine does.
         float3 up = animeUnit(L * 0.5f + V * 0.35f + float3(0.0f, 0.9f, 0.0f), float3(0.0f, 1.0f, 0.0f));
@@ -237,7 +248,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
         c += (base * 0.8f + 0.06f) * mix(float3(1.0f), sun, 0.5f) * a.rim * animeStep(0.90f - 0.45f * a.rimWidth, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
     }
-    return max(c * (1.0f + 0.16f * a.paper * grey), 0.0f);
+    return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f);
 }
 
 // MARK: Real size
@@ -4013,6 +4024,8 @@ kernel void pathtrace_rows_kernel(
             const int key = animeKey(lights, params.lightCount);
             float3 scale = max(float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz)), 1e-9f);
             float3 n = animeNormal(look, N, localPos, normalMat);
+            const float paintedShade = (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u
+                ? ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices).a : 1.0f;
             float cast = 1.0f;
             if (look.tones > 1u && look.received > 0.0f && key >= 0 && lights[key].positionAndKind.w < 0.5f && lights[key].spotParams.z > 0.5f) {
                 ray test;
@@ -4023,7 +4036,7 @@ kernel void pathtrace_rows_kernel(
                 cast = shadowInter.intersect(test, tlas, 0xFFu).type == intersection_type::none ? 1.0f : 0.0f;
             }
             float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
-                (isOrtho ? 1.0f : travelled) * ptPixelStep(params), 0.0f, lights, params.lightCount, key, sm.lightMask, cast);
+                (isOrtho ? 1.0f : travelled) * ptPixelStep(params), 0.0f, lights, params.lightCount, key, sm.lightMask, cast, paintedShade);
             radiance += ptIndirect(throughput * color, limit, survival);
             if (bounce == 0u) {
                 layers.emission += throughput * color;

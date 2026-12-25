@@ -450,7 +450,10 @@ public final class PipelineCatalog: @unchecked Sendable {
         self.skySoftPipeline = try buildCompute("sky_soft_kernel")
         self.brightTilesPipeline = try buildCompute("bright_tiles_kernel")
         self.skyLightPipeline = try buildCompute("sky_light_kernel")
-        self.postSSAOPipeline = try buildCompute("post_ssao_kernel")
+        let undrawn = MTLFunctionConstantValues()
+        var drawnParts = false
+        undrawn.setConstantValue(&drawnParts, type: .bool, index: 6)
+        self.postSSAOPipeline = try device.makeComputePipelineState(function: loaded.library.makeFunction(name: "post_ssao_kernel", constantValues: undrawn))
         self.postBloomExtractPipeline = try buildCompute("post_bloom_extract_kernel")
         self.postBloomBlurPipeline = try buildCompute("post_bloom_blur_kernel")
         self.postBloomCompositePipeline = try buildCompute("post_bloom_composite_kernel")

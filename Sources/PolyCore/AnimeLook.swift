@@ -18,9 +18,9 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     /// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
     public var tones = 3
     /// The base color is multiplied by this in the shadow.
-    public var shadow = SIMD3(0.56, 0.40, 0.43)
+    public var shadow = SIMD3(0.68, 0.53, 0.50)
     /// The same for the deepest places.
-    public var accent = SIMD3(0.30, 0.19, 0.24)
+    public var accent = SIMD3(0.38, 0.26, 0.30)
     public var shadowEdge = 0.08
     public var accentEdge = -0.52
     public var softness = 0.0
@@ -31,10 +31,14 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public var rim = 0.4
     public var rimWidth = 0.4
     public var calm = 0.0
-    public var paper = 0.25
+    public var paper = 0.35
     public var line = 1.0
     public var innerLine = 0.55
     public var folds = 0.5
+    public var fade = 0.0
+    public var gradient = 0.6
+    public var foldShade = 0.0
+    public var foldSize = 0.03
     public var ink = SIMD3(0.014, 0.006, 0.008)
     /// Draw a line where this material meets another one on the same object. Both materials have to agree.
     public var borders = true
@@ -61,29 +65,29 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public init(_ preset: Preset) {
         self.init()
         switch preset {
-        case .cloth: break
+        case .cloth: foldShade = 0.8
         case .skin, .face:
             tones = 2
-            shadow = SIMD3(0.88, 0.55, 0.47)
-            accent = SIMD3(0.74, 0.41, 0.36)
-            (shadowEdge, rim, paper) = (0.02, 0.25, 0.05)
+            shadow = SIMD3(0.90, 0.68, 0.60)
+            accent = SIMD3(0.76, 0.50, 0.44)
+            (shadowEdge, softness, rim, paper) = (-0.18, 0.22, 0.2, 0.2)
             ink = SIMD3(0.10, 0.028, 0.020)
-            if preset == .face { (shadowEdge, rim, calm, folds) = (-0.12, 0, 0.92, 0.15) }
+            if preset == .face { (shadowEdge, rim, calm, folds) = (-0.2, 0, 0.92, 0.15) }
         case .hair:
             shadow = SIMD3(0.62, 0.38, 0.27)
             accent = SIMD3(0.36, 0.19, 0.15)
-            (shine, shineStrength, shineSize, paper) = (.band, 0.55, 0.35, 0)
+            (shine, shineStrength, shineSize, paper) = (.band, 0.55, 0.35, 0.1)
             ink = SIMD3(0.055, 0.018, 0.009)
         case .leather:
             shadow = SIMD3(0.42, 0.30, 0.32)
             accent = SIMD3(0.22, 0.15, 0.19)
-            shine = .spot
+            (shine, shineSize) = (.spot, 0.3)
         case .metal:
             shadow = SIMD3(0.50, 0.32, 0.28)
             accent = SIMD3(0.20, 0.12, 0.10)
-            (shine, shineStrength, paper) = (.metal, 1, 0)
-        case .scenery: (rim, paper, line, innerLine) = (0.15, 0.5, 0.7, 0.45)
-        case .flat: (tones, rim, paper, folds) = (1, 0, 0, 0)
+            (shine, shineStrength, paper) = (.metal, 1, 0.1)
+        case .scenery: (rim, paper, line, innerLine, fade) = (0.15, 0.4, 0.8, 0.4, 6)
+        case .flat: (tones, rim, paper, folds, gradient, fade) = (1, 0, 0, 0, 0, 6)
         }
     }
 
@@ -94,6 +98,8 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         public let range: ClosedRange<Double>
         public let title: String
         public let help: String
+        /// Meters instead of a share.
+        public var meters = false
     }
 
     public static var settings: [Setting] { [
@@ -114,6 +120,13 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         .init(key: "line", path: \.line, range: 0...4, title: "Line weight", help: "Thickness of the outer ink line. 0 draws no lines."),
         .init(key: "innerLine", path: \.innerLine, range: 0...1, title: "Inner lines", help: "Thickness of lines inside the shape, compared with the outer one."),
         .init(key: "folds", path: \.folds, range: 0...1, title: "Fold lines", help: "How easily folds and creases get a line. 0 draws none."),
+        .init(key: "fade", path: \.fade, range: 0...1000, title: "Thinner after",
+              help: "Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same.", meters: true),
+        .init(key: "gradient", path: \.gradient, range: 0...1, title: "Gradient",
+              help: "A quiet change of brightness inside each tone. 0 keeps every tone flat."),
+        .init(key: "foldShade", path: \.foldShade, range: 0...1, title: "Fold shadows", help: "Narrow, pointed shadows where cloth folds inward."),
+        .init(key: "foldSize", path: \.foldSize, range: 0.001...10, title: "Fold size",
+              help: "How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats.", meters: true),
     ] }
 
     public struct Tint {
@@ -143,12 +156,12 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     }
 
     /// The record for the shaders. `center` and `half` describe the part that has this material, in the object's own space.
-    public func record(center: SIMD3<Double>, half: SIMD3<Double>) -> [SIMD2<UInt32>] {
+    public func record(center: SIMD3<Double>, half: SIMD3<Double>, material: UInt32 = 0) -> [SIMD2<UInt32>] {
         let flags = UInt32(tones) | shine.code << 4 | (borders ? 1 << 8 : 0)
         let values = [shadow.x, shadow.y, shadow.z, accent.x, accent.y, accent.z, shadowEdge, accentEdge, softness, receivedShadow,
                       shineStrength, shineSize, rim, rimWidth, calm, paper, line, innerLine, folds, ink.x, ink.y, ink.z,
-                      center.x, center.y, center.z, half.x, half.y, half.z]
-        let words = [flags, 0] + values.map { Float($0).bitPattern }
+                      center.x, center.y, center.z, half.x, half.y, half.z, fade, gradient, foldShade, foldSize]
+        let words = [flags, material] + values.map { Float($0).bitPattern }
         return stride(from: 0, to: words.count, by: 2).map { SIMD2(words[$0], words[$0 + 1]) }
     }
 }

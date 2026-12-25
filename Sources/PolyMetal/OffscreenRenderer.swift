@@ -351,6 +351,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
         // 1.5 Optional V1.8 Post-Processing (SSAO, HDR Bloom, Vignette) when active
         var finalLinearSource: any MTLTexture = resolveSource
         let pp = packet.environment.postProcess
+        let drawsInk = shadingMode == .sceneLit || shadingMode == .materialPreview
+        let ink = InkRenderer(), inkPart = InkPart(resolveSource)
+        let drawnParts = drawsInk ? try ink.prepare(inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender) : nil
         let allowPost = pp.isActive && (shadingMode == .sceneLit || shadingMode == .materialPreview)
         if allowPost && (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4) {
             let postA = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.PostA")
@@ -367,12 +370,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 postTargetB: postB,
                 bloomHalfA: bloomA,
                 bloomHalfB: bloomB,
-                packet: packet
+                packet: packet,
+                drawnParts: drawnParts
             )
         }
 
-        if shadingMode == .sceneLit || shadingMode == .materialPreview {
-            finalLinearSource = try InkRenderer().draw(over: finalLinearSource, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender)
+        if drawnParts != nil {
+            finalLinearSource = try ink.draw(over: finalLinearSource, part: inkPart, packet: packet, encoder: sceneEncoder, commandBuffer: cmdBuf, forRender: forRender)
         }
 
         // A configured view replaces the legacy tone map and display look.

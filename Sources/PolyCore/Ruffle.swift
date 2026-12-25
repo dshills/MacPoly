@@ -41,15 +41,16 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var color: SIMD3<Double>, trim: SIMD3<Double>
     public var seed: UInt64
 
-    public init(_ place: Place, layers: Int? = nil, length: Double = 1, fullness: Double = 2.2, depth: Double = 0.5, evenness: Double = 0.6, flare: Double = 0.4, rise: Double? = nil, opening: Double = 0, points: Double = 0,
+    public init(_ place: Place, layers: Int? = nil, length: Double = 1, fullness: Double = 2.2, depth: Double? = nil, evenness: Double = 0.6, flare: Double? = nil, rise: Double? = nil, opening: Double = 0, points: Double = 0,
                 edge: Edge = .lace, isStitched: Bool = true, color: SIMD3<Double> = [0.80, 0.74, 0.64], trim: SIMD3<Double> = [0.90, 0.86, 0.78], seed: UInt64 = 1) {
         self.place = place
         self.layers = layers ?? (place == .waist ? 4 : place == .neck ? 1 : 2)
         self.length = length
         self.fullness = fullness
-        self.depth = depth
+        self.depth = depth ?? (place == .waist ? 0.5 : 0.35)
         self.evenness = evenness
-        self.flare = flare
+        // Collars and cuffs sit close.
+        self.flare = flare ?? (place == .waist ? 0.4 : place == .neck ? 0.2 : 0.12)
         self.rise = rise ?? (place == .neck ? 0.2 : 0)
         self.opening = opening
         self.points = points
@@ -150,7 +151,7 @@ extension Ruffle {
             return Double(state >> 11) / Double(1 << 53) * 2 - 1
         }
         func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
-        let loose = 1 - evenness, isOpen = opening > 0.001, sides = isFine ? 8 : 4, reach = (1 - opening) * 2 * .pi, from = opening * .pi
+        let loose = 1 - evenness, isOpen = opening > 0.001, sides = isFine ? 12 : 4, reach = (1 - opening) * 2 * .pi, from = opening * .pi
         /// How far down a place is, when the front is shorter or the cloth ends in points.
         func scale(_ angle: Double) -> Double {
             let away = abs(atan2(sin(angle), cos(angle))) / .pi
@@ -167,7 +168,7 @@ extension Ruffle {
         for layer in 0..<layers {
             let end = first + Double(layer) * step, start = layer == 0 ? 0 : max(0, end - step * 1.55), long = end - start, ruffled = min(long, max(step * 1.25, drop * 0.22))
             // The folds get as deep as asked for, and as many as it takes to use up the cloth.
-            let half = min(ruffled, drop * (place == .waist ? 0.24 : 1)) * (0.11 + 0.28 * depth), steep = Self.steepness(for: fullness)
+            let half = min(ruffled, drop * (place == .waist ? 0.24 : 1)) * (0.13 + 0.34 * depth), steep = Self.steepness(for: fullness)
             // The faces look away from the axis, whichever way the cloth goes.
             let isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
             var around = 0.0
@@ -179,7 +180,7 @@ extension Ruffle {
             func each(_ size: Double, _ middle: Double = 0) -> [Double] { (0..<folds).map { _ in middle + next() * size } }
             // Folds differ in width, in depth, in how far up they reach, in which way they lean and in how low they hang.
             let widths = each(0.62 * loose, 1), all = widths.reduce(0, +), sizes = widths.map { $0 * (1 + next() * 0.25 * loose) }
-            let ups = each(0.24 * loose, 0.22), leans = each(0.40 * loose), lows = each(loose)
+            let ups = each(0.24 * loose, 0.22), leans = each(0.22 * loose), lows = each(loose)
             var starts = [0.0]
             for width in widths { starts.append(starts.last! + width / all) }
             let turn = isOpen ? 0 : next() * .pi
@@ -204,7 +205,7 @@ extension Ruffle {
             let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.017, ruffled * 0.22), hem = 1 - min(0.10, height * 0.008 / long)
             var rows = [Row(t: 0)]
             if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
-            rows += (isFine ? [0.18, 0.40, 0.62, 0.82] : [0.35, 0.70]).map { Row(t: smooth + (1 - smooth) * $0) }
+            rows += (isFine ? [0.24, 0.50, 0.76] : [0.35, 0.70]).map { Row(t: smooth + (1 - smooth) * $0) }
             if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
             rows.append(Row(t: 1))
             if edge != .plain, isFine { rows.append(Row(t: 1.0, lift: -thick, more: -height * 0.0015)) }
@@ -255,7 +256,7 @@ extension Ruffle {
         return simd_distance(p[0], p[2]) <= simd_distance(p[1], p[3]) ? [[face[0], face[1], face[2]], [face[0], face[2], face[3]]] : [[face[0], face[1], face[3]], [face[1], face[2], face[3]]]
     }
 
-    private static let bulge = 0.46
+    private static let bulge = 0.52
 
     /// How steep a wave has to be for its line to be this much longer than it reaches.
     private static func steepness(for fullness: Double) -> Double {
@@ -319,7 +320,7 @@ extension Ruffle {
         case .wrists:
             var made = Cloth()
             for (n, arm) in body.arms.enumerated() {
-                let way = simd_normalize(arm[2] - arm[1]), center = arm[2] - way * (u * 0.012), drop = u * 0.050 * length
+                let way = simd_normalize(arm[2] - arm[1]), center = arm[2] - way * (u * 0.012), drop = u * 0.042 * length
                 let front = simd_normalize(simd_cross(way, abs(simd_dot(way, up)) < 0.9 ? up : body.forward)), side = simd_cross(way, front), near = u * 0.075
                 let mine = body.faces.filter { $0.allSatisfy { body.arm[$0] > 0.5 && simd_distance(body.points[$0], arm[2]) < u * 0.2 } }
                 guard let cut = RuffleRing.outline([(points: body.points, faces: mine)] + worn, at: center, way: way, front: front, side: side, within: near) else { throw refused() }

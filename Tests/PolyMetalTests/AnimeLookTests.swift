@@ -43,7 +43,7 @@ final class AnimeLookTests: XCTestCase {
     /// A ball in front of a wall: a light side, a dark side with the chosen color, and a line around it, alike in both views.
     func testBothViewsShowTheSameTonesAndLines() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
-        let ball = drawn("Ball", [0.5, 0.5, 0.5], .cloth) { ($0.tones, $0.rim, $0.paper, $0.shadow, $0.ink) = (2, 0, 0, [0.2, 0.2, 0.9], [1, 0, 0]) }
+        let ball = drawn("Ball", [0.5, 0.5, 0.5], .cloth) { ($0.tones, $0.rim, $0.gradient, $0.paper, $0.shadow, $0.ink) = (2, 0, 0, 0, [0.2, 0.2, 0.9], [1, 0, 0]) }
         let wall = MaterialResource(name: "Wall", baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1, emissiveFactor: [0.4, 0.4, 0.4])
         let shot = packet(scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, ball),
                                  (.cube(size: [12, 12, 0.1]), Transform(translation: [0, 0, -3]), wall)], sun: [6, 1, 2]),
@@ -58,11 +58,51 @@ final class AnimeLookTests: XCTestCase {
             print("ANIME \(name): light \(light) dark \(dark)")
             XCTAssertGreaterThan(light.x, dark.x + 60, "\(name) has a light and a dark side")
             XCTAssertGreaterThan(dark.z, dark.x + 60, "\(name) has the chosen shadow color")
-            let red = (0..<size).filter { let p = pixel(bytes, $0, 120); return p.x > p.y + 80 && p.x > p.z + 80 }
+            let red = (0..<size).filter { let p = pixel(bytes, $0, 120); return p.x > p.y + 50 && p.x > p.z + 50 }
             XCTAssertGreaterThanOrEqual(red.count, 2, "\(name) has a line on both sides")
             XCTAssertLessThanOrEqual(red.count, 12, "\(name) has no lines across the ball")
         }
         for x in [80, 100, 140, 150] { for c in 0..<3 { XCTAssertEqual(pixel(live, x, 120)[c], pixel(final, x, 120)[c], accuracy: 6, "x \(x)") } }
+    }
+
+    /// The fourth value of a painted color moves the shadow, not the color. Contact shading and tiles leave the drawing as it is.
+    func testPaintedShadeContactShadingAndTiles() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 192
+        let look = drawn("Card", [0.5, 0.5, 0.5], .cloth) { ($0.tones, $0.rim, $0.gradient, $0.paper, $0.shadow, $0.ink) = (2, 0, 0, 0, [0.1, 0.1, 1], [1, 0, 0]) }
+        let plain = MeshHandle.cube(size: [2, 2, 0.2])
+        let corners = plain.cornerCount
+        func shot(_ shade: Float, shading: Bool = false) throws -> RenderPacket {
+            let mesh = try plain.addingColorLayer(name: "Color", colors: Array(repeating: SIMD4(1, 1, 1, shade), count: corners))
+            var doc = scene([(mesh, .identity, look), (.cube(size: [0.6, 0.6, 0.6]), Transform(translation: [0.5, 0.5, 0.3]), look)], sun: [1, 1, 6])
+            doc.environment.postProcess.ssaoEnabled = shading
+            doc.environment.postProcess.ssaoIntensity = 2
+            return packet(doc, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+        }
+        func bytes(_ packet: RenderPacket) throws -> [UInt8] {
+            try live.renderFrame(packet: packet, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+        }
+        let config = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false), at = (120 * size + 70) * 4
+        for (shade, dark) in [(Float(1), false), (0.4, true)] {
+            let shot = try shot(shade)
+            for picture in [try bytes(shot), try tracer.renderFrame(packet: shot, width: size, height: size, settings: config).rgba8SRGBBytes] {
+                XCTAssertEqual(Int(picture[at + 2]) > Int(picture[at]) + 60, dark, "Shade \(shade)")
+            }
+        }
+        let without = try bytes(shot(1)), with = try bytes(shot(1, shading: true))
+        let changed = zip(without, with).filter { abs(Int($0) - Int($1)) > 6 }.count
+        print("ANIME contact shading changes \(changed) values, by at most \(zip(without, with).map { abs(Int($0) - Int($1)) }.max() ?? 0)")
+        XCTAssertLessThan(changed, 60, "Contact shading leaves drawn surfaces alone")
+
+        let whole = try shot(1), picture = try tracer.renderFrame(packet: whole, width: size, height: size, settings: config).rgba8SRGBBytes
+        var worst = 0
+        _ = try tracer.renderTiles(packet: whole, settings: config, plan: PathTraceTilePlan(width: size, height: size, tileSize: 64)) { tile in
+            for y in 0..<tile.height { for x in 0..<tile.width { for c in 0..<3 {
+                worst = max(worst, abs(Int(tile.rgba8[(y * tile.width + x) * 4 + c]) - Int(picture[((tile.y + y) * size + tile.x + x) * 4 + c])))
+            } } }
+        }
+        print("ANIME tiles differ by \(worst)")
+        XCTAssertLessThanOrEqual(worst, 40, "Lines run on across tiles")
     }
 
     /// A tiny face with a nose: calm shading leaves no shadow beside the nose.

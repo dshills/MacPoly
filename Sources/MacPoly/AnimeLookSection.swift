@@ -60,8 +60,8 @@ struct AnimeLookSection: View {
             Text("Metal").tag(AnimeLook.Shine.metal)
         }
         ForEach(AnimeLook.settings.filter { look.shine != .none || !$0.key.hasPrefix("shine") }, id: \.key) { setting in
-            StudioSlider(title: setting.title, value: look[keyPath: setting.path], range: setting.range,
-                         format: { "\(Int(($0 * 100).rounded()))%" }) { value in update { $0[keyPath: setting.path] = value } }
+            StudioSlider(title: setting.title, value: look[keyPath: setting.path], range: setting.key == "foldSize" ? 0.001...0.2 : setting.meters ? 0...100 : setting.range,
+                         format: { setting.key == "foldSize" ? String(format: "%.1f cm", $0 * 100) : setting.meters ? ($0 > 0 ? String(format: "%.0f m", $0) : "Never") : "\(Int(($0 * 100).rounded()))%" }) { value in update { $0[keyPath: setting.path] = value } }
                 .help(setting.help)
                 .accessibilityIdentifier("macpoly.materials.anime.\(setting.key)")
         }
