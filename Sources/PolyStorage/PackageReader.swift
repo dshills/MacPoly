@@ -699,6 +699,7 @@ extension PackageCodec.DecodedScenePayload {
             repairIssues: repairIssues
         )
         snapshot.palettes = palettes
+        snapshot.keySets = keySets
         snapshot.nodeGroups = nodeGroups
 
         do {

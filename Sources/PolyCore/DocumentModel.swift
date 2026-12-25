@@ -377,6 +377,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
     public var palettes: [ProjectPalette] = []
+    /// What Insert Keyframe records when one of these sets is picked. Made by the artist.
+    public var keySets: [KeySet] = []
     /// Groups of geometry nodes that the library offers, with those inside them. Objects have copies of their own.
     public var nodeGroups: [GeometryNodeGroup] = []
     /// What other projects can use from this one.
@@ -948,6 +950,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
         for palette in palettes {
             feedTag("palettes.v1")
             if let data = try? LibraryCoding.data(palette) { feedJSON(data) }
+        }
+        for set in keySets {
+            feedTag("key-sets.v1")
+            if let data = try? LibraryCoding.data(set) { hasher.update(data: data) }
         }
         for group in nodeGroups {
             feedTag("node-groups.v1")

@@ -60,7 +60,7 @@ enum MCPToolGuide {
     private static let lookingActions: [String: Set<String>] = [
         "scene_volume": ["inspect"], "volume_bake": ["status", "cancel"],
         "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"],
-        "motion_to_keys": ["list", "preview"]
+        "motion_to_keys": ["list", "preview"], "key_set": ["list"]
     ]
 
     /// True when a call leaves the project as it is. It may still write a file. Unknown tools count as changing.
@@ -207,6 +207,8 @@ enum MCPToolGuide {
         case "object_delete": return with("Removing", "an object")
         case "object_rename", "object_reparent": return "Tidying the scene"
         case "motion_to_keys": return "Turning motion into keys"
+        case "rig_pose_shape": return settings["action"]?.stringValue == "carry" ? "Carrying a pose forward" : "Shaping a pose"
+        case "key_set": return settings["action"]?.stringValue == "key" ? "Adding keys" : "Looking after the key sets"
         case "object_rule_set": return with("Setting a rule for", "an object")
         case "object_attach_to_bone":
             switch settings["action"]?.stringValue {
