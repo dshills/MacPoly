@@ -73,7 +73,8 @@ final class EnvironmentStorageTests: XCTestCase {
             "studioPreviewOverride": { $0.studioPreviewOverride = true }, "hdriImageID": { $0.hdriImageID = sky.id },
             "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
             "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
-            "atmosphere": { $0.atmosphere = .alpineFog }
+            "atmosphere": { $0.atmosphere = .alpineFog },
+            "sunSky": { $0.sunSky = SunSky(placement: .angles(elevation: 12, azimuth: 250), northDegrees: 30, haze: 0.6) }
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [
             "ssaoEnabled": { $0.postProcess.ssaoEnabled = true }, "ssaoIntensity": { $0.postProcess.ssaoIntensity = 1.2 },

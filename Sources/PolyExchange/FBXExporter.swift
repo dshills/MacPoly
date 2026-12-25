@@ -34,6 +34,7 @@ struct FBXExporter {
     private var plainMaterial: Int?
     private var imageIndex = [ImageID: Int]()
     private var turnedIndex = [ImageID: Int]()
+    private var relief = ReliefExport()
     private var sharedGeometry = [String: Int]()
     /// Geometries whose shapes follow the pose, with the key of each shape.
     private var shapeKeys = [(geometry: Int, keys: [ShapeKeyID])]()
@@ -65,6 +66,7 @@ struct FBXExporter {
         do { try build(source) } catch {
             report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
         }
+        report.warnings += relief.warnings
         report.informationalNotes += original.visualNodeNotes(materialIndex.keys)
         if !surfacePlans.isEmpty { report.engineStep = SurfacePacking.step(in: options.convention, ownOcclusion: surfacePlans.contains(where: \.splits)) }
         ParticleExport.appendLoss(original, ids: options.selection.map { Set($0) }, format: "FBX", frame: options.frame, to: &report.losses)
@@ -490,9 +492,9 @@ struct FBXExporter {
                 continue
             }
             // Unreal reads green as we do, down the picture. Everything else reads it up.
-            let turns = property == "NormalMap" && engine != .unreal
-            if turns { result.reliefPointsUp = true }
-            result.textures.append(.init(property: property, image: try imageNode(binding.imageID, image, turned: turns),
+            let turned = property == "NormalMap" && engine != .unreal ? relief.turned(image) : nil
+            if turned != nil { result.reliefPointsUp = true }
+            result.textures.append(.init(property: property, image: try imageNode(binding.imageID, turned ?? image, turned: turned != nil),
                                          map: binding.uvLayerID.flatMap(mapName) ?? "", repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
         }
         if let light = source.bakedLight {
@@ -529,7 +531,6 @@ struct FBXExporter {
 
     private mutating func imageNode(_ id: ImageID, _ image: ImageResource, turned: Bool = false) throws -> Int {
         if let known = turned ? turnedIndex[id] : imageIndex[id] { return known }
-        let image = turned ? try image.turningRelief() : image
         let stem = (image.name as NSString).lastPathComponent.replacingOccurrences(of: ".\(image.format.fileExtension)", with: "")
         if turned { turnedIndex[id] = scene.images.count } else { imageIndex[id] = scene.images.count }
         scene.images.append(.init(filename: imageNames.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",

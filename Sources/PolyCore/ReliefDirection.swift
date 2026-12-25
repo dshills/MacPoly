@@ -84,14 +84,15 @@ extension ImageResource {
         guard format != .hdr, !isMissingOrCorrupt else { throw unreadable }
         if let fine = try turningFineRelief() { return fine }
         guard let found = ColorService.decodeRGBA8(data: encodedBytes, isSRGB: false) else { throw unreadable }
-        var pixels = found.bytes, isClear = false
+        var pixels = found.bytes
         pixels.withUnsafeMutableBufferPointer { p in
-            for i in stride(from: 0, to: p.count, by: 4) {
-                p[i + 1] = 255 - p[i + 1]
-                if p[i + 3] < 255 { isClear = true }
-            }
+            for i in stride(from: 1, to: p.count, by: 4) { p[i] = 255 - p[i] }
         }
-        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: found.width, height: found.height, isSRGB: false, preserveAlpha: isClear).get()
+        // Only green changes. With the same color profile and alpha channel, MacPoly's own pictures are the same files again after two turns.
+        let source = CGImageSourceCreateWithData(encodedBytes as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        let hasAlpha = source.map { ![.none, .noneSkipLast, .noneSkipFirst].contains($0.alphaInfo) } ?? true
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: found.width, height: found.height,
+                                                  isSRGB: source?.colorSpace?.name == CGColorSpace.sRGB, preserveAlpha: hasAlpha).get()
         return ImageResource(name: name, format: .png, width: found.width, height: found.height, encodedBytes: png)
     }
 

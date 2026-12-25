@@ -538,7 +538,7 @@ public enum GLBImporter {
 
         if !standIns.isEmpty {
             let shown = Set(objects.values.compactMap { $0.kind.meshData?.meshID })
-            for index in Set(standIns.compactMap { parsedNodes[$0].meshIndex }) {
+            for index in Set(standIns.compactMap { parsedNodes[$0].meshIndex }).union(collisionMeshes(of: standIns, rawNodes, root)) {
                 guard let id = importedMeshes[index]?.meshID, !shown.contains(id) else { continue }
                 (meshesByID[id], meshNamesByID[id]) = (nil, nil)
             }
@@ -2431,6 +2431,19 @@ public enum GLBImporter {
             return node.meshIndex != nil || extensions?[OMIPhysics.bodyExtension] != nil
         })
         return nodes.indices.contains { nodes[$0].meshIndex != nil && !found.contains($0) } ? found : []
+    }
+
+    /// The meshes that only the physics shapes of these nodes name. In plain glTF the node itself has no mesh.
+    private static func collisionMeshes(of nodes: Set<Int>, _ rawNodes: [Any], _ root: [String: Any]) -> Set<Int> {
+        let physics = (root["extensions"] as? [String: Any])?[OMIPhysics.shapeExtension] as? [String: Any]
+        guard let shapes = physics?["shapes"] as? [Any] else { return [] }
+        return Set(nodes.flatMap { node -> [Int] in
+            let extensions = (rawNodes[node] as? [String: Any])?["extensions"] as? [String: Any]
+            guard let body = extensions?[OMIPhysics.bodyExtension] as? [String: Any],
+                  let index = intValue((body["collider"] as? [String: Any])?["shape"]), shapes.indices.contains(index),
+                  let shape = shapes[index] as? [String: Any] else { return [] }
+            return ["convex", "trimesh"].compactMap { intValue((shape[$0] as? [String: Any])?["mesh"]) }
+        })
     }
 
     private static func resolveSceneRoots(root: [String: Any], parsedNodes: [ParsedNode]) throws -> [Int] {

@@ -1,4 +1,5 @@
 import PolyCore
+import PolyExchange
 import PolyMetal
 @testable import PolyMCP
 import XCTest
@@ -58,6 +59,33 @@ final class LightToolTests: XCTestCase {
         XCTAssertFalse(gone.isError)
         scene = await host.readSnapshot()
         XCTAssertNil(scene.environment.sunSky)
+    }
+
+    /// Also when the look's own sky is already waiting under the calculated one.
+    func testALookPutsTheCalculatedSkyAway() async throws {
+        for before in [EnvironmentPreset.sunset, .studio] {
+            let host = InMemoryMCPDocumentHost()
+            var environment = await host.readSnapshot().environment
+            environment.choose(before)
+            _ = try await host.applyCommand(.updateEnvironment(environment), label: "Sky")
+            _ = try await call(host, ["action": .string("set"), "elevation": .int(40), "azimuth": .int(90)], tool: "sky_edit")
+            let calculated = await host.readSnapshot()
+            XCTAssertNotNil(calculated.environment.sunSky)
+            XCTAssertEqual(calculated.environment.preset, before)
+            let look = try await call(host, ["look": .string("mediterraneanSunset")], tool: "scene_apply_studio_look")
+            XCTAssertFalse(look.isError, look.text)
+            let after = await host.readSnapshot().environment
+            XCTAssertNil(after.sunSky)
+            XCTAssertEqual(after.forRendering.preset, .sunset)
+        }
+    }
+
+    func testAnAssetLeavesTheCalculatedSkyBehind() {
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.sunSky = SunSky()
+        for engine in GameAssetConvention.allCases {
+            XCTAssertEqual(MCPToolRegistry.asset(for: engine, in: scene).environment.forRendering.preset, .transparent)
+        }
     }
 
     func testDescriptionsAreShort() {
