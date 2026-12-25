@@ -110,4 +110,16 @@ public struct CompositeCardLayout {
     public var resultY: CGFloat { Self.header + 6 + 13 }
 
     public static func socketY(in row: Row) -> CGFloat { row.height > 40 ? 13 : row.height / 2 }
+
+    /// The middle of the socket of an input. A card without that row takes its wires below the header, as the canvas does.
+    public func inputY(_ port: String) -> CGFloat { rows.first { $0.id == "in." + port }.map { $0.y + Self.socketY(in: $0) } ?? 44 }
+
+    /// Points along a wire as the canvas draws it at its normal size.
+    public static func wire(from a: SIMD2<Double>, to b: SIMD2<Double>) -> [SIMD2<Double>] {
+        let reach = max(36, min(160, abs(b.x - a.x) * 0.5)), c = a + [reach, 0], d = b - [reach, 0]
+        return (0...48).map { i in
+            let t = Double(i) / 48, s = 1 - t
+            return s * s * s * a + 3 * s * s * t * c + (3 * s * t * t * d + t * t * t * b)
+        }
+    }
 }

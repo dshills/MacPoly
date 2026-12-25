@@ -387,7 +387,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Waits for the work. Reports and throws when it was lost.
-    private func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
+    func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
         buffer.waitUntilCompleted()
         let simulated = simulatedFailure?(buffer)
         guard buffer.status != .completed || simulated != nil else { return }
@@ -1866,7 +1866,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovNormal: any MTLTexture,
         aovDepth: any MTLTexture,
         rowRange: Range<Int>? = nil, passes: PTTransportPasses? = nil,
-        audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false
+        audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false, counting: FirstHitCounts? = nil
     ) throws {
         let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
         let pipeline = try prepared.hasOverlaps ? rows.settlingTies() : rows.plain
@@ -1895,6 +1895,11 @@ public final class MetalPathTracer: @unchecked Sendable {
         var visibilityMode: UInt32 = audit == nil ? 0 : (verifySamples > 0 ? 2 : 1)
         encoder.setBuffer(audit?.buffer ?? dummyPasses.buffer, offset: audit == nil ? 0 : 256, index: 11)
         encoder.setBuffer(audit?.buffer ?? dummyPasses.buffer, offset: 0, index: 12)
+        if let counting {
+            visibilityMode = 3
+            encoder.setBuffer(counting.chosen, offset: 0, index: 11)
+            encoder.setBuffer(counting.counts, offset: 0, index: 12)
+        }
         encoder.setBytes(&visibilityMode, length: 4, index: 13)
         var firstRow = UInt32(rowRange?.lowerBound ?? 0)
         encoder.setBytes(&firstRow, length: MemoryLayout<UInt32>.stride, index: 8)
@@ -1933,9 +1938,32 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
 
         let tg = Self.tileThreadgroupSize(for: pipeline)
-        let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: max(1, verifySamples))
+        let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: max(1, counting?.samples ?? verifySamples))
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
+    }
+
+    /// Prepares a scene for counting what the camera sees first. The result encodes some rows and samples of it.
+    func firstHits(packet: RenderPacket, width: Int, height: Int, area: FilmRegion, lens: PathTracerSettings, recovery: TraceRecovery,
+                   isCancelled: @Sendable () -> Bool) throws -> (_ commands: any MTLCommandBuffer, _ rows: Range<Int>, _ start: Int, _ counting: FirstHitCounts) throws -> Void {
+        let prepared = try prepareScene(packet: packet, forRender: true, recovery: recovery, isCancelled: isCancelled)
+        let lens = lens.focused(by: packet.activeCamera)
+        // Bound, but neither read nor written while counting.
+        func unused(_ format: MTLPixelFormat) throws -> any MTLTexture {
+            try makeTexture(pixelFormat: format, width: 1, height: 1, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.Unused")
+        }
+        let color = try unused(.rgba32Float), albedo = try unused(.rgba16Float), normal = try unused(.rgba16Float), depth = try unused(.r32Float)
+        var uniforms = buildFrameUniforms(packet: packet, prepared: prepared, width: area.width, height: area.height, maxBounces: 1, apertureFStop: lens.apertureFStop,
+                                          focusDistance: lens.focusDistance, transparentBackground: true, seed: 0x9E37_79B9)
+        uniforms.tileInfo = SIMD4(UInt32(area.x), UInt32(area.y), UInt32(width), UInt32(height))
+        uniforms.cameraWorld.w = 0
+        (uniforms.shutterParams.y, uniforms.shutterParams.z, uniforms.shutterParams.w) = (0, 0, 0)
+        return { [self] commands, rows, start, counting in
+            var uniforms = uniforms
+            uniforms.passInfo = [0, UInt32(area.width * area.height), UInt32(start), PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)]
+            try encodePathTraceSample(commandBuffer: commands, prepared: prepared, frameUniforms: uniforms, accumBeauty: color, aovAlbedo: albedo, aovNormal: normal,
+                                      aovDepth: depth, rowRange: rows, counting: counting)
+        }
     }
 
     func encodeAtrousDenoiser(

@@ -192,7 +192,7 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
             if request.engine != .pathTracer { lens.apertureFStop = 0 }
             let camera = packet.activeCamera.objectID
             let covered = try pathTracer(for: "Object and material masks need").coverage(request.masks, width: request.width, height: request.height, region: request.region,
-                                                                                         lens: lens, cancelled: cancelled) { moment in
+                                                                                         lens: lens, isStill: length <= 0, cancelled: cancelled) { moment in
                 length > 0 ? request.scene(at: request.tick + Int64((length * moment).rounded()), camera: camera, evaluator: evaluator) : packet
             }
             for (name, values) in covered { film.channels["ViewLayer.\(name).X"] = .float(values) }

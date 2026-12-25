@@ -149,7 +149,31 @@ extension CompositeGraph {
             }
         }
         let left = places.values.map(\.x).min() ?? 0
-        return places.mapValues { [$0.x - left, $0.y] }
+        return clearingWires(places.mapValues { [$0.x - left, $0.y] }, pictures: pictures)
+    }
+
+    /// A wire behind a card looks as if it belonged to that card. So cards in the way move down, with all that lies under them.
+    private func clearingWires(_ start: [NodeID: SIMD2<Double>], pictures: Bool) -> [NodeID: SIMD2<Double>] {
+        let layouts = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, cardLayout($0, pictures: pictures)) })
+        var places = start
+        // Cards only move down, and hardly ever more than once. The limit is for graphs in which one wire always follows another.
+        for _ in 0..<nodes.count * 4 {
+            var moved = false
+            for link in links {
+                guard let from = places[link.fromNodeID], let to = places[link.toNodeID], let source = layouts[link.fromNodeID], let target = layouts[link.toNodeID] else { continue }
+                let a = from + [Double(CompositeCardLayout.width), Double(source.resultY)], b = to + [0, Double(target.inputY(link.toSocket))]
+                for node in nodes where node.id != link.fromNodeID && node.id != link.toNodeID {
+                    guard let place = places[node.id], let size = layouts[node.id]?.size else { continue }
+                    let inside = CompositeCardLayout.wire(from: a, to: b).filter { $0.x > place.x - 12 && $0.x < place.x + Double(size.width) + 12 }
+                    guard let low = inside.map(\.y).max(), inside.contains(where: { $0.y > place.y - 12 && $0.y < place.y + Double(size.height) + 12 }) else { continue }
+                    let way = low + 24 - place.y
+                    for other in nodes { if let at = places[other.id], at.x == place.x, at.y >= place.y { places[other.id] = at + [0, way] } }
+                    moved = true
+                }
+            }
+            if !moved { return places }
+        }
+        return start
     }
 
     public mutating func tidy(pictures: Bool) { layout = tidyPlaces(pictures: pictures) }

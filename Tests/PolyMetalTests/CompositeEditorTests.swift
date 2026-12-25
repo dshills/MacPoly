@@ -131,6 +131,67 @@ import XCTest
         }
     }
 
+    func testNoWireOfALookRunsBehindACard() throws {
+        for look in CompositeLook.allCases {
+            for pictures in [true, false] {
+                let graph = try look.graph(canvas: .init(width: 1920, height: 1080), options: .init(objects: [host.scene.objectOrder[0]])), places = graph.places(pictures: pictures)
+                for wire in graph.links {
+                    let from = try XCTUnwrap(places[wire.fromNodeID]), to = try XCTUnwrap(places[wire.toNodeID])
+                    let source = graph.cardLayout(try XCTUnwrap(graph.node(wire.fromNodeID)), pictures: pictures), target = graph.cardLayout(try XCTUnwrap(graph.node(wire.toNodeID)), pictures: pictures)
+                    let line = CompositeCardLayout.wire(from: from + [Double(CompositeCardLayout.width), Double(source.resultY)], to: to + [0, Double(target.inputY(wire.toSocket))])
+                    for node in graph.nodes where node.id != wire.fromNodeID && node.id != wire.toNodeID {
+                        let place = places[node.id]!, card = CGRect(origin: CGPoint(x: place.x, y: place.y), size: graph.cardLayout(node, pictures: pictures).size)
+                        XCTAssertFalse(line.contains { card.contains(CGPoint(x: $0.x, y: $0.y)) }, "\(look.title): the wire to \(wire.toSocket) runs behind \(graph.title(of: node.id))")
+                    }
+                }
+            }
+        }
+    }
+
+    func testOnlyMacPolysOwnPlacesMakeRoomForWires() throws {
+        var graph = try CompositeLook.objectInColor.graph(canvas: .init(width: 1920, height: 1080), options: .init(objects: [host.scene.objectOrder[0]]))
+        let automatic = graph.places(pictures: true)
+        // Placed by a person, all in one row, so the wire from Render to Above runs behind a card.
+        graph.layout = Dictionary(uniqueKeysWithValues: graph.nodes.enumerated().map { ($0.element.id, [Double($0.offset) * 320, 40]) })
+        let own = try XCTUnwrap(graph.layout)
+        func check(_ graph: CompositeGraph, _ what: String) {
+            for pictures in [true, false] { XCTAssertEqual(graph.places(pictures: pictures).filter { $0.key != CompositeGraph.outputCard }, own, what) }
+        }
+        check(graph, "Placed by a person")
+        check(try JSONDecoder().decode(CompositeGraph.self, from: JSONEncoder().encode(graph)), "Saved and opened")
+        // Another setting or wire moves nothing either.
+        let color = try XCTUnwrap(graph.nodes.first { $0.operation.typeName == "hueSaturation" }?.id)
+        try graph.change(color) { try $0.set("saturation", .float(0.5)) }
+        graph.disconnectAll(color)
+        check(graph, "Changed")
+        // Asked for, the cards are arranged.
+        graph = try CompositeLook.objectInColor.graph(canvas: graph.canvas, options: .init(objects: [host.scene.objectOrder[0]]))
+        graph.layout = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, [0, 0]) })
+        graph.tidy(pictures: true)
+        XCTAssertEqual(Set(graph.layout!.values), Set(automatic.filter { $0.key != CompositeGraph.outputCard }.values))
+    }
+
+    func testAMaskIsMadeOnceWhileSlidersMove() async throws {
+        session.open()
+        let objects = host.scene.objectOrder
+        func choose(_ object: ObjectID) throws { let look = try CompositeLook.objectInColor.graph(canvas: .init(width: 320, height: 180), options: .init(objects: [object])); session.edit { $0 = look } }
+        session.begin()
+        try choose(objects[0])
+        try await settled()
+        try await wait("the cards") { session.pictures.count == session.graph?.nodes.count }
+        XCTAssertTrue(films.requests.contains { !$0.masks.isEmpty })
+        let asked = films.requests.count
+        let color = try XCTUnwrap(session.graph?.nodes.first { $0.operation.typeName == "hueSaturation" }?.id)
+        for step in 1...10 { session.edit(step == 10 ? .done : .moving) { try $0.change(color) { try $0.set("saturation", .float(Double(step) / 10)) } } }
+        try await settled()
+        XCTAssertEqual(films.requests.count, asked, "A slider must not trace the mask again.")
+        // Another object needs its mask, and no new picture.
+        try choose(objects[1])
+        try await settled()
+        XCTAssertTrue(films.requests.dropFirst(asked).allSatisfy { !$0.masks.isEmpty })
+        XCTAssertGreaterThan(films.requests.count, asked)
+    }
+
     func testAnAddedEffectWorksAtOnce() throws {
         session.begin()
         let end = try XCTUnwrap(session.graph?.outputs[0].node), glow = try add("glare")

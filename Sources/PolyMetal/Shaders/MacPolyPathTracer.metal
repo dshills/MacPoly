@@ -3486,7 +3486,7 @@ kernel void pathtrace_rows_kernel(
 
 #if MACPOLY_VOLUMES
         float clearDistance = didHit ? hit.distance : 1e6f;
-        if (!verifying && smokeIndex < 0 && smokes.info.x > 0u) {
+        if (visibilityMode < 2u && smokeIndex < 0 && smokes.info.x > 0u) {
             // Cells show only where the camera looks straight at them. Bounces and shadows read them the quick way.
             SmokeHit event;
             if (bounce == 0u && smokes.info.w != 0u) {
@@ -3538,6 +3538,22 @@ kernel void pathtrace_rows_kernel(
             if (any(mat.sheenParams.xyz != float3(0))) rayDir = mat.sheenParams.xyz;
             throughput *= mat.subsurfaceColorAndFactor.xyz;
             continue;
+        }
+
+        if (visibilityMode == 3u) {
+            // Masks: only counts the samples that see a chosen object or material first. `visibility` starts with how many
+            // objects and materials it lists, then holds one bit for each mask. The counts follow 64 words in `visibilityStatus`.
+            if (all(localPixel == 0u)) atomic_fetch_add_explicit(visibilityStatus, 1u, memory_order_relaxed);
+            if (!didHit || portal) return;
+            const uint object = inst.flags >> 1u;
+            uint chosen = 0u;
+            if (object < visibility[0].x) chosen |= visibility[1u + object].x;
+            if (sm.pad0 < visibility[0].y) chosen |= visibility[1u + sm.pad0].y;
+            while (chosen != 0u) {
+                atomic_fetch_add_explicit(&visibilityStatus[64u + ctz(chosen) * params.passInfo.y + visibilityIndex], 1u, memory_order_relaxed);
+                chosen &= chosen - 1u;
+            }
+            return;
         }
 
         if (bounce == 0u && visibilityMode != 0u) {

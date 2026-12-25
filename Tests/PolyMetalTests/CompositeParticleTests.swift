@@ -6,7 +6,7 @@ import XCTest
 import simd
 
 /// One large, see-through particle in front of the camera, in a material of its own, with an emitter that is not shown.
-private func particleShot(_ look: (ObjectID) -> ParticleEmitter.Look = { _ in .ball }) throws -> (request: FrameFilmRequest, emitter: ObjectID, own: MaterialID, source: MaterialID) {
+func particleShot(_ look: (ObjectID) -> ParticleEmitter.Look = { _ in .ball }) throws -> (request: FrameFilmRequest, emitter: ObjectID, own: MaterialID, source: MaterialID) {
     var scene = DocumentSnapshot.makeEmpty()
     func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
     let own = MaterialResource(name: "Own", baseColorFactor: [0.8, 0.1, 0.1, 1]), source = MaterialResource(name: "Source", baseColorFactor: [0.1, 0.1, 0.8, 1])
