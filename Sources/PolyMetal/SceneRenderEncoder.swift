@@ -503,6 +503,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             frame.placeShadows(ShadowSpace(direction: dir, bounds: packet.sceneBounds), packet: packet, forRender: forRender, kept: keptShadows)
         }
         frame.shadowUse.z = packet.materials.values.contains(where: ClearShadows.lets) ? 1 : 0
+        let water = FrameUniforms.waterLight(packet)
+        frame.waterLight = SIMD4(Float(packet.cameraPositionWorld.x), Float(packet.cameraPositionWorld.z), water.seconds, water.strength)
 
         return (frame, gpuLights, enableShadows)
     }

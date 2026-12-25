@@ -647,7 +647,7 @@ struct PTFrameUniforms {
     uint4 passInfo;    // plane count, local pixels, sample offset, 1 = real-world light units, 2 = realistic surfaces
     float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
-    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it
+    float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -979,6 +979,43 @@ inline float ptFresnelSchlickScalar(float cosTheta, float F0) {
     float x2 = x * x;
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
+
+// Seven ripples that cross each other on calm water: direction, 2 pi / length in meters, and share of the bending.
+constant float4 kRipples[7] = {
+    float4(0.93937f, 0.34290f, 7.5701f, 1.00f),
+    float4(0.12050f, 0.99271f, 10.3003f, 0.90f),
+    float4(-0.86703f, 0.49826f, 8.8496f, 0.95f),
+    float4(-0.72593f, -0.68777f, 13.3685f, 0.75f),
+    float4(0.37798f, -0.92581f, 16.1107f, 0.65f),
+    float4(0.58168f, 0.81342f, 20.2683f, 0.50f),
+    float4(-0.30733f, -0.95160f, 23.2711f, 0.40f)
+};
+
+// How ripples gather sunlight below the water: 1 where it falls evenly, more on the bright lines, less between them. `entry` is where
+// the light went into the water, in meters of the world, and `depth` its way through the water. The two shaders share this rule.
+inline float rippleLight(float2 entry, float depth, float seconds) {
+    // Right below the surface the light has not come together yet.
+    float focus = 0.5f * (1.0f - exp(-max(depth, 0.0f) / 0.35f));
+    float2 from = entry;
+    for (uint turn = 0u; turn < 3u; ++turn) {
+        float2 slope = float2(0.0f);
+        for (uint i = 0u; i < 7u; ++i) {
+            float4 w = kRipples[i];
+            slope += w.xy * (cos(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w / w.z);
+        }
+        from = entry - focus * slope;
+    }
+    float3 bend = float3(0.0f);
+    for (uint i = 0u; i < 7u; ++i) {
+        float4 w = kRipples[i];
+        bend -= float3(w.x * w.x, w.x * w.y, w.y * w.y) * (sin(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w);
+    }
+    float spread = (1.0f + focus * bend.x) * (1.0f + focus * bend.z) - focus * focus * bend.y * bend.y;
+    // The last factor keeps the average, so that the ground gets neither more nor less light.
+    return (1.0f + 0.14f * focus) / sqrt(spread * spread + 0.03f);
+}
+
+inline bool isWater(float transmission, float ior) { return transmission > 0.05f && ior > 1.299f && ior < 1.361f; }
 
 // Unpolarized reflectance. eta is the incident/transmitted index ratio,
 // so the same function covers both entry and near-critical exit.
@@ -4866,6 +4903,7 @@ kernel void pathtrace_rows_kernel(
                 }
 
                 float3 shadowTransmittance = float3(1.0f);
+                float throughWater = 0.0f;
                 bool occluded = false;
                 if (light.spotParams.z > 0.5f) {
                     ray sRay;
@@ -4965,6 +5003,7 @@ kernel void pathtrace_rows_kernel(
                                 }
                                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                                 shadowTransmittance *= sqrt(max(slabTint, float3(0.005f)));
+                                if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
                                 if (max(shadowTransmittance.r, max(shadowTransmittance.g, shadowTransmittance.b)) < 0.01f) {
                                     occluded = true;
                                     break;
@@ -4979,6 +5018,11 @@ kernel void pathtrace_rows_kernel(
                     }
                 }
 
+                // Only the sun, as in the live view: its light arrives in parallel, which is what draws the lines.
+                if (!occluded && throughWater > 0.0f && params.film.z > 0.0f && kind == 0u) {
+                    float3 entry = shadowOrigin + L * throughWater + params.cameraWorld.xyz;
+                    shadowTransmittance *= mix(1.0f, rippleLight(entry.xz, throughWater, params.film.w), params.film.z);
+                }
 #if MACPOLY_VOLUMES
                 if (!occluded && light.spotParams.z > 0.5f)
                     shadowTransmittance *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);

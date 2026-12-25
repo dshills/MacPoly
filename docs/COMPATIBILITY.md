@@ -147,6 +147,8 @@ Haze and fog of the air are saved with the project, which then has the required 
 
 A calculated sky set to a time at night shows stars and a moon, and the project then has the required feature `starry-night.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had a calculated night sky keep their dark one until someone turns on Stars and Moon, or moves the sun up and down again, and are written as before.
 
+Ripples draw lines of sunlight under water in new scenes. A project that uses them has the required feature `water-light.v1`, and earlier versions of MacPoly refuse to open it. Projects from before keep their look until you turn on **Sunlight Patterns Under Water**. A Mac that draws Realistic on its processor leaves the lines out.
+
 Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.

@@ -68,6 +68,7 @@ struct FrameUniforms {
     uint flags;
     float4 shadowWindows[2];   // sharper shadow pictures: xy = corner in the first one, z = how much sharper (0 = none), w = pixel in meters
     float4 shadowUse;          // x = shadow depth per meter, y = pixel of the first picture in meters, z = 1 when some surfaces let light pass
+    float4 waterLight;         // x, y = place of the camera in the world along x and z, z = seconds, w = strength of light patterns under water
 };
 
 struct InstanceUniforms {
@@ -997,6 +998,65 @@ inline float3 clearShadow(texture2d_array<float> light, texture2d_array<float> d
     return sum;
 }
 
+// Seven ripples that cross each other on calm water: direction, 2 pi / length in meters, and share of the bending.
+constant float4 kRipples[7] = {
+    float4(0.93937f, 0.34290f, 7.5701f, 1.00f),
+    float4(0.12050f, 0.99271f, 10.3003f, 0.90f),
+    float4(-0.86703f, 0.49826f, 8.8496f, 0.95f),
+    float4(-0.72593f, -0.68777f, 13.3685f, 0.75f),
+    float4(0.37798f, -0.92581f, 16.1107f, 0.65f),
+    float4(0.58168f, 0.81342f, 20.2683f, 0.50f),
+    float4(-0.30733f, -0.95160f, 23.2711f, 0.40f)
+};
+
+// How ripples gather sunlight below the water: 1 where it falls evenly, more on the bright lines, less between them. `entry` is where
+// the light went into the water, in meters of the world, and `depth` its way through the water. The two shaders share this rule.
+inline float rippleLight(float2 entry, float depth, float seconds) {
+    // Right below the surface the light has not come together yet.
+    float focus = 0.5f * (1.0f - exp(-max(depth, 0.0f) / 0.35f));
+    float2 from = entry;
+    for (uint turn = 0u; turn < 3u; ++turn) {
+        float2 slope = float2(0.0f);
+        for (uint i = 0u; i < 7u; ++i) {
+            float4 w = kRipples[i];
+            slope += w.xy * (cos(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w / w.z);
+        }
+        from = entry - focus * slope;
+    }
+    float3 bend = float3(0.0f);
+    for (uint i = 0u; i < 7u; ++i) {
+        float4 w = kRipples[i];
+        bend -= float3(w.x * w.x, w.x * w.y, w.y * w.y) * (sin(w.z * dot(w.xy, from) + float(i) * 1.7f + 0.6f * sqrt(9.81f * w.z) * seconds) * w.w);
+    }
+    float spread = (1.0f + focus * bend.x) * (1.0f + focus * bend.z) - focus * focus * bend.y * bend.y;
+    // The last factor keeps the average, so that the ground gets neither more nor less light.
+    return (1.0f + 0.14f * focus) / sqrt(spread * spread + 0.03f);
+}
+
+inline bool isWater(float transmission, float ior) { return transmission > 0.05f && ior > 1.299f && ior < 1.361f; }
+
+// The light patterns that water leaves on what lies below it. `here` is as in `clearShadow`.
+inline float underWater(texture2d_array<float> light, texture2d_array<float> depth, float2 uv, float here, uint layer,
+                        float3 place, float3 toLight, constant FrameUniforms& frame) {
+    float size = float(light.get_width());
+    float2 at = uv * size - 0.5f, corner = floor(at), part = at - corner;
+    float share = 0.0f, surface = 0.0f;
+    for (uint k = 0u; k < 4u; ++k) {
+        float2 next = float2(float(k & 1u), float(k >> 1u));
+        uint2 pixel = uint2(clamp(corner + next, 0.0f, size - 1.0f));
+        float2 weight = mix(1.0f - part, part, next);
+        float first = depth.read(pixel, layer).x;
+        if (first < here && light.read(pixel, layer).a < 0.5f) {
+            share += weight.x * weight.y;
+            surface += first * weight.x * weight.y;
+        }
+    }
+    if (share < 1e-3f) return 1.0f;
+    float way = max(here - surface / share, 0.0f) / max(frame.shadowUse.x, 1e-6f);
+    float3 entry = place + toLight * way;
+    return mix(1.0f, rippleLight(entry.xz + frame.waterLight.xy, way, frame.waterLight.z), share * frame.waterLight.w);
+}
+
 // 16-tap Vogel-disk rotated soft PCF. All margins are counted in pixels of the picture that is used, so they stay small
 // next to the shapes on screen, however large the scene is.
 inline float3 sampleShadowPCF(
@@ -1042,6 +1102,9 @@ inline float3 sampleShadowPCF(
     float3 passes = float3(1.0f);
     if (frame.shadowUse.z > 0.5f) {
         passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
+        if (frame.waterLight.w > 0.0f) {
+            passes *= underWater(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer, worldPos, lightDirToLight, frame);
+        }
     }
     // The stage asks for fewer samples while its view turns.
     const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
@@ -1318,7 +1381,9 @@ fragment ClearShadow clear_shadow_fragment(
         bool dark = clear <= 0.05f || dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f;
         passes = dark ? float3(0.0f) : sqrt(max(slab, float3(0.005f)));
     }
-    return { float4(passes, 1.0f), float4(in.position.z) };
+    // Water is marked, because it also gathers light.
+    bool water = (mat.flags & kMatBlend) == 0u && isWater(mat.clearcoatTransmissionParams.z, mat.clearcoatTransmissionParams.w);
+    return { float4(passes, water ? 0.0f : 1.0f), float4(in.position.z) };
 }
 
 // ============================================================================

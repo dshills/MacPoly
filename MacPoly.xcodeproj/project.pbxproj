@@ -143,6 +143,7 @@
 		0F973C90B34A60CED66042E1 /* SculpturalAtelierGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 423BA27CB4F586946018695B /* SculpturalAtelierGenerators.swift */; };
 		0FB272B442668B87C85E13A5 /* SceneLayoutEvaluationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C89E9C673E51A0E2DF5E4BC /* SceneLayoutEvaluationTests.swift */; };
 		0FC14080BFC9E4472B5DC226 /* BoneAttachmentToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3716522EA65AA5400645E31B /* BoneAttachmentToolTests.swift */; };
+		0FCD9145DE002B387B605F34 /* WaterLightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 818064CB77DF2D346442251C /* WaterLightTests.swift */; };
 		0FD260FB8831A84EBE49253E /* pg_dynamic_topology.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7FD7D13AD1147D1A9A6564C7 /* pg_dynamic_topology.cpp */; };
 		0FE96143FBC657B6B6A0E975 /* MaterialNodeBaselineImages.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7F909436D848DDAF01B965E /* MaterialNodeBaselineImages.swift */; };
 		0FF0E54F96D330CC993FC43C /* ColorPaintTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F680EF92F029752F987EF82 /* ColorPaintTool.swift */; };
@@ -3943,6 +3944,7 @@
 		8170413C524D1AC9EF37B139 /* PaintTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintTool.swift; sourceTree = "<group>"; };
 		8170FB4C91189AADE5917D0E /* GroomInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroomInspector.swift; sourceTree = "<group>"; };
 		8179166B942216B633B16CDC /* SceneFileCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneFileCommands.swift; sourceTree = "<group>"; };
+		818064CB77DF2D346442251C /* WaterLightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaterLightTests.swift; sourceTree = "<group>"; };
 		8192FA7DE0891C179DFF8228 /* PhysicsHullData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsHullData.swift; sourceTree = "<group>"; };
 		81B2C927BCB5B482FA8CB55D /* MacPolyMCPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyMCPServer.swift; sourceTree = "<group>"; };
 		81BDCF44AC583B7CA6D204C2 /* BevelBaselineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BevelBaselineTests.swift; sourceTree = "<group>"; };
@@ -7386,6 +7388,7 @@
 				87281E60E1642BADBDBFA766 /* ViewLightTests.swift */,
 				59B92CE3A8E3B349320E3D41 /* VolumeLightTests.swift */,
 				47A44703D8CFFF823D6B8552 /* VolumeRenderTests.swift */,
+				818064CB77DF2D346442251C /* WaterLightTests.swift */,
 				4D8E5127898ECF5C0E0CD2E9 /* WeightSurfaceOverlayTests.swift */,
 			);
 			path = PolyMetalTests;
@@ -10461,6 +10464,7 @@
 				A5ECA52D86DBA852DFEE1989 /* ViewLightTests.swift in Sources */,
 				AC2AC14AEBFFCC3219D6E9B3 /* VolumeLightTests.swift in Sources */,
 				4D922083C45FD65E2AE90086 /* VolumeRenderTests.swift in Sources */,
+				0FCD9145DE002B387B605F34 /* WaterLightTests.swift in Sources */,
 				6AA248ECEFD1E6AC54AB79E6 /* WeightSurfaceOverlayTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

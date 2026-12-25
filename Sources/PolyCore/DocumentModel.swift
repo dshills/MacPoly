@@ -620,6 +620,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         var scene = self
         scene.realisticSurfaces = true
         if scene.environment.postProcess == PostProcessSettings() { scene.environment.postProcess = .newScene }
+        scene.environment.waterLight = 1
         guard !imported else { return scene }
         for (id, object) in scene.objects {
             guard let light = object.kind.lightData else { continue }
@@ -1611,6 +1612,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
         if environment.softAurora { feedTag("soft-aurora.v1") }
+        if environment.waterLight != 0 { feedTag("water-light.v1"); feedDouble(environment.waterLight) }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")
