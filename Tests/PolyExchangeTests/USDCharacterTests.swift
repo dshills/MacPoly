@@ -82,7 +82,15 @@ final class USDCharacterTests: XCTestCase {
     // MARK: - Points
 
     /// World points of a mesh, each once. In the scene they come in the order in which the triangles need them, as in the file. A mesh that was read has them in the order of its file.
-    private func points(_ doc: DocumentSnapshot, _ name: String, clip: AnimationClip, frame: Int, isRead: Bool) throws -> [V] {
+    /// Quads are cut along the diagonal that suits the pose, so the triangles need the points of a few faces in another order later on. `order` keeps that of the first frame.
+    private func points(_ doc: DocumentSnapshot, _ name: String, clip: AnimationClip, frame: Int, isRead: Bool, order: [UInt64]? = nil) throws -> [V] {
+        let found = try numbered(doc, name, clip: clip, frame: frame, isRead: isRead)
+        guard let order else { return found.map(\.place) }
+        let places = Dictionary(uniqueKeysWithValues: found.map { ($0.id, $0.place) })
+        XCTAssertEqual(places.count, order.count)
+        return try order.map { try XCTUnwrap(places[$0]) }
+    }
+    private func numbered(_ doc: DocumentSnapshot, _ name: String, clip: AnimationClip, frame: Int, isRead: Bool) throws -> [(id: UInt64, place: V)] {
         let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: frame, quality: .full)
         XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
         let instance = try XCTUnwrap(packet.instances.first { $0.name == name }, "\(name) in \(packet.instances.map(\.name))")
@@ -91,20 +99,20 @@ final class USDCharacterTests: XCTestCase {
             var seen = Set<UInt64>()
             let once = mesh.vertices.filter { seen.insert($0.vertexID).inserted }
             return (isRead ? once.sorted { $0.vertexID < $1.vertexID } : once)
-                .map { instance.worldMatrix.transformPoint(V(Double($0.position.x), Double($0.position.y), Double($0.position.z))) }
+                .map { ($0.vertexID, instance.worldMatrix.transformPoint(V(Double($0.position.x), Double($0.position.y), Double($0.position.z)))) }
         }
     }
 
-    /// The largest distance between a point in the scene and the same point in the file, over all frames.
+    /// The largest distance between a point in the scene and the same point in the file, over all frames. Names in USD have no spaces.
     @discardableResult
     private func compare(_ doc: DocumentSnapshot, _ file: DocumentSnapshot, _ names: [String], within limit: Double? = nil, note: String, line: UInt = #line) throws -> Double {
         let id = try XCTUnwrap(doc.renderSettings.activeClipID ?? doc.clips.keys.min()), clip = try XCTUnwrap(doc.clips[id]), copy = try XCTUnwrap(file.clips.values.first)
         XCTAssertEqual(copy.fps, clip.fps, line: line)
         var worst = 0.0, moved = 0.0
         for name in names {
-            let first = try points(doc, name, clip: clip, frame: clip.startFrame, isRead: false)
+            let start = try numbered(doc, name, clip: clip, frame: clip.startFrame, isRead: false), order = start.map(\.id), first = start.map(\.place)
             for frame in clip.startFrame...clip.endFrame {
-                let a = try points(doc, name, clip: clip, frame: frame, isRead: false), b = try points(file, name, clip: copy, frame: frame, isRead: true)
+                let a = try points(doc, name, clip: clip, frame: frame, isRead: false, order: order), b = try points(file, name.replacingOccurrences(of: " ", with: "_"), clip: copy, frame: frame, isRead: true)
                 let gap = FBXFixture.distance(a, b)
                 XCTAssertLessThan(gap, limit ?? close, "\(note), \(name) at \(frame)", line: line)
                 worst = max(worst, gap)
@@ -163,7 +171,7 @@ final class USDCharacterTests: XCTestCase {
         for ending in ["usd", "usda", "usdc", "usdz"] {
             try withFile(ending) { file in
                 _ = try USDLayerExchange.write(doc, to: file, options: options(doc))
-                try compare(doc, ExchangeRegistry.read(XCTUnwrap(ExchangeFormat(rawValue: ending)), from: file).snapshot, ["Hero"], note: ending)
+                try compare(doc, ExchangeRegistry.read(XCTUnwrap(ExchangeFormat(rawValue: ending)), from: file, authorizedRoot: file.deletingLastPathComponent()).snapshot, ["Hero"], note: ending)
             }
         }
     }
@@ -172,7 +180,7 @@ final class USDCharacterTests: XCTestCase {
 
     func testAppleToolsAcceptTheFiles() throws {
         let made = try hero([.walk], at: [1, 0, 0]), doc = try talking(made.doc, made.id, made.clip), usda = try text(doc)
-        for ending in ["usda", "usdz"] {
+        for ending in ["usd", "usda", "usdz"] {
             try withFile(ending) { file in
                 _ = try USDLayerExchange.write(doc, to: file, options: options(doc))
                 let check = try tool("usdchecker", [file.path])
@@ -195,7 +203,10 @@ final class USDCharacterTests: XCTestCase {
             XCTAssertEqual(asset.upAxis, [0, 1, 0])
             let mesh = try XCTUnwrap((asset.childObjects(of: MDLMesh.self) as? [MDLMesh])?.first)
             let bind = try XCTUnwrap(mesh.componentConforming(to: MDLComponent.self) as? MDLAnimationBindComponent ?? mesh.components.compactMap { $0 as? MDLAnimationBindComponent }.first)
-            let skeleton = try XCTUnwrap(bind.skeleton), motion = try XCTUnwrap(bind.jointAnimation as? MDLPackedJointAnimation)
+            let skeleton = try XCTUnwrap(bind.skeleton)
+            // The file binds the motion to the skeleton, so Model I/O keeps it there and not at the mesh.
+            let played = skeleton.components.lazy.compactMap { ($0 as? MDLAnimationBindComponent)?.jointAnimation }.first ?? bind.jointAnimation
+            let motion = try XCTUnwrap(played as? MDLPackedJointAnimation)
             let paths = skeleton.jointPaths, count = paths.count
             XCTAssertEqual(motion.jointPaths, paths)
             let inverse = skeleton.jointBindTransforms.double4x4Array.map(\.inverse)
@@ -204,7 +215,8 @@ final class USDCharacterTests: XCTestCase {
             let joints = try XCTUnwrap(mesh.vertexAttributeData(forAttributeNamed: MDLVertexAttributeJointIndices, as: .uShort4))
             let weights = try XCTUnwrap(mesh.vertexAttributeData(forAttributeNamed: MDLVertexAttributeJointWeights, as: .float4))
             let times = motion.rotations.keyTimes.map(\.doubleValue)
-            XCTAssertEqual(times.count, clip.endFrame - clip.startFrame + 1)
+            // The key that closes a loop lies one frame after the last picture and is in the file too.
+            XCTAssertEqual(times.count, max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame) - clip.startFrame + 1)
             for frame in Swift.stride(from: clip.startFrame, through: clip.endFrame, by: 5) {
                 let time = times[frame - clip.startFrame]
                 let moves = motion.translations.float3Array(atTime: time), turns = motion.rotations.floatQuaternionArray(atTime: time), sizes = motion.scales.float3Array(atTime: time)
@@ -235,7 +247,8 @@ final class USDCharacterTests: XCTestCase {
         // The object is carried, turned and scaled, which must not reach the bones a second time.
         let (doc, _, rigID, _) = try hero([.walk], at: [3, 0.5, -2], turn: 75), made = try text(doc)
         let file = try USDImporter.importUSD(data: Data(made.utf8)).snapshot, rig = try XCTUnwrap(doc.skeletons[rigID]), copy = try XCTUnwrap(file.skeletons.values.first)
-        XCTAssertEqual(copy.joints.map(\.name).sorted(), rig.joints.map(\.name).sorted())
+        // Names in USD have only letters, digits and underscores.
+        XCTAssertEqual(copy.joints.map(\.name).sorted(), rig.joints.map { String($0.name.map { $0.isLetter || $0.isNumber ? $0 : "_" }) }.sorted())
         let group = try XCTUnwrap(made.range(of: "def SkelRoot ")), skeleton = try XCTUnwrap(made.range(of: "def Skeleton "))
         XCTAssertFalse(made[group.lowerBound..<skeleton.lowerBound].contains("xformOp"), "The group has no place of its own.")
         XCTAssertTrue(made.contains("metersPerUnit = 1\n") && made.contains("upAxis = \"Y\""))
@@ -275,12 +288,66 @@ final class USDCharacterTests: XCTestCase {
         try compare(doc, USDImporter.importUSD(data: Data(text(doc).utf8)).snapshot, ["Tower"], note: "long chain, still sizes")
     }
 
+    /// The points that the numbers in the file give, by the rules of UsdSkel. They are worked out here, without MacPoly's own reader.
+    private func skinned(_ made: String, frames: ClosedRange<Int>) throws -> [[V]] {
+        func after(_ start: String) throws -> Substring {
+            let found = try XCTUnwrap(made.range(of: start), start)
+            return made[found.upperBound...].prefix { $0 != "\n" }
+        }
+        func numbers(_ text: Substring) -> [Double] { text.split { !"-+.e0123456789".contains($0) }.compactMap { Double($0) } }
+        func samples(_ start: String) throws -> [[Double]] {
+            let list = try after(start + ".timeSamples = {").split(separator: "]").compactMap { part in part.firstIndex(of: "[").map { numbers(part[$0...]) } }
+            XCTAssertEqual(list.count, frames.count, start)
+            return list
+        }
+        func matrices(_ list: [Double]) -> [simd_double4x4] {
+            stride(from: 0, to: list.count, by: 16).map { at in simd_double4x4((0..<4).map { SIMD4(list[at + $0 * 4], list[at + $0 * 4 + 1], list[at + $0 * 4 + 2], list[at + $0 * 4 + 3]) }) }
+        }
+        func triple(_ list: [Double], _ i: Int) -> V { V(list[i * 3], list[i * 3 + 1], list[i * 3 + 2]) }
+        let paths = try after("uniform token[] joints = ").split(separator: "\"").filter { $0.contains("Bone") }.map(String.init)
+        let bind = try matrices(numbers(after("bindTransforms = "))), place = try XCTUnwrap(matrices(numbers(after("geomBindTransform = "))).first)
+        // Bones that only turn keep one place, which is then written once.
+        let still = try numbers(after("float3[] translations = ")), moves = made.contains("translations.timeSamples") ? try samples("translations") : frames.map { _ in still }
+        let turns = try samples("rotations"), sizes = try samples("half3[] scales")
+        let points = try numbers(after("point3f[] points = ")), joints = try numbers(after("skel:jointIndices = ").prefix { $0 != "]" }).map { Int($0) }
+        let weights = try numbers(after("skel:jointWeights = ").prefix { $0 != "]" })
+        XCTAssertEqual([bind.count, joints.count, weights.count], [paths.count, points.count / 3 * 4, points.count / 3 * 4])
+        return frames.map { frame in
+            let at = frame - frames.lowerBound
+            var worlds = [String: simd_double4x4](), change = [simd_double4x4]()
+            for (i, path) in paths.enumerated() {
+                let turn = Quatd(x: turns[at][i * 4 + 1], y: turns[at][i * 4 + 2], z: turns[at][i * 4 + 3], w: turns[at][i * 4]), size = triple(sizes[at], i)
+                // The size as a program gets it, with half precision.
+                let own = Transform(translation: triple(moves[at], i), rotation: turn, scale: V(Double(Float16(size.x)), Double(Float16(size.y)), Double(Float16(size.z)))).matrix
+                let world = (worlds[path.split(separator: "/").dropLast().joined(separator: "/")] ?? matrix_identity_double4x4) * own
+                worlds[path] = world
+                change.append(world * bind[i].inverse * place)
+            }
+            return (0..<points.count / 3).map { p in
+                (0..<4).reduce(V.zero) { $0 + weights[p * 4 + $1] * change[joints[p * 4 + $1]].transformPoint(triple(points, p)) }
+            }
+        }
+    }
+
     /// Between 0.5 and 1 half precision has steps of 1/2048, so one size is off by up to 1/4096 of itself. Five bones in a row of two meters can add up to about
     /// 2 m × 5 / 4096 = 2.4 mm at worst. This limit belongs to USD and counts only while sizes change.
     func testBonesThatChangeTheirSizeStayWithinTheStepsOfTheFormat() throws {
-        let (doc, _) = try chain(sizes: [(0, [1, 1, 1]), (24, [0.83, 0.91, 0.77])])
-        let worst = try compare(doc, USDImporter.importUSD(data: Data(text(doc).utf8)).snapshot, ["Tower"], within: 2.4e-3, note: "long chain, changing sizes")
+        let (doc, _) = try chain(sizes: [(0, [1, 1, 1]), (24, [0.83, 0.91, 0.77])]), made = try text(doc), clip = try XCTUnwrap(doc.clips.values.first)
+        let start = try numbered(doc, "Tower", clip: clip, frame: 0, isRead: false), order = start.map(\.id), first = start.map(\.place)
+        var worst = 0.0, moved = 0.0
+        for (frame, found) in try skinned(made, frames: 0...24).enumerated() {
+            let wanted = try points(doc, "Tower", clip: clip, frame: frame, isRead: false, order: order)
+            worst = max(worst, FBXFixture.distance(wanted, found))
+            moved = max(moved, FBXFixture.distance(first, wanted))
+        }
+        print("USD characters, long chain, changing sizes: largest difference \(worst * 1000) mm, largest movement \(moved) m")
+        XCTAssertGreaterThan(moved, 0.01)
         XCTAssertGreaterThan(worst, 0)
+        XCTAssertLessThan(worst, 2.4e-3)
+        // Opened in MacPoly again, the bones still change their size.
+        let read = try USDImporter.importUSD(data: Data(made.utf8))
+        XCTAssertEqual(read.warnings.filter { $0.contains("size") || $0.contains("scale") }, [])
+        try compare(doc, read.snapshot, ["Tower"], within: 2.4e-3, note: "changing sizes, opened again")
     }
 
     // MARK: - Faces without an armature

@@ -1,12 +1,22 @@
 import Foundation
 import PolyCore
-import PolyMetal
+@testable import PolyMetal
 import PolyStorage
 import XCTest
 
 /// Projects of the older "Linear compositor" window, saved by the program before the canvas. Scripts/Parity/old_compositing.swift made them.
 final class CompositeOldProjectTests: XCTestCase {
     private let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/Compositing")
+
+    /// A picture with 8 bits as the older program made it.
+    private func plain(_ film: LinearFilm) throws -> [UInt8] {
+        let pixels = try CompositePlanes(film, .init("Image")).tile(.init(x: 0, y: 0, width: film.width, height: film.height)).pixels
+        return pixels.flatMap { p -> [UInt8] in
+            let inverse: Float = p.w > 0 ? 1 / p.w : 0
+            return [ColorService.linearToSRGB8(p.x * inverse, shift: 0), ColorService.linearToSRGB8(p.y * inverse, shift: 0), ColorService.linearToSRGB8(p.z * inverse, shift: 0),
+                    ColorService.linearToUInt8(p.w, shift: 0)]
+        }
+    }
 
     func testEveryKindOpensUnchangedAndRendersTheSamePicture() throws {
         let scenes = ["SceneA": "SceneA.exr", "SceneB": "SceneB.exr", "Plate": "Plate.png"]
@@ -18,7 +28,12 @@ final class CompositeOldProjectTests: XCTestCase {
             var inputs: [CompositeInput: LinearFilm] = [:]
             for source in Set(graph.inputs.map(\.source)) { inputs[CompositeInput(source)] = try CompositeIO.read(from: folder.appendingPathComponent(XCTUnwrap(files[source]))) }
             let made = try CompositeProcessor().render(graph: graph, frame: 2, inputs: inputs), expected = try Data(contentsOf: folder.appendingPathComponent("\(name)-\(output).png"))
-            XCTAssertEqual(try CompositeIO.image(CompositeIO.png(XCTUnwrap(made[output]))).channels, try CompositeIO.image(expected).channels, "\(name) \(output)")
+            // Finished pictures now hide the steps of 8 bits, which moves a value by one step at most. Without that they are the same to the byte.
+            let film = try XCTUnwrap(made[output]), old = try XCTUnwrap(ColorService.decodeRGBA8(data: expected, isSRGB: true)).bytes
+            XCTAssertEqual(try plain(film), old, "\(name) \(output)")
+            let now = try XCTUnwrap(ColorService.decodeRGBA8(data: CompositeIO.png(film), isSRGB: true)).bytes
+            XCTAssertEqual(now.count, old.count)
+            XCTAssertLessThanOrEqual(zip(now, old).map { abs(Int($0) - Int($1)) }.max() ?? .max, 1, "\(name) \(output)")
 
             // Opening and saving leaves the graph as it was.
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")

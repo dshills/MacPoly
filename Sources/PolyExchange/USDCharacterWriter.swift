@@ -549,6 +549,7 @@ struct USDCharacters {
             if let prim = material.flatMap({ materials[$0] }) { lines.append("\(indent)rel material:binding = </Scene/Materials/\(prim)>") }
         }
         if figure.parts.count == 1 { bind(figure.parts[0].material, inner) } else {
+            lines.append("\(inner)uniform token subsetFamily:materialBind:familyType = \"nonOverlapping\"")
             for (i, part) in figure.parts.enumerated() {
                 lines.append("\(inner)def GeomSubset \"Subset_\(i)\" (")
                 lines.append("\(inner)    prepend apiSchemas = [\"MaterialBindingAPI\"]")

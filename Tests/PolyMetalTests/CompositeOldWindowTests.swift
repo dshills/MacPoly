@@ -74,7 +74,8 @@ import XCTest
         let old = try XCTUnwrap(CGImageSourceCreateWithURL(Self.fixtures.appendingPathComponent(name) as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
         let now = try XCTUnwrap(picture).image
         XCTAssertEqual([now.width, now.height], [old.width, old.height], name)
-        XCTAssertEqual(try rgba(now), try rgba(old), "\(name) looks different on the canvas.")
+        // Finished pictures now hide the steps of 8 bits, which moves a value by one step at most.
+        XCTAssertLessThanOrEqual(zip(try rgba(now), try rgba(old)).map { abs(Int($0) - Int($1)) }.max() ?? .max, 1, "\(name) looks different on the canvas.")
     }
 
     // MARK: - Old projects

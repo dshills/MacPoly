@@ -13,8 +13,8 @@ extension MCPToolRegistry {
         "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's own, then the project's."),
         "shutter": shutterProperty
     ]
-    static let shutterProperty = MCPSchemaBuilder.number("Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.")
-    static let regionProperty = MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("From 0 to 1"), description: "Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.")
+    static let shutterProperty = MCPSchemaBuilder.number("Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.")
+    static let regionProperty = MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("From 0 to 1"), description: "Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.")
 
     func renderEngineKind(_ args: [String: JSONValue], or standard: RenderEngineKind = .raster) throws -> RenderEngineKind {
         guard let raw = args["engine"]?.stringValue else { return standard }

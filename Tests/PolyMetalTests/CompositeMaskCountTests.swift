@@ -110,7 +110,9 @@ final class CompositeMaskCountTests: XCTestCase {
         try XCTSkipUnless(MetalPathTracer.isSupported())
         let stage = try stage(balls: 9), packet = packet(stage.scene), mask = CompositeMaskRequest(objects: Set(stage.balls)), tracer = try MetalPathTracer()
         func cover(_ hooks: MaskHooks) throws -> [Float] {
-            try XCTUnwrap(tracer.coverage([mask], width: 160, height: 90, region: nil, lens: .init(), isStill: true, hooks: hooks, cancelled: { false }) { _ in packet }[mask.pass])
+            // Not inside XCTUnwrap, which would count the refusal below as a failure.
+            let made = try tracer.coverage([mask], width: 160, height: 90, region: nil, lens: .init(), isStill: true, hooks: hooks, cancelled: { false }) { _ in packet }
+            return try XCTUnwrap(made[mask.pass])
         }
         let right = try cover(.init())
         var tries = 0
