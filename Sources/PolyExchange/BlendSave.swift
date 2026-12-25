@@ -243,6 +243,9 @@ struct BlendSavePlan {
                 }
             case .light(let lamp):
                 losses.insert("Blender lamp energy uses the source intensity number. Photometry, attenuation, spot falloff and shadows can differ.")
+                if lamp.shaping.reach != .everything || lamp.shaping.group != nil {
+                    losses.insert("Blender files leave out which objects a light falls on, and light groups.")
+                }
                 switch lamp.kind {
                 case .spot(let inner,let outer):
                     if !(0...89.99).contains(inner) || !(0.01...90).contains(outer) || inner > outer {

@@ -82,6 +82,7 @@ enum BlendSurface {
         }
         if mat.surfacePattern != .none { lose("the \(mat.surfacePattern.rawValue) surface pattern stays in MacPoly.") }
         if mat.volumeDensity > 0 { lose("volume density stays in MacPoly.") }
+        if mat.tintDepth > 0 && mat.transmissionFactor > 0 { lose("the depth of the color stays in MacPoly. Blender tints the surface instead.") }
         if mat.hairRoughness > 0 { lose("hair roughness stays in MacPoly.") }
         if mat.dispersion > 0 { lose("dispersion strength transfers as a number. Its spread differs in Blender.") }
         if mat.iridescenceFactor > 0 && mat.iridescenceFactor < 1 {

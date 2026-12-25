@@ -17,6 +17,8 @@ Large walls get fewer points for each meter than small objects, which people see
 
 Lamps, the sky and glowing surfaces give light. Glass lets it through. The scene is lit as it stands at its first frame, and objects that rendering leaves out cast no shadow. The sky counts with the strength set for the scene, as in the ordinary view. A path traced render lifts a dim sky to at least a quarter of its strength, so its shadows can be lighter.
 
+The size, outline, pattern and reach of a lamp count, so a large bulb leaves a soft shadow. So does the sky of **Sun and Sky**.
+
 Baking again replaces the earlier light. **Remove** takes the light and its UV map away.
 
 Objects that share a mesh get meshes of their own, because the light differs from place to place. A material that other objects use too stays as it is, and the lit objects get a copy of it named *Lit*. Apply modifiers that do not keep UV maps first.

@@ -48,42 +48,25 @@ public struct TransportOptions: Codable, Sendable, Hashable {
         return link.receivers.contains(receiver)
     }
 
+    /// A link for one picture and the reach set on the light itself both count.
+    func allows(_ light: EvaluatedLight, receiver: ObjectID) -> Bool {
+        light.shaping.reach.includes(receiver) && allows(light: light.objectID, receiver: receiver)
+    }
+
     public func validate(packet: RenderPacket) throws {
         guard (0...10).contains(interocularDistance), (0.001...1_000_000).contains(convergenceDistance),
-              links.count <= ShaderConstants.maxLights, Set(links.map(\.light)).count == links.count else {
+              links.count <= LightShapes.limit, Set(links.map(\.light)).count == links.count else {
             throw PolyCoreError.invalidOperation("Invalid stereo distances or duplicate light links.")
         }
         guard !links.isEmpty else { return }
         let visible = Set(packet.lights.filter { $0.renderVisible && $0.intensity > 0 }
-            .prefix(ShaderConstants.maxLights).map(\.objectID))
+            .prefix(LightShapes.limit).map(\.objectID))
         let objects = Set(packet.instances.map(\.objectID) + packet.instanceBatches.map { $0.prototype.objectID } + packet.volumes.map(\.objectID))
         guard !packet.environment.studioPreviewOverride, links.allSatisfy({ link in
             visible.contains(link.light) && link.receivers.allSatisfy(objects.contains)
         }) else {
             throw PolyCoreError.invalidOperation("A light link refers to an unavailable source or receiver.")
         }
-    }
-
-    func receiverMasks(_ packet: RenderPacket) -> [ObjectID:UInt32] {
-        guard !links.isEmpty else { return [:] }
-        let lights = packet.lights.filter { $0.renderVisible && $0.intensity > 0 }.prefix(ShaderConstants.maxLights)
-        let links = Dictionary(uniqueKeysWithValues: self.links.map { ($0.light,Set($0.receivers)) })
-        var table = [ObjectID: UInt32]()
-        for obj in packet.instances + packet.instanceBatches.map(\.prototype) {
-            var mask = UInt32.max
-            for (i,light) in lights.enumerated() {
-                if let enabled = links[light.objectID], !enabled.contains(obj.objectID) { mask &= ~(1 << i) }
-            }
-            table[obj.objectID] = mask
-        }
-        return table
-    }
-
-    /// The lights that reach a volume, one bit each in the order that the tracer packs them. Links name it like any receiver.
-    func volumeMask(_ volume: ObjectID, packet: RenderPacket) -> UInt32 {
-        guard !links.isEmpty else { return .max }
-        let lights = packet.lights.filter { $0.renderVisible && $0.intensity > 0 }.prefix(ShaderConstants.maxLights)
-        return lights.enumerated().reduce(UInt32.max) { allows(light: $1.element.objectID, receiver: volume) ? $0 : $0 & ~(1 << UInt32($1.offset)) }
     }
 
     /// UV is normalized to the full frame, with the origin in its upper-left.

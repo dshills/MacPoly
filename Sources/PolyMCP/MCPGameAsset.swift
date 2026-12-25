@@ -196,6 +196,7 @@ extension MCPToolRegistry {
                 if let join = report.materialJoin { materials.append(Self.describe(join, name: scene.objects[id]?.name ?? "")) }
                 losses += report.losses.filter { !$0.isSampledMotion }
                 if report.losses.contains(where: \.isSampledMotion) { notes.append(Self.sampledNote) }
+                if let step = report.engineStep { notes.append(step) }
                 if let object = scene.objects[id], object.parentID == nil, simd_length(object.transform.translation) > 1e-6 {
                     warnings.append("‘\(object.name)’ stands away from the origin and arrives off center. Export with outputDirectory and atOrigin to center it.")
                 }
@@ -375,12 +376,14 @@ extension MCPToolRegistry {
 
         var files = [JSONValue](), warnings = [String](), isSampled = false
         for (job, found, sampled) in ready {
-            var join: MaterialJoinReport?
+            var join: MaterialJoinReport?, beside = [String]()
             do {
                 try FileManager.default.createDirectory(at: job.url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let report = try ExchangeRegistry.write(format, snapshot: job.scene, to: job.url, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame,
                                                approved: sampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine, joinsColors: joins)
                 if joins { join = report.materialJoin }
+                beside = report.filesBeside ?? []
+                if let step = report.engineStep, !notes.contains(step) { notes.append(step) }
             } catch {
                 // A full disk or a closed folder stops the other files, too.
                 throw MCPToolError(code: "EXPORT_FAILED", message: "\(job.url.lastPathComponent): \(error.localizedDescription) \(files.count) of \(jobs.count) files were written.")
@@ -390,6 +393,7 @@ extension MCPToolRegistry {
             let size = (try? FileManager.default.attributesOfItem(atPath: job.url.path)[.size] as? NSNumber)?.int64Value ?? 0
             var file: [String: JSONValue] = ["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]
             if let join { file["materials"] = Self.describe(join) }
+            if !beside.isEmpty { file["pictures"] = .array(beside.map { .string(job.url.deletingLastPathComponent().appendingPathComponent($0).path) }) }
             files.append(.object(file))
         }
         let clips = frame == nil ? scene.clips.values.map(\.name).sorted() : []

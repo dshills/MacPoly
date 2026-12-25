@@ -462,6 +462,8 @@ public enum LibraryService {
         .init("sheenRoughness",\.material.sheenRoughness),
         .init("transmissionFactor",\.material.transmissionFactor),
         .init("ior",\.material.ior),
+        // Zero counts as no value, as in links from before it existed.
+        .init(optional:"tintDepth",hash:{ $0.material.tintDepth == 0 ? nil : LibraryCoding.digest(Data(String($0.material.tintDepth).utf8)) },retain:{ $0.material.tintDepth = $1.material.tintDepth }),
         .init("dispersion",\.material.dispersion),
         .init("iridescenceFactor",\.material.iridescenceFactor),
         .init("iridescenceThicknessNM",\.material.iridescenceThicknessNM),

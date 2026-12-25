@@ -664,6 +664,34 @@ export interface RigLockBoneFields {
   locked: boolean;
 }
 
+/** The fields of rig.getWeights. */
+export interface RigGetWeightsFields {
+  id: string;
+}
+
+/** What rig.getWeights returns. */
+export interface RigGetWeightsResult {
+  skeletonID: string;
+  bones: string[];
+  joints: Uint32Array;
+  weights: Float32Array;
+}
+
+/** The fields of rig.setWeights. */
+export interface RigSetWeightsFields {
+  id: string;
+  skeletonID: string;
+  bones: readonly string[];
+  joints: Uint32Array;
+  weights: Float32Array;
+  indices?: Uint32Array;
+}
+
+/** What rig.setWeights returns. */
+export interface RigSetWeightsResult {
+  changed: number;
+}
+
 /** The fields of rig.parentBone. */
 export interface RigParentBoneFields {
   skeletonID: string;
@@ -1279,6 +1307,7 @@ export interface MaterialSettings {
   sheenRoughness?: number;
   transmission?: number;
   ior?: number;
+  tintDepth?: number;
   dispersion?: number;
   iridescence?: number;
   iridescenceThicknessNM?: number;
@@ -2058,6 +2087,21 @@ export class Commands extends Session {
   /** Protects the weights of a bone from changes, or frees them. */
   async rigLockBone(fields: RigLockBoneFields): Promise<void> {
     await this.command("rig.lockBone", fields);
+  }
+
+  /** Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. */
+  async rigGetWeights(fields: RigGetWeightsFields): Promise<RigGetWeightsResult> {
+    const result = await this.command("rig.getWeights", fields);
+    return {
+      ...result,
+      joints: decode(result.joints, "u32"),
+      weights: decode(result.weights, "f32"),
+    } as unknown as RigGetWeightsResult;
+  }
+
+  /** Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
+  async rigSetWeights(fields: RigSetWeightsFields): Promise<RigSetWeightsResult> {
+    return (await this.command("rig.setWeights", fields)) as unknown as RigSetWeightsResult;
   }
 
   /** Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */

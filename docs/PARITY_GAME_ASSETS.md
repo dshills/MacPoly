@@ -26,7 +26,7 @@ macpoly exchange preflight Asset.macpoly --format fbx --engine unreal
 macpoly exchange export Asset.macpoly --format fbx --engine unreal --output Crate.fbx --allow-loss lighting
 ```
 
-In the app, choose **File → Exchange Profiles**, then GLB, GLTF or FBX. **Detail levels and collision** selects the engine once the scene has any. **Collection Batch** writes one FBX per asset.
+In the app, choose **File → Exchange Profiles**, then GLB, GLTF or FBX. **Game engine** appears once the scene has detail levels or collision, and for FBX also with pictures of roughness, metal or occlusion. **Collection Batch** writes one FBX per asset.
 
 ## Why each engine gets its own spelling
 
@@ -53,7 +53,8 @@ FBX carries the hierarchy, normals, all UV maps, vertex colors, materials with e
 - Polygons are written as triangles.
 - Stepped keys blend over the last frame before the step.
 - Shape keys carry positions. Importers recompute their normals.
-- Materials carry base color, normal and emission. Roughness and metallic use the legacy Phong fields, which importers read differently.
+- Materials carry base color, normal and emission. Roughness and metallic use the legacy Phong fields, which importers read differently. With a picture, they hold its average.
+- Pictures of roughness, metal and occlusion have no slot in FBX. See below.
 - Cameras carry their whole [lens](COMPATIBILITY.md) and its motion. Lights and the environment are omitted with loss codes. GLB carries lights.
 - An unselected parent is written as an empty transform.
 
@@ -71,6 +72,18 @@ An image with more points than the screen can show costs memory and looks no bet
 - It evaluates every object that shows the images, so the numbers follow a moment after an edit.
 
 Agents set the pixels with `screenPixels` in `game_asset_set`, see `textureMB` and `tooBig` in `game_asset_check`, and bring the images down with `game_asset_textures`. The setting is saved under the `screen-size.v1` feature.
+
+### Roughness, metal and occlusion
+
+These pictures go into a folder beside the FBX file, packed the way the chosen engine reads them. The file links each one to its material through a property of its own (`MacPoly|…`), so no engine mistakes the channels for something else. MacPoly reads them back when the folder is still beside the file. Factors of the material are already in the pixels.
+
+| Engine | Picture | Red | Green | Blue | Alpha | By hand |
+| --- | --- | --- | --- | --- | --- | --- |
+| Unreal Engine | `Wood_ORM.png` | Occlusion | Roughness | Metal | | Choose Masks compression, then connect the channels to Ambient Occlusion, Roughness and Metallic |
+| Unity | `Wood_MetalOcclusionSmoothness.png` | Metal | Occlusion | | Smoothness | Turn off sRGB, then choose it as [Metallic Map and Occlusion Map](https://docs.unity3d.com/Manual/urp/shaders-in-universalrp-channel-packed-texture.html) |
+| Godot | `Wood_ORM.png` | Occlusion | Roughness | Metal | | Choose it in an [ORM Material 3D](https://docs.godotengine.org/en/stable/tutorials/3d/standard_material_3d.html) |
+
+When occlusion uses another UV map than roughness, it gets a picture of its own, ending in `_Occlusion`. The export window and `game_asset_export` name the step. This follows the documentation of the engines and has not been tried in them yet. GLB carries all of it without a step.
 
 ## Far-away pictures
 

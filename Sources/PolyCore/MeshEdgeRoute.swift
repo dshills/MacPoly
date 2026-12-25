@@ -15,7 +15,7 @@ public enum MeshEdgeRoute: String, CaseIterable, Sendable {
 
     public var prompt: String {
         self == .connectPath
-            ? "Select at least two vertices on each participating edit cage."
+            ? "Select at least two vertices on each object."
             : "Select interior edges that do not share faces."
     }
 }

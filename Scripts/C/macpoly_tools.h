@@ -271,15 +271,19 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
 typedef struct {
     mp_number balconies; /* Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
     mp_number depth; /* Depth in meters. By default 8. */
+    mp_doubles door_color; /* Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1]. */
     mp_integer floors; /* Number of floors. By default 5. */
     mp_integer front; /* Windows in a row on the front and back. By default 5. */
+    mp_doubles glass_color; /* Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1]. */
     mp_doubles ground_color; /* Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
     mp_number height; /* Height of one floor in meters. By default 3.2. */
     mp_number lights; /* Share of the windows that are lit, 0 to 1. By default 0.35. */
+    mp_doubles lit_color; /* Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1]. */
     const char *name; /* Name of the new object. By default Building. */
     mp_integer panes_across; /* Panes of glass side by side in a window. By default 2. */
     mp_integer panes_down; /* Panes of glass above each other in a window. By default 1. */
     mp_vector position; /* Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
+    mp_doubles roof_color; /* Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1]. */
     mp_integer seed; /* Another number puts balconies and lights elsewhere. By default 4. */
     mp_integer side; /* Windows in a row on each side. By default 3. */
     mp_flag simple; /* True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
@@ -294,15 +298,19 @@ static inline mp_tool_reply mp_tool_building_add(mp_scene *scene, mp_tool_buildi
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "balconies", settings.balconies);
     mp_set_number(&w, "depth", settings.depth);
+    mp_set_numbers(&w, "doorColor", settings.door_color);
     mp_set_integer(&w, "floors", settings.floors);
     mp_set_integer(&w, "front", settings.front);
+    mp_set_numbers(&w, "glassColor", settings.glass_color);
     mp_set_numbers(&w, "groundColor", settings.ground_color);
     mp_set_number(&w, "height", settings.height);
     mp_set_number(&w, "lights", settings.lights);
+    mp_set_numbers(&w, "litColor", settings.lit_color);
     mp_set_text(&w, "name", settings.name);
     mp_set_integer(&w, "panesAcross", settings.panes_across);
     mp_set_integer(&w, "panesDown", settings.panes_down);
     mp_set_vector(&w, "position", settings.position);
+    mp_set_numbers(&w, "roofColor", settings.roof_color);
     mp_set_integer(&w, "seed", settings.seed);
     mp_set_integer(&w, "side", settings.side);
     mp_set_flag(&w, "simple", settings.simple);
@@ -580,6 +588,18 @@ static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_
     mp_set_number(&w, "turn", settings.turn);
     mp_set_number(&w, "uvMeters", settings.uv_meters);
     return mp_tool(scene, "material_real_size", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts materials; /* Leave out to check every material with bumps. Required with turn. */
+    mp_flag turn; /* Turn the bumps of these materials around, whatever their pictures show. */
+} mp_tool_material_relief_settings;
+/* Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit. */
+static inline mp_tool_reply mp_tool_material_relief(mp_scene *scene, mp_tool_material_relief_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_flag(&w, "turn", settings.turn);
+    return mp_tool(scene, "material_relief", mp_end(&w));
 }
 
 typedef struct {
@@ -1209,7 +1229,7 @@ typedef struct {
     const char *skeleton; /* Required. Armature name or UUID. */
     mp_flag use_dual_quaternion; /* Keep volume in twists. Default: as the present binding, else false. */
 } mp_tool_rig_shape_weights_settings;
-/* Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method. */
+/* Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named. */
 static inline mp_tool_reply mp_tool_rig_shape_weights(mp_scene *scene, mp_tool_rig_shape_weights_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -1230,7 +1250,7 @@ typedef struct {
     mp_vector start; /* gradient: world position with full weight. */
     mp_number strength; /* smooth and sharpen: 0 to 1, default 0.5. */
     mp_number threshold; /* clean: remove weights below this, default 0.01. */
-    mp_integers vertex_i_ds; /* Only these vertices. Default all. */
+    mp_integers vertex_i_ds; /* Only these vertices. IDs start at 1. Default all. */
 } mp_tool_rig_weight_tool_settings;
 /* Edit the weights of a bound mesh in one step. mirror copies one side to the other by bone name and position. Locked bones keep their weights. */
 static inline mp_tool_reply mp_tool_rig_weight_tool(mp_scene *scene, mp_tool_rig_weight_tool_settings settings) {
@@ -1388,6 +1408,38 @@ static inline mp_tool_reply mp_tool_motion_trails(mp_scene *scene, mp_tool_motio
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_integer(&w, "startFrame", settings.start_frame);
     return mp_tool(scene, "motion_trails", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Bound mesh name or UUID. */
+    mp_integer after; /* Go on behind this vertex ID, for long lists. */
+    const char *bone; /* Only points that this bone moves. Name or UUID. */
+    mp_integer limit; /* 1 to 5000 points, default 500. */
+    mp_integers vertex_i_ds; /* Only these. Default all. */
+} mp_tool_rig_get_weights_settings;
+/* Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools. */
+static inline mp_tool_reply mp_tool_rig_get_weights(mp_scene *scene, mp_tool_rig_get_weights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "after", settings.after);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "rig_get_weights", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh name or UUID. */
+    const char *weights; /* Required. JSON. Groups of points. A later group wins. */
+    const char *skeleton; /* Armature name or UUID. Default: the one the mesh follows. */
+} mp_tool_rig_set_weights_settings;
+/* Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points. */
+static inline mp_tool_reply mp_tool_rig_set_weights(mp_scene *scene, mp_tool_rig_set_weights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "weights", settings.weights);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    return mp_tool(scene, "rig_set_weights", mp_end(&w));
 }
 
 typedef struct {
@@ -2096,6 +2148,110 @@ static inline mp_tool_reply mp_tool_object_shatter(mp_scene *scene, mp_tool_obje
     mp_set_integer(&w, "seed", settings.seed);
     mp_set_number(&w, "strength", settings.strength);
     return mp_tool(scene, "object_shatter", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. set changes the light. inspect only reports it. One of: set, inspect. */
+    const char *light; /* Required. Light name or UUID. */
+    mp_flag casts_shadows; /* Whether objects block this light. */
+    mp_vector color; /* Linear RGB color. The temperature multiplies it. */
+    mp_texts except_objects; /* The light falls on everything but these. An empty list means everything. */
+    mp_number exposure; /* Stops, -20 to 20. Each step up doubles the light. */
+    const char *group; /* JSON. Name shared by lights that are mixed together after rendering. null leaves the group. null clears it. */
+    mp_number height; /* Height of an area light in meters. */
+    mp_number inner_cone; /* Half angle in degrees where a spot light starts to fade. */
+    mp_number intensity; /* Strength before exposure. 0 or more. */
+    mp_texts only_objects; /* The light falls on these objects only. An empty list means none. */
+    mp_number outer_cone; /* Half angle in degrees where a spot light ends, up to 90. */
+    const char *outline; /* Outline of an area light. One of: rectangle, ellipse. */
+    const char *picture_path; /* Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. */
+    const char *profile; /* JSON. How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. null clears it. */
+    const char *profile_path; /* Path to an .ies file from a lamp maker, instead of profile. */
+    mp_number size; /* Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard. */
+    mp_number sun_angle; /* Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard. */
+    const char *temperature; /* JSON. Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. null clears it. */
+    mp_number width; /* Width of an area light in meters. */
+} mp_tool_light_edit_settings;
+/* Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
+static inline mp_tool_reply mp_tool_light_edit(mp_scene *scene, mp_tool_light_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "light", settings.light);
+    mp_set_flag(&w, "castsShadows", settings.casts_shadows);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_texts(&w, "exceptObjects", settings.except_objects);
+    mp_set_number(&w, "exposure", settings.exposure);
+    mp_set_json(&w, "group", settings.group);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "innerCone", settings.inner_cone);
+    mp_set_number(&w, "intensity", settings.intensity);
+    mp_set_texts(&w, "onlyObjects", settings.only_objects);
+    mp_set_number(&w, "outerCone", settings.outer_cone);
+    mp_set_text(&w, "outline", settings.outline);
+    mp_set_text(&w, "picturePath", settings.picture_path);
+    mp_set_json(&w, "profile", settings.profile);
+    mp_set_text(&w, "profilePath", settings.profile_path);
+    mp_set_number(&w, "size", settings.size);
+    mp_set_number(&w, "sunAngle", settings.sun_angle);
+    mp_set_json(&w, "temperature", settings.temperature);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "light_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. set uses this sky. remove goes back to the preset sky. inspect only reports it. One of: set, remove, inspect. */
+    mp_number azimuth; /* Direction of the sun in degrees clockwise from north. 90 is east, 270 is west. */
+    const char *date; /* Date there, as YYYY-MM-DD. */
+    mp_number elevation; /* Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth. */
+    mp_number haze; /* 0 is mountain air, 1 a milky summer day. The default is 0.25. */
+    mp_number latitude; /* Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
+    mp_number longitude; /* Place in degrees, positive to the east. */
+    mp_number north; /* Turns north clockwise from -Z, in degrees. East is +X at 0. */
+    const char *sun_light; /* JSON. Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. null clears it. */
+    const char *time; /* Time on clocks there, as HH:MM from 00:00 to 23:59. */
+    mp_number utc_offset; /* Hours that clocks there are ahead of UTC, with daylight saving time. */
+} mp_tool_sky_edit_settings;
+/* Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together. */
+static inline mp_tool_reply mp_tool_sky_edit(mp_scene *scene, mp_tool_sky_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_number(&w, "azimuth", settings.azimuth);
+    mp_set_text(&w, "date", settings.date);
+    mp_set_number(&w, "elevation", settings.elevation);
+    mp_set_number(&w, "haze", settings.haze);
+    mp_set_number(&w, "latitude", settings.latitude);
+    mp_set_number(&w, "longitude", settings.longitude);
+    mp_set_number(&w, "north", settings.north);
+    mp_set_json(&w, "sunLight", settings.sun_light);
+    mp_set_text(&w, "time", settings.time);
+    mp_set_number(&w, "utcOffset", settings.utc_offset);
+    return mp_tool(scene, "sky_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply. */
+    const char *camera; /* Camera name or UUID. The shot camera by default. */
+    mp_integer frame; /* Frame. The first by default. */
+    mp_integer height; /* Height in pixels. */
+    mp_flag include_image; /* Return the picture in the reply too. */
+    const char *mixes; /* JSON. Changes, one for each group. Groups that are left out stay as they are. */
+    const char *output_path; /* Path of a .png or .exr file for the picture. An .exr also holds each light group. */
+    mp_integer samples; /* Samples for each pixel, 1 to 4096. More gives less grain. */
+    mp_integer width; /* Width in pixels. */
+} mp_tool_light_mix_settings;
+/* Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+static inline mp_tool_reply mp_tool_light_mix(mp_scene *scene, mp_tool_light_mix_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeImage", settings.include_image);
+    mp_set_json(&w, "mixes", settings.mixes);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "light_mix", mp_end(&w));
 }
 
 typedef struct {
@@ -3177,12 +3333,12 @@ static inline mp_tool_reply mp_tool_object_transform(mp_scene *scene, mp_tool_ob
 
 typedef struct {
     const char *object; /* Required. Object name or UUID to duplicate. */
-    mp_texts alongside; /* List what belongs to it, such as a held sword or a horse, so the copies stay together. */
+    mp_texts alongside; /* More objects to copy in the same step, such as a horse beside its rider, so the copies stay together. */
     mp_flag linked; /* Share base mesh data with source object (default false). */
     const char *new_name; /* Optional name for the duplicated object. */
     mp_vector offset; /* How far to move the copy [dx,dy,dz] in meters (default: not at all). */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+/* Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -3605,6 +3761,7 @@ typedef struct {
     mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
     mp_vector subsurface_color; /* Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
     const char *surface_pattern; /* Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
+    mp_number tint_depth; /* How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
     mp_number transmission; /* Light through glass, 0 to 1. */
 } mp_tool_material_create_settings;
 /* Create a material, from a preset or your own values. */
@@ -3627,6 +3784,7 @@ static inline mp_tool_reply mp_tool_material_create(mp_scene *scene, mp_tool_mat
     mp_set_number(&w, "subsurface", settings.subsurface);
     mp_set_vector(&w, "subsurfaceColor", settings.subsurface_color);
     mp_set_text(&w, "surfacePattern", settings.surface_pattern);
+    mp_set_number(&w, "tintDepth", settings.tint_depth);
     mp_set_number(&w, "transmission", settings.transmission);
     return mp_tool(scene, "material_create", mp_end(&w));
 }

@@ -35,7 +35,7 @@ struct VertexPathSheet: View {
             Text("Order the selected vertices on each mesh. The initial order follows vertex IDs. Coordinates are local.")
                 .fixedSize(horizontal: false, vertical: true)
             if stale {
-                Text("The edit cage or selection changed. Reopen this command.").foregroundStyle(.red)
+                Text("The shape or the selection changed. Open this command again.").foregroundStyle(.red)
             } else if paths.values.contains(where: { $0.count > 256 }) {
                 Text("Select at most 256 waypoints per mesh.").foregroundStyle(.red)
             } else {

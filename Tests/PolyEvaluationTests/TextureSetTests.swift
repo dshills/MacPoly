@@ -731,6 +731,28 @@ final class TextureSetTests: XCTestCase {
         renamed.objects[lamp.id]?.name = "Sun"
         XCTAssertTrue(OldBake.find(in: renamed).isEmpty)
         XCTAssertTrue(OldBake.find(in: try bake([floor, box], settings, moved)).isEmpty)
+
+        // The size, warmth and reach of a lamp change what it lights. The group it is mixed in does not.
+        func shaped(_ change: (inout LightShaping) -> Void) throws -> [Set<OldBake.Reason>] {
+            var next = baked
+            guard case .light(var light) = try XCTUnwrap(next.objects[lamp.id]).kind else { return [] }
+            change(&light.shaping)
+            next.objects[lamp.id]?.kind = .light(light)
+            return OldBake.find(in: next).map(\.reasons)
+        }
+        XCTAssertEqual(try shaped { $0.sourceRadius = 0.2 }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.temperatureKelvin = 3000 }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.exposureStops = 1 }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.reach = .except([box]) }, [[.lamps]])
+        XCTAssertEqual(try shaped { $0.group = "Warm" }, [])
+        var outside = baked
+        outside.environment.sunSky = SunSky()
+        XCTAssertEqual(OldBake.find(in: outside).map(\.reasons), [[.lamps]])
+        let sunny = try bake([floor, box], settings, outside)
+        XCTAssertTrue(OldBake.find(in: sunny).isEmpty)
+        var evening = sunny
+        evening.environment.sunSky?.placement = .angles(elevation: 5, azimuth: 135)
+        XCTAssertEqual(OldBake.find(in: evening).map(\.reasons), [[.lamps]])
     }
 
     func testPatternsAreBakedFromDetail() throws {

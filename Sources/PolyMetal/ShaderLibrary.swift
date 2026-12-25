@@ -121,6 +121,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     /// The same three for the stage, with its soft shadows.
     let stagePipelines: SurfacePipelines
     let pointColors: PointColorPipelines
+    let glass: LiveGlass
     public let wireframeHDRPipeline: any MTLRenderPipelineState
 
     // Accumulation pass (RGBA32Float additive)
@@ -179,6 +180,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         meshConstants.setConstantValue(&plain, type: .bool, index: 2)
         let meshV = try loaded.library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: loaded.library)
+        glass = LiveGlass(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLFunction {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple

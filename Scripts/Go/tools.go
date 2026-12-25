@@ -286,16 +286,22 @@ type BuildingAddTool struct {
 	Balconies *float64 `json:"balconies,omitempty"`
 	// Depth in meters. By default 8.
 	Depth *float64 `json:"depth,omitempty"`
+	// Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
+	DoorColor *[4]float64 `json:"doorColor,omitempty"`
 	// Number of floors. By default 5.
 	Floors *int `json:"floors,omitempty"`
 	// Windows in a row on the front and back. By default 5.
 	Front *int `json:"front,omitempty"`
+	// Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
+	GlassColor *[4]float64 `json:"glassColor,omitempty"`
 	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
 	GroundColor *[4]float64 `json:"groundColor,omitempty"`
 	// Height of one floor in meters. By default 3.2.
 	Height *float64 `json:"height,omitempty"`
 	// Share of the windows that are lit, 0 to 1. By default 0.35.
 	Lights *float64 `json:"lights,omitempty"`
+	// Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
+	LitColor *[4]float64 `json:"litColor,omitempty"`
 	// Name of the new object. By default Building.
 	Name *string `json:"name,omitempty"`
 	// Panes of glass side by side in a window. By default 2.
@@ -304,6 +310,8 @@ type BuildingAddTool struct {
 	PanesDown *int `json:"panesDown,omitempty"`
 	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
 	Position *Vector `json:"position,omitempty"`
+	// Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
+	RoofColor *[4]float64 `json:"roofColor,omitempty"`
 	// Another number puts balconies and lights elsewhere. By default 4.
 	Seed *int `json:"seed,omitempty"`
 	// Windows in a row on each side. By default 3.
@@ -599,6 +607,19 @@ type MaterialRealSizeTool struct {
 // MaterialRealSize: Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
 func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, error) {
 	return t.scene.Tool("material_real_size", settings)
+}
+
+// MaterialReliefTool holds the settings of Tools.MaterialRelief.
+type MaterialReliefTool struct {
+	// Leave out to check every material with bumps. Required with turn.
+	Materials []string `json:"materials,omitempty"`
+	// Turn the bumps of these materials around, whatever their pictures show.
+	Turn *bool `json:"turn,omitempty"`
+}
+
+// MaterialRelief: Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+func (t Tools) MaterialRelief(settings MaterialReliefTool) (*ToolReply, error) {
+	return t.scene.Tool("material_relief", settings)
 }
 
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.
@@ -1048,6 +1069,7 @@ type ObjectsEditMaterialSettings struct {
 	SubsurfaceColor        []float64 `json:"subsurfaceColor,omitempty"`
 	// One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield, patinaCopper, japaneseSeigaiha, sandstoneCarving, crystalWaterCaustics, neonRainStreaks, brushedTitaniumHex, muranoSwirlGlass, renaissanceFresco, gildedArtNouveau, auroraPlasmaCore, incaPolygonalStone, wovenAndeanTextile, egyptianHieroglyphs, desertSandRipples, cherryBlossomPetals, shojiPaperLattice, frostedSnowSparkle, stainedTudorTimber, damaskRoyalSilk, galaxyNebulaCrystal, basaltHexColumns, solarGoldLeaf, bioluminescentMycelium, persianCarpetWeave, glacierBlueIce, tibetanMandalaGold, bioluminescentJellyfish, wroughtIronScrollwork.
 	SurfacePattern *string  `json:"surfacePattern,omitempty"`
+	TintDepth      *float64 `json:"tintDepth,omitempty"`
 	Transmission   *float64 `json:"transmission,omitempty"`
 }
 
@@ -1369,7 +1391,7 @@ type RigShapeWeightsTool struct {
 	UseDualQuaternion *bool `json:"useDualQuaternion,omitempty"`
 }
 
-// RigShapeWeights: Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+// RigShapeWeights: Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
 func (t Tools) RigShapeWeights(settings RigShapeWeightsTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_shape_weights", settings)
 }
@@ -1398,7 +1420,7 @@ type RigWeightToolTool struct {
 	Strength *float64 `json:"strength,omitempty"`
 	// clean: remove weights below this, default 0.01.
 	Threshold *float64 `json:"threshold,omitempty"`
-	// Only these vertices. Default all.
+	// Only these vertices. IDs start at 1. Default all.
 	VertexIDs []int `json:"vertexIDs,omitempty"`
 }
 
@@ -1569,6 +1591,48 @@ type MotionTrailsTool struct {
 // MotionTrails: Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
 func (t Tools) MotionTrails(settings MotionTrailsTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_trails", settings)
+}
+
+// RigGetWeightsTool holds the settings of Tools.RigGetWeights.
+type RigGetWeightsTool struct {
+	// Bound mesh name or UUID.
+	Object string `json:"object"`
+	// Go on behind this vertex ID, for long lists.
+	After *int `json:"after,omitempty"`
+	// Only points that this bone moves. Name or UUID.
+	Bone *string `json:"bone,omitempty"`
+	// 1 to 5000 points, default 500.
+	Limit *int `json:"limit,omitempty"`
+	// Only these. Default all.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// RigGetWeights: Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+func (t Tools) RigGetWeights(settings RigGetWeightsTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_get_weights", settings)
+}
+
+// RigSetWeightsWeights is one part of RigSetWeightsWeights.
+type RigSetWeightsWeights struct {
+	// One to four bone names or UUIDs with their shares, such as {"Hand.L": 0.7, "Forearm.L": 0.3}. They are brought to a sum of 1.
+	Bones map[string]any `json:"bones"`
+	// Points that get these weights. IDs start at 1. Leave out for all points.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// RigSetWeightsTool holds the settings of Tools.RigSetWeights.
+type RigSetWeightsTool struct {
+	// Mesh name or UUID.
+	Object string `json:"object"`
+	// Groups of points. A later group wins.
+	Weights []RigSetWeightsWeights `json:"weights"`
+	// Armature name or UUID. Default: the one the mesh follows.
+	Skeleton *string `json:"skeleton,omitempty"`
+}
+
+// RigSetWeights: Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+func (t Tools) RigSetWeights(settings RigSetWeightsTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_set_weights", settings)
 }
 
 // CharacterAddColors is one part of CharacterAddColors.
@@ -2383,6 +2447,125 @@ type ObjectShatterTool struct {
 // ObjectShatter: Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
 func (t Tools) ObjectShatter(settings ObjectShatterTool) (*ToolReply, error) {
 	return t.scene.Tool("object_shatter", settings)
+}
+
+// LightEditTool holds the settings of Tools.LightEdit.
+type LightEditTool struct {
+	// set changes the light. inspect only reports it. One of: set, inspect.
+	Action string `json:"action"`
+	// Light name or UUID.
+	Light string `json:"light"`
+	// Whether objects block this light.
+	CastsShadows *bool `json:"castsShadows,omitempty"`
+	// Linear RGB color. The temperature multiplies it.
+	Color *Vector `json:"color,omitempty"`
+	// The light falls on everything but these. An empty list means everything.
+	ExceptObjects []string `json:"exceptObjects,omitempty"`
+	// Stops, -20 to 20. Each step up doubles the light.
+	Exposure *float64 `json:"exposure,omitempty"`
+	// Name shared by lights that are mixed together after rendering. null leaves the group. Null clears it.
+	Group any `json:"group,omitempty"`
+	// Height of an area light in meters.
+	Height *float64 `json:"height,omitempty"`
+	// Half angle in degrees where a spot light starts to fade.
+	InnerCone *float64 `json:"innerCone,omitempty"`
+	// Strength before exposure. 0 or more.
+	Intensity *float64 `json:"intensity,omitempty"`
+	// The light falls on these objects only. An empty list means none.
+	OnlyObjects []string `json:"onlyObjects,omitempty"`
+	// Half angle in degrees where a spot light ends, up to 90.
+	OuterCone *float64 `json:"outerCone,omitempty"`
+	// Outline of an area light. One of: rectangle, ellipse.
+	Outline *string `json:"outline,omitempty"`
+	// Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+	PicturePath *string `json:"picturePath,omitempty"`
+	// How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. Null clears it.
+	Profile any `json:"profile,omitempty"`
+	// Path to an .ies file from a lamp maker, instead of profile.
+	ProfilePath *string `json:"profilePath,omitempty"`
+	// Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+	Size *float64 `json:"size,omitempty"`
+	// Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+	SunAngle *float64 `json:"sunAngle,omitempty"`
+	// Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. Null clears it.
+	Temperature any `json:"temperature,omitempty"`
+	// Width of an area light in meters.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// LightEdit: Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+func (t Tools) LightEdit(settings LightEditTool) (*ToolReply, error) {
+	return t.scene.Tool("light_edit", settings)
+}
+
+// SkyEditTool holds the settings of Tools.SkyEdit.
+type SkyEditTool struct {
+	// set uses this sky. remove goes back to the preset sky. inspect only reports it. One of: set, remove, inspect.
+	Action string `json:"action"`
+	// Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+	Azimuth *float64 `json:"azimuth,omitempty"`
+	// Date there, as YYYY-MM-DD.
+	Date *string `json:"date,omitempty"`
+	// Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+	Elevation *float64 `json:"elevation,omitempty"`
+	// 0 is mountain air, 1 a milky summer day. The default is 0.25.
+	Haze *float64 `json:"haze,omitempty"`
+	// Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+	Latitude *float64 `json:"latitude,omitempty"`
+	// Place in degrees, positive to the east.
+	Longitude *float64 `json:"longitude,omitempty"`
+	// Turns north clockwise from -Z, in degrees. East is +X at 0.
+	North *float64 `json:"north,omitempty"`
+	// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. Null clears it.
+	SunLight any `json:"sunLight,omitempty"`
+	// Time on clocks there, as HH:MM from 00:00 to 23:59.
+	Time *string `json:"time,omitempty"`
+	// Hours that clocks there are ahead of UTC, with daylight saving time.
+	UtcOffset *float64 `json:"utcOffset,omitempty"`
+}
+
+// SkyEdit: Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+func (t Tools) SkyEdit(settings SkyEditTool) (*ToolReply, error) {
+	return t.scene.Tool("sky_edit", settings)
+}
+
+// LightMixMixes is one part of LightMixMixes.
+type LightMixMixes struct {
+	// Group name. 'Other Light' is the sky, glowing surfaces and lights without a group.
+	Group string `json:"group"`
+	// false turns the group off.
+	On *bool `json:"on,omitempty"`
+	// Change in stops, -8 to 8. Each step up doubles the light.
+	Stops *float64 `json:"stops,omitempty"`
+	// Linear RGB that multiplies the color of the light.
+	Tint *Vector `json:"tint,omitempty"`
+}
+
+// LightMixTool holds the settings of Tools.LightMix.
+type LightMixTool struct {
+	// inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply.
+	Action string `json:"action"`
+	// Camera name or UUID. The shot camera by default.
+	Camera *string `json:"camera,omitempty"`
+	// Frame. The first by default.
+	Frame *int `json:"frame,omitempty"`
+	// Height in pixels.
+	Height *int `json:"height,omitempty"`
+	// Return the picture in the reply too.
+	IncludeImage *bool `json:"includeImage,omitempty"`
+	// Changes, one for each group. Groups that are left out stay as they are.
+	Mixes []LightMixMixes `json:"mixes,omitempty"`
+	// Path of a .png or .exr file for the picture. An .exr also holds each light group.
+	OutputPath *string `json:"outputPath,omitempty"`
+	// Samples for each pixel, 1 to 4096. More gives less grain.
+	Samples *int `json:"samples,omitempty"`
+	// Width in pixels.
+	Width *int `json:"width,omitempty"`
+}
+
+// LightMix: Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+func (t Tools) LightMix(settings LightMixTool) (*ToolReply, error) {
+	return t.scene.Tool("light_mix", settings)
 }
 
 // SceneVolumeTool holds the settings of Tools.SceneVolume.
@@ -3632,7 +3815,7 @@ func (t Tools) ObjectTransform(settings ObjectTransformTool) (*ToolReply, error)
 type ObjectDuplicateTool struct {
 	// Object name or UUID to duplicate.
 	Object string `json:"object"`
-	// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+	// More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
 	Alongside []string `json:"alongside,omitempty"`
 	// Share base mesh data with source object (default false).
 	Linked *bool `json:"linked,omitempty"`
@@ -3642,7 +3825,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+// ObjectDuplicate: Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }
@@ -4093,6 +4276,8 @@ type MaterialCreateTool struct {
 	SubsurfaceColor *Vector `json:"subsurfaceColor,omitempty"`
 	// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
 	SurfacePattern *string `json:"surfacePattern,omitempty"`
+	// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+	TintDepth *float64 `json:"tintDepth,omitempty"`
 	// Light through glass, 0 to 1.
 	Transmission *float64 `json:"transmission,omitempty"`
 }

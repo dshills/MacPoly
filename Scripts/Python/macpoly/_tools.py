@@ -178,20 +178,24 @@ class Tools:
         """
         return self._run('geo_group_ungroup', {"node": node, "object": object})
 
-    def building_add(self, *, balconies: float | None = None, depth: float | None = None, floors: int | None = None, front: int | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
+    def building_add(self, *, balconies: float | None = None, depth: float | None = None, door_color: Sequence[float] | None = None, floors: int | None = None, front: int | None = None, glass_color: Sequence[float] | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, lit_color: Sequence[float] | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, roof_color: Sequence[float] | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
         """Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
 
         balconies: Share of the upper windows with a balcony, 0 to 1. By default 0.3.
         depth: Depth in meters. By default 8.
+        door_color: Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
         floors: Number of floors. By default 5.
         front: Windows in a row on the front and back. By default 5.
+        glass_color: Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
         ground_color: Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
         height: Height of one floor in meters. By default 3.2.
         lights: Share of the windows that are lit, 0 to 1. By default 0.35.
+        lit_color: Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
         name: Name of the new object. By default Building.
         panes_across: Panes of glass side by side in a window. By default 2.
         panes_down: Panes of glass above each other in a window. By default 1.
         position: Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
+        roof_color: Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
         seed: Another number puts balconies and lights elsewhere. By default 4.
         side: Windows in a row on each side. By default 3.
         simple: True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
@@ -201,7 +205,7 @@ class Tools:
         window_height: Height of a window in meters. By default 1.7.
         window_width: Width of a window in meters. By default 1.2.
         """
-        return self._run('building_add', {"balconies": balconies, "depth": depth, "floors": floors, "front": front, "groundColor": ground_color, "height": height, "lights": lights, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
+        return self._run('building_add', {"balconies": balconies, "depth": depth, "doorColor": door_color, "floors": floors, "front": front, "glassColor": glass_color, "groundColor": ground_color, "height": height, "lights": lights, "litColor": lit_color, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "roofColor": roof_color, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
 
     def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, braid: float | None = None, brush: Literal["comb", "grab", "slide", "pinch", "puff", "smooth", "grow", "trim", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, curl: float | None = None, frizz: float | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
@@ -348,6 +352,14 @@ class Tools:
         uv_meters: Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
+
+    def material_relief(self, *, materials: Sequence[str] | None = None, turn: bool | None = None) -> Any:
+        """Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+
+        materials: Leave out to check every material with bumps. Required with turn.
+        turn: Turn the bumps of these materials around, whatever their pictures show.
+        """
+        return self._run('material_relief', {"materials": materials, "turn": turn})
 
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
@@ -711,7 +723,7 @@ class Tools:
         return self._run('scene_reference_picture', {"action": action, "depth": depth, "distance": distance, "facing": facing, "flipHorizontal": flip_horizontal, "flipVertical": flip_vertical, "from": from_, "height": height, "locked": locked, "name": name, "onlyStraightOn": only_straight_on, "opacity": opacity, "path": path, "picture": picture, "position": position, "rotationEuler": rotation_euler, "to": to, "visible": visible, "width": width})
 
     def rig_shape_weights(self, *, object: str, skeleton: str, use_dual_quaternion: bool | None = None) -> Any:
-        """Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+        """Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
 
         object: Mesh object name or UUID.
         skeleton: Armature name or UUID.
@@ -733,7 +745,7 @@ class Tools:
         start: gradient: world position with full weight.
         strength: smooth and sharpen: 0 to 1, default 0.5.
         threshold: clean: remove weights below this, default 0.01.
-        vertex_i_ds: Only these vertices. Default all.
+        vertex_i_ds: Only these vertices. IDs start at 1. Default all.
         """
         return self._run('rig_weight_tool', {"object": object, "tool": tool, "bone": bone, "bones": bones, "end": end, "from": from_, "radial": radial, "repeats": repeats, "start": start, "strength": strength, "threshold": threshold, "vertexIDs": vertex_i_ds})
 
@@ -815,6 +827,26 @@ class Tools:
         start_frame: Default the clip start.
         """
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
+
+    def rig_get_weights(self, *, object: str, after: int | None = None, bone: str | None = None, limit: int | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+
+        object: Bound mesh name or UUID.
+        after: Go on behind this vertex ID, for long lists.
+        bone: Only points that this bone moves. Name or UUID.
+        limit: 1 to 5000 points, default 500.
+        vertex_i_ds: Only these. Default all.
+        """
+        return self._run('rig_get_weights', {"object": object, "after": after, "bone": bone, "limit": limit, "vertexIDs": vertex_i_ds})
+
+    def rig_set_weights(self, *, object: str, weights: Sequence[Mapping[str, Any]], skeleton: str | None = None) -> Any:
+        """Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+
+        object: Mesh name or UUID.
+        weights: Groups of points. A later group wins.
+        skeleton: Armature name or UUID. Default: the one the mesh follows.
+        """
+        return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
     def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
@@ -1210,6 +1242,64 @@ class Tools:
         strength: How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
         """
         return self._run('object_shatter', {"action": action, "focus": focus, "focusStrength": focus_strength, "hold": hold, "insideMaterial": inside_material, "mass": mass, "object": object, "pieces": pieces, "seed": seed, "strength": strength})
+
+    def light_edit(self, *, action: Literal["set", "inspect"], light: str, casts_shadows: bool | None = None, color: Vector | None = None, except_objects: Sequence[str] | None = None, exposure: float | None = None, group: str | None = None, height: float | None = None, inner_cone: float | None = None, intensity: float | None = None, only_objects: Sequence[str] | None = None, outer_cone: float | None = None, outline: Literal["rectangle", "ellipse"] | None = None, picture_path: str | None = None, profile: str | None = None, profile_path: str | None = None, size: float | None = None, sun_angle: float | None = None, temperature: float | None = None, width: float | None = None) -> Any:
+        """Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+
+        action: set changes the light. inspect only reports it.
+        light: Light name or UUID.
+        casts_shadows: Whether objects block this light.
+        color: Linear RGB color. The temperature multiplies it.
+        except_objects: The light falls on everything but these. An empty list means everything.
+        exposure: Stops, -20 to 20. Each step up doubles the light.
+        group: Name shared by lights that are mixed together after rendering. null leaves the group.
+        height: Height of an area light in meters.
+        inner_cone: Half angle in degrees where a spot light starts to fade.
+        intensity: Strength before exposure. 0 or more.
+        only_objects: The light falls on these objects only. An empty list means none.
+        outer_cone: Half angle in degrees where a spot light ends, up to 90.
+        outline: Outline of an area light.
+        picture_path: Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+        profile: How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again.
+        profile_path: Path to an .ies file from a lamp maker, instead of profile.
+        size: Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+        sun_angle: Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+        temperature: Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone.
+        width: Width of an area light in meters.
+        """
+        return self._run('light_edit', {"action": action, "light": light, "castsShadows": casts_shadows, "color": color, "exceptObjects": except_objects, "exposure": exposure, "group": group, "height": height, "innerCone": inner_cone, "intensity": intensity, "onlyObjects": only_objects, "outerCone": outer_cone, "outline": outline, "picturePath": picture_path, "profile": profile, "profilePath": profile_path, "size": size, "sunAngle": sun_angle, "temperature": temperature, "width": width})
+
+    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
+        """Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+
+        action: set uses this sky. remove goes back to the preset sky. inspect only reports it.
+        azimuth: Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+        date: Date there, as YYYY-MM-DD.
+        elevation: Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+        haze: 0 is mountain air, 1 a milky summer day. The default is 0.25.
+        latitude: Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+        longitude: Place in degrees, positive to the east.
+        north: Turns north clockwise from -Z, in degrees. East is +X at 0.
+        sun_light: Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.
+        time: Time on clocks there, as HH:MM from 00:00 to 23:59.
+        utc_offset: Hours that clocks there are ahead of UTC, with daylight saving time.
+        """
+        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
+
+    def light_mix(self, *, action: Literal["inspect", "picture", "apply"], camera: str | None = None, frame: int | None = None, height: int | None = None, include_image: bool | None = None, mixes: Sequence[Mapping[str, Any]] | None = None, output_path: str | None = None, samples: int | None = None, width: int | None = None) -> Any:
+        """Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+
+        action: inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.
+        camera: Camera name or UUID. The shot camera by default.
+        frame: Frame. The first by default.
+        height: Height in pixels.
+        include_image: Return the picture in the reply too.
+        mixes: Changes, one for each group. Groups that are left out stay as they are.
+        output_path: Path of a .png or .exr file for the picture. An .exr also holds each light group.
+        samples: Samples for each pixel, 1 to 4096. More gives less grain.
+        width: Width in pixels.
+        """
+        return self._run('light_mix', {"action": action, "camera": camera, "frame": frame, "height": height, "includeImage": include_image, "mixes": mixes, "outputPath": output_path, "samples": samples, "width": width})
 
     def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
         """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
@@ -1831,10 +1921,10 @@ class Tools:
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
 
         object: Object name or UUID to duplicate.
-        alongside: List what belongs to it, such as a held sword or a horse, so the copies stay together.
+        alongside: More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
         offset: How far to move the copy [dx,dy,dz] in meters (default: not at all).
@@ -2070,7 +2160,7 @@ class Tools:
         """
         return self._run('uv_unwrap_and_pack', {"object": object, "autoMarkSeams": auto_mark_seams, "paddingPixels": padding_pixels, "textureSize": texture_size})
 
-    def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, transmission: float | None = None) -> Any:
+    def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, tint_depth: float | None = None, transmission: float | None = None) -> Any:
         """Create a material, from a preset or your own values.
 
         base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
@@ -2090,9 +2180,10 @@ class Tools:
         subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
         subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
         surface_pattern: Built-in surface pattern that needs no texture (default 'none').
+        tint_depth: How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
         transmission: Light through glass, 0 to 1.
         """
-        return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "transmission": transmission})
+        return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "tintDepth": tint_depth, "transmission": transmission})
 
     def material_assign(self, *, object: str, material: str | None = None, slot: int | None = None) -> Any:
         """Assign a material (by name or UUID, or null to clear) to an object's material slot.

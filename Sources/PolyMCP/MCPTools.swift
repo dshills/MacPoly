@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -250,11 +250,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
+            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
-                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "List what belongs to it, such as a held sword or a horse, so the copies stay together."),
+                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "More objects to copy in the same step, such as a horse beside its rider, so the copies stay together."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
                     "offset": MCPSchemaBuilder.vec3("How far to move the copy [dx,dy,dz] in meters (default: not at all).")
@@ -548,6 +548,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
+                "tintDepth": MCPSchemaBuilder.number("How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("Thin-film thickness in nanometers [100..1200] (default 420.0)."),
@@ -4589,6 +4590,7 @@ internal struct MCPToolRegistry: Sendable {
             case "curve_draw": return try await handleCurveDraw(arguments)
             case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "material_relief": return try await handleRelief(arguments)
             case "material_real_size": return try await handleRealSize(arguments)
             case "animation_curves": return try await handleAnimationCurves(arguments)
             case "animation_edit": return try await handleAnimationEdit(arguments)
@@ -4660,6 +4662,7 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
+            case "rig_get_weights", "rig_set_weights": return try await handleExactWeights(name, arguments)
             case "character_hair": return try await handleHair(arguments)
             case "character_dress": return try await handleDress(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
@@ -4698,6 +4701,9 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
+            case "light_edit": return try await handleLightEdit(arguments)
+            case "sky_edit": return try await handleSkyEdit(arguments)
+            case "light_mix": return try await handleLightMix(arguments)
             case "object_particles": return try await handleObjectParticles(arguments)
             case "force_field": return try await handleForceField(arguments)
             case "object_shatter": return try await handleObjectShatter(arguments)
@@ -5319,6 +5325,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": .double(mat.clearcoatRoughness),
                 "transmission": .double(mat.transmissionFactor),
                 "ior": .double(mat.ior),
+                "tintDepth": .double(mat.tintDepth),
                 "dispersion": .double(mat.dispersion),
                 "iridescence": .double(mat.iridescenceFactor),
                 "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
@@ -5828,6 +5835,12 @@ internal struct MCPToolRegistry: Sendable {
         if !others.isEmpty {
             let copies = dupSelection.selectedObjectIDs.filter { $0 != newID }.compactMap { finalSnap.objects[$0]?.name }
             result["alongside"] = .array(copies.map { .string($0) })
+        }
+        // What a character wears and holds came along by itself.
+        let known = Set(dupSelection.selectedObjectIDs), quiet = finalSnap.quietHelpers
+        let parts = finalSnap.objectOrder.filter { snapshot.objects[$0] == nil && !known.contains($0) && quiet[$0] == nil }.compactMap { finalSnap.objects[$0]?.name }
+        if !parts.isEmpty {
+            result["parts"] = .array(parts.map { .string($0) })
         }
         return .json(.object(result))
     }
@@ -6537,6 +6550,9 @@ internal struct MCPToolRegistry: Sendable {
         if let ior = args["ior"]?.doubleValue {
             mat.ior = max(1.0, ior)
         }
+        if let depth = args["tintDepth"]?.doubleValue {
+            mat.tintDepth = min(max(depth, 0.0), 1e6)
+        }
         if let disp = args["dispersion"]?.doubleValue {
             mat.dispersion = min(max(disp, 0.0), 1.0)
         }
@@ -6584,6 +6600,7 @@ internal struct MCPToolRegistry: Sendable {
             "clearcoatRoughness": .double(mat.clearcoatRoughness),
             "transmission": .double(mat.transmissionFactor),
             "ior": .double(mat.ior),
+            "tintDepth": .double(mat.tintDepth),
             "dispersion": .double(mat.dispersion),
             "iridescence": .double(mat.iridescenceFactor),
             "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
@@ -12194,6 +12211,9 @@ internal struct MCPToolRegistry: Sendable {
         for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
             let isUsed = usedIDs.contains(mat.id)
             if !isUsed { unusedNames.append(mat.name) }
+            if snapshot.reliefInsideOut(mat) {
+                warnings.append("The bumps of '\(mat.name)' seem to be inside out. Turn them around with material_relief.")
+            }
             if mat.surfacePattern != .none { proceduralCount += 1 }
             if mat.transmissionFactor > 0.05 { transmissiveCount += 1 }
             if mat.subsurfaceFactor > 0.05 { sssCount += 1 }

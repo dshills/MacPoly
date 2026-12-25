@@ -28,6 +28,7 @@ public enum GLBImporter {
         "KHR_materials_emissive_strength",
         "KHR_materials_ior",
         "KHR_materials_transmission",
+        "KHR_materials_volume",
         // Positions, normals and UVs in fewer bits. The reader takes every number type.
         "KHR_mesh_quantization",
         textureTransform,
@@ -181,7 +182,7 @@ public enum GLBImporter {
         )
 
         // 9. Parse & validate embedded images (reject external URIs, check PNG/JPEG headers & <= 8192px & <= 1 GiB)
-        let (imageIDsByIndex, imagesByID) = try parseImages(
+        var (imageIDsByIndex, imagesByID) = try parseImages(
             root: root,
             bufferViews: parsedBufferViews,
             binData: binChunk ?? Data()
@@ -196,7 +197,7 @@ public enum GLBImporter {
         )
 
         // 11. Parse materials
-        let (materialIDsByIndex, materialsByID, uvMoves) = try parseMaterials(
+        var (materialIDsByIndex, materialsByID, uvMoves) = try parseMaterials(
             root: root,
             textures: textures,
             imageIDsByIndex: imageIDsByIndex,
@@ -213,6 +214,7 @@ public enum GLBImporter {
         var importedMeshes: [Int: ImportedMeshInfo] = [:]
         var meshesByID: [MeshID: MeshHandle] = [:]
         var meshNamesByID: [MeshID: String] = [:]
+        var reliefVotes: [MaterialID: Double] = [:]
 
         for (meshIdx, item) in rawMeshes.enumerated() {
             try Task.checkCancellation()
@@ -268,6 +270,7 @@ public enum GLBImporter {
                 allowSkinsAndMorphs: options.allowSkinsAndMorphs,
                 allowPartialPreview: options.allowPartialPreview,
                 isPartialPreview: &isPartialPreview,
+                reliefVotes: &reliefVotes,
                 warnings: &warnings,
                 errors: &errors
             )
@@ -277,6 +280,15 @@ public enum GLBImporter {
                 meshNamesByID[built.meshID] = meshName
             }
         }
+
+        // glTF points green up the picture. Files whose tangents run the other way, as ours once did, stay as they are.
+        var relief = ReliefTurner()
+        for id in materialIDsByIndex where reliefVotes[id, default: 0] <= 0 {
+            guard let binding = materialsByID[id]?.normalTexture else { continue }
+            materialsByID[id]?.normalTexture = relief.turned(binding, in: &imagesByID)
+        }
+        relief.finish(materialsByID.values, in: &imagesByID)
+        for name in relief.unreadable { warnings.append(DiagnosticItem(code: "GLB_RELIEF_UNREADABLE", severity: .warning, message: ReliefTurner.unreadable(name))) }
 
         // 14. Parse scene graph nodes (validate DAG, hierarchy depth <= 256, decomposable matrices, reject shear)
         let rawNodes = root["nodes"] as? [Any] ?? []
@@ -1513,7 +1525,7 @@ public enum GLBImporter {
             var clearcoatFactor = 0.0
             var clearcoatRoughness = 0.0
             var transmissionFactor = 0.0
-            var ior = 1.5
+            var ior = 1.5, tintDepth = 0.0
 
             if let matExts = mObj["extensions"] as? [String: Any] {
                 if let glowExt = matExts["KHR_materials_emissive_strength"] as? [String: Any],
@@ -1537,6 +1549,14 @@ public enum GLBImporter {
                     if let v = doubleValue(iorExt["ior"]), v >= 0.0 {
                         ior = v
                     }
+                }
+                // The color of the inside takes the place of a white surface. MacPoly has one color for both.
+                if transmissionFactor > 0, let volume = matExts["KHR_materials_volume"] as? [String: Any],
+                   let thick = doubleValue(volume["thicknessFactor"]), thick > 0,
+                   let reach = doubleValue(volume["attenuationDistance"]), reach.isFinite, reach > 0,
+                   let tint = doubleArray(volume["attenuationColor"], count: 3), tint.allSatisfy({ (0...1).contains($0) }), tint.min()! < 1 {
+                    tintDepth = min(reach, 1e6)
+                    baseColor = SIMD4(baseColor.x * tint[0], baseColor.y * tint[1], baseColor.z * tint[2], baseColor.w)
                 }
             }
 
@@ -1564,6 +1584,7 @@ public enum GLBImporter {
                 transmissionFactor: transmissionFactor,
                 ior: ior
             )
+            mat.tintDepth = tintDepth
             if let lightTex {
                 let strength = doubleValue(lightDict?["intensity"]) ?? 1
                 if strength.isFinite, strength > 0 {
@@ -1648,6 +1669,20 @@ public enum GLBImporter {
         let shapeKeys: [ShapeKey]
     }
 
+    /// Above zero when most triangles have written tangents whose second direction runs down the picture.
+    private static func downwardShare(_ positions: [SIMD3<Double>], _ uv: [SIMD2<Double>], _ tangents: [SIMD4<Double>], _ normals: [SIMD3<Double>], _ indices: [UInt32]) -> Double {
+        var share = 0.0
+        for i in stride(from: 0, to: indices.count - 2, by: 3) {
+            let a = Int(indices[i]), b = Int(indices[i + 1]), c = Int(indices[i + 2])
+            let u = uv[b] - uv[a], v = uv[c] - uv[a], area = u.x * v.y - u.y * v.x
+            guard area != 0, area.isFinite else { continue }
+            let down = ((positions[c] - positions[a]) * u.x - (positions[b] - positions[a]) * v.x) * (area < 0 ? -1 : 1)
+            let t = tangents[a], second = simd_cross(normals[a], SIMD3(t.x, t.y, t.z)) * t.w, way = simd_dot(second, down)
+            if way.isFinite, way != 0 { share += way > 0 ? 1 : -1 }
+        }
+        return share
+    }
+
     private static func buildMeshFromPrimitives(
         meshIndex: Int,
         meshName: String,
@@ -1661,6 +1696,7 @@ public enum GLBImporter {
         allowSkinsAndMorphs: Bool,
         allowPartialPreview: Bool,
         isPartialPreview: inout Bool,
+        reliefVotes: inout [MaterialID: Double],
         warnings: inout [DiagnosticItem],
         errors: inout [DiagnosticItem]
     ) throws -> ImportedMeshInfo? {
@@ -1903,6 +1939,13 @@ public enum GLBImporter {
             if let matID, let material = materialsByID[matID] {
                 for binding in material.allTextureBindings where Int(binding.uvLayerID ?? 0) >= uvSets.count {
                     throw ExchangeError.invalidInput("Primitive \(primIdx) does not supply TEXCOORD_\(binding.uvLayerID ?? 0) for its material.")
+                }
+            }
+            if let matID, let binding = materialsByID[matID]?.normalTexture, let tangents = intValue(attributes["TANGENT"]), let normals = intValue(attributes["NORMAL"]) {
+                let set = Int(binding.uvLayerID ?? 0)
+                let uv = try reader.readVec2(accessorIndex: uvSets[set]), t = try reader.readVec4(accessorIndex: tangents), n = try reader.readVec3(accessorIndex: normals)
+                if uv.count == vertCount, t.count == vertCount, n.count == vertCount {
+                    reliefVotes[matID, default: 0] += downwardShare(positions, uv, t, n, indices)
                 }
             }
             let placed = matID.flatMap { uvMoves[$0] } ?? [:]

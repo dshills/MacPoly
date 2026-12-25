@@ -443,6 +443,7 @@ public enum ShaderTextureIndex {
     public static let hdriEnv: Int = 6
     public static let skyLight: Int = 8 // Smoke's shadow is at 7.
     public static let bakedLight: Int = 9
+    static let behindGlass = 10, behindGlassDepth = 11, glassExit = 12, glassExitDepth = 13
 }
 
 public enum ShaderConstants {

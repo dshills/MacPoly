@@ -427,7 +427,7 @@ struct SurfaceLook: Sendable {
         func color(_ c: SIMD3<Double>) -> [Double] { [c.x, c.y, c.z] }
         return [("clear coat", m.clearcoatFactor > 0 ? [m.clearcoatFactor, m.clearcoatRoughness] : []),
                 ("sheen", m.sheenColor.max() > 0 ? color(m.sheenColor) + [m.sheenRoughness] : []),
-                ("transmission", m.transmissionFactor > 0 ? [m.transmissionFactor, m.dispersion] : []),
+                ("transmission", m.transmissionFactor > 0 ? [m.transmissionFactor, m.dispersion, m.tintDepth] : []),
                 ("index of refraction", [m.ior]),
                 ("iridescence", m.iridescenceFactor > 0 ? [m.iridescenceFactor, m.iridescenceThicknessNM] : []),
                 ("subsurface", m.subsurfaceFactor > 0 ? [m.subsurfaceFactor] + color(m.subsurfaceColor) : []),
