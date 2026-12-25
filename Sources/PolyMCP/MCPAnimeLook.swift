@@ -18,7 +18,7 @@ extension MCPToolRegistry {
         for mark in AnimeLook.switches { properties[mark.key] = S.boolean(mark.help) }
         for tint in AnimeLook.tints { properties[tint.key] = S.array(items: S.number("0 to 1."), description: "\(tint.help) Linear red, green and blue, 0 to 1.") }
         return [
-            MCPToolSchema(name: "material_anime", description: "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.",
+            MCPToolSchema(name: "material_anime", description: "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Lace and stitches of a ruffle are drawn along with its cloth when they have no look yet, and alsoDrawn names them. Pass figures instead of materials to draw a whole character in one step.",
                 inputSchema: S.object(properties: properties, required: ["action"]))
         ]
     }()
@@ -36,13 +36,24 @@ extension MCPToolRegistry {
         }
         let action = try requireString("action", in: args)
         guard ["set", "remove", "inspect"].contains(action) else { throw MCPToolError(code: "INVALID_ACTION", message: "Use set, remove or inspect.") }
+        var also = [MaterialResource]()
         if action != "inspect" {
             for index in materials.indices { materials[index].anime = action == "remove" ? nil : try look(args, from: materials[index].anime, invalid) }
+            if action == "set" {
+                let looks = Dictionary(uniqueKeysWithValues: materials.map { ($0.id, $0.anime) })
+                also = snapshot.undrawnTrim(of: materials.map(\.id)).compactMap { trim, cloth in
+                    guard var material = snapshot.materials[trim], let look = looks[cloth] else { return nil }
+                    material.anime = look
+                    return material
+                }
+            }
             let label = action == "remove" ? "Remove Anime Look" : "Set Anime Look"
             _ = try await host.applyCommand(.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision)]
-                + materials.map { .updateMaterial(material: $0) }, label: label), label: label)
+                + (materials + also).map { .updateMaterial(material: $0) }, label: label), label: label)
         }
-        return .json(.object(["materials": .array(materials.map(Self.animeReport))]))
+        var report: [String: JSONValue] = ["materials": .array(materials.map(Self.animeReport))]
+        if !also.isEmpty { report["alsoDrawn"] = .array(also.map { .object(["material": .string($0.id.uuidString), "name": .string($0.name)]) }) }
+        return .json(.object(report))
     }
 
     private func drawFigures(_ args: [String: JSONValue], _ scene: DocumentSnapshot, _ invalid: (String) -> MCPToolError) async throws -> MCPToolCallResult {
