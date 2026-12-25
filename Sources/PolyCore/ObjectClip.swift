@@ -26,7 +26,7 @@ public struct ObjectClip: Sendable {
     /// True while everything that held the originals is still there to hold the copies too.
     func finds(in document: DocumentSnapshot) -> Bool {
         document.documentID == sourceID && characters.allSatisfy { document.objects[$0] != nil } && lost.allSatisfy { id, rules in
-            contents.scene.objects[id]?.constraints.allSatisfy { !rules.contains($0.id) || $0.bone.flatMap(document.bone) != nil } == true
+            contents.scene.objects[id]?.constraints.allSatisfy { !rules.contains($0.id) || $0.links.allSatisfy { document.bone($0) != nil } } == true
         }
     }
 
@@ -60,7 +60,7 @@ public extension DocumentSnapshot {
         var clip = self
         clip.objects = [:]; clip.objectOrder = []; clip.meshes = [:]; clip.meshNames = [:]; clip.sculpts = [:]; clip.geometrySources = [:]
         clip.materials = [:]; clip.paintStacks = [:]; clip.images = [:]; clip.skeletons = [:]; clip.grooms = [:]; clip.clips = [:]
-        clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.unknownOptionalJSON = [:]
+        clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.cadBinding = nil; clip.unknownOptionalJSON = [:]
         clip.meshMotions = [:]; clip.shatterGroups = shatterGroups.compactMap { group in
             guard var kept = group.copied({ copied.contains($0) ? $0 : nil }) else { return nil }
             (kept.original, kept.before) = (group.original, group.before)
@@ -331,7 +331,7 @@ public extension DocumentSnapshot {
         // Cues for picking up and letting go bring the keys of their object along.
         var cued = [ClipID: Set<ObjectID>](), rules = [ObjectID: Set<UUID>]()
         if home {
-            for id in added { rules[id] = source.objects[id].map { Set($0.constraints.filter { $0.bone != nil }.map(\.id)) } }
+            for id in added { rules[id] = source.objects[id].map { Set($0.constraints.filter { !$0.links.isEmpty }.map(\.id)) } }
             for curve in source.influenceCurves(of: addedObjects) where curve.target.element.map({ rules[ObjectID(rawValue: curve.target.owner)]?.contains($0) == true }) == true {
                 cued[curve.clipID, default: []].insert(ObjectID(rawValue: curve.target.owner))
             }

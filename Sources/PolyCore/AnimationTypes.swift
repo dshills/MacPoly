@@ -210,6 +210,8 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
     case orbitAround(targetObjectID: ObjectID?, radius: Double, speedDegreesPerSecond: Double, axis: Axis3D, phaseDegrees: Double)
     case followCurve(targetObjectID: ObjectID, speed: Double, phase: Double, alignToTangent: Bool)
     case followPath(controlPoints: [SIMD3<Double>], cyclic: Bool, speed: Double, phase: Double, alignToTangent: Bool)
+    /// Rules between objects, such as keeping a distance. Out of line for the same reason as above.
+    indirect case rule(ObjectRule)
 
     public var displayName: String {
         switch self {
@@ -224,6 +226,7 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
         case .orbitAround: return "Orbit Around"
         case .followCurve: return "Follow Curve"
         case .followPath: return "Follow Path"
+        case .rule(let rule): return rule.displayName
         }
     }
 
@@ -240,6 +243,7 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
         case .orbitAround: return "orbitAround"
         case .followCurve: return "followCurve"
         case .followPath: return "followPath"
+        case .rule(let rule): return rule.schemaName
         }
     }
 }
@@ -250,7 +254,7 @@ public struct ObjectConstraint: Sendable, Hashable, Codable, Identifiable {
     public var enabled: Bool
     public var influence: Double
     public var kind: ObjectConstraintKind
-    /// A bone in place of the target object. Copy Location, Rotation and Scale and Track To can follow one.
+    /// A bone in place of the target object. See `ObjectConstraintKind.canTargetBone`.
     public var targetBone: BoneLink?
 
     public init(

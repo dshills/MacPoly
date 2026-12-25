@@ -94,12 +94,14 @@ public final class ColorStroke {
     private var before: [SIMD4<Float>]
     private var keysBefore: [SIMD4<Float>]?
     private var covered: [Int32: Float] = [:]
+    private let lineWeight: Bool
     private var last: SIMD3<Double>?
     private var lastNormal: SIMD3<Double>?
     public private(set) var hasChanges = false
 
     /// `posed` holds the deformed positions in object space, in mesh order. `faces` keeps the paint on those faces.
-    public init(mesh: MeshHandle, world: simd_double4x4, posed: [SIMD3<Double>]? = nil, faces only: Set<UInt64>? = nil) throws {
+    /// `lineWeight` paints how heavy ink lines are, as shades of gray, in place of colors.
+    public init(mesh: MeshHandle, world: simd_double4x4, posed: [SIMD3<Double>]? = nil, faces only: Set<UInt64>? = nil, lineWeight: Bool = false) throws {
         guard mesh.vertexCount <= WeightGraph.maximumVertices else {
             throw PolyCoreError.invalidOperation("Colors can be painted on meshes with up to \(WeightGraph.maximumVertices.formatted()) points.")
         }
@@ -107,11 +109,12 @@ public final class ColorStroke {
         graph = try WeightGraph(mesh: mesh, world: world, posed: posed)
         size = graph.size
         let corners = mesh.corners, faces = mesh.faces
-        colors = mesh.activeColorLayerID.flatMap { mesh.cornerColors(layerID: $0) } ?? Array(repeating: .one, count: corners.count)
+        self.lineWeight = lineWeight
+        colors = (lineWeight ? mesh.lineWeightLayerID : mesh.activeColorLayerID).flatMap { mesh.cornerColors(layerID: $0) } ?? Array(repeating: .one, count: corners.count)
         before = colors
-        ground = mesh.groundColors
-        groundKeys = mesh.groundLayerID.flatMap { mesh.paletteKeys(layerID: $0) }
-        keys = mesh.activeColorLayerID.flatMap { mesh.paletteKeys(layerID: $0) }
+        ground = lineWeight ? nil : mesh.groundColors
+        groundKeys = lineWeight ? nil : mesh.groundLayerID.flatMap { mesh.paletteKeys(layerID: $0) }
+        keys = lineWeight ? nil : mesh.activeColorLayerID.flatMap { mesh.paletteKeys(layerID: $0) }
         keysBefore = keys
         let vertexNode = Dictionary(uniqueKeysWithValues: zip(graph.ids, graph.nodeOfVertex))
         let owners = corners.map { vertexNode[$0.vertexID] ?? 0 }
@@ -334,7 +337,7 @@ public final class ColorStroke {
 
     /// The mesh with everything painted so far. A mesh without colors gets its first layer. Later strokes go on from it.
     public func finished() throws -> MeshHandle {
-        mesh = try mesh.settingActiveColors(colors, keys: keys)
+        mesh = lineWeight ? try mesh.settingLineWeights(colors.map { min(max($0.x, 0), 1) }) : try mesh.settingActiveColors(colors, keys: keys)
         return mesh
     }
 
@@ -423,14 +426,15 @@ public enum ColorPainting {
     }
 
     /// One stroke through world places, over every object given.
-    public static func stroke(_ ids: [ObjectID], through places: [SIMD3<Double>], brush: ColorBrush, faces: Set<UInt64>? = nil,
+    public static func stroke(_ ids: [ObjectID], through places: [SIMD3<Double>], brush: ColorBrush, faces: Set<UInt64>? = nil, lineWeight: Bool = false,
                               in scene: DocumentSnapshot, isCancelled: () -> Bool = { false }) throws -> (command: DocumentCommand, corners: Int) {
         try brush.validate()
         guard (1...4096).contains(places.count), places.allSatisfy(\.isFinite) else { throw PolyCoreError.invalidOperation("A stroke needs 1 to 4096 places.") }
         var commands = [DocumentCommand](), corners = 0
+        let label = lineWeight ? "Paint Line Weight" : "Paint Colors"
         var painted = [Shape]()
-        for shape in try shapes(ids, in: scene) {
-            let stroke = try ColorStroke(mesh: shape.mesh, world: scene.worldMatrix(objectID: shape.object), faces: faces)
+        for shape in lineWeight ? try targets(ids, in: scene).map({ Shape(object: $0.object, meshID: $0.mesh.meshID, mesh: $0.mesh, slots: []) }) : try shapes(ids, in: scene) {
+            let stroke = try ColorStroke(mesh: shape.mesh, world: scene.worldMatrix(objectID: shape.object), faces: faces, lineWeight: lineWeight)
             var changed = Set<Int>()
             for place in places {
                 if isCancelled() { throw CancellationError() }
@@ -439,12 +443,12 @@ public enum ColorPainting {
             guard !changed.isEmpty else { continue }
             corners += changed.count
             painted.append(shape)
-            commands.append(.replaceMesh(meshID: shape.meshID, newMesh: try stroke.finished(), label: "Paint Colors"))
+            commands.append(.replaceMesh(meshID: shape.meshID, newMesh: try stroke.finished(), label: label))
         }
         guard !commands.isEmpty else {
             throw PolyCoreError.invalidOperation("The stroke changed nothing. Give places on the surface in world meters, use a larger radius, or paint whole faces.")
         }
-        return (.batch(commands: try whitening(painted, in: scene) + commands, label: "Paint Colors"), corners)
+        return (.batch(commands: try (lineWeight ? [] : whitening(painted, in: scene)) + commands, label: label), corners)
     }
 
     /// One color for whole meshes, or for some faces of one mesh.

@@ -17,6 +17,7 @@ public struct ViewStage: Sendable, Equatable {
         public var preset: EnvironmentPreset
         /// Degrees.
         public var rotation: Double
+        public var softAurora = false
     }
 
     public init(look: StageLook, isDark: Bool, grid: Float = 0.35) {
@@ -42,7 +43,7 @@ public struct ViewStage: Sendable, Equatable {
     static func sky(of environment: EnvironmentSettings) -> Sky? {
         guard environment.sunSky == nil, environment.hdriImageID == nil, environment.hdriVisibleInBackground, environment.preset.light != nil,
               environment.atmosphere.fogDensity <= 0 else { return nil }
-        return Sky(preset: environment.preset, rotation: environment.hdriRotationDegrees)
+        return Sky(preset: environment.preset, rotation: environment.hdriRotationDegrees, softAurora: environment.softAurora)
     }
 
     private static func isPlain(_ environment: EnvironmentSettings) -> Bool {
@@ -72,6 +73,7 @@ public struct StageFrame {
         guard !own.ssaoEnabled, !own.bloomEnabled, own.vignetteIntensity <= 1e-4 else { return own }
         var effects = own
         effects.ssaoEnabled = true
+        effects.ssaoSurroundingsOnly = false
         effects.ssaoIntensity = 0.8
         effects.ssaoRadius = max(0.05, min(4, Double(uniforms.center.w) * 0.2))
         effects.bloomEnabled = true
@@ -146,7 +148,10 @@ final class StageRenderer {
                 center: SIMD4(SIMD3<Float>(center - eye), Float(max(bounds.isValid ? bounds.diagonal * 0.5 : 2, 1))),
                 cameraWorld: SIMD4(wrapped(eye.x), turn, wrapped(eye.z), depthRange),
                 gridColor: SIMD4(grid, 1 / Float(ShaderConstants.shadowMapSize)),
-                dome: SIMD4(light.dome == nil ? 0 : 1, 0, 0, 0),
+                dome: light.dome.map {
+                    SIMD4(1, Float(NightStars.number(of: $0.preset)), Float($0.rotation * .pi / 180),
+                          NightStars.pixel(setup.frame.viewProjMatrix, height: setup.frame.viewportParams.y))
+                } ?? .zero,
                 shadowWindow0: setup.frame.shadowWindow0, shadowWindow1: setup.frame.shadowWindow1, shadowUse: setup.frame.shadowUse))
     }
 

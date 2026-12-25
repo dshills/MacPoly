@@ -272,12 +272,22 @@ final class ClearShadows: @unchecked Sendable {
     }
 
     /// Textures must always be bound. Without clear surfaces these are never read.
-    func bind(_ used: Bool, to encoder: any MTLRenderCommandEncoder, light: Int, depth: Int) {
-        let pictures = state.withLockUnchecked { state -> Pictures? in
+    private func current(_ used: Bool) -> Pictures? {
+        state.withLockUnchecked { state in
             if used, let ready = state.pictures { return ready }
             if state.none == nil { state.none = make(1, layers: 1) }
             return state.none
         }
+    }
+
+    func bind(_ used: Bool, to encoder: any MTLComputeCommandEncoder) {
+        let pictures = current(used)
+        encoder.setTexture(pictures?.light, index: ShaderTextureIndex.clearShadow)
+        encoder.setTexture(pictures?.depth, index: ShaderTextureIndex.clearShadowDepth)
+    }
+
+    func bind(_ used: Bool, to encoder: any MTLRenderCommandEncoder, light: Int, depth: Int) {
+        let pictures = current(used)
         encoder.setFragmentTexture(pictures?.light, index: light)
         encoder.setFragmentTexture(pictures?.depth, index: depth)
     }

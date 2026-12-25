@@ -140,7 +140,8 @@ extension BlendWriter {
         for (i,group) in groups.enumerated() {
             let bones = group.joints.compactMap(rig.index)
             try block("DATA","BoneCollection",shelf+i*16,links(i,groups.count,first:shelf,stride:16).merging([
-                "name":.str(BlendAxes.unique(group.name,&used)),"flags":.i(11),
+                "name":.str(BlendAxes.unique(group.name,&used)),// Visible, selectable and nothing hidden above it.
+                "flags":.i(group.isHidden ? 10 : 11),
                 "bones":try list(bones.isEmpty ? 0 : member,bones.isEmpty ? 0 : member+(bones.count-1)*16)]) { $1 })
             for (k,bone) in bones.enumerated() {
                 try block("DATA","BoneCollectionMember",member+k*16,

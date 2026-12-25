@@ -376,6 +376,12 @@ public struct ViewportOverlayContext: Sendable {
     public var showsSkeletons = true
     /// Armatures that only hint at their bones, so that the figure around them is seen.
     public var quietSkeletons = Set<SkeletonID>()
+    /// Colors of bone groups. Bones without one keep the usual look.
+    public var boneColors = [JointID: BoneGroupColor]()
+    /// Bones of hidden groups are not drawn.
+    public var hiddenBones = Set<JointID>()
+    /// Selected bones show their orange in place of a group color.
+    public var selectedBones = Set<JointID>()
     public var highContrast: Bool
 
     public init(
@@ -468,7 +474,7 @@ public struct FrameUniforms: Sendable {
     public var viewportParams: SIMD4<Float>
     /// x = shadowEnabled (0/1), y = shadowTexelSize, z = depthBias, w = normalBias.
     public var shadowParams: SIMD4<Float>
-    /// x = hdriRotationRadians, y = hdriBackgroundBlur, z = hdriVisibleInBackground (0/1), w = ambientIntensity.
+    /// x = hdriRotationRadians, y = hdriBackgroundBlur, z = hdriVisibleInBackground (see `NightStars.visible`), w = ambientIntensity.
     public var hdriParams: SIMD4<Float>
     /// rgb = linear atmospheric fog color, w = extinction density in m⁻¹ (0 = disabled).
     public var fogColorAndDensity: SIMD4<Float>
@@ -761,6 +767,8 @@ public struct ResolveUniforms: Sendable {
     public static let flagEncodeSRGB: UInt32 = 1 << 2
     /// In `pad0`, above the film grain: a map of the brightest pixels is bound.
     static let hasBrightTiles: UInt32 = 1 << 8
+    /// For finished pictures, see FineDither.
+    static let fineDither: UInt32 = 1 << 9
 
     public init(exposureLinear: Float = 1.0, sampleWeight: Float = 1.0, flags: UInt32 = 0, pad0: UInt32 = 0) {
         self.exposureLinear = exposureLinear

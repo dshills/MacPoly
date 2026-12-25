@@ -19,6 +19,7 @@ struct QuickRenderRequest: Sendable {
         let camera: ObjectID?
         let view: CameraOverride?
         let clip: ClipID?
+        let light: String?
         let blocked: Bool
     }
 
@@ -29,7 +30,7 @@ struct QuickRenderRequest: Sendable {
 
     @MainActor init(editor: DocumentEditorState, useCamera: Bool, supportsTracing: Bool) {
         let scene = editor.shapes.stage == nil ? editor.snapshot : editor.committedSnapshot
-        snapshot = scene
+        snapshot = editor.inViewLight(scene)
         let settings = scene.renderSettings
         func camera(_ id: ObjectID) -> Bool {
             scene.belongsToSelectedScene(id) && scene.objects[id]?.kind.cameraData != nil
@@ -48,7 +49,7 @@ struct QuickRenderRequest: Sendable {
                   tracing: tracing, camera: selected,
                   view: selected == nil ? editor.editorCamera.cameraOverride(aspectRatio: settings.aspectRatio) : nil,
                   clip: useCamera && shot != nil ? settings.activeClipID : editor.activeClip?.id,
-                  blocked: editor.requiresRepair)
+                  light: editor.viewLightInUse, blocked: editor.requiresRepair)
     }
 }
 
@@ -90,7 +91,8 @@ actor QuickRenderWorker {
             backend = renderer
         }
         try Task.checkCancellation()
-        let scale = draft ? min(1, 800 / Double(max(settings.width, settings.height))) : 1
+        // The preview of a large picture is smaller, because the picture itself can take hours.
+        let scale = min(1, Double(draft ? 800 : key.settings.isLarge ? 2048 : RenderSettings.maxDimension) / Double(max(settings.width, settings.height)))
         return try backend.renderFrame(packet: packet,
             width: max(RenderSettings.minDimension, Int((Double(settings.width) * scale).rounded())),
             height: max(RenderSettings.minDimension, Int((Double(settings.height) * scale).rounded())),
@@ -168,7 +170,7 @@ final class QuickRenderSession {
                 result = data
                 let settings = request.key.settings
                 let quality = request.key.engine == .pathTracer ? "Realistic" : "Quick"
-                status = "\(settings.width) × \(settings.height), \(quality)"
+                status = settings.isLarge ? "Smaller preview, \(quality)" : "\(settings.width) × \(settings.height), \(quality)"
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription

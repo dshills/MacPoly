@@ -118,6 +118,9 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())
+        let liveLink = NSMenuItem(title: "MacCad Live Link…", action: #selector(MacPolyDocumentController.openCADLink(_:)), keyEquivalent: "")
+        liveLink.target = docController
+        menu.addItem(liveLink)
         menu.addItem(withTitle: "Import…", action: #selector(StudioWindowController.importSceneAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Save Blender Scene Copy…", action: #selector(StudioWindowController.saveBlenderSceneCopy(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inspect Blender Project…", action: #selector(StudioWindowController.migrateBlendAction(_:)), keyEquivalent: "")
@@ -384,7 +387,8 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Make Mesh Unique", action: #selector(StudioWindowController.objectMakeUnique(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         for (title, id) in [("Attach to Bone…", "object.attachToBone"), ("Pick Up at This Frame…", "object.pickUpHere"),
-                            ("Let Go at This Frame", "object.letGoHere"), ("Detach from Bone", "object.detachFromBone")] {
+                            ("Let Go at This Frame", "object.letGoHere"), ("Detach from Bone", "object.detachFromBone"),
+                            ("Turn Motion into Keys…", "object.motionToKeys")] {
             let entry = menu.addItem(withTitle: title, action: #selector(StudioWindowController.assetCommand(_:)), keyEquivalent: "")
             entry.representedObject = id
         }

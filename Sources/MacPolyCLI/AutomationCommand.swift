@@ -67,8 +67,8 @@ enum AutomationCommand {
                 data.append(chunk)
             }
             let source = try PackageReader().read(at: options.source)
-            let history = TransactionHistory(initialSnapshot: source.snapshot)
-            let plan = try AutomationRegistry.prepare(data, snapshot: source.snapshot,
+            let start = source.snapshot.carryingFigures(), history = TransactionHistory(initialSnapshot: start)
+            let plan = try AutomationRegistry.prepare(data, snapshot: start,
                 selection: history.effectiveSelection, services: .traced(), cancelled: { token.isCancelled })
             let result = AutomationCommandResult(reply: try JSONDecoder().decode(JSONValue.self, from: plan.reply), preview: options.preview)
             var outputs = [CLIOutputRecord]()
@@ -82,7 +82,8 @@ enum AutomationCommand {
                 }
             } else if options.output != nil { return fail(.usage,"Queries and selection changes do not write a package.") }
             if token.isCancelled { throw CancellationError() }
-            let snapshot = history.committedSnapshot
+            // A question tells the hash of the package as it is.
+            let snapshot = plan.command == nil ? source.snapshot : history.committedSnapshot
             if let output = options.output {
                 guard !FileManager.default.fileExists(atPath: output.path) else { return fail(.ioOrPermission,"Choose a new package path.") }
                 try PackageWriter().publishImport(snapshot, to: output)

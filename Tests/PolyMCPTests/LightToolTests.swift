@@ -55,10 +55,47 @@ final class LightToolTests: XCTestCase {
         XCTAssertFalse(timed.isError, timed.text)
         scene = await host.readSnapshot()
         XCTAssertEqual(try XCTUnwrap(scene.environment.sunSky).sunAngles.elevation, 90 - 51.51 + 23.44, accuracy: 0.05)
+        let early = try await call(host, ["action": .string("set"), "stars": .bool(true)], tool: "sky_edit")
+        XCTAssertTrue(early.isError, "stars at noon")
+        let late = try await call(host, ["action": .string("set"), "time": .string("23:50")], tool: "sky_edit")
+        XCTAssertFalse(late.isError, late.text)
+        XCTAssertTrue(late.text.contains("directionToMoon"), late.text)
+        scene = await host.readSnapshot()
+        XCTAssertEqual(scene.environment.sunSky?.starryNight, true)
+        _ = try await call(host, ["action": .string("set"), "stars": .bool(false)], tool: "sky_edit")
+        scene = await host.readSnapshot()
+        XCTAssertEqual(scene.environment.sunSky?.starryNight, false)
         let gone = try await call(host, ["action": .string("remove")], tool: "sky_edit")
         XCTAssertFalse(gone.isError)
         scene = await host.readSnapshot()
         XCTAssertNil(scene.environment.sunSky)
+    }
+
+    /// The painted sky waits under the calculated one, but the page must name the sky in its picture.
+    func testTheWebPageNamesTheSkyThatShows() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let page = FileManager.default.temporaryDirectory.appendingPathComponent("sky-\(UUID().uuidString).html")
+        defer { try? FileManager.default.removeItem(at: page) }
+        func named() async throws -> String {
+            let reply = try await call(host, ["outputPath": .string(page.path), "width": .int(320), "height": .int(240), "spp": .int(4)],
+                                       tool: "scene_export_studio_portfolio_html")
+            XCTAssertFalse(reply.isError, reply.text)
+            let parts = try String(contentsOf: page, encoding: .utf8).components(separatedBy: "Sky</div><div class=\"v\">")
+            XCTAssertEqual(parts.count, 2)
+            return String(parts.last?.prefix { $0 != "<" } ?? "")
+        }
+        var environment = await host.readSnapshot().environment
+        environment.preset = .alpineDawn
+        _ = try await host.applyCommand(.updateEnvironment(environment), label: "Sky")
+        let painted = try await named()
+        XCTAssertEqual(painted, "Alpine Dawn")
+        environment.sunSky = SunSky(placement: .angles(elevation: 20, azimuth: 200))
+        _ = try await host.applyCommand(.updateEnvironment(environment), label: "Sky")
+        let calculated = try await named()
+        XCTAssertEqual(calculated, "Sun and Sky")
+        environment.sunSky = nil
+        environment.hdriImageID = ImageID()
+        XCTAssertEqual(environment.ownSkyTitle, "Sky Picture")
     }
 
     /// Also when the look's own sky is already waiting under the calculated one.

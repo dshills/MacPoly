@@ -99,7 +99,7 @@ public struct StageLight: Sendable, Equatable {
         guard let sun = sky.preset.light else { return nil }
         let lamps: [SIMD3<Float>] = (0..<48).map { index in
             let up = (Float(index) + 0.5) / 48, turn = Float(index) * 2.3999632, flat = (1 - up * up).squareRoot()
-            let color = HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)))
+            let color = HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)), softAurora: sky.softAurora)
             // The sun itself is the key light and does not color the shade.
             return color * min(1, 1.5 / max(color.max(), 1e-4))
         }
@@ -107,7 +107,7 @@ public struct StageLight: Sendable, Equatable {
         // The part of the sky behind the scene decides, because that is what people see. Roots keep a few bright veils from darkening a night.
         let edge = (0..<48).map { index -> Float in
             let up = 0.04 + 0.26 * Float(index % 4) / 3, turn = Float(index / 4) * .pi / 6, flat = (1 - up * up).squareRoot()
-            return min(brightness(HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)))), 1.5).squareRoot()
+            return min(brightness(HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)), softAurora: sky.softAurora)), 1.5).squareRoot()
         }.reduce(0, +) / 48
         let gain = min(1, min(max(brightness(SIMD3<Float>(sun.ground)) * 1.6, 0.16), 0.60) / (edge * edge))
         let average = lamps.reduce(.zero, +) / Float(lamps.count) * gain
@@ -125,7 +125,7 @@ public struct StageLight: Sendable, Equatable {
     public func sky(_ direction: SIMD3<Float>) -> SIMD3<Float> {
         if let dome {
             let turn = Float(dome.rotation * .pi / 180), c = cos(turn), s = sin(turn)
-            let color = HDRILoader.dome(dome.preset, SIMD3(direction.x * c - direction.z * s, max(direction.y, 0), direction.x * s + direction.z * c))
+            let color = HDRILoader.dome(dome.preset, SIMD3(direction.x * c - direction.z * s, max(direction.y, 0), direction.x * s + direction.z * c), softAurora: dome.softAurora)
             // The key light is the sun already, so its disc and bright lamps only shine a little.
             return color * (domeGain * min(1, 3 / max(color.max(), 1e-4)))
         }

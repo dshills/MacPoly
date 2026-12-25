@@ -105,6 +105,9 @@ struct BlendProjection {
         }
         for (id,object) in original.objects {
             for item in object.constraints {
+                // What follows bones, or several things, is there as long as one of them is.
+                if item.targetBone != nil || item.kind.rule != nil, !item.awaitsTarget,
+                   item.dependencies.isEmpty || item.dependencies.contains(where: { original.objects[$0] != nil }) { continue }
                 let link = item.kind.targetObjectID
                 let needed = switch item.kind {
                 case .limitLocation, .limitRotation, .followPath: false
@@ -343,6 +346,9 @@ struct BlendProjection {
                     ? "To animate with it in Blender, switch it on and delete the sampled keys of its bones. Bones can then twist differently."
                     : "Keep it off: the bone before \(rig.bones[i].name) does not point at that joint, so Blender's solver would miss the goal."
                 losses.insert("\(label): IK \(item.name) is saved switched off. Bones hold the solved pose. \(advice)")
+                if item.flatTurn != nil {
+                    losses.insert("\(label): \(rig.bones[i].name) tilts with the goal of \(item.name). Its keys hold the finished tilt, but in Blender it no longer follows the goal.")
+                }
             }
         }
     }

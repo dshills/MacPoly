@@ -19,12 +19,25 @@ public struct SunSky: Sendable, Hashable, Codable {
     public var haze: Double
     /// The sun light that follows this sky. The light keeps its own brightness, color and softness.
     public var sunLightID: ObjectID?
+    /// Shows stars, a full moon and a blue glow once the sun is well below the horizon. Projects from before this keep their dark night.
+    public var starryNight: Bool
 
-    public init(placement: Placement = .angles(elevation: 35, azimuth: 135), northDegrees: Double = 0, haze: Double = 0.25, sunLightID: ObjectID? = nil) {
+    /// A new sky at night is a starry one, unless told otherwise.
+    public init(placement: Placement = .angles(elevation: 35, azimuth: 135), northDegrees: Double = 0, haze: Double = 0.25, sunLightID: ObjectID? = nil,
+                starryNight: Bool? = nil) {
         self.placement = placement
         self.northDegrees = northDegrees
         self.haze = haze
         self.sunLightID = sunLightID
+        self.starryNight = false
+        self.starryNight = starryNight ?? isNight
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(placement: try c.decode(Placement.self, forKey: .placement), northDegrees: try c.decode(Double.self, forKey: .northDegrees),
+                  haze: try c.decode(Double.self, forKey: .haze), sunLightID: try c.decodeIfPresent(ObjectID.self, forKey: .sunLightID),
+                  starryNight: try c.decodeIfPresent(Bool.self, forKey: .starryNight) ?? false)
     }
 
     /// Degrees above the horizon, and degrees clockwise from north.
@@ -63,11 +76,15 @@ public struct SunSky: Sendable, Hashable, Codable {
         case .moment(let m):
             place = "moment|\(m.latitude.bitPattern)|\(m.longitude.bitPattern)|\(m.utcOffsetHours.bitPattern)|\(m.year)|\(m.month)|\(m.day)|\(m.hour.bitPattern)"
         }
-        return "\(place)|\(northDegrees.bitPattern)|\(haze.bitPattern)|\(sunLightID?.uuidString ?? "none")"
+        let night = starryNight ? "|starry" : ""
+        return "\(place)|\(northDegrees.bitPattern)|\(haze.bitPattern)|\(sunLightID?.uuidString ?? "none")\(night)"
     }
 }
 
 public extension EnvironmentSettings {
+    /// What to call a sky that hides the painted one. Nil while the painted sky shows.
+    var ownSkyTitle: String? { sunSky != nil ? "Sun and Sky" : hdriImageID != nil ? "Sky Picture" : nil }
+
     /// What the renderers read. A calculated sky stands in for the preset, the picture and their rotation.
     var forRendering: EnvironmentSettings {
         guard let sunSky else { return self }

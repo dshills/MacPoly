@@ -221,7 +221,7 @@ def build(s):
     mountains(s, "MatterhornBackdrop_L", ["Powder", "GraniteAlpineCliff", "Powder"], (-26, -1.5, -66), 96, 56, 33, lambda x, z: max(hump(-4, 0, 26, 24, .85)(x, z), .55 * hump(24, 4, 24, 22, .9)(x, z), .5 * hump(-32, 4, 20, 20)(x, z)), seed=6, n=36, snow=.3, levels=2)
     s.instance("MatterhornBackdrop_L", "MatterhornBackdrop_R", (34, -1.5, -72), (0, 196, 0), (1, .95, 1))
 
-    s.tool("environment_set", preset="auroraNight", exposureStops=-.1, ambientIntensity=.3, hdriRotationDegrees=210, hdriVisibleInBackground=True)
+    s.tool("environment_set", preset="auroraNight", softAurora=False, exposureStops=-.1, ambientIntensity=.3, hdriRotationDegrees=210, hdriVisibleInBackground=True)
     s.tool("object_add_light", name="AlpineMoonKey", kind="directional", position=[-12, 15, 14], target=[0, 2, -4], color=[.55, .72, 1], intensity=2.0, castsShadows=True)
     sky_glow(s, "ChaletHearthSpill", (-.9, 1.9, -.6), 15, reach=12)
     sky_glow(s, "LanternLight", (5.4, 3.35, -.3), 16, reach=12)

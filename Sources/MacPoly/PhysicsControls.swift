@@ -276,6 +276,11 @@ struct PhysicsRunButtons: View {
                 Button("Remove Result") { editor.removePhysicsResult() }
                     .help("Takes out the solved motion and brings your own animation back. The settings stay.")
                     .accessibilityIdentifier("\(identifier).removeResult")
+                if state == .current, let solid = editor.snapshot.objects.values.first(where: { $0.physics?.isEnabled == true && $0.physics?.kind == .rigid })?.id {
+                    Button("Turn into Keys…") { editor.beginMotionKeys([solid]) }
+                        .help("Makes an ordinary animation of the solid objects, whose keys you can edit")
+                        .accessibilityIdentifier("\(identifier).motionToKeys")
+                }
             }
         }
     }

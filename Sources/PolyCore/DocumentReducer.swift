@@ -250,6 +250,7 @@ public indirect enum DocumentCommand: Sendable {
     /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
     case setHairStyle(objectID: ObjectID, HairStyle?)
     case setGarment(objectID: ObjectID, Garment?)
+    case setFigure(objectID: ObjectID, FigureShape?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -275,6 +276,8 @@ public indirect enum DocumentCommand: Sendable {
     /// Give meshes recorded points for every frame. Nil takes them away.
     case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
+    /// Gives each target exactly these keys in one clip, in place of what it had there.
+    case setMotionKeys(clipID: ClipID, tracks: [AnimationTrack])
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
     // Character Rigging, Skinning, IK & Shape Keys (V1.5 / Track A)
@@ -393,6 +396,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
         case .setGarment(_, let garment): return garment == nil ? "Keep Clothes as Mesh" : "Edit Clothes"
+        case .setFigure(_, let figure): return figure == nil ? "Keep Figure as Mesh" : "Shape Face"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -406,6 +410,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setVolume(_, let volume): return volume == nil ? "Remove Volume" : "Edit Volume"
         case .setVolumeBake(_, let bake): return bake == nil ? "Clear Smoke Bake" : "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
+        case .setMotionKeys: return "Set Motion Keys"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
         case .updateSkeleton: return "Update Armature"
@@ -529,6 +534,7 @@ public enum DocumentReducer {
             }
         }
         next.settleLinkedColors(since: snapshot)
+        next.bringBackSkin(since: snapshot)
         next.revision = nextRevision ?? (snapshot.revision + 1)
         let inverse = InversePatch(label: label, previousSnapshot: snapshot, previousSelection: selection,
                                    affectedObjectIDs: orderedUnique(affected))
@@ -684,6 +690,7 @@ public enum DocumentReducer {
                             kind = .followCurve(targetObjectID: oldToNewObject[id] ?? id, speed: speed,
                                                 phase: phase, alignToTangent: align)
                         }
+                        kind = kind.ruleRemapped(oldToNewObject)
                         return ObjectConstraint(name: original.name, enabled: original.enabled,
                                                 influence: original.influence, kind: kind, targetBone: original.targetBone)
                     }
@@ -709,7 +716,9 @@ public enum DocumentReducer {
                         particles: src.particles?.remapping(oldToNewObject),
                         forceField: src.forceField,
                         hair: src.hair,
-                        garment: src.garment
+                        garment: src.garment,
+                        importSource: src.importSource,
+                        figure: src.figure
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -1840,7 +1849,7 @@ public enum DocumentReducer {
                 switch command {
                 case .insertKeyframe(let id, _, _, _), .deleteKeyframes(let id, _), .moveKeyframes(let id, _, _, _),
                      .scaleKeyframes(let id, _, _, _, _), .updateKeyframeTangents(let id, _, _, _, _),
-                     .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _):
+                     .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _), .setMotionKeys(let id, _):
                     if let reason = next.keyEditRefusal(clipID: id) { throw PolyCoreError.invalidOperation(reason) }
                 default: break
                 }
@@ -1948,6 +1957,29 @@ public enum DocumentReducer {
                     case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): next.offerClip(clip, to: rig)
                     default: break
                     }
+
+                case .setMotionKeys(let clipID, let tracks):
+                    guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                    guard !tracks.isEmpty, Set(tracks.map(\.target)).count == tracks.count else {
+                        throw PolyCoreError.invalidAnimationParameter("Give each value its keys once.")
+                    }
+                    for track in tracks {
+                        try requireKeyTarget(track.target, in: next)
+                        var keys = try track.keyframes.map { try validateAndNormalizeKeyframe($0, for: track.target) }.sorted { $0.tick < $1.tick }
+                        guard !keys.isEmpty, zip(keys, keys.dropFirst()).allSatisfy({ $0.tick < $1.tick }), Set(keys.map(\.id)).count == keys.count else {
+                            throw PolyCoreError.invalidAnimationParameter("Every value needs keys, at most one at a time.")
+                        }
+                        if track.target.expectedComponentCount == 4 { keys = enforceQuaternionContinuity(keys) }
+                        let old = clip.tracks.first { $0.target == track.target }
+                        let new = AnimationTrack(id: old?.id ?? track.id, target: track.target, keyframes: keys, extrapolation: track.extrapolation)
+                        if case .objectScale = track.target { try validateNoZeroCrossingScale(new) }
+                        let gone = Set(clip.tracks.filter { $0.target == track.target }.map(\.id))
+                        clip.action?.channels.removeAll { gone.contains($0.trackID) }
+                        if let index = clip.tracks.firstIndex(where: { $0.target == track.target }) { clip.tracks[index] = new } else { clip.tracks.append(new) }
+                        clip.tracks.removeAll { $0.target == track.target && $0.id != new.id }
+                    }
+                    next.clips[clipID] = clip
+                    affectedObjectIDs = Array(Set(tracks.map(\.target.objectID))).sorted()
 
                 case .deleteKeyframes(let clipID, let keyIDs):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
@@ -2242,6 +2274,9 @@ public enum DocumentReducer {
                     guard skel.joints.contains(where: { $0.id == constraint.endEffectorJointID }) else {
                         throw PolyCoreError.invalidOperation("End effector joint not found.")
                     }
+                    guard constraint.flatTurn.map({ $0.normalized() != nil }) != false else {
+                        throw PolyCoreError.invalidOperation("The turn at which the foot stands flat is not a rotation.")
+                    }
                     if let idx = skel.ikConstraints.firstIndex(where: { $0.id == constraint.id }) {
                         skel.ikConstraints[idx] = constraint
                     } else {
@@ -2337,7 +2372,7 @@ public enum DocumentReducer {
                 try editModifiersAndCamera()
             case .createClip, .setAction, .editCurves, .setMarkers, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
-                 .removeConstraint, .changeAttachments, .setTrackExtrapolation, .applyTrackEasing:
+                 .removeConstraint, .changeAttachments, .setTrackExtrapolation, .applyTrackEasing, .setMotionKeys:
                 try editAnimation()
             case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .setVertexGroups, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey,
@@ -2361,6 +2396,13 @@ public enum DocumentReducer {
                 try ensureUnlocked(objectID, in: next)
                 if let problem = garment?.problem { throw PolyCoreError.invalidOperation(problem) }
                 next.objects[objectID]?.garment = garment
+                affectedObjectIDs = [objectID]
+
+            case .setFigure(let objectID, let figure):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A figure needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = figure?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.figure = figure
                 affectedObjectIDs = [objectID]
 
             case .setObjectPhysics(let settings):
@@ -2595,9 +2637,11 @@ public enum DocumentReducer {
                 if followed != animation { next.propertyAnimation = followed }
             }
             try next.propertyAnimation?.validate(in: next)
+            try next.protectCADParts(from: snapshot)
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)
             if !isPart { next.settleLinkedColors(since: snapshot) }
+            if !isPart { next.bringBackSkin(since: snapshot) }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
@@ -2827,6 +2871,22 @@ public enum DocumentReducer {
         }
     }
 
+    /// What gets a key has to exist and must not be locked.
+    private static func requireKeyTarget(_ target: TrackTarget, in snapshot: DocumentSnapshot) throws {
+        switch target {
+        case .jointTranslation(let rig, let joint), .jointRotation(let rig, let joint), .jointScale(let rig, let joint):
+            guard snapshot.skeletons[rig]?.joints.contains(where: { $0.id == joint }) == true else {
+                throw PolyCoreError.invalidOperation("Target skeleton/joint not found.")
+            }
+        default:
+            guard let object = snapshot.objects[target.objectID] else { throw PolyCoreError.objectNotFound(target.objectID) }
+            if case .shapeKeyWeight(_, let key) = target, object.kind.meshData?.shapeKeys.contains(where: { $0.id == key }) != true {
+                throw PolyCoreError.invalidOperation("‘\(object.name)’ has no such shape key.")
+            }
+            try ensureUnlocked(target.objectID, in: snapshot)
+        }
+    }
+
     private static func validateAndNormalizeKeyframe(_ key: Keyframe, for target: TrackTarget) throws -> Keyframe {
         guard key.value.isFinite else {
             throw PolyCoreError.invalidAnimationParameter("Keyframe value contains non-finite numbers.")
@@ -2939,6 +2999,22 @@ public enum DocumentReducer {
     private static func orderedUnique<T: Hashable>(_ items: [T]) -> [T] {
         var seen = Set<T>()
         return items.filter { seen.insert($0).inserted }
+    }
+
+    /// What one step has to keep beyond the scene itself. What it adds is in the scene already, and once a later step
+    /// takes that away or changes it, that step counts it. So only what this step replaces or removes takes extra room.
+    static func estimateReplacedBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
+        var rest = after
+        rest.meshes = after.meshes.filter { before.meshes[$0.key] != nil }
+        rest.images = after.images.filter { before.images[$0.key] != nil }
+        rest.sculpts = after.sculpts.filter { before.sculpts[$0.key] != nil }
+        rest.geometrySources = after.geometrySources.filter { before.geometrySources[$0.key] != nil }
+        rest.grooms = after.grooms.filter { before.grooms[$0.key] != nil }
+        rest.paintStacks = after.paintStacks.filter { before.paintStacks[$0.key] != nil }
+        rest.meshMotions = after.meshMotions.filter { before.meshMotions[$0.key] != nil }
+        rest.volumeBakes = after.volumeBakes.filter { before.volumeBakes[$0.key] != nil }
+        rest.meshCaches = after.meshCaches.filter { before.meshCaches[$0.key] != nil }
+        return estimateDeltaBytes(from: before, to: rest)
     }
 
     static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {

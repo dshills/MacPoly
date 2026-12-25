@@ -30,6 +30,7 @@ public extension DocumentSnapshot {
             for i in next.ikConstraints.indices {
                 next.ikConstraints[i].targetWorldPosition = matrix.transformPoint(next.ikConstraints[i].targetWorldPosition)
                 next.ikConstraints[i].poleTargetPosition = next.ikConstraints[i].poleTargetPosition.map(matrix.transformPoint)
+                next.ikConstraints[i].flatTurn = next.ikConstraints[i].flatTurn.map { (place.rotation * $0).normalized() ?? $0 }
             }
             if var settings = next.rigAuthoring {
                 for i in settings.constraints.indices where settings.constraints[i].space == .world || settings.constraints[i].space == .parent && roots.contains(settings.constraints[i].jointID) {

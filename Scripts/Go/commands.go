@@ -1011,12 +1011,13 @@ type RigGetFields struct {
 type RigGetResult struct {
 	Name   string           `json:"name"`
 	Bones  []map[string]any `json:"bones"`
+	Groups []map[string]any `json:"groups"`
 	Poses  []map[string]any `json:"poses"`
 	Ik     []map[string]any `json:"ik"`
 	Shapes []map[string]any `json:"shapes"`
 }
 
-// RigGet: Lists the bones, saved poses, IK chains and driven shapes of an armature.
+// RigGet: Lists the bones, bone groups, saved poses, IK chains and driven shapes of an armature.
 func (s *Scene) RigGet(fields RigGetFields) (RigGetResult, error) {
 	var result RigGetResult
 	err := s.Command("rig.get", fields, &result)
@@ -1117,6 +1118,29 @@ func (s *Scene) RigMirrorBone(fields RigMirrorBoneFields) (RigMirrorBoneResult, 
 	return result, err
 }
 
+// RigGroupFields are the fields of rig.group.
+type RigGroupFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Operation  *string  `json:"operation,omitempty"` // add, update, remove, ready, colors, showAll
+	GroupID    *string  `json:"groupID,omitempty"`
+	Name       *string  `json:"name,omitempty"`
+	Bones      []string `json:"bones,omitempty"`
+	GroupColor *string  `json:"groupColor,omitempty"` // blue, teal, violet, yellow, red, gray, none
+	Visible    *bool    `json:"visible,omitempty"`
+}
+
+// RigGroupResult is what rig.group returns.
+type RigGroupResult struct {
+	Groups []map[string]any `json:"groups"`
+}
+
+// RigGroup: Changes the groups that color and hide bones for the person who poses. ready adds groups for body, arms, legs and more next to the ones that are there, colors gives groups their colors while none has one, showAll shows every bone, and add, update and remove work on one group. bones replaces what is in the group. Hidden bones keep working.
+func (s *Scene) RigGroup(fields RigGroupFields) (RigGroupResult, error) {
+	var result RigGroupResult
+	err := s.Command("rig.group", fields, &result)
+	return result, err
+}
+
 // RigRemovePoseFields are the fields of rig.removePose.
 type RigRemovePoseFields struct {
 	SkeletonID string `json:"skeletonID"`
@@ -1178,7 +1202,8 @@ type CharacterAddFields struct {
 	Head        *float64 `json:"head,omitempty"`
 	Legs        *float64 `json:"legs,omitempty"`
 	Width       *float64 `json:"width,omitempty"`
-	Detail      *string  `json:"detail,omitempty"` // lowPoly, medium, high, highest
+	Detail      *string  `json:"detail,omitempty"`    // lowPoly, medium, high, highest
+	FaceStyle   *string  `json:"faceStyle,omitempty"` // natural, anime
 	Skin        *Color   `json:"skin,omitempty"`
 	Hair        *Color   `json:"hair,omitempty"`
 	Top         *Color   `json:"top,omitempty"`
@@ -1212,7 +1237,7 @@ type CharacterAddResult struct {
 	GunGrip     []map[string]any `json:"gunGrip,omitempty"`
 }
 
-// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)
@@ -1245,6 +1270,30 @@ type CharacterHairResult struct {
 func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
 	var result CharacterHairResult
 	err := s.Command("character.hair", fields, &result)
+	return result, err
+}
+
+// CharacterFaceFields are the fields of character.face.
+type CharacterFaceFields struct {
+	ID       string   `json:"id"`
+	Preset   *string  `json:"preset,omitempty"` // classic, fighter, gentle
+	Settings any      `json:"settings,omitempty"`
+	Look     *string  `json:"look,omitempty"` // calm, smirk, fierce
+	Amount   *float64 `json:"amount,omitempty"`
+	Reset    *bool    `json:"reset,omitempty"`
+}
+
+// CharacterFaceResult is what character.face returns.
+type CharacterFaceResult struct {
+	ID       string         `json:"id"`
+	Look     string         `json:"look"`
+	Settings map[string]any `json:"settings"`
+}
+
+// CharacterFace: Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
+func (s *Scene) CharacterFace(fields CharacterFaceFields) (CharacterFaceResult, error) {
+	var result CharacterFaceResult
+	err := s.Command("character.face", fields, &result)
 	return result, err
 }
 
@@ -1831,12 +1880,32 @@ func (s *Scene) TexturesBakeLight(fields TexturesBakeLightFields) (TexturesBakeL
 	return result, err
 }
 
+// TexturesBakePointLightFields are the fields of textures.bakePointLight.
+type TexturesBakePointLightFields struct {
+	IDs      []string `json:"ids"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesBakePointLightResult is what textures.bakePointLight returns.
+type TexturesBakePointLightResult struct {
+	IDs    []string `json:"ids"`
+	Points int      `json:"points"`
+	Notes  []string `json:"notes"`
+}
+
+// TexturesBakePointLight: Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+func (s *Scene) TexturesBakePointLight(fields TexturesBakePointLightFields) (TexturesBakePointLightResult, error) {
+	var result TexturesBakePointLightResult
+	err := s.Command("textures.bakePointLight", fields, &result)
+	return result, err
+}
+
 // TexturesRemoveLightFields are the fields of textures.removeLight.
 type TexturesRemoveLightFields struct {
 	IDs []string `json:"ids"`
 }
 
-// TexturesRemoveLight: Takes baked light and its UV map away again.
+// TexturesRemoveLight: Takes baked light away again, from images with their UV map and from points.
 func (s *Scene) TexturesRemoveLight(fields TexturesRemoveLightFields) error {
 	return s.Command("textures.removeLight", fields, nil)
 }

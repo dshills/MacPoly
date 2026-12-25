@@ -101,6 +101,7 @@ public actor PictureArtist {
             margin = 0.8
         case .sky(let preset):
             scene.environment.preset = preset
+            scene.environment.softAurora = preset == .auroraNight
             scene.environment.hdriVisibleInBackground = true
             size = (256, 144)
             shading = .sceneLit

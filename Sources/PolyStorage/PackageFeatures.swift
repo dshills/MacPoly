@@ -14,6 +14,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case bakeRecords = "bake-records.v1"
     case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
+    case cadLink = "cad-link.v1"
     case textBlocks = "text-blocks.v1"
     case referencePictures = "reference-pictures.v1"
     case drawing = "drawing.v1"
@@ -50,6 +51,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
+    case tiltingFeet = "tilting-feet.v1"
+    case largePictures = "large-pictures.v1"
     case riggedSculpts = "rigged-sculpts.v1"
     case carriedRigs = "carried-rigs.v1"
     case ownClips = "own-clips.v1"
@@ -61,6 +64,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
     case tintDepth = "tint-depth.v1"
+    case animeLook = "anime-look.v1"
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
     case particles = "particles.v1"
@@ -77,22 +81,33 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case hollowCollision = "hollow-collision.v1"
     case followingCollision = "following-collision.v1"
     case screenSize = "screen-size.v1"
+    case farPictures = "far-pictures.v1"
+    case pointLight = "point-light.v1"
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
+    case importSources = "import-sources.v1"
+    case importFigures = "import-figures.v1"
+    case faceShapes = "face-shapes.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
+    case objectRules = "object-rules.v1"
+    case viewLight = "view-light.v1"
     case haze = "haze.v1"
+    case starryNight = "starry-night.v1"
+    case softAurora = "soft-aurora.v1"
+    case boneGroups = "bone-groups.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .haze, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .largePictures: return "1.17.0"
+        case .objectRules, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -125,11 +140,19 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .lightShaping: return "Keep the size, warmth, exposure, reach and group of each light, and the place of the sun in the sky."
         case .particles: return "Keep particle settings, force fields and the bonds of shattered pieces."
         case .hairStyles: return "Keep hairstyles adjustable."
+        case .objectRules: return "Keep rules between objects, such as distances, ground to stand on and movements that drive others."
         case .outfits: return "Keep clothes adjustable."
+        case .importSources: return "Remember which file an object came from."
+        case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
         case .haze: return "Keep the haze and fog of the scene."
+        case .starryNight: return "Show stars and a moon in a calculated night sky."
+        case .softAurora: return "Keep the northern lights gentle."
+        case .faceShapes: return "Keep faces adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
+        case .viewLight: return "Keep whether pictures use the light of the view."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
+        case .animeLook: return "Draw materials with clean tones and ink lines."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
         case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
@@ -148,7 +171,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .shapedFog: return "Keep fog in the shape of a mesh."
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
+        case .largePictures: return "Render pictures of more than 4,096 pixels a side."
         case .movingPoles: return "Aim elbows and knees at objects that move."
+        case .boneGroups: return "Keep the colors of bone groups, and which groups are hidden."
+        case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
         case .ownClips: return "Keep every figure moving with its own clip."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
@@ -163,11 +189,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hollowCollision: return "Keep the hulls that follow hollow collision shapes."
         case .followingCollision: return "Keep collision shapes that change with their mesh."
         case .screenSize: return "Keep the largest size on screen of game assets."
+        case .farPictures: return "Keep how far-away pictures of game assets were drawn."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
+        case .pointLight: return "Keep light and shadow baked into the points of a mesh apart from its painted colors."
         case .bakedLight: return "Keep light and shadow baked for games."
         case .bakeRecords: return "Notice when a model changed after its textures or light were baked."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
+        case .cadLink: return "Keep MacCad part identities, fixed geometry and local edits."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
         case .referencePictures: return "Keep reference pictures, their placement and their size."
@@ -237,16 +266,25 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try snapshot.validateBoneAttachments()
             features.append(.boneAttachments)
         }
+        if snapshot.usesObjectRules {
+            try snapshot.validateBoneAttachments()
+            features.append(.objectRules)
+        }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.collisions.contains(where: \.followsMesh) == true }) { features.append(.followingCollision) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.screenPixels != nil }) { features.append(.screenSize) }
+        if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFarPicture == true }) { features.append(.farPictures) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
+        if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
+        if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil || $0.importSource?.shapes != nil }) { features.append(.importFigures) }
+        if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
+        if snapshot.renderSettings.isLarge { features.append(.largePictures) }
         if snapshot.usesPhysics { features.append(.physics) }
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
         try snapshot.validateEffects()
@@ -258,6 +296,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try snapshot.validateVolumes()
             features.append(.volumes)
         }
+        if snapshot.cadBinding != nil { features.append(.cadLink) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)
@@ -312,6 +351,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.calibratedLighting { features.append(.calibratedLighting) }
         if snapshot.realisticSurfaces { features.append(.realisticSurfaces) }
         if snapshot.environment.atmosphere.isActive { features.append(.haze) }
+        if snapshot.environment.sunSky?.starryNight == true { features.append(.starryNight) }
+        if snapshot.environment.showsSoftAurora { features.append(.softAurora) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if snapshot.usesAnimationEditing { features.append(.animationEditing) }
@@ -322,6 +363,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.skeletons.values.contains(where: { $0.rigAuthoring != nil }) {
             for rig in snapshot.skeletons.values where rig.rigAuthoring != nil { try rig.validateRig() }
             features.append(.rigAuthoring)
+            if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.collections.contains { $0.color != nil || $0.isHidden } == true }) {
+                features.append(.boneGroups)
+            }
             if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.connectedJoints != nil }) {
                 features.append(.connectedBones)
             }
@@ -332,6 +376,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.boneRelations)
         }
         if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.poleObjectID != nil } }) { features.append(.movingPoles) }
+        if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.flatTurn != nil } }) { features.append(.tiltingFeet) }
         if try snapshot.validateShapeKeyTools() { features.append(.shapeKeyTools) }
         if try snapshot.validateBlinking() { features.append(.blinking) }
         if snapshot.skeletons.values.contains(where: { $0.carrier != nil }) { features.append(.carriedRigs) }
@@ -380,16 +425,19 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if layers { features.append(.surfaceLayers) }
         if snapshot.usesLightShaping { features.append(.lightShaping) }
         if snapshot.materials.values.contains(where: { $0.bakedLight != nil }) { features.append(.bakedLight) }
+        if snapshot.hasPointLight { features.append(.pointLight) }
         if snapshot.materials.values.contains(where: { $0.detailBake != nil || $0.bakedLight?.record != nil }) { features.append(.bakeRecords) }
         for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
         if snapshot.usesCameraOptics {
             for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }
             features.append(.cameraOptics)
         }
+        if snapshot.renderSettings.viewLight != nil { features.append(.viewLight) }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
         if snapshot.materials.values.contains(where: { $0.tintDepth != 0 }) { features.append(.tintDepth) }
+        if snapshot.materials.values.contains(where: { $0.anime != nil }) { features.append(.animeLook) }
         if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         // Groups of the library can need a newer version even when no object uses them.
