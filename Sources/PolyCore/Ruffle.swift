@@ -775,19 +775,22 @@ public extension DocumentSnapshot {
         return objectOrder.filter { objects[$0]?.ruffle != nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
     }
 
-    /// Gathers cloth around a figure. With `replacing`, a ruffle that is there is made again. What lies over it is fitted again, so that it stays on top.
-    func ruffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
-        let made = try oneRuffleCommand(ruffle, on: wearer, id: new, replacing: old), known = ruffles(on: wearer)
+    /// Gathers cloth around a figure. With `replacing`, a ruffle that is there is made again. A new color, print or limit leaves its bones and weights alone.
+    /// Any other change makes them anew, and `newBones` tells how many came that were not there, such as those that somebody took out for a game.
+    /// What lies over it is fitted again, so that it stays on top.
+    func ruffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int, newBones: Int) {
+        let isLook = old.flatMap { objects[$0]?.ruffle }?.differsOnlyInLook(from: ruffle) == true
+        let made = try oneRuffleCommand(ruffle, on: wearer, id: new, replacing: old, isLook: isLook), known = ruffles(on: wearer)
         let above = known.filter { $0 != old && objects[$0]?.ruffle?.place == ruffle.place && Self.lies($0, over: old, ruffle, in: known, scene: self) }.sorted { objects[$0]!.ruffle!.over < objects[$1]!.ruffle!.over }
         guard !above.isEmpty else { return made }
         var scene = try DocumentReducer.apply(command: made.command, to: self, selection: .init()).get().snapshot, commands = [made.command]
         for id in above {
-            let next = try scene.oneRuffleCommand(objects[id]!.ruffle!, on: wearer, replacing: id)
+            let next = try scene.oneRuffleCommand(objects[id]!.ruffle!, on: wearer, replacing: id, isLook: isLook)
             scene = try DocumentReducer.apply(command: next.command, to: scene, selection: .init()).get().snapshot
             commands.append(next.command)
         }
-        if scene.skeletons != skeletons { return (change(to: scene, label: made.command.undoLabel), made.id, made.triangles) }
-        return (.batch(commands: commands, label: made.command.undoLabel), made.id, made.triangles)
+        if scene.skeletons != skeletons { return (change(to: scene, label: made.command.undoLabel), made.id, made.triangles, made.newBones) }
+        return (.batch(commands: commands, label: made.command.undoLabel), made.id, made.triangles, made.newBones)
     }
 
     /// Whether a ruffle that is there lies over another, which is new when it has no ID.
@@ -797,7 +800,7 @@ public extension DocumentSnapshot {
         return other.flatMap { order.firstIndex(of: $0) }.map { order.firstIndex(of: id)! > $0 } ?? false
     }
 
-    private func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
+    private func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil, isLook: Bool) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int, newBones: Int) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, let known = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("Choose a character with bones for the ruffles.")
         }
@@ -870,8 +873,11 @@ public extension DocumentSnapshot {
         // Skirts that swing have bones of their own, and a change keeps those it can. What lies over such a skirt goes with its bones, so that nothing comes through.
         let used = old.map { ruffleBones(of: $0, on: rig) } ?? [], alone = used.subtracting(others.filter { $0 != old }.flatMap { ruffleBones(of: $0, on: rig) })
         let below = under.lazy.filter { objects[$0]?.ruffle?.place == ruffle.place }.map { self.ruffleBones(of: $0, on: rig) }.first { !$0.isEmpty } ?? []
-        var start = self, after = rig
-        if ruffle.place == .waist, ruffle.moving != nil || !used.isEmpty || !below.isEmpty {
+        var start = self, after = rig, newBones = 0
+        let same = isLook ? old.flatMap { samePulls(of: $0, on: cloth, rig: rig) } : nil
+        if let same {
+            made.garment.pulls = same
+        } else if ruffle.place == .waist, ruffle.moving != nil || !used.isEmpty || !below.isEmpty {
             let mine = below.isEmpty && ruffle.moving != nil ? rig.joints.filter { used.contains($0.id) } : [], kept = Set(mine.map(\.id))
             // Without its own bones, which may get new places.
             var bare = rig
@@ -891,10 +897,20 @@ public extension DocumentSnapshot {
                 fresh = Ruffle.hanging(Array(made.garment.points.prefix(lining)), &layers, on: body, world: world, rig: bare, hips: top, names: names, known: known)
                 made.garment.pulls.replaceSubrange(0..<lining, with: layers)
             }
-            start = try laying(fresh, insteadOf: alone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)
-            after = start.skeletons[rig.id] ?? rig
-            let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) }), order = bare.joints.map(\.id) + fresh.map(\.id)
-            made.garment.pulls = made.garment.pulls.map { moved($0) { numbers[order[$0]] ?? 0 } }
+            let missing = fresh.count { joint in !rig.joints.contains { $0.id == joint.id } }
+            if isLook, missing > 0, let old {
+                // Bones were taken out since. They stay out, and the new cloth hangs on those that are left, as the old one did.
+                let was = layer(of: old, on: rig, world: world, all: true), points = made.garment.points
+                made.garment.pulls = Ruffle.following(Array(points.prefix(lining)), on: was.filter { !$0.isLining }.map { ($0.point, $0.pull) }, reach: body.height * 0.03) ?? Array(made.garment.pulls.prefix(lining))
+                let inner = Array(points.dropFirst(lining)), below = was.filter(\.isLining)
+                made.garment.pulls += Ruffle.following(inner, on: (below.isEmpty ? was : below).map { ($0.point, $0.pull) }, reach: body.height * 0.03) ?? inner.map { _ in made.garment.pulls[0] }
+            } else {
+                if old.flatMap({ objects[$0]?.ruffle?.moving }) != nil { newBones = missing }
+                start = try laying(fresh, insteadOf: alone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)
+                after = start.skeletons[rig.id] ?? rig
+                let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) }), order = bare.joints.map(\.id) + fresh.map(\.id)
+                made.garment.pulls = made.garment.pulls.map { moved($0) { numbers[order[$0]] ?? 0 } }
+            }
         }
         let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.garment.pulls))
         commands.append(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)))
@@ -915,9 +931,9 @@ public extension DocumentSnapshot {
             commands += hiding(body.whole(covered), on: wearer, data, title: MeshObjectData.bloomersTitle)
         }
         let label = before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"
-        guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount) }
+        guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount, newBones) }
         // One change from here to the finished cloth, as for hair with bones.
         let scene = try DocumentReducer.apply(command: .batch(commands: commands, label: label), to: start, selection: .init()).get().snapshot
-        return (change(to: scene, label: label), id, made.garment.triangleCount)
+        return (change(to: scene, label: label), id, made.garment.triangleCount, newBones)
     }
 }

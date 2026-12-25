@@ -74,7 +74,9 @@ extension MCPToolRegistry {
                 if old != nil, let other = args["place"]?.stringValue, other != place.rawValue { throw refused("A ruffle stays where it is. Add one for another place.") }
                 let ruffle = try Ruffle.changing(old.flatMap { scene.objects[$0]?.ruffle } ?? Ruffle(place), json: JSONEncoder().encode(settings), context: "character_ruffle")
                 let made = try scene.ruffleCommand(ruffle, on: wearer, replacing: old), done = try await applyRigging(HairMotion.adding(to: made.command, of: rig, in: scene), from: scene, label: made.command.undoLabel)
-                return .json(report(made.id, done))
+                var answer = report(made.id, done)
+                if made.newBones > 0, case .object(var all) = answer { all["note"] = .string("This change made the bones of the skirt anew. \(made.newBones) came that were not there before. Undo it, or reduce them again."); answer = .object(all) }
+                return .json(answer)
             default: throw refused("Use add, change, remove or list.")
             }
         } catch let error as MCPToolError { throw error } catch { throw MCPToolError(code: "RUFFLE_REFUSED", message: error.localizedDescription + " Nothing was changed.") }
