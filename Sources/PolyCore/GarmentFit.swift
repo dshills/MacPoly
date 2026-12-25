@@ -424,9 +424,9 @@ extension Garment {
                 move += 0.075 * exp(-simd_dot(web, web))
                 // No fold goes all the way around, and none is quite straight.
                 let turn = atan2(simd_dot(out[i], back), simd_dot(out[i], thumb))
-                for (n, fold) in [(-0.34, 0.10, 0.4), (-0.10, -0.13, 2.6), (0.15, 0.09, -1.3), (0.38, -0.06, 1.2)].enumerated() {
+                for (n, fold) in [(-0.40, 0.10, 0.4), (-0.03, -0.12, 2.6), (0.34, 0.09, -0.9)].enumerated() {
                     let x = q.x - fold.0 - fold.1 * sin(turn + Double(n)), share = 0.35 + 0.65 * (0.5 + 0.5 * cos(turn - fold.2))
-                    move += share * (0.060 * bump(x, 0, 0.085, 1) - 0.022 * bump(x - 0.13, 0, 0.07, 1))
+                    move += share * (0.115 * bump(x, 0, 0.125, 1) - 0.030 * bump(x - 0.185, 0, 0.09, 1))
                 }
                 points[i] += out[i] * (move * s)
                 let gap = simd_dot(points[i] - skin[i], normals[i])

@@ -133,7 +133,7 @@ A figure also remembers the clip that was last shown for it, and plays it by its
 
 Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
 
-Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
+Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. With gloves it also has `gloves.v1`. Earlier versions of MacPoly refuse to open such a project. Projects with gloves that were saved without `gloves.v1` still open, and get it with the next save.
 
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 

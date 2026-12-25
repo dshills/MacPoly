@@ -68,9 +68,16 @@ extension CharacterBody {
         }
 
         let slots = Part.allCases.filter { $0 != .nails || !nails.isEmpty }, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
-        let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
-                                               faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
-            .smoothlyShaded()
+        func built() throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
+                                        faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh.smoothlyShaded()
+        }
+        // On a very short and thick finger a face can stay folded. As two triangles it is clean. Every other body keeps its four-sided faces.
+        let mesh: MeshHandle
+        do { mesh = try built() } catch {
+            guard figure.splitFolded() else { throw error }
+            mesh = try built()
+        }
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: figure.points.count)
         for (vertex, pull) in zip(mesh.vertices, figure.pulls) { weights[vertex.id] = pull.influence }
         return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots,
@@ -272,6 +279,21 @@ extension DetailedBody {
                 if bad.isEmpty { break }
                 for i in bad { if let way = push[i] { push[i] = way * 0.5; points[i] = smooth[i] + way * 0.5 } }
             }
+        }
+
+        /// Cuts each folded face in two along the way that keeps both halves looking the same way. False if there is none.
+        mutating func splitFolded() -> Bool {
+            var cut = [[Int]](), kinds = [Part]()
+            for (face, part) in zip(faces, parts) {
+                guard face.count == 4, isFolded(face.map { points[$0] }) else { cut.append(face); kinds.append(part); continue }
+                func normal(_ t: [Int]) -> V { simd_cross(points[t[1]] - points[t[0]], points[t[2]] - points[t[0]]) }
+                let ways = [[[face[0], face[1], face[2]], [face[0], face[2], face[3]]], [[face[1], face[2], face[3]], [face[1], face[3], face[0]]]]
+                func fit(_ pair: [[Int]]) -> Double { let a = normal(pair[0]), b = normal(pair[1]), l = simd_length(a) * simd_length(b); return l > 1e-24 ? simd_dot(a, b) / l : -2 }
+                cut += fit(ways[0]) >= fit(ways[1]) ? ways[0] : ways[1]
+                kinds += [part, part]
+            }
+            defer { (faces, parts) = (cut, kinds) }
+            return cut.count > faces.count
         }
 
         private func isFolded(_ p: [V]) -> Bool {

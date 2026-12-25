@@ -110,8 +110,10 @@ extension HandModel {
     /// A nail as a thin curved plate on the back of a fingertip: points, quads, and the bone that carries it. `skin` says how far it is from a place inside
     /// the finger to the skin, in a direction. The nail lies on that skin, so its outline is its own and not where two surfaces happen to cross.
     func nail(_ finger: Finger, _ fine: Int, on skin: (_ from: V, _ way: V) -> Double?) -> (points: [V], faces: [[Int]], bone: Int) {
-        let c = self[finger], m = c.frame(2), l = c.length(2), r = c.radii[2] * (finger == .thumb ? 0.92 : 0.95), cols = 4 + 2 * fine, rows = 4 + 2 * fine
+        let c = self[finger], m = c.frame(2), l = c.length(2), r = c.radii[2] * (finger == .thumb ? 0.92 : 0.95), cols = fine < 2 ? 4 : 4 + 2 * fine, rows = 4 + 2 * fine
         let from = l * 0.40, to = l + c.radii[3] * (0.36 + 0.26 * look.nails), last = l * 0.86, wide = 0.88
+        // On a short thick finger the round ends take no more than half of the nail's length.
+        let round = r * min(1, (to - from) * 0.5 / (r * 0.85))
         func way(_ a: Double) -> V { m.columns.1 * cos(a) + m.columns.2 * sin(a) }
         func height(_ x: Double, _ a: Double) -> Double {
             let usual = simd_mix(r, c.radii[3] * 0.98, min(1, x / l)) * 0.94
@@ -123,7 +125,7 @@ extension HandModel {
             for j in 0...cols {
                 // Closer together at the edges, where the outline bends. Round at the root and rounder at the free edge.
                 let s = sin((Double(j) / Double(cols) - 0.5) * .pi), bow = 1 - (1 - 0.93 * s * s).squareRoot()
-                let x = from + r * 0.52 * bow + (to - from - r * (0.52 + 0.64) * bow) * t, a = s * wide * (1 - 0.20 * pow(1 - t, 3) + 0.06 * t * t)
+                let x = from + round * 0.52 * bow + (to - from - round * (0.52 + 0.64) * bow) * t, a = s * wide * (1 - 0.20 * pow(1 - t, 3) + 0.06 * t * t)
                 place.append((x, a))
                 // Past the pad the nail goes on as it began, a little downward, and never into the finger.
                 let on = height(min(x, last), a), over = max(0, x - last)

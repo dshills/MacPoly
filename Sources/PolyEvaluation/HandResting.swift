@@ -134,7 +134,7 @@ struct HandResting {
 
     /// How high above the hips the palm lies, as a share of the way to the chest, how far to the front, in radians, and how far the fingers point down and the
     /// heel of the hand stands off, in degrees.
-    static let height = 0.42, turn = -0.05, down = 9.0, heel = 8.0
+    static let height = 0.42, turn = -0.05, down = 9.0, heel = 1.0
 
     private static func hit(_ t: Triangle, _ from: V, _ way: V) -> Double? {
         let e = t.1 - t.0, f = t.2 - t.0, p = simd_cross(way, f), d = simd_dot(e, p)
