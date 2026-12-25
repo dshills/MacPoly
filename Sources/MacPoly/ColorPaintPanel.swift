@@ -39,16 +39,54 @@ struct ColorPaintPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            if hasLines { targetPicker }
             tools
             brushSection
-            if paint.mode == .paint {
+            if paint.paintsLines {
+                if paint.mode == .paint { lineSection }
+            } else if paint.mode == .paint {
                 colorSection
                 PaletteSection(editor: editor, place: .paint)
             }
-            layerSection
+            if !paint.paintsLines { layerSection }
         }
         .onAppear { paint.followPalette(editor) }
+        .onChange(of: hasLines, initial: true) { _, has in if !has { paint.paintsLines = false } }
         .onChange(of: editor.snapshot.palettes) { paint.followPalette(editor) }
+    }
+
+    // MARK: Line weight
+
+    /// Ink lines come from materials with the anime look.
+    private var hasLines: Bool {
+        let scene = editor.snapshot
+        return paint.objects(editor).contains { id in
+            scene.objects[id]?.kind.meshData?.materialSlots.contains { $0.flatMap { scene.materials[$0]?.anime?.line ?? 0 } ?? 0 > 0 } == true
+        }
+    }
+
+    private var targetPicker: some View {
+        Picker("Paint", selection: $paint.paintsLines) {
+            Text("Color").tag(false)
+            Text("Line Weight").tag(true)
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        .help("Line Weight sets how heavy the ink lines are at each place. The color stays as it is.")
+        .accessibilityLabel("Paint color or line weight")
+        .accessibilityIdentifier("macpoly.colors.target")
+    }
+
+    private var lineSection: some View {
+        StudioSection("Line Weight", systemImage: "scribble.variable", open: true, identifier: "macpoly.colors.lines") {
+            percent("Weight", paint.lineWeight, "lineWeight") { paint.lineWeight = $0 }
+            StudioHint("0% takes the lines away. 100% leaves them as the material draws them.")
+            HStack {
+                Button("Fill All") { paint.fill(editor: editor) }
+                    .accessibilityIdentifier("macpoly.colors.lines.fill")
+                Button("Fill Selected Faces") { paint.fill(faces: paint.selectedFaces(editor), editor: editor) }
+                    .disabled(paint.selectedFaces(editor).isEmpty)
+            }
+        }
     }
 
     // MARK: Header

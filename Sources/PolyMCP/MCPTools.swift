@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -1177,12 +1177,13 @@ internal struct MCPToolRegistry: Sendable {
                     "bloomEnabled": MCPSchemaBuilder.boolean("Enable linear HDR physically-based bloom."),
                     "bloomThreshold": MCPSchemaBuilder.number("Linear HDR luminance threshold for bloom [0.1..10]."),
                     "bloomIntensity": MCPSchemaBuilder.number("Bloom blend strength [0..2]."),
+                    "bloomSpread": MCPSchemaBuilder.number("How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern."),
                     "fxaaEnabled": MCPSchemaBuilder.boolean("Enable FXAA 3.11 post-tonemap edge anti-aliasing."),
                     "vignetteIntensity": MCPSchemaBuilder.number("Subtle radial studio vignette [0..1]."),
                     "toneMapper": MCPSchemaBuilder.string("View transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
                     "anamorphicGlare": MCPSchemaBuilder.number("Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
                     "chromaticAberration": MCPSchemaBuilder.number("Radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
-                    "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
+                    "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour", "storybook"]),
                     "filmGrain": MCPSchemaBuilder.number("Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6]."),
                     "realisticSurfaces": MCPSchemaBuilder.boolean("Physically right reflections in final pictures. New scenes have it on.")
@@ -4592,6 +4593,7 @@ internal struct MCPToolRegistry: Sendable {
             case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
             case "material_relief": return try await handleRelief(arguments)
+            case "material_anime": return try await handleAnimeLook(arguments)
             case "material_real_size": return try await handleRealSize(arguments)
             case "animation_curves": return try await handleAnimationCurves(arguments)
             case "animation_edit": return try await handleAnimationEdit(arguments)
@@ -9501,6 +9503,7 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["ssaoRadius"]?.doubleValue { env.postProcess.ssaoRadius = max(0.05, min(4.0, v)) }
         if let v = args["bloomEnabled"]?.boolValue { env.postProcess.bloomEnabled = v }
         if let v = args["bloomThreshold"]?.doubleValue { env.postProcess.bloomThreshold = max(0.1, min(10.0, v)) }
+        if let v = args["bloomSpread"]?.doubleValue { env.postProcess.bloomSpread = max(0.0, min(0.5, v)) }
         if let v = args["bloomIntensity"]?.doubleValue { env.postProcess.bloomIntensity = max(0.0, min(2.0, v)) }
         if let v = args["fxaaEnabled"]?.boolValue { env.postProcess.fxaaEnabled = v }
         if let v = args["vignetteIntensity"]?.doubleValue { env.postProcess.vignetteIntensity = max(0.0, min(1.0, v)) }
@@ -9514,7 +9517,7 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["chromaticAberration"]?.doubleValue { env.postProcess.chromaticAberration = max(0.0, min(1.0, v)) }
         if let lookStr = args["colorLook"]?.stringValue {
             guard let parsedLook = ColorGradeLook(rawValue: lookStr) else {
-                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', 'vintageSepia', 'fujiVelvia', 'moonlightTeal', or 'goldenHour'.")
+                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', 'vintageSepia', 'fujiVelvia', 'moonlightTeal', 'goldenHour', or 'storybook'.")
             }
             env.postProcess.colorLook = parsedLook
         }
@@ -9535,6 +9538,7 @@ internal struct MCPToolRegistry: Sendable {
             "bloomEnabled": .bool(pp.bloomEnabled),
             "bloomThreshold": .double(pp.bloomThreshold),
             "bloomIntensity": .double(pp.bloomIntensity),
+            "bloomSpread": .double(pp.bloomSpread),
             "fxaaEnabled": .bool(pp.fxaaEnabled),
             "vignetteIntensity": .double(pp.vignetteIntensity),
             "toneMapper": .string(pp.toneMapper.rawValue),

@@ -481,6 +481,26 @@ struct InterfacePicture {
         }
     }
 
+    /// The Anime Look section, first as it opens and then with every group showing.
+    private static func animeLook(_ name: String, _ preset: AnimeLook.Preset, open: Set<String> = ["Shadow"], light: Bool = false, height: CGFloat = 420) -> InterfacePicture {
+        InterfacePicture("anime-look-\(name)", size: NSSize(width: 1024, height: 1300), appearance: light ? .light : .dark, settle: 3000) { controller in
+            let state = editor(controller)
+            var material = MaterialResource(name: preset.title, baseColorFactor: [0.4, 0.2, 0.1, 1])
+            material.anime = AnimeLook(preset)
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.Anime Look")
+            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: ScrollView { AnimeLookSection(material: material, drawFigure: {}, change: { _ in }, open: open).font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: height)
+                .background(colors.sidebar).environment(\.studioColors, colors).tint(colors.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: height), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
     /// The Real Size section for a material that came with MacPoly, first over the whole shape and then with every setting showing.
     private static func realSize(_ name: String, light: Bool = false, bends: Bool = false) -> InterfacePicture {
         InterfacePicture("real-size-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 3000) { controller in
@@ -1008,6 +1028,8 @@ struct InterfacePicture {
             state.addGuideCurve(for: host, modifier: bend)
             state.frameVisibleScene()
         },
+        animeLook("cloth", .cloth), animeLook("leather", .leather, open: Set(AnimeLook.groups.map(\.title)), height: 1240),
+        animeLook("leather-light", .leather, open: Set(AnimeLook.groups.map(\.title)), light: true, height: 1240),
         realSize("whole"), realSize("bends", bends: true), realSize("bends-light", light: true, bends: true),
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
