@@ -77,7 +77,9 @@ In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine a
 
 **Paint the shadow.** The fourth value of a painted corner color moves the shadow edge and leaves the color alone: 1 is neutral, lower values pull the shadow over that place. Scripts pass four values per corner in `colors`.
 
-**Limits.** Exported game files carry the plain material, and the export report says so. Ray traced pictures keep the lines in mirrors and behind clear glass, a little softer the farther away the thing in the mirror is. The working view shows no lines there, and rough metal and frosted glass blur them away. Pictures for 360° or stereo have no lines. Close around a drawn figure, colored glass throws no shadow onto it in the working view.
+**Final pictures.** The noise filter cleans the picture first, and the lines come on top, so they stay crisp. The color among the separate layers has them too. Depth, direction, base color and the light of single light groups stay without lines.
+
+**Limits.** Above about 11,500 pixels in height, a line no longer grows with the picture and looks thinner. Exported game files carry the plain material, and the export report says so. Ray traced pictures keep the lines in mirrors and behind clear glass, a little softer the farther away the thing in the mirror is. The working view shows no lines there, and rough metal and frosted glass blur them away. Pictures for 360° or stereo have no lines. Close around a drawn figure, colored glass throws no shadow onto it in the working view.
 
 ## Your own lines
 

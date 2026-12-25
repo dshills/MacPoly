@@ -61,14 +61,14 @@ public enum CompositeIO {
         try color?.validate()
         let source = try CompositePlanes(film, .init("Image"))
         let pixels = source.tile(.init(x: 0, y: 0, width: film.width, height: film.height)).pixels
-        let bytes: [UInt8]
-        if let color { bytes = color.displayRGBA8(pixels, premultiplied: true) }
+        let bytes: [UInt8], dither = FineDither(width: film.width)
+        if let color { bytes = color.displayRGBA8(pixels, premultiplied: true, dither: dither) }
         else {
             let rgba: [SIMD4<UInt8>] = parallelPixels(count: pixels.count) { i in
                 let p = pixels[i]
-                let inv: Float = p.w > 0 ? 1 / p.w : 0
-                return SIMD4(ColorService.linearToSRGB8(p.x * inv), ColorService.linearToSRGB8(p.y * inv),
-                             ColorService.linearToSRGB8(p.z * inv), ColorService.linearToUInt8(p.w))
+                let inv: Float = p.w > 0 ? 1 / p.w : 0, shift = dither.shift(i)
+                return SIMD4(ColorService.linearToSRGB8(p.x * inv, shift: shift), ColorService.linearToSRGB8(p.y * inv, shift: shift),
+                             ColorService.linearToSRGB8(p.z * inv, shift: shift), ColorService.linearToUInt8(p.w))
             }
             bytes = rgba.withUnsafeBytes { Array($0) }
         }

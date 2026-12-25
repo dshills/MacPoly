@@ -652,8 +652,10 @@ internal struct MCPToolRegistry: Sendable {
             name: "render_frame",
             description: "Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512)."),
-                "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512)."),
+                "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath."),
+                "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath."),
+                "size": MCPSchemaBuilder.string("Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.", enumValues: PictureSize.allCases.map(\.rawValue)),
+                "estimateOnly": MCPSchemaBuilder.boolean("Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false)."),
                 "samples": MCPSchemaBuilder.integer("Raster samples: 1 or 4 (default 1)."),
                 "frame": MCPSchemaBuilder.integer("Animation frame to render (default 0)."),
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
@@ -6906,8 +6908,17 @@ internal struct MCPToolRegistry: Sendable {
             }
             snapshot = lit
         }
-        let width = args["width"]?.intValue ?? 512
-        let height = args["height"]?.intValue ?? 512
+        var width = args["width"]?.intValue ?? 512, height = args["height"]?.intValue ?? 512
+        if let raw = args["size"] {
+            guard let size = PictureSize(name: raw.stringValue ?? "") else {
+                throw MCPToolError(code: "INVALID_SIZE", message: "Unknown size.", suggestedAction: "Use HD, 4K, 8K or 16K.")
+            }
+            guard args["width"] == nil, args["height"] == nil else {
+                throw MCPToolError(code: "INVALID_SIZE", message: "Give a size by name, or its width and height.")
+            }
+            (width, height) = (size.width, size.height)
+        }
+        let estimateOnly = args["estimateOnly"]?.boolValue ?? false
         let samples = args["samples"]?.intValue ?? 1
         let frame = args["frame"]?.intValue ?? 0
         let transparent = args["transparent"]?.boolValue ?? false
@@ -6982,6 +6993,14 @@ internal struct MCPToolRegistry: Sendable {
                 focusDistance: args["focusDistance"] == nil ? nil : max(0.05, focusDistance))
             ptSettings.enableAOVExport = aovDirPath != nil
 
+            if max(width, height) > RenderSettings.maxDimension {
+                return try largePicture(snapshot: snapshot, clipID: clipID, cameraID: cameraID, frame: frame, width: width, height: height,
+                                        tracing: ptSettings, transparent: transparent, outputPath: args["outputPath"]?.stringValue, estimateOnly: estimateOnly)
+            }
+            guard !estimateOnly else {
+                throw MCPToolError(code: "INVALID_ESTIMATE", message: "An estimate is only for pictures of more than \(RenderSettings.maxDimension) pixels a side.")
+            }
+
             let output = try renderEngine.renderPathTracedFrame(
                 snapshot: snapshot,
                 clipID: clipID,
@@ -7042,6 +7061,9 @@ internal struct MCPToolRegistry: Sendable {
             return .json(.object(meta), extraContent: extra)
         }
 
+        guard !estimateOnly else {
+            throw MCPToolError(code: "INVALID_ESTIMATE", message: "An estimate is only for the pathtracer engine.")
+        }
         let rasterShading: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
         let output = try renderEngine.renderFrame(
             snapshot: snapshot,

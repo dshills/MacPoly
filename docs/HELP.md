@@ -369,11 +369,14 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 
 | Shortcut | Action |
 | --- | --- |
-| `G` | Move (Grab) selection |
-| `R` | Rotate selection |
-| `S` | Scale selection |
-| `X` / `Y` / `Z` (during `G`/`R`/`S`) | Constrain transform to X, Y, or Z axis |
-| Type number + optional unit (`m`, `cm`, `mm`) | Enter exact numeric delta (e.g. `G`, `Y`, `25cm`, `Return`) |
+| `G` | Move the selection with the pointer or an exact number |
+| `⇧R` | Turn the selection the same way. In Edit mode, `R` does it too |
+| `S` | Resize the selection the same way |
+| `W` | Show the arrows of the **Move** tool |
+| `E` / `R` (Object mode) | Show the rings of the **Rotate** tool (`E`) or the handles of the **Scale** tool (`R`) |
+| `G` / `R` / `S` (while posing bones) | Show the arrows, rings or handles for the selected bones. Drag them to pose |
+| `X` / `Y` / `Z` (during `G`, `⇧R` or `S`) | Keep to the X, Y or Z axis. With `Shift`, leave that axis out |
+| Type a number, with `m`, `cm` or `mm` if you like | Set the exact amount, such as `G`, `Y`, `25cm`, `Return`. A turn is in degrees |
 | `Return` | Commit active transform or tool preview |
 | `Escape` | Cancel active transform or tool preview (restores prior state) |
 | `Shift-Tab` | Turn snapping on or off. The **Snap** panel sets the targets, steps, directions and turning point |
@@ -387,7 +390,7 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 | `I` | **Inset** the selected faces. Faces in one plane share a border, or turn on **Each Face** to give every face its own |
 | `⌘B` | **Bevel** the selected edges (width and 1–32 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
-| `M` | **Merge** vertices (to Active or Center) |
+| `M` | **Merge** the selected vertices at their center |
 | `Delete` / `⌫` | Delete selected domain elements (or dissolve edges via menu) |
 | `Shift-D` | Duplicate object (independent mesh copy) |
 | `Option-D` | Duplicate Linked (shares base mesh data) |
@@ -406,13 +409,13 @@ In Edit mode, press Return to apply a preview or Escape to cancel it. Each appli
 | --- | --- |
 | `Space` | Play / Pause active animation clip |
 | `K` | Insert keyframe(s) for selected transform/property channels |
-| `←` / `→` | Step backward / forward one frame |
+| `←` / `→` (after a click in the timeline) | Step backward / forward one frame |
 | `⌘Z` | Undo named transaction in active document |
 | `⌘⇧Z` | Redo named transaction in active document |
 | `⌥⌘Z` | Show the history and go to any step |
 | `.` | Repeat the last action |
 | `,` | Show or close the card with the values of the last action |
-| `⌘S` / `⌘⇧S` | Save / Duplicate document |
+| `⌘S` / `⌘⇧S` | Save / Save As |
 
 ---
 

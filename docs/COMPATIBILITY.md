@@ -59,7 +59,7 @@ Every untrusted package and import is checked against these hard bounds before a
 | Catmull–Clark Subdivision modifier levels | `0..3` levels |
 | Bevel segments | `1..8` segments |
 | Loop cut count | `1..32` cuts |
-| Offline render image dimensions | `16..4,096 px` per side (even or odd) |
+| Offline render image dimensions | `16..4,096 px` per side (even or odd). Single path traced pictures: up to `16,384 px`, in tiles, with up to 1 GB of memory on top of the scene |
 | Offline render spatial samples | `1×` or `4×` |
 | Animation frame rate | `1..120` integer fps (clock: `27,720,000` ticks/sec) |
 | Undo history memory budget | `512 MiB` (≥ 100 ordinary reference-prop edits) |
@@ -121,13 +121,15 @@ A project has the required feature `camera-optics.v1` when one of its cameras ha
 
 Blender 5.3 frames cameras from MacPoly's FBX and Alembic files the same way, except that it has no squeeze and always fits the sensor by its longer side. It also reads three values in units of its own, so set them again there: a focus that moves in FBX, any focus in Alembic, and the width of orthographic cameras in FBX.
 
-### 2.7 Motion caches and moving aims need reader 1.17.0
+### 2.7 Motion caches, moving aims and large pictures need reader 1.17.0
 
 A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
 
 A project where an object keeps a distance, stays on a surface, matches another object, follows a mix, moves in step with something or has a limit for its size has the required feature `object-rules.v1`. Orbiting a bone needs it too. Any object that follows or aims at a bone has `bone-attachments.v1`. A character whose feet tilt with the ground has `tilting-feet.v1`. All three need reader 1.17.0, and earlier versions of MacPoly refuse to open such a project. Characters posed earlier have no tilt until someone turns it on, and are written as before. In a `.blend` file, the keys of the foot hold the finished tilt, but it no longer follows its goal.
 
 A project with key sets of its own has the required feature `key-sets.v1`, needs reader 1.17.0, and earlier versions of MacPoly refuse to open it. The ready-made key sets are part of MacPoly and are not saved, so projects without own sets are written as before.
+
+A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
 
 Sculpt levels that follow bones have the required feature `rigged-sculpts.v1`. The file keeps the bone weights of the cage only, and MacPoly works out the rest. GLB and FBX files get the fine surface with its own weights.
 
