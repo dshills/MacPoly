@@ -48,6 +48,10 @@ final class CompositeStripsTests: XCTestCase {
         scene.environment.postProcess = PostProcessSettings(vignetteIntensity: 0.3, anamorphicGlare: 0.5, chromaticAberration: 0.5)
         let packet = packet(scene), tracing = PathTracerSettings(samplesPerPixel: 5, maxBounces: 3)
         let normal = try MetalPathTracer().renderFrame(packet: packet, width: width, height: height, settings: tracing).pngData
+        let whole = try MetalPathTracer()
+        whole.usesQuickKernels = false
+        let full = try whole.renderFrame(packet: packet, width: width, height: height, settings: tracing).pngData
+        func pixels(_ png: Data) throws -> [UInt8] { try XCTUnwrap(ColorService.decodeRGBA8(data: png, isSRGB: true)).bytes }
         let input = CompositeNode(.input(.init("Render")))
         let graph = CompositeGraph(canvas: .init(width: width, height: height), nodes: [input], links: [], outputs: [.init("Output", node: input.id)])
         let mask = CompositeMaskRequest(objects: [ball]), groups: Set = ["Combined_Warm", "Combined_Cool", "Combined_Other Light"]
@@ -61,7 +65,13 @@ final class CompositeStripsTests: XCTestCase {
             // Light groups come from tiles, and a mask is counted on its own. The picture beside them stays the same.
             (request.needs, request.masks) = (groups, [mask])
             let film = try films.film(request) { false }
-            XCTAssertEqual(try films.png(film, packet: packet, transparent: false, region: nil), normal, name + ", with extra layers")
+            // Light groups need the full kernel, and it rounds a little differently from the quick one of the normal picture.
+            let beside = try films.png(film, packet: packet, transparent: false, region: nil)
+            for (what, other) in [("the quick kernels", normal), ("the full kernel", full)] {
+                let steps = try zip(pixels(beside), pixels(other)).map { abs(Int($0) - Int($1)) }
+                print("QUICK \(name), extra layers against \(what): most \(steps.max() ?? 0) of 255, \(steps.filter { $0 > 0 }.count) of \(steps.count) values")
+            }
+            XCTAssertEqual(beside, full, name + ", with extra layers")
             for pass in groups { XCTAssertNotNil(film.channels["ViewLayer.\(pass).R"], pass) }
             guard case .float(let covered)? = film.channels["ViewLayer.\(mask.pass).X"] else { return XCTFail("The mask is missing.") }
             XCTAssertGreaterThan(covered.reduce(0, +), 100, name)

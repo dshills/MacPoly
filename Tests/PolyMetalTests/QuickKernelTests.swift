@@ -147,6 +147,43 @@ final class QuickKernelTests: XCTestCase {
         try check("thirty lamps", room(matte, lamps: (0..<30).map { bulb([1.8 * cos(Double($0) * 0.21), 1.8, 1.8 * sin(Double($0) * 0.21)], 0.5 + Double($0 % 4) / 2) }))
     }
 
+    /// Commands grow and shrink with the time they take, so no picture may depend on their size.
+    func testAFinishedPictureIsTheSameForEverySizeOfCommand() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        var water = MaterialResource(name: "Water", baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.02)
+        water.transmissionFactor = 1
+        water.ior = 1.33
+        for realistic in [false, true] {
+            let packet = try room(water, lamps: [sun(-60), bulb([1.5, 2, 1.5])]) { ($0.environment.waterLight, $0.realisticSurfaces) = (1, realistic) }
+            let settings = PathTracerSettings(samplesPerPixel: 64, maxBounces: 6, enableDenoiser: true)
+            var known: [UInt8]?
+            // A tracer keeps buffers from one picture to the next. What another picture left in them must not show either.
+            let before = try room(MaterialResource(name: "Matte", baseColorFactor: [0.2, 0.5, 0.8, 1], roughnessFactor: 0.8), lamps: three)
+            for (size, used) in [(nil, false), (nil, false), (nil, true), (1500, false), (20_000, true), (200_000, false)] as [(Int?, Bool)] {
+                let bytes = try TraceWork.$onlySize.withValue(size) {
+                    let tracer = try MetalPathTracer(device: device)
+                    if used { _ = try tracer.renderFrame(packet: before, width: 160, height: 104, settings: settings) }
+                    return try tracer.renderFrame(packet: packet, width: 160, height: 104, settings: settings).rgba8SRGBBytes
+                }
+                if let known {
+                    let steps = zip(known, bytes).map { abs(Int($0) - Int($1)) }
+                    print("QUICK command size \(size ?? 0), used \(used), realistic \(realistic): most \(steps.max() ?? 0) of 255, \(steps.filter { $0 > 0 }.count) of \(steps.count) values")
+                    XCTAssertEqual(bytes, known, "Commands of \(size ?? 0), used \(used), realistic \(realistic)")
+                } else { known = bytes }
+            }
+        }
+    }
+
+    /// The difference must be grain, which shrinks in longer runs, and not light that is missing.
+    func testLongerRunsComeCloser() throws {
+        let metal = MaterialResource(name: "Metal", baseColorFactor: [0.9, 0.7, 0.3, 1], metallicFactor: 1, roughnessFactor: 0.25)
+        for realistic in [false, true] {
+            for samples in [512, 4096] {
+                try check("metal, realistic \(realistic), \(samples) samples", room(metal, lamps: three) { $0.realisticSurfaces = realistic }, samples: samples)
+            }
+        }
+    }
+
     func testAPictureIsTheSameHoweverTheWorkIsCut() {
         let work = TraceWork(start: 1000)
         XCTAssertEqual(work.rows(width: 100, samples: 2, left: 50), 5)

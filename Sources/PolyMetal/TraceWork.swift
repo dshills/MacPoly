@@ -8,6 +8,8 @@ final class TraceWork {
     /// Seconds. Two refreshes of a 60 Hz screen are about 33 ms.
     static let short = 0.012, long = 0.030
     static let most = 1920 * 1080 * 8
+    /// Tests set this to cut a picture into pieces of one size, and compare.
+    @TaskLocal static var onlySize: Int?
 
     private let least: Int, limit: Int
     /// Pixels times samples.
@@ -15,14 +17,15 @@ final class TraceWork {
 
     /// `fixed` work never grows, for smoke, whose time jumps from one part of the picture to the next.
     init(start: Int, fixed: Bool = false) {
-        size = max(1, start)
+        let fixed = fixed || Self.onlySize != nil, start = max(1, Self.onlySize ?? start)
+        size = start
         least = max(1, start / 4)
-        limit = fixed ? size : max(size, Self.most)
+        limit = fixed ? start : max(start, Self.most)
     }
 
     /// `amount` is what the finished command really had to do. The last strip of a picture is often much smaller.
     func measured(seconds: Double, amount: Int) {
-        guard seconds > 0, seconds.isFinite, limit > least else { return }
+        guard seconds > 0, seconds.isFinite, limit > least, Self.onlySize == nil else { return }
         if seconds > Self.long {
             size = max(least, min(size, Int(Double(amount) * Self.long * 0.7 / seconds)))
         } else if seconds < Self.short, amount * 2 > size {
