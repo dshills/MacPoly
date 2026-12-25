@@ -2627,7 +2627,7 @@ export interface MeshBevelTool {
   readonly object: string;
   /** Bevel width in meters. */
   readonly width: number;
-  /** Angle tolerance when using faceDirection (default 35). */
+  /** Tolerance for faceDirection (default 35). */
   readonly angleToleranceDegrees?: number;
   /** How strips meet at a corner (default smooth). */
   readonly corner?: "smooth" | "flat" | "point";
@@ -2980,7 +2980,7 @@ export interface CompositeGraphTool {
   /** Path tracer: the scene's glow. Default from the project, or true. */
   readonly sceneGlow?: boolean;
   readonly settings?: Json;
-  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  /** Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** For render: see-through background. Default false. */
   readonly transparent?: boolean;
@@ -3029,7 +3029,7 @@ export interface DeliverShotsTool {
   readonly sceneGlow?: boolean;
   /** For create. */
   readonly shots?: readonly ({ readonly end: number; readonly start: number; readonly camera?: string; readonly clip?: string; readonly cuts?: readonly ({ readonly camera: string; readonly frame: number; })[]; readonly drawing?: boolean; readonly image?: "png" | "exr"; readonly layer?: string; readonly movie?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444"; readonly name?: string; readonly passes?: boolean; readonly scene?: string; })[];
-  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  /** Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
@@ -3253,7 +3253,7 @@ export interface CollectionExportAllTool {
 export interface SceneInspectTool {
   /** Most objects to return (1-200, default 40). */
   readonly limit?: number;
-  /** Show only objects whose name contains this text, or that have this id or kind (mesh, light, camera, empty). */
+  /** Only objects with this text in their name, or this id or kind (mesh, light, camera, empty). */
   readonly match?: string;
   /** Objects to skip, to read on (default 0). */
   readonly offset?: number;
@@ -3271,58 +3271,58 @@ export interface ObjectAddPrimitiveTool {
   readonly kind: "cube" | "plane" | "uvSphere" | "geoSphere" | "circle" | "cylinder" | "cone" | "torus";
   /** Cap cylinder/cone ends (default true). */
   readonly capEnds?: boolean;
-  /** Plane depth in meters. */
+  /** Plane, in meters. */
   readonly depth?: number;
   /** Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4). */
   readonly divisions?: number;
   /** Circle: triangles around the center instead of one face (default false). */
   readonly fan?: boolean;
-  /** Cylinder or cone height in meters. */
+  /** Cylinder or cone, in meters. */
   readonly height?: number;
-  /** Torus ring radius in meters. */
+  /** Torus ring, in meters. */
   readonly majorRadius?: number;
   /** Material name or UUID. */
   readonly material?: string;
-  /** Torus tube radius in meters. */
+  /** Torus tube, in meters. */
   readonly minorRadius?: number;
-  /** Segments around the torus tube. */
+  /** Around the torus tube. */
   readonly minorSegments?: number;
   /** Object name. */
   readonly name?: string;
-  /** Radius in meters (sphere, cylinder, cone bottom, torus major). */
+  /** Meters: sphere, cylinder, cone bottom, torus major. */
   readonly radius?: number;
-  /** Cone bottom radius in meters. */
+  /** Cone, in meters. */
   readonly radiusBottom?: number;
-  /** Cone top radius in meters. */
+  /** Cone, in meters. */
   readonly radiusTop?: number;
   /** Sphere ring count. */
   readonly rings?: number;
-  /** Euler XYZ [rx,ry,rz] in degrees. */
+  /** Euler XYZ [rx,ry,rz]. */
   readonly rotationDegrees?: Vector;
   /** [sx,sy,sz] or one number. */
   readonly scale?: unknown;
-  /** Plane X subdivisions. */
+  /** Plane, along X. */
   readonly segX?: number;
-  /** Plane Z subdivisions. */
+  /** Plane, along Z. */
   readonly segZ?: number;
   /** Segments around. */
   readonly segments?: number;
   /** Cube size [x,y,z] or one number, or plane size. */
   readonly size?: unknown;
-  /** Place [x,y,z] in meters. */
+  /** [x,y,z] in meters. */
   readonly translation?: Vector;
-  /** Plane width in meters. */
+  /** Plane, in meters. */
   readonly width?: number;
 }
 
 export interface ObjectAddCameraTool {
-  /** Far clip distance in meters (default 1000). */
+  /** Meters (default 1000). */
   readonly farClip?: number;
-  /** 35mm-equivalent focal length in mm (default 36). */
+  /** As for 35 mm film (default 36). */
   readonly focalLengthMM?: number;
   /** Camera name. */
   readonly name?: string;
-  /** Near clip distance in meters (default 0.05). */
+  /** Meters (default 0.05). */
   readonly nearClip?: number;
   /** Makes an orthographic camera this many meters wide. */
   readonly orthographicWidth?: number;
@@ -3337,11 +3337,11 @@ export interface ObjectAddCameraTool {
 export interface ObjectAddLightTool {
   /** Cast shadows. */
   readonly castsShadows?: boolean;
-  /** Linear RGB color [r,g,b] (default [1,1,1]). */
+  /** Linear [r,g,b] (default [1,1,1]). */
   readonly color?: Vector;
-  /** Area: height in meters (default 1.5). */
+  /** Area: meters (default 1.5). */
   readonly height?: number;
-  /** Spot: inner cone in degrees (default 20). */
+  /** Spot (default 20). */
   readonly innerConeDegrees?: number;
   /** Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene. */
   readonly intensity?: number;
@@ -3349,7 +3349,7 @@ export interface ObjectAddLightTool {
   readonly kind?: "directional" | "point" | "spot" | "area";
   /** Light name. */
   readonly name?: string;
-  /** Spot: outer cone in degrees (default 35). */
+  /** Spot (default 35). */
   readonly outerConeDegrees?: number;
   /** Place [x,y,z]. */
   readonly position?: Vector;
@@ -3357,16 +3357,16 @@ export interface ObjectAddLightTool {
   readonly range?: number;
   /** Point [x,y,z] to aim at (default [0,0,0]). */
   readonly target?: Vector;
-  /** Area: width in meters (default 2). */
+  /** Area: meters (default 2). */
   readonly width?: number;
 }
 
 export interface ObjectAddEmptyTool {
   /** Optional empty name. */
   readonly name?: string;
-  /** Euler XYZ rotation [rx,ry,rz] in degrees. */
+  /** Euler XYZ [rx,ry,rz]. */
   readonly rotationDegrees?: Vector;
-  /** Scale [sx,sy,sz] or uniform scalar. */
+  /** [sx,sy,sz] or one number. */
   readonly scale?: unknown;
   /** Translation [x,y,z] in meters. */
   readonly translation?: Vector;
@@ -3375,42 +3375,42 @@ export interface ObjectAddEmptyTool {
 export interface ObjectTransformTool {
   /** Object name or UUID. */
   readonly object: string;
-  /** If true, apply as delta relative to current transform (default false). */
+  /** Add to the current values (default false). */
   readonly relative?: boolean;
-  /** Euler XYZ rotation [rx,ry,rz] in degrees. */
+  /** Euler XYZ [rx,ry,rz]. */
   readonly rotationDegrees?: Vector;
-  /** Scale [sx,sy,sz] or uniform scalar. */
+  /** [sx,sy,sz] or one number. */
   readonly scale?: unknown;
   /** Translation [x,y,z] in meters. */
   readonly translation?: Vector;
 }
 
 export interface ObjectDuplicateTool {
-  /** Object name or UUID to duplicate. */
+  /** Object name or UUID. */
   readonly object: string;
-  /** More objects to copy in the same step, such as a horse beside its rider, so the copies stay together. */
+  /** More objects to copy along, such as a horse with its rider, so the copies stay together. */
   readonly alongside?: readonly string[];
-  /** Share base mesh data with source object (default false). */
+  /** Share the mesh with the original (default false). */
   readonly linked?: boolean;
-  /** Optional name for the duplicated object. */
+  /** Name of the copy. */
   readonly newName?: string;
-  /** How far to move the copy [dx,dy,dz] in meters (default: not at all). */
+  /** Move the copy by [dx,dy,dz] meters (default 0). */
   readonly offset?: Vector;
 }
 
 export interface ObjectReparentTool {
   /** Child object name or UUID. */
   readonly object: string;
-  /** New parent object name/UUID, or null to unparent to root. */
+  /** Name or UUID of the new parent, or null for the root. */
   readonly parent?: string | null;
-  /** Preserve world-space placement (default true). */
+  /** Keep its place in the world (default true). */
   readonly preserveWorld?: boolean;
 }
 
 export interface ObjectDeleteTool {
   /** Object name or UUID to delete. */
   readonly object: string;
-  /** Preserve children by reparenting them (default false). */
+  /** Keep the children and move them up (default false). */
   readonly keepChildren?: boolean;
 }
 
@@ -3453,7 +3453,7 @@ export interface MeshExtrudeTool {
   readonly distance: number;
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Angle tolerance when using faceDirection (default 35). */
+  /** Tolerance for faceDirection (default 35). */
   readonly angleToleranceDegrees?: number;
   /** Direction [dx,dy,dz] instead of the normals. */
   readonly customDirection?: Vector;
@@ -3461,7 +3461,7 @@ export interface MeshExtrudeTool {
   readonly faceDirection?: string;
   /** Explicit face IDs to extrude. */
   readonly faceIDs?: readonly number[];
-  /** Extrude each face separately along its own normal. Omit customDirection. Default false. */
+  /** Each face along its own normal, without customDirection (default false). */
   readonly individual?: boolean;
   /** The part in words, such as "top" or "front and left". See mesh_select_faces. */
   readonly part?: string;
@@ -3472,7 +3472,7 @@ export interface MeshInsetTool {
   readonly object: string;
   /** Inset border thickness in meters. */
   readonly thickness: number;
-  /** Angle tolerance when using faceDirection (default 35). */
+  /** Tolerance for faceDirection (default 35). */
   readonly angleToleranceDegrees?: number;
   /** Optional depth offset along face normal (default 0). */
   readonly depth?: number;
@@ -3560,11 +3560,11 @@ export interface ModifierAddTool {
   readonly kind: "mirror" | "array" | "bevel" | "solidify" | "subdivide" | "simpleDeform" | "displace" | "shrinkwrap" | "transfer" | "lattice" | "weightedNormal" | "weld" | "boolean" | "remesh" | "decimate" | "smooth" | "wireframe" | "screw" | "curve" | "curveArray";
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Bevel: smallest angle in degrees (default 30). */
+  /** Bevel: smallest angle (default 30). */
   readonly angleDegrees?: number;
   /** Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x). */
   readonly axis?: "x" | "y" | "z";
-  /** Try both projection directions (default true). */
+  /** Project both ways (default true). */
   readonly bidirectional?: boolean;
   /** Mirror: cut off the negative side first (default true). */
   readonly bisect?: boolean;
@@ -3578,11 +3578,11 @@ export interface ModifierAddTool {
   readonly count?: number;
   /** Solidify: close the rim (default true). */
   readonly createRim?: boolean;
-  /** curve and curveArray: meters along the curve before the start (default 0). */
+  /** curve, curveArray: meters before the start (default 0). */
   readonly curveOffset?: number;
   /** simpleDeform mode. */
   readonly deformMode?: "twist" | "bend" | "taper";
-  /** curveArray: meters between copies with distance spacing (default 1). */
+  /** curveArray: meters, with distance spacing (default 1). */
   readonly distance?: number;
   /** Turned on (default true). */
   readonly enabled?: boolean;
@@ -3630,15 +3630,15 @@ export interface ModifierAddTool {
   readonly points?: boolean;
   /** Subdivide: keep open boundaries sharp (default true). */
   readonly preserveBoundaries?: boolean;
-  /** Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
+  /** Bevel: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
   readonly profile?: number;
   /** Decimate: share of faces to keep, 0.02 to 1 (default 0.5). */
   readonly ratio?: number;
   /** Wireframe: struts replace the faces (default true). */
   readonly replaceOriginal?: boolean;
-  /** curve and curveArray: turn around the curve in degrees (default 0). */
+  /** curve, curveArray: turn around the curve (default 0). */
   readonly rollDegrees?: number;
-  /** Array: turn per copy [rx,ry,rz] in degrees. */
+  /** Array: turn per copy [rx,ry,rz]. */
   readonly rotationDegrees?: Vector;
   /** Array: scale per copy [sx,sy,sz]. */
   readonly scale?: Vector;
@@ -3646,7 +3646,7 @@ export interface ModifierAddTool {
   readonly screwOffset?: number;
   /** Displace: seed (default 421). */
   readonly seed?: number;
-  /** Bevel: segment count (default 2). */
+  /** Bevel: default 2. */
   readonly segments?: number;
   /** Solidify: offset in [-1, 1] (default 0). */
   readonly solidifyOffset?: number;
@@ -3662,21 +3662,21 @@ export interface ModifierAddTool {
   readonly surfaceOffset?: number;
   /** Same as targetObject. */
   readonly target?: string;
-  /** Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID. */
+  /** Target mesh of boolean, shrinkwrap or transfer, or the curve to follow. Name or UUID. */
   readonly targetObject?: string;
-  /** Solidify: shell thickness in meters (default 0.05). */
+  /** Solidify: meters (default 0.05). */
   readonly thickness?: number;
   /** Surface attribute. */
   readonly transferChannel?: "uv" | "normal" | "mask" | "materialSlot";
   /** Subdivide: levels in the viewport. */
   readonly viewportLevels?: number;
-  /** Remesh: voxel size in meters (default 0.08). */
+  /** Remesh: meters (default 0.08). */
   readonly voxelSize?: number;
   /** Mirror: join the seam (default true). */
   readonly weldCenter?: boolean;
-  /** Mirror: how close points join, in meters (default 0.001). */
+  /** Mirror: joins points this near, in meters (default 0.001). */
   readonly weldTolerance?: number;
-  /** Bevel: width in meters (default 0.05). */
+  /** Bevel: meters (default 0.05). */
   readonly width?: number;
 }
 
@@ -3721,7 +3721,7 @@ export interface UVUnwrapAndPackTool {
 }
 
 export interface MaterialCreateTool {
-  /** Linear RGBA [r,g,b,a] or RGB [r,g,b]. */
+  /** Linear [r,g,b] or [r,g,b,a]. */
   readonly baseColor?: readonly number[];
   /** Clearcoat, 0 to 1. */
   readonly clearcoat?: number;
@@ -3729,9 +3729,9 @@ export interface MaterialCreateTool {
   readonly clearcoatRoughness?: number;
   /** Rainbow fire, as in a diamond, 0 to 1 (default 0). */
   readonly dispersion?: number;
-  /** Render both sides of faces (default false). */
+  /** Default false. */
   readonly doubleSided?: boolean;
-  /** Linear RGB emissive radiance [r,g,b]. */
+  /** Linear [r,g,b]. */
   readonly emissive?: Vector;
   /** Index of refraction (default 1.5). */
   readonly ior?: number;
@@ -3751,11 +3751,11 @@ export interface MaterialCreateTool {
   readonly roughness?: number;
   /** Light through skin, wax or leaves, 0 to 1 (default 0). */
   readonly subsurface?: number;
-  /** Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
+  /** Linear [r,g,b] (default [1, 0.42, 0.22]). */
   readonly subsurfaceColor?: Vector;
   /** Pattern that needs no texture (default none). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
-  /** How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0). */
+  /** How far light travels in clear material to get the base color, in scene units: thin honey pale, deep honey dark. 0 tints only the surface (default). */
   readonly tintDepth?: number;
   /** Light through glass, 0 to 1. */
   readonly transmission?: number;
@@ -3764,9 +3764,9 @@ export interface MaterialCreateTool {
 export interface MaterialAssignTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Material name or UUID, or null to unassign. */
+  /** Material name or UUID, or null for none. */
   readonly material?: string | null;
-  /** Material slot index (default 0). */
+  /** Slot index (default 0). */
   readonly slot?: number;
 }
 
@@ -3839,7 +3839,7 @@ export interface PoseEvaluateTool {
 }
 
 export interface RenderFrameTool {
-  /** Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff. */
+  /** Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff. */
   readonly aovDir?: string;
   /** Depth of field (0 = all sharp). Default from the camera, then the project. */
   readonly apertureFStop?: number;
@@ -3875,7 +3875,7 @@ export interface RenderFrameTool {
   readonly sceneGlow?: boolean;
   /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
-  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  /** Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** Instead of width and height. */
   readonly size?: "HD" | "4K" | "8K" | "16K";
@@ -3894,7 +3894,7 @@ export interface RenderMultiviewContactSheetTool {
   readonly clip?: string;
   /** Default 0. */
   readonly frame?: number;
-  /** Whole height in pixels (default 1024). */
+  /** Pixels (default 1024). */
   readonly height?: number;
   /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
@@ -3902,9 +3902,9 @@ export interface RenderMultiviewContactSheetTool {
   readonly outputPath?: string;
   /** Samples per pixel: 1 or 4 (default 1). */
   readonly samples?: number;
-  /** Shading mode (default sceneLit). */
+  /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
-  /** Whole width in pixels (default 1024). */
+  /** Pixels (default 1024). */
   readonly width?: number;
 }
 
@@ -3939,9 +3939,9 @@ export interface RenderMovieTool {
   readonly samples?: number;
   /** Path tracer: the scene's glow, as in the live view. Default from the project, or true. */
   readonly sceneGlow?: boolean;
-  /** Shading mode (default sceneLit). */
+  /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
-  /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
+  /** Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
@@ -3952,15 +3952,15 @@ export interface RenderMovieTool {
 }
 
 export interface ExportGlbTool {
-  /** Destination .glb file path. */
+  /** Path of the .glb file. */
   readonly outputPath: string;
   /** Approved losses: lighting, optics, materials, animation, hierarchy or all. */
   readonly allowLoss?: readonly string[];
   /** Write automatic blinking into the clips (default true). False when the game blinks the eyes itself. */
   readonly blinking?: boolean;
-  /** Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
+  /** Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
   readonly motionPivots?: boolean;
-  /** Overwrite existing file (default true). */
+  /** Default true. */
   readonly overwrite?: boolean;
   /** Export the finished shape at this frame, without animation or skins. */
   readonly poseFrame?: number;
@@ -3975,18 +3975,18 @@ export interface ExportObjTool {
   readonly children?: boolean;
   /** Name or UUID of the object to export, with its children. Default the whole scene. */
   readonly object?: string;
-  /** Overwrite existing file (default true). */
+  /** Default true. */
   readonly overwrite?: boolean;
 }
 
 export interface ExportUsdzTool {
   /** Destination .usdz file path. */
   readonly outputPath: string;
-  /** Approved loss codes if any (e.g. optics, animation, or all). */
+  /** Approved losses, such as optics, animation or all. */
   readonly allowLoss?: readonly string[];
-  /** Include active animation clip timeSamples (default true). */
+  /** With the active clip (default true). */
   readonly includeAnimation?: boolean;
-  /** Overwrite existing file (default true). */
+  /** Default true. */
   readonly overwrite?: boolean;
 }
 
@@ -4517,7 +4517,7 @@ export interface DeliverAssetPackageTool {
 }
 
 export interface ObjectAddRoundedBoxTool {
-  /** Radius of the rounded edges in meters (default 0.22). */
+  /** Meters (default 0.22). */
   readonly bevelRadius?: number;
   /** Along Z in meters (default 1.6). */
   readonly depth?: number;
@@ -4527,13 +4527,13 @@ export interface ObjectAddRoundedBoxTool {
   readonly material?: string;
   /** Object name (default 'RoundedBox'). */
   readonly name?: string;
-  /** Euler XYZ [rx,ry,rz] in degrees. */
+  /** Euler XYZ [rx,ry,rz]. */
   readonly rotationDegrees?: Vector;
   /** [sx,sy,sz]. */
   readonly scale?: Vector;
   /** Segments across each rounded edge, 1 to 6 (default 3). */
   readonly segments?: number;
-  /** Place [x,y,z] in meters. */
+  /** [x,y,z] in meters. */
   readonly translation?: Vector;
   /** Along X in meters (default 2). */
   readonly width?: number;
@@ -4755,15 +4755,15 @@ export interface SceneAlignAndDistributeTool {
 }
 
 export interface CameraFrameSubjectTool {
-  /** Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32). */
+  /** Angle around +Y (0 = front, +Z; 35 = front right; default 32). */
   readonly azimuthDegrees?: number;
-  /** Camera to change, by name or UUID. Without it a new one is made. */
+  /** Camera name or UUID. Without it, a new one. */
   readonly camera?: string;
   /** Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
   readonly distanceScale?: number;
-  /** Angle above the ground in degrees (-60 to 85, default 24). */
+  /** Angle above the ground (-60 to 85, default 24). */
   readonly elevationDegrees?: number;
-  /** Focal length in mm (default 50). */
+  /** Default 50. */
   readonly focalLengthMM?: number;
   /** Name of a new camera (default 'HeroCamera'). */
   readonly name?: string;
@@ -8864,7 +8864,7 @@ export class Tools {
     return this.session.tool("collection_export_all", settings);
   }
 
-  /** See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full. */
+  /** See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full. */
   sceneInspect(settings: SceneInspectTool = {}): Promise<ToolReply> {
     return this.session.tool("scene_inspect", settings);
   }
@@ -8894,27 +8894,27 @@ export class Tools {
     return this.session.tool("object_add_light", settings);
   }
 
-  /** Add an empty hierarchy/pivot null object. */
+  /** Add an empty, a null object as pivot or parent. */
   objectAddEmpty(settings: ObjectAddEmptyTool = {}): Promise<ToolReply> {
     return this.session.tool("object_add_empty", settings);
   }
 
-  /** Set or offset an object's translation, rotationDegrees, and/or scale. */
+  /** Set or offset an object's translation, rotationDegrees or scale. */
   objectTransform(settings: ObjectTransformTool): Promise<ToolReply> {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword. */
+  /** Duplicate an object. Without offset the copy stands on the original. A character gets bones and moves of its own and brings hair, clothes and what is attached, such as a sword. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
 
-  /** Reparent an object under another object (or null for scene root) while optionally preserving world transform. */
+  /** Put an object under a new parent, or at the root of the scene. */
   objectReparent(settings: ObjectReparentTool): Promise<ToolReply> {
     return this.session.tool("object_reparent", settings);
   }
 
-  /** Delete an object (and optionally preserve its children by reparenting them upward). */
+  /** Delete an object, with its children or without. */
   objectDelete(settings: ObjectDeleteTool): Promise<ToolReply> {
     return this.session.tool("object_delete", settings);
   }
@@ -8994,7 +8994,7 @@ export class Tools {
     return this.session.tool("material_create", settings);
   }
 
-  /** Assign a material (by name or UUID, or null to clear) to an object's material slot. */
+  /** Give a slot of an object a material. */
   materialAssign(settings: MaterialAssignTool): Promise<ToolReply> {
     return this.session.tool("material_assign", settings);
   }
@@ -9039,7 +9039,7 @@ export class Tools {
     return this.session.tool("render_movie", settings);
   }
 
-  /** Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export. */
+  /** Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export. */
   exportGlb(settings: ExportGlbTool): Promise<ToolReply> {
     return this.session.tool("export_glb", settings);
   }
@@ -9279,7 +9279,7 @@ export class Tools {
     return this.session.tool("scene_align_and_distribute", settings);
   }
 
-  /** Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field. */
+  /** Point a camera at chosen objects, or all visible meshes, so that everything is inside the picture. Returns the focusDistance for depth of field. */
   cameraFrameSubject(settings: CameraFrameSubjectTool = {}): Promise<ToolReply> {
     return this.session.tool("camera_frame_subject", settings);
   }

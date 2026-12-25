@@ -291,7 +291,7 @@ public:
     mp_tool_reply mesh_points(mp_tool_mesh_points_settings settings) const { auto reply = mp_tool_mesh_points(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
-    /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
+    /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full.
     mp_tool_reply scene_inspect(mp_tool_scene_inspect_settings settings = {}) const { auto reply = mp_tool_scene_inspect(raw, settings); check(raw); return reply; }
     /// Run full topology, modifier stack, material/image resource, and animation validation on the scene.
     mp_tool_reply scene_validate() const { auto reply = mp_tool_scene_validate(raw); check(raw); return reply; }
@@ -303,15 +303,15 @@ public:
     mp_tool_reply object_add_camera(mp_tool_object_add_camera_settings settings = {}) const { auto reply = mp_tool_object_add_camera(raw, settings); check(raw); return reply; }
     /// Add a directional, point, spot or area light aimed at `target`.
     mp_tool_reply object_add_light(mp_tool_object_add_light_settings settings = {}) const { auto reply = mp_tool_object_add_light(raw, settings); check(raw); return reply; }
-    /// Add an empty hierarchy/pivot null object.
+    /// Add an empty, a null object as pivot or parent.
     mp_tool_reply object_add_empty(mp_tool_object_add_empty_settings settings = {}) const { auto reply = mp_tool_object_add_empty(raw, settings); check(raw); return reply; }
-    /// Set or offset an object's translation, rotationDegrees, and/or scale.
+    /// Set or offset an object's translation, rotationDegrees or scale.
     mp_tool_reply object_transform(mp_tool_object_transform_settings settings) const { auto reply = mp_tool_object_transform(raw, settings); check(raw); return reply; }
-    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
+    /// Duplicate an object. Without offset the copy stands on the original. A character gets bones and moves of its own and brings hair, clothes and what is attached, such as a sword.
     mp_tool_reply object_duplicate(mp_tool_object_duplicate_settings settings) const { auto reply = mp_tool_object_duplicate(raw, settings); check(raw); return reply; }
-    /// Reparent an object under another object (or null for scene root) while optionally preserving world transform.
+    /// Put an object under a new parent, or at the root of the scene.
     mp_tool_reply object_reparent(mp_tool_object_reparent_settings settings) const { auto reply = mp_tool_object_reparent(raw, settings); check(raw); return reply; }
-    /// Delete an object (and optionally preserve its children by reparenting them upward).
+    /// Delete an object, with its children or without.
     mp_tool_reply object_delete(mp_tool_object_delete_settings settings) const { auto reply = mp_tool_object_delete(raw, settings); check(raw); return reply; }
     /// Rename an object.
     mp_tool_reply object_rename(mp_tool_object_rename_settings settings) const { auto reply = mp_tool_object_rename(raw, settings); check(raw); return reply; }
@@ -343,7 +343,7 @@ public:
     mp_tool_reply uv_unwrap_and_pack(mp_tool_uv_unwrap_and_pack_settings settings) const { auto reply = mp_tool_uv_unwrap_and_pack(raw, settings); check(raw); return reply; }
     /// Create a material, from a preset or your own values.
     mp_tool_reply material_create(mp_tool_material_create_settings settings = {}) const { auto reply = mp_tool_material_create(raw, settings); check(raw); return reply; }
-    /// Assign a material (by name or UUID, or null to clear) to an object's material slot.
+    /// Give a slot of an object a material.
     mp_tool_reply material_assign(mp_tool_material_assign_settings settings) const { auto reply = mp_tool_material_assign(raw, settings); check(raw); return reply; }
     /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
     mp_tool_reply environment_set(mp_tool_environment_set_settings settings = {}) const { auto reply = mp_tool_environment_set(raw, settings); check(raw); return reply; }
@@ -361,7 +361,7 @@ public:
     mp_tool_reply render_multiview_contact_sheet(mp_tool_render_multiview_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_multiview_contact_sheet(raw, settings); check(raw); return reply; }
     /// Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
     mp_tool_reply render_movie(mp_tool_render_movie_settings settings) const { auto reply = mp_tool_render_movie(raw, settings); check(raw); return reply; }
-    /// Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
+    /// Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.
     mp_tool_reply export_glb(mp_tool_export_glb_settings settings) const { auto reply = mp_tool_export_glb(raw, settings); check(raw); return reply; }
     /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
@@ -457,7 +457,7 @@ public:
     mp_tool_reply rig_add_articulated_character(mp_tool_rig_add_articulated_character_settings settings = {}) const { auto reply = mp_tool_rig_add_articulated_character(raw, settings); check(raw); return reply; }
     /// Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction.
     mp_tool_reply scene_align_and_distribute(mp_tool_scene_align_and_distribute_settings settings) const { auto reply = mp_tool_scene_align_and_distribute(raw, settings); check(raw); return reply; }
-    /// Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
+    /// Point a camera at chosen objects, or all visible meshes, so that everything is inside the picture. Returns the focusDistance for depth of field.
     mp_tool_reply camera_frame_subject(mp_tool_camera_frame_subject_settings settings = {}) const { auto reply = mp_tool_camera_frame_subject(raw, settings); check(raw); return reply; }
     /// Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters).
     mp_tool_reply export_stl(mp_tool_export_stl_settings settings) const { auto reply = mp_tool_export_stl(raw, settings); check(raw); return reply; }
