@@ -28,6 +28,7 @@ public enum GLBImporter {
         "KHR_materials_emissive_strength",
         "KHR_materials_ior",
         "KHR_materials_transmission",
+        "KHR_materials_volume",
         // Positions, normals and UVs in fewer bits. The reader takes every number type.
         "KHR_mesh_quantization",
         textureTransform,
@@ -1498,7 +1499,7 @@ public enum GLBImporter {
             var clearcoatFactor = 0.0
             var clearcoatRoughness = 0.0
             var transmissionFactor = 0.0
-            var ior = 1.5
+            var ior = 1.5, tintDepth = 0.0
 
             if let matExts = mObj["extensions"] as? [String: Any] {
                 if let glowExt = matExts["KHR_materials_emissive_strength"] as? [String: Any],
@@ -1522,6 +1523,14 @@ public enum GLBImporter {
                     if let v = doubleValue(iorExt["ior"]), v >= 0.0 {
                         ior = v
                     }
+                }
+                // The color of the inside takes the place of a white surface. MacPoly has one color for both.
+                if transmissionFactor > 0, let volume = matExts["KHR_materials_volume"] as? [String: Any],
+                   let thick = doubleValue(volume["thicknessFactor"]), thick > 0,
+                   let reach = doubleValue(volume["attenuationDistance"]), reach.isFinite, reach > 0,
+                   let tint = doubleArray(volume["attenuationColor"], count: 3), tint.allSatisfy({ (0...1).contains($0) }), tint.min()! < 1 {
+                    tintDepth = min(reach, 1e6)
+                    baseColor = SIMD4(baseColor.x * tint[0], baseColor.y * tint[1], baseColor.z * tint[2], baseColor.w)
                 }
             }
 
@@ -1549,6 +1558,7 @@ public enum GLBImporter {
                 transmissionFactor: transmissionFactor,
                 ior: ior
             )
+            mat.tintDepth = tintDepth
             if let lightTex {
                 let strength = doubleValue(lightDict?["intensity"]) ?? 1
                 if strength.isFinite, strength > 0 {

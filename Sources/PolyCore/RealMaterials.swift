@@ -169,6 +169,17 @@ extension RealMaterial {
         }
     }
 
+    /// Thick and slow. `depth` is how many meters light travels until it has `color`, `cloud` how much of it is scattered back.
+    private static func syrup(_ color: SIMD3<Double>, depth: Double, cloud: Double, _ glow: SIMD3<Double>, ior: Double) -> @Sendable (inout MaterialResource) -> Void {
+        {
+            clear(color, ior: ior)(&$0)
+            $0.tintDepth = depth
+            $0.transmissionFactor = 1 - cloud
+            $0.subsurfaceFactor = min(1, cloud * 4)
+            $0.subsurfaceColor = glow
+        }
+    }
+
     public static let all: [RealMaterial] = [
         .init("oak-natural", "Natural Oak", "Wood/Oak", "wood oak light furniture floor", "Oiled oak boards with open pores and fine rays.", tune: grain(0.5)),
         .init("oak-planks-worn", "Worn Oak Planks", "Wood/Oak", "wood oak floor old rustic planks", "An old oak floor with gaps, dents and dark joints.", tune: grain(0.4)),
@@ -262,6 +273,12 @@ extension RealMaterial {
         .init("water-calm", "Calm Water", "Water", "water calm pool lake", "Still water with small ripples.", pixels: 1024, tune: clear([0.86, 0.95, 0.95], ior: 1.333)),
         .init("water-sea", "Sea Water", "Water", "water sea ocean waves", "Open water with crossing waves."),
         .init("ice", "Ice", "Water", "ice winter frozen", "Clear ice with cracks and trapped air.", tune: { $0.transmissionFactor = 0.35; $0.ior = 1.31; $0.subsurfaceFactor = 0.3; $0.subsurfaceColor = [0.6, 0.85, 1] }),
+        .init("honey", "Honey", "Food/Sweet", "honey food amber jar breakfast sweet clear", "Clear honey, golden where it is thin and amber where it is deep, with tiny bubbles.", pixels: 1024,
+              tune: syrup([0.86, 0.40, 0.03], depth: 0.05, cloud: 0.08, [1, 0.55, 0.08], ior: 1.49)),
+        .init("honey-creamy", "Creamy Honey", "Food/Sweet", "honey food cream jar breakfast sweet", "Stirred honey, pale and thick with fine sugar.", pixels: 1024, tune: soft(0.6, [1, 0.78, 0.36])),
+        .init("syrup", "Maple Syrup", "Food/Sweet", "syrup maple food pancake sweet clear", "Thin brown syrup that is golden in a thin film.", pixels: 1024,
+              tune: syrup([0.64, 0.24, 0.03], depth: 0.05, cloud: 0, [1, 0.4, 0.05], ior: 1.46)),
+        .init("caramel", "Caramel", "Food/Sweet", "caramel toffee food sauce sweet", "Glossy, creamy caramel that glows at its edges.", pixels: 1024, tune: soft(0.55, [1, 0.45, 0.12], coat: 0.6)),
         .init("wax", "Candle Wax", "Soft/Wax", "wax candle soft", "Cream wax that glows at thin edges.", pixels: 1024, tune: soft(0.7, [1, 0.72, 0.38])),
         .init("skin-light", "Light Skin", "Soft/Skin", "skin light character", "Skin with pores, fine lines and freckles.", tune: soft(0.45, [1, 0.38, 0.22])),
         .init("skin-tan", "Tan Skin", "Soft/Skin", "skin tan character", "Skin with pores and fine lines.", tune: soft(0.4, [1, 0.35, 0.18])),

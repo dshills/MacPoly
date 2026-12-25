@@ -461,6 +461,7 @@ public enum LibraryService {
         .init("sheenRoughness",\.material.sheenRoughness),
         .init("transmissionFactor",\.material.transmissionFactor),
         .init("ior",\.material.ior),
+        .init("tintDepth",\.material.tintDepth),
         .init("dispersion",\.material.dispersion),
         .init("iridescenceFactor",\.material.iridescenceFactor),
         .init("iridescenceThicknessNM",\.material.iridescenceThicknessNM),

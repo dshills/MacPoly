@@ -2439,6 +2439,18 @@ public enum GLBExporter {
                 ]
                 extensionsUsed.insert("KHR_materials_transmission")
             }
+            if mat.tintDepth.isFinite && mat.tintDepth > 0, mat.transmissionFactor > 0 {
+                // The color then belongs to the inside, so the surface itself stays white.
+                matExtensions["KHR_materials_volume"] = [
+                    "thicknessFactor": mat.tintDepth, "attenuationDistance": mat.tintDepth,
+                    "attenuationColor": [clamp01(mat.baseColorFactor.x), clamp01(mat.baseColorFactor.y), clamp01(mat.baseColorFactor.z)]
+                ]
+                extensionsUsed.insert("KHR_materials_volume")
+                if var surface = matObj["pbrMetallicRoughness"] as? [String: Any] {
+                    surface["baseColorFactor"] = [1, 1, 1, clamp01(mat.baseColorFactor.w)]
+                    matObj["pbrMetallicRoughness"] = surface
+                }
+            }
             if mat.ior.isFinite && abs(mat.ior - 1.5) > 1e-6 {
                 let safeIOR = mat.ior <= 0.0 ? 0.0 : max(1.0, mat.ior)
                 matExtensions["KHR_materials_ior"] = [

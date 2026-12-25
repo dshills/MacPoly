@@ -3408,6 +3408,7 @@ kernel void pathtrace_rows_kernel(
 
     float3 radiance = float3(0.0f);
     float3 throughput = float3(1.0f);
+    float3 inside = float3(0.0f); // What the clear material around the ray takes away in each unit of length
     float alpha = 1.0f;
     int spectralChannel = -1; // -1 = polychromatic RGB; 0 = R (650nm), 1 = G (532nm), 2 = B (450nm)
 
@@ -3417,7 +3418,8 @@ kernel void pathtrace_rows_kernel(
     // A millimeter-scale bias can skip a thin pane or lift a contact shadow.
     // Use the CPU minimum on secondary rays, scaling the launch offset below
     // to cover float position roundoff far from the camera.
-    float nearRay = units ? 5e-5f : 1e-3f;
+    // Small steps keep thin things, such as a thread of honey or the gap between a jar and what is in it.
+    float nearRay = calibrated ? 5e-5f : 1e-3f;
     bool record = params.passInfo.x >= 12u;
     bool wroteShaderPasses = false;
     PTContributions layers = {};
@@ -3869,7 +3871,10 @@ kernel void pathtrace_rows_kernel(
         // Beer-Lambert absorption when traveling inside a transmissive dielectric or SSS medium.
         // Behind the back of an open surface lies only air, even if the camera looks at it from there.
         const bool traveledInside = !frontFace && (mat.materialFlags & kPTOpenSurface) == 0u;
-        if (!calibrated && traveledInside && transmission > 1e-3f) {
+        const float tintDepth = as_type<float>(mat.maps.pointColor.y);
+        if (any(inside > 0.0f)) {
+            throughput *= exp(-inside * max(hit.distance, 0.0f));
+        } else if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
             float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
             throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
         } else if (traveledInside && sssFactor > 1e-3f) {
@@ -3927,8 +3932,8 @@ kernel void pathtrace_rows_kernel(
         }
         float3 magnitude = abs(worldP);
         float scale = max(max(magnitude.x,magnitude.y),max(magnitude.z,hit.distance));
-        float offset = units ? max(nearRay, scale * 1e-6f) : max(1e-3f, hit.distance * 1e-4f);
-        float insideOffset = units ? offset : max(1.5e-3f, hit.distance * 1.5e-4f);
+        float offset = calibrated ? max(nearRay, scale * 1e-6f) : max(1e-3f, hit.distance * 1e-4f);
+        float insideOffset = calibrated ? offset : max(1.5e-3f, hit.distance * 1.5e-4f);
         float3 shadowOrigin = worldP + Ng * offset;
         // An open surface, such as a leaf, has air on both sides, so lamps and a clear coat show on its back as well.
         const bool outside = frontFace || ((mat.materialFlags & kPTOpenSurface) != 0u && transmission == 0.0f);
@@ -4313,7 +4318,9 @@ kernel void pathtrace_rows_kernel(
                 // Match CalibratedGloss.glassProposal. Importance sample a
                 // white reflection against the tinted transmission. Keep
                 // the ideal interface, TIR and legacy sampling unchanged.
-                float3 interfaceTint = sqrt(max(baseColor, float3(0.0f)));
+                // With a tint depth the color comes from the way through the inside instead.
+                const bool deep = tintDepth > 0.0f && (mat.materialFlags & kPTOpenSurface) == 0u;
+                float3 interfaceTint = deep ? float3(1.0f) : sqrt(max(baseColor, float3(0.0f)));
                 float tintWeight = calibrated && roughness >= 0.04f && !tir
                     ? max(0.05f, dot(interfaceTint, float3(1.0f/3.0f))) : 1.0f;
                 float normalization = Fr + (1.0f - Fr)*tintWeight;
@@ -4344,7 +4351,8 @@ kernel void pathtrace_rows_kernel(
                         // A surface color is independent of object scale. Apply
                         // half the optical density at each dielectric interface.
                         float3 tint = calibrated ? interfaceTint * (eta * eta * normalization / tintWeight)
-                                                 : (frontFace ? mix(float3(1.0f), baseColor, 0.35f) : float3(1.0f));
+                                                 : (frontFace && !deep ? mix(float3(1.0f), baseColor, 0.35f) : float3(1.0f));
+                        if (deep) inside = frontFace ? -log(clamp(baseColor, 1e-3f, 1.0f)) / tintDepth : float3(0.0f);
                         throughput *= tint * (calibrated ? baseAtten : baseAtten / max(transmission, 1e-4f));
                     }
                 }

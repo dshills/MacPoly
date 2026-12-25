@@ -416,7 +416,7 @@ public enum ScriptingAPI {
 
     static let materialSettings = Field.list("""
         baseColor:color metallic:number roughness:number normalScale:number occlusionStrength:number emissive:vector3 doubleSided:flag \
-        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number dispersion:number \
+        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number tintDepth:number dispersion:number \
         iridescence:number iridescenceThicknessNM:number surfacePattern:\(choice(ProceduralSurfacePattern.self)) patternScale:number \
         subsurface:number subsurfaceColor:vector3 alphaMode:opaque|mask|blend alphaCutoff:number
         """)

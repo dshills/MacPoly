@@ -548,6 +548,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
+                "tintDepth": MCPSchemaBuilder.number("How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("Thin-film thickness in nanometers [100..1200] (default 420.0)."),
@@ -5318,6 +5319,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": .double(mat.clearcoatRoughness),
                 "transmission": .double(mat.transmissionFactor),
                 "ior": .double(mat.ior),
+                "tintDepth": .double(mat.tintDepth),
                 "dispersion": .double(mat.dispersion),
                 "iridescence": .double(mat.iridescenceFactor),
                 "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
@@ -6562,6 +6564,9 @@ internal struct MCPToolRegistry: Sendable {
         if let ior = args["ior"]?.doubleValue {
             mat.ior = max(1.0, ior)
         }
+        if let depth = args["tintDepth"]?.doubleValue {
+            mat.tintDepth = min(max(depth, 0.0), 1e6)
+        }
         if let disp = args["dispersion"]?.doubleValue {
             mat.dispersion = min(max(disp, 0.0), 1.0)
         }
@@ -6609,6 +6614,7 @@ internal struct MCPToolRegistry: Sendable {
             "clearcoatRoughness": .double(mat.clearcoatRoughness),
             "transmission": .double(mat.transmissionFactor),
             "ior": .double(mat.ior),
+            "tintDepth": .double(mat.tintDepth),
             "dispersion": .double(mat.dispersion),
             "iridescence": .double(mat.iridescenceFactor),
             "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),

@@ -569,7 +569,7 @@ public enum PackageCodec {
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
-        "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
+        "transmissionFactor", "ior", "tintDepth", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
         "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink", "bakedLightStrength"
     ]
 
@@ -658,6 +658,7 @@ public enum PackageCodec {
         if abs(material.ior - 1.5) > 1e-12 {
             obj["ior"] = .double(material.ior)
         }
+        if material.tintDepth != 0 { obj["tintDepth"] = .double(material.tintDepth) }
         if abs(material.dispersion - 0.0) > 1e-12 {
             obj["dispersion"] = .double(material.dispersion)
         }
@@ -1047,6 +1048,8 @@ public enum PackageCodec {
             anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
             hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
+        material.tintDepth = try factor("tintDepth")
+        guard material.tintDepth >= 0 else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'tintDepth'.") }
         if let raw = dict["colorLink"], !raw.isNull {
             guard let fields = raw.objectValue, fields.count == 2, let source = fields["material"]?.stringValue.flatMap(UUID.init(uuidString:)), let shade = fields["shade"]?.doubleValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'colorLink'.")

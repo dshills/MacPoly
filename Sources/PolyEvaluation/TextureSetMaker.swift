@@ -238,6 +238,7 @@ public enum TextureSetMaker {
             material.sheenRoughness = model.sheenRoughness
             material.transmissionFactor = model.transmissionFactor
             material.ior = model.ior
+            material.tintDepth = model.tintDepth
             material.dispersion = model.dispersion
             material.iridescenceFactor = model.iridescenceFactor
             material.iridescenceThicknessNM = model.iridescenceThicknessNM
