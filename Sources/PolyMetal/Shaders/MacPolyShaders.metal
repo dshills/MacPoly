@@ -3683,8 +3683,11 @@ inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, samp
         if (s.z >= 1.0f || last.w <= 1e-5f) return -1.0f;
         float2 a = clearToScreen(frame, last).xy, way = s.xy - a;
         float2 room = select((select(float2(0.0f), float2(1.0f), way > 0.0f) - a) / way, float2(1.0f), abs(way) < 1e-6f);
-        float2 edge = clamp(a + way * saturate(min(room.x, room.y)), 0.5f / frame.viewportParams.xy, 1.0f - 0.5f / frame.viewportParams.xy);
-        return clearOnScreen(a) && depth.sample(point, edge) < 1.0f ? t : -1.0f;
+        const float part = saturate(min(room.x, room.y));
+        float2 edge = clamp(a + way * part, 0.5f / frame.viewportParams.xy, 1.0f - 0.5f / frame.viewportParams.xy);
+        if (!clearOnScreen(a) || depth.sample(point, edge) >= 1.0f) return -1.0f;
+        // Where the line leaves the picture, not where the step ends. Steps would show as bands.
+        return before + (t - before) * part * last.w / max(clip.w + part * (last.w - clip.w), 1e-6f);
     }
     float z = depth.sample(point, s.xy);
     if (z >= 1.0f || s.z < z) {
@@ -3791,7 +3794,15 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     if (clip.w <= 1e-5f) return float4(0.0f);
     float2 at = clearToScreen(frame, clip).xy;
     const float2 wanted = at;
-    if (reach >= 0.0f) at = clamp(at, 0.5f / size, 1.0f - 0.5f / size); else if (!clearOnScreen(at)) return float4(0.0f);
+    if (reach >= 0.0f) {
+        // Near the edge of the picture the view bends less and less. All that lies outside would come from the outermost row,
+        // which draws every stone there as one long column.
+        const float2 bend = at - here;
+        const float2 room = select((select(float2(0.0f), float2(1.0f), bend > 0.0f) - here) / bend, float2(2.0f), abs(bend) < 1e-6f);
+        at = clamp(here + bend * saturate(0.5f * min(room.x, room.y)), 0.5f / size, 1.0f - 0.5f / size);
+    } else if (!clearOnScreen(at)) {
+        return float4(0.0f);
+    }
     if (reach < 0.0f) {
         // Nothing solid that way. The background has no depth, and anything else there stands in front of it.
         if (scene.ground.z < 0.5f || behindDepth.sample(point, at) < 1.0f) return float4(0.0f);
