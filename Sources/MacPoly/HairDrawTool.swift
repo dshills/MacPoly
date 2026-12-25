@@ -112,7 +112,7 @@ struct HairDrawButton: View {
                 Label(isOn ? "Stop Drawing" : "Draw Locks", systemImage: isOn ? "checkmark" : "pencil.and.scribble").frame(maxWidth: .infinity)
             }
             .controlSize(.regular).help("Draw locks in the 3D view, from root to tip").accessibilityIdentifier("macpoly.hair.draw")
-            if isOn { StudioHint("Drag from the head to the tip. To trace a picture, add it with Add > Reference Picture and turn the view until the head fits. All drawn locks share one layer below.") }
+            if isOn { StudioHint("Drag from the head to the tip. To trace a picture, choose File > Add Reference Pictures and turn the view until the head fits. All drawn locks share one layer below.") }
         }
     }
 }
