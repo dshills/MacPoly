@@ -95,6 +95,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case objectRules = "object-rules.v1"
     case viewLight = "view-light.v1"
     case haze = "haze.v1"
+    case starryNight = "starry-night.v1"
+    case softAurora = "soft-aurora.v1"
     case boneGroups = "bone-groups.v1"
 
     public var minimumReader: String {
@@ -102,7 +104,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .objectRules, .boneGroups, .tiltingFeet, .cadLink, .haze, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .objectRules, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -144,6 +146,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .importSources: return "Remember which file an object came from."
         case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
         case .haze: return "Keep the haze and fog of the scene."
+        case .starryNight: return "Show stars and a moon in a calculated night sky."
+        case .softAurora: return "Keep the northern lights gentle."
         case .faceShapes: return "Keep faces adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .viewLight: return "Keep whether pictures use the light of the view."
@@ -353,6 +357,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.calibratedLighting { features.append(.calibratedLighting) }
         if snapshot.realisticSurfaces { features.append(.realisticSurfaces) }
         if snapshot.environment.atmosphere.isActive { features.append(.haze) }
+        if snapshot.environment.sunSky?.starryNight == true { features.append(.starryNight) }
+        if snapshot.environment.showsSoftAurora { features.append(.softAurora) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if snapshot.usesAnimationEditing { features.append(.animationEditing) }

@@ -2486,6 +2486,7 @@ typedef struct {
     mp_number latitude; /* Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
     mp_number longitude; /* Place in degrees, positive to the east. */
     mp_number north; /* Turns north clockwise from -Z, in degrees. East is +X at 0. */
+    mp_flag stars; /* Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees. */
     const char *sun_light; /* JSON. Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. null clears it. */
     const char *time; /* Time on clocks there, as HH:MM from 00:00 to 23:59. */
     mp_number utc_offset; /* Hours that clocks there are ahead of UTC, with daylight saving time. */
@@ -2501,6 +2502,7 @@ static inline mp_tool_reply mp_tool_sky_edit(mp_scene *scene, mp_tool_sky_edit_s
     mp_set_number(&w, "latitude", settings.latitude);
     mp_set_number(&w, "longitude", settings.longitude);
     mp_set_number(&w, "north", settings.north);
+    mp_set_flag(&w, "stars", settings.stars);
     mp_set_json(&w, "sunLight", settings.sun_light);
     mp_set_text(&w, "time", settings.time);
     mp_set_number(&w, "utcOffset", settings.utc_offset);
@@ -4154,6 +4156,7 @@ typedef struct {
     mp_number hdri_rotation_degrees; /* HDRI dome azimuth rotation in degrees. */
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
     const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
+    mp_flag soft_aurora; /* Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
 } mp_tool_environment_set_settings;
 /* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
@@ -4165,6 +4168,7 @@ static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_env
     mp_set_number(&w, "hdriRotationDegrees", settings.hdri_rotation_degrees);
     mp_set_flag(&w, "hdriVisibleInBackground", settings.hdri_visible_in_background);
     mp_set_text(&w, "preset", settings.preset);
+    mp_set_flag(&w, "softAurora", settings.soft_aurora);
     return mp_tool(scene, "environment_set", mp_end(&w));
 }
 

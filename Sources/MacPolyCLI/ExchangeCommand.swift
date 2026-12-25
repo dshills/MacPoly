@@ -263,9 +263,10 @@ enum ExchangeCommand {
             profiles = [ExchangeRegistry.profile(format, direction: options.operation == .import ? .read : .write)]
             if options.operation == .import, let dest = options.output {
                 if options.svgCurves { profiles = [SVGCurveImport.profile] }
+                // As in the app: every object knows its file, and meshes on the same bones are one figure.
                 let imported = try options.svgCurves
                     ? SVGCurveImport.read(input)
-                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root, options: .init(staticOnly: options.staticOnly, scale: (options.unit ?? .meters).metersPerUnit, variants: options.versions))
+                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root, options: .init(staticOnly: options.staticOnly, scale: (options.unit ?? .meters).metersPerUnit, variants: options.versions)).remembering(input)
                 if let unknown = options.versions.keys.sorted().first(where: { id in !imported.variants.contains { $0.id == id } }) { throw ExchangeError.invalidInput("‘\(unknown)’ is not a version of this file.") }
                 versions = imported.variants
                 report = imported.report

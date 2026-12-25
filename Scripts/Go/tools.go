@@ -2812,6 +2812,8 @@ type SkyEditTool struct {
 	Longitude *float64 `json:"longitude,omitempty"`
 	// Turns north clockwise from -Z, in degrees. East is +X at 0.
 	North *float64 `json:"north,omitempty"`
+	// Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
+	Stars *bool `json:"stars,omitempty"`
 	// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. Null clears it.
 	SunLight any `json:"sunLight,omitempty"`
 	// Time on clocks there, as HH:MM from 00:00 to 23:59.
@@ -4713,6 +4715,8 @@ type EnvironmentSetTool struct {
 	HdriVisibleInBackground *bool `json:"hdriVisibleInBackground,omitempty"`
 	// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
 	Preset *string `json:"preset,omitempty"`
+	// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+	SoftAurora *bool `json:"softAurora,omitempty"`
 }
 
 // EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.

@@ -470,6 +470,9 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var atmosphere: AtmosphereSettings
     /// A calculated sky with its sun. Replaces the preset and the picture while it is set.
     public var sunSky: SunSky?
+    /// Northern lights as gentle as at night, so that their colors stay rich and the stars show. Skies chosen before this existed are
+    /// about ten times as bright and stay so.
+    public var softAurora: Bool
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -483,9 +486,11 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriVisibleInBackground: Bool = false,
         postProcess: PostProcessSettings = PostProcessSettings(),
         atmosphere: AtmosphereSettings = AtmosphereSettings(),
-        sunSky: SunSky? = nil
+        sunSky: SunSky? = nil,
+        softAurora: Bool = false
     ) {
         self.sunSky = sunSky
+        self.softAurora = softAurora
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -502,7 +507,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere, sunSky
+        case postProcess, atmosphere, sunSky, softAurora
     }
 
     public init(from decoder: any Decoder) throws {
@@ -519,6 +524,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
         atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
         sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
+        softAurora = try c.decodeIfPresent(Bool.self, forKey: .softAurora) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -539,6 +545,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
             try c.encode(atmosphere, forKey: .atmosphere)
         }
         try c.encodeIfPresent(sunSky, forKey: .sunSky)
+        if softAurora { try c.encode(true, forKey: .softAurora) }
     }
 }
 
